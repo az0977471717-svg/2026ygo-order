@@ -1,0 +1,51 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+
+export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const { code } = await params
+
+        const box = await prisma.box.findUnique({
+            where: { code },
+            include: {
+                cards: {
+                    include: { skus: true },
+                },
+            },
+        })
+
+        if (!box) {
+            return NextResponse.json({ success: false, error: '找不到此盒' }, { status: 404 })
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { lineUserId: 'test_line_user_danny' },
+        })
+
+        let tickets: any[] = []
+        if (user) {
+            const order = await prisma.order.findUnique({
+                where: {
+                    boxId_userId: {
+                        boxId: box.id,
+                        userId: user.id,
+                    },
+                },
+                include: {
+                    tickets: {
+                        where: { status: 'ACTIVE' },
+                        include: { sku: { include: { card: true } } },
+                        orderBy: { id: 'asc' },
+                    },
+                },
+            })
+            if (order) {
+                tickets = order.tickets
+            }
+        }
+
+        return NextResponse.json({ success: true, box, tickets })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}

@@ -24,7 +24,7 @@ model User {
 // 2. 盒/期數表
 model Box {
   id          Int      @id @default(autoincrement())
-  code        String   @unique // 例: 1307
+  code        String   @unique // 例: IMPH
   name        String
   releaseDate DateTime @map("release_date")
   openAt      DateTime @map("open_at")
@@ -41,7 +41,7 @@ model Box {
 model Card {
   id         Int       @id @default(autoincrement())
   boxId      Int       @map("box_id")
-  cardNumber String    @map("card_number") // 例: 1307-JP001
+  cardNumber String    @map("card_number") // 例: IMPH-JP001
   name       String
   imageUrl   String?   @map("image_url")
   box        Box       @relation(fields: [boxId], references: [id])

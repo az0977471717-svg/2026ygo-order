@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { getCurrentUser } from '@/lib/current-user'
 
 export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
@@ -9,7 +10,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             where: { code },
             include: {
                 cards: {
-                    include: { skus: true },
+                    include: { skus: { orderBy: { id: 'asc' } } },
+                    orderBy: { cardNumber: 'asc' },
                 },
             },
         })
@@ -18,9 +20,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: false, error: '找不到此盒' }, { status: 404 })
         }
 
-        const user = await prisma.user.findUnique({
-            where: { lineUserId: 'test_line_user_danny' },
-        })
+        const user = await getCurrentUser()
 
         let tickets: any[] = []
         if (user) {

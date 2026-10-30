@@ -1,47 +1,88 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
+
+async function loadAdminBox(code: string): Promise<any> {
+    try {
+        const res = await fetch(`/api/admin/allocate?code=${encodeURIComponent(code)}`)
+        const data = await res.json()
+        return data.success ? data.box : null
+    } catch (e) {
+        console.error(e)
+        return null
+    }
+}
 
 export default function AdminPage() {
+    const [boxes, setBoxes] = useState<any[]>([])
+    const [selectedCode, setSelectedCode] = useState('')
     const [boxData, setBoxData] = useState<any>(null)
     const [loading, setLoading] = useState(true)
     const [jsonInput, setJsonInput] = useState('')
     const [importing, setImporting] = useState(false)
 
+    // 先載入所有卡盒，預設選第一個（依發售日新到舊）
     useEffect(() => {
-        fetchAdminData()
+        const fetchBoxes = async () => {
+            try {
+                const res = await fetch('/api/boxes')
+                const data = await res.json()
+                if (data.success) {
+                    setBoxes(data.boxes)
+                    if (data.boxes.length > 0) setSelectedCode(data.boxes[0].code)
+                }
+            } catch (e) {
+                console.error(e)
+            } finally {
+                setLoading(false)
+            }
+        }
+        fetchBoxes()
     }, [])
 
-    const fetchAdminData = async () => {
-        try {
-            const res = await fetch('/api/admin/allocate')
-            const data = await res.json()
-            if (data.success) {
-                setBoxData(data.box)
-            }
-        } catch (e) {
-            console.error(e)
-        } finally {
-            setLoading(false)
+    useEffect(() => {
+        if (!selectedCode) return
+        let ignore = false
+        loadAdminBox(selectedCode).then((box) => {
+            if (!ignore) setBoxData(box)
+        })
+        return () => {
+            ignore = true
         }
-    }
+    }, [selectedCode])
 
     // 處理後台批次匯入
     const handleBatchImport = async () => {
+        if (!selectedCode) {
+            alert('請先選擇要匯入的卡盒！')
+            return
+        }
         if (!jsonInput.trim()) {
             alert('請先貼入 JSON 資料！')
             return
         }
 
+        // JSON 解析錯誤與 API 請求錯誤分開處理，避免錯誤訊息誤導
+        let parsedData: unknown
         try {
-            const parsedData = JSON.parse(jsonInput)
-            setImporting(true)
+            parsedData = JSON.parse(jsonInput)
+        } catch {
+            alert('JSON 格式錯誤，請檢查語法是否正確！')
+            return
+        }
+        if (!Array.isArray(parsedData)) {
+            alert('JSON 最外層必須是陣列 [ ... ]')
+            return
+        }
 
+        setImporting(true)
+        try {
             const res = await fetch('/api/admin/import', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    boxCode: boxData ? boxData.code : '1307',
+                    boxCode: selectedCode,
                     cardsData: parsedData,
                 }),
             })
@@ -50,12 +91,13 @@ export default function AdminPage() {
             if (data.success) {
                 alert(data.message)
                 setJsonInput('')
-                fetchAdminData() // 重新整理後台清單
+                setBoxData(await loadAdminBox(selectedCode)) // 重新整理後台清單
             } else {
                 alert('匯入失敗: ' + data.error)
             }
         } catch (e) {
-            alert('JSON 格式錯誤，請檢查語法是否正確！')
+            console.error(e)
+            alert('匯入請求失敗，請確認伺服器狀態')
         } finally {
             setImporting(false)
         }
@@ -70,15 +112,36 @@ export default function AdminPage() {
                     <h1 className="text-lg font-bold">⚙️ 管理者配卡與後台建卡</h1>
                     <p className="text-xs text-slate-300">支援貼上 JSON 批次建卡與檢視預購需求</p>
                 </div>
-                <a href="/" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
+                <Link href="/" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
                     切換玩家前台 🃏
-                </a>
+                </Link>
             </header>
 
             <div className="max-w-2xl mx-auto p-4 space-y-6">
+                {/* 卡盒選擇 */}
+                <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex items-center gap-3">
+                    <label htmlFor="box-select" className="text-sm font-bold text-slate-700 shrink-0">目前卡盒</label>
+                    {boxes.length === 0 ? (
+                        <span className="text-xs text-gray-400">尚無卡盒，請先到前台初始化測試卡盒</span>
+                    ) : (
+                        <select
+                            id="box-select"
+                            value={selectedCode}
+                            onChange={(e) => setSelectedCode(e.target.value)}
+                            className="flex-1 text-sm border rounded-lg px-2 py-1.5 bg-gray-50"
+                        >
+                            {boxes.map((b) => (
+                                <option key={b.id} value={b.code}>
+                                    {b.code} - {b.name}（{b.status}）
+                                </option>
+                            ))}
+                        </select>
+                    )}
+                </div>
+
                 {/* 後台批次建卡工具區塊 */}
                 <div className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
-                    <h2 className="font-bold text-sm text-slate-700">📦 貼上 JSON 批次匯入卡片 (當前盒：{boxData?.code || '1307'})</h2>
+                    <h2 className="font-bold text-sm text-slate-700">📦 貼上 JSON 批次匯入卡片 (當前盒：{selectedCode || '未選擇'})</h2>
                     <p className="text-xs text-gray-500">
                         格式範例：<code className="bg-gray-100 px-1 rounded">[{"{ \"cardNumber\": \"1307-JP001\", \"name\": \"卡名\", \"imageUrl\": \"網址\", \"rarities\": [\"UR\", \"R\"] }"}]</code>
                     </p>
@@ -91,7 +154,7 @@ export default function AdminPage() {
                     />
                     <button
                         onClick={handleBatchImport}
-                        disabled={importing}
+                        disabled={importing || !selectedCode}
                         className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-xs hover:bg-slate-900 shadow-sm disabled:opacity-50"
                     >
                         {importing ? '匯入處理中...' : '🚀 執行後台批次匯入'}
@@ -107,7 +170,11 @@ export default function AdminPage() {
                         boxData.cards.map((card: any) => (
                             <div key={card.id} className="bg-white p-4 rounded-xl shadow-sm space-y-3">
                                 <div className="flex items-center gap-3 border-b pb-2">
-                                    <img src={card.imageUrl || ''} alt={card.name} className="w-12 h-16 object-cover rounded bg-gray-100" />
+                                    {card.imageUrl ? (
+                                        <img src={card.imageUrl} alt={card.name} className="w-12 h-16 object-cover rounded bg-gray-100" />
+                                    ) : (
+                                        <div className="w-12 h-16 rounded bg-gray-100" />
+                                    )}
                                     <div>
                                         <span className="text-xs text-gray-400">{card.cardNumber}</span>
                                         <div className="font-bold">{card.name}</div>

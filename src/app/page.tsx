@@ -2,25 +2,44 @@
 
 import { useState, useEffect } from 'react'
 
+async function loadBoxes(): Promise<any[]> {
+    try {
+        const res = await fetch('/api/boxes')
+        const data = await res.json()
+        return data.success ? data.boxes : []
+    } catch (e) {
+        console.error(e)
+        return []
+    }
+}
+
 export default function LobbyPage() {
     const [boxes, setBoxes] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
+    const [seeding, setSeeding] = useState(false)
 
     useEffect(() => {
-        fetchBoxes()
+        loadBoxes().then((list) => {
+            setBoxes(list)
+            setLoading(false)
+        })
     }, [])
 
-    const fetchBoxes = async () => {
+    const handleSeed = async () => {
+        setSeeding(true)
         try {
-            const res = await fetch('/api/boxes')
+            const res = await fetch('/api/seed', { method: 'POST' })
             const data = await res.json()
-            if (data.success) {
-                setBoxes(data.boxes)
+            if (!data.success) {
+                alert('初始化失敗: ' + data.error)
+                return
             }
+            setBoxes(await loadBoxes())
         } catch (e) {
             console.error(e)
+            alert('初始化失敗，請確認伺服器狀態')
         } finally {
-            setLoading(false)
+            setSeeding(false)
         }
     }
 
@@ -42,13 +61,13 @@ export default function LobbyPage() {
                 {boxes.length === 0 ? (
                     <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-4">
                         <p className="text-sm text-gray-600">目前尚無開放中的卡盒資料。</p>
-                        <a
-                            href="/api/seed"
-                            target="_blank"
-                            className="inline-block bg-emerald-600 text-white px-4 py-2 rounded-lg font-medium text-sm hover:bg-emerald-700"
+                        <button
+                            onClick={handleSeed}
+                            disabled={seeding}
+                            className="inline-block bg-emerald-600 text-white px-4 py-2 rounded-lg font-medium text-sm hover:bg-emerald-700 disabled:opacity-50"
                         >
-                            🚀 點此一鍵初始化測試卡盒
-                        </a>
+                            {seeding ? '初始化中...' : '🚀 點此一鍵初始化測試卡盒'}
+                        </button>
                     </div>
                 ) : (
                     boxes.map((box) => (

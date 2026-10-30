@@ -5,14 +5,20 @@ import { prisma } from '@/lib/prisma'
 export async function GET(request: Request) {
     try {
         const { searchParams } = new URL(request.url)
-        const boxId = searchParams.get('boxId') || '1307'
+        const code = searchParams.get('code')
+
+        if (!code) {
+            return NextResponse.json({ success: false, error: '缺少卡盒代號 code' }, { status: 400 })
+        }
 
         const box = await prisma.box.findUnique({
-            where: { code: boxId },
+            where: { code },
             include: {
                 cards: {
+                    orderBy: { cardNumber: 'asc' },
                     include: {
                         skus: {
+                            orderBy: { id: 'asc' },
                             include: {
                                 tickets: {
                                     where: { status: 'ACTIVE' },
@@ -29,6 +35,10 @@ export async function GET(request: Request) {
                 },
             },
         })
+
+        if (!box) {
+            return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        }
 
         return NextResponse.json({ success: true, box })
     } catch (error: any) {

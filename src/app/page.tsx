@@ -1,5 +1,8 @@
 import { prisma } from '@/lib/prisma'
 
+// 告訴 Next.js 這個頁面是動態渲染，不要在編譯時預先靜態打包
+export const dynamic = 'force-dynamic'
+
 export default async function Home() {
     // 抓出 1307 盒及其底下的卡片與 SKU
     const box = await prisma.box.findUnique({
@@ -46,9 +49,9 @@ export default async function Home() {
                         {/* 盒資訊卡片 */}
                         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
                             <div className="flex justify-between items-center">
-                <span className="bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-0.5 rounded">
-                  進行中
-                </span>
+                                <span className="bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-0.5 rounded">
+                                  進行中
+                                </span>
                                 <span className="text-xs text-gray-500">截單：10/30 23:59</span>
                             </div>
                             <h2 className="text-xl font-bold mt-2">{box.name} ({box.code})</h2>
@@ -67,8 +70,8 @@ export default async function Home() {
                                         <div className="flex flex-wrap gap-1 mt-2">
                                             {card.skus.map((sku) => (
                                                 <span key={sku.id} className="text-xs bg-gray-100 border border-gray-200 px-2 py-1 rounded">
-                          {sku.rarity}
-                        </span>
+                                                  {sku.rarity}
+                                                </span>
                                             ))}
                                         </div>
                                     </div>

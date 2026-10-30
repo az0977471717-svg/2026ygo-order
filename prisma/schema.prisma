@@ -47,6 +47,7 @@ model Card {
   box        Box       @relation(fields: [boxId], references: [id])
   skus       CardSku[]
 
+  @@unique([boxId, cardNumber])
   @@map("cards")
 }
 

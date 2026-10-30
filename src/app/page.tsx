@@ -1,8 +1,5 @@
 import { prisma } from '@/lib/prisma'
 
-// 告訴 Next.js 這個頁面是動態渲染，不要在編譯時預先靜態打包
-export const dynamic = 'force-dynamic'
-
 export default async function Home() {
     // 抓出 1307 盒及其底下的卡片與 SKU
     const box = await prisma.box.findUnique({

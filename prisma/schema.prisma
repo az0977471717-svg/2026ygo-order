@@ -1,0 +1,117 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 1. 成員表
+model User {
+  id              String   @id @default(uuid())
+  lineUserId      String   @unique @map("line_user_id")
+  lineDisplayName String   @map("line_display_name")
+  groupNickname   String?  @map("group_nickname")
+  role            String   @default("PLAYER") // PLAYER, ADMIN
+  status          String   @default("PENDING") // PENDING, APPROVED, DISABLED
+  createdAt       DateTime @default(now()) @map("created_at")
+  orders          Order[]
+
+  @@map("users")
+}
+
+// 2. 盒/期數表
+model Box {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique // 例: 1307
+  name        String
+  releaseDate DateTime @map("release_date")
+  openAt      DateTime @map("open_at")
+  closeAt     DateTime @map("close_at")
+  boxPrice    Int?     @map("box_price")
+  status      String   @default("DRAFT") // DRAFT, OPEN, ALLOCATING, SETTLED, ARCHIVED
+  cards       Card[]
+  orders      Order[]
+
+  @@map("boxes")
+}
+
+// 3. 卡片主檔 (共用卡圖)
+model Card {
+  id         Int       @id @default(autoincrement())
+  boxId      Int       @map("box_id")
+  cardNumber String    @map("card_number") // 例: 1307-JP001
+  name       String
+  imageUrl   String?   @map("image_url")
+  box        Box       @relation(fields: [boxId], references: [id])
+  skus       CardSku[]
+
+  @@map("cards")
+}
+
+// 4. 可訂購品項 (卡片 x 稀有度)
+model CardSku {
+  id             Int               @id @default(autoincrement())
+  cardId         Int               @map("card_id")
+  rarity         String            // N, R, SR, UR, SER, QCSER
+  referencePrice Int?              @map("reference_price")
+  priceUpdatedAt DateTime?         @map("price_updated_at")
+  stockQty       Int               @default(0) @map("stock_qty")
+  card           Card              @relation(fields: [cardId], references: [id])
+  tickets        OrderCardTicket[]
+
+  @@unique([cardId, rarity])
+  @@map("card_skus")
+}
+
+// 5. 玩家各盒訂單主檔
+model Order {
+  id                   Int               @id @default(autoincrement())
+  boxId                Int               @map("box_id")
+  userId               String            @map("user_id")
+  boxQty               Int               @default(0) @map("box_qty")
+  boxUnitPriceSnapshot Int?              @map("box_unit_price_snapshot")
+  adjustmentAmount     Int               @default(0) @map("adjustment_amount")
+  adjustmentNote       String?           @map("adjustment_note")
+  paidAmount           Int               @default(0) @map("paid_amount")
+  isSettled            Boolean           @default(false) @map("is_settled")
+  box                  Box               @relation(fields: [boxId], references: [id])
+  user                 User              @relation(fields: [userId], references: [id])
+  tickets              OrderCardTicket[]
+
+  @@unique([boxId, userId])
+  @@map("orders")
+}
+
+// 6. 單卡號碼牌明細 (1張 = 1筆 Row，id 即為號碼牌)
+model OrderCardTicket {
+  id                Int       @id @default(autoincrement())
+  orderId           Int       @map("order_id")
+  skuId             Int       @map("sku_id")
+  status            String    @default("ACTIVE") // ACTIVE, CANCELLED
+  isAllocated       Boolean   @default(false) @map("is_allocated")
+  unitPriceSnapshot Int?      @map("unit_price_snapshot")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  cancelledAt       DateTime? @map("cancelled_at")
+  order             Order     @relation(fields: [orderId], references: [id])
+  sku               CardSku   @relation(fields: [skuId], references: [id])
+
+  @@map("order_card_tickets")
+}
+
+// 7. 操作紀錄表
+model AuditLog {
+  id           Int      @id @default(autoincrement())
+  boxId        Int?     @map("box_id")
+  actorUserId  String   @map("actor_user_id")
+  targetUserId String?  @map("target_user_id")
+  actionType   String   @map("action_type")
+  skuId        Int?     @map("sku_id")
+  beforeVal    Json?    @map("before_val")
+  afterVal     Json?    @map("after_val")
+  ticketIds    Int[]    @map("ticket_ids")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}

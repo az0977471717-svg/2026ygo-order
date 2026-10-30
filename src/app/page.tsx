@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { getBoxStatusBadge } from '@/lib/box-status'
 
 async function loadBoxes(): Promise<any[]> {
     try {
@@ -70,13 +71,15 @@ export default function LobbyPage() {
                         </button>
                     </div>
                 ) : (
-                    boxes.map((box) => (
+                    boxes.map((box) => {
+                        const badge = getBoxStatusBadge(box)
+                        return (
                         <div key={box.id} className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 space-y-3">
                             <div className="flex justify-between items-center">
-                <span className="bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-0.5 rounded">
-                  {box.status === 'OPEN' ? '預購開放中' : box.status}
-                </span>
-                                <span className="text-xs text-gray-500">截單：{new Date(box.closeAt).toLocaleDateString()}</span>
+                                <span className={`${badge.className} text-xs font-semibold px-2.5 py-0.5 rounded`}>
+                                    {badge.label}
+                                </span>
+                                <span className="text-xs text-gray-500">截單：{new Date(box.closeAt).toLocaleString()}</span>
                             </div>
                             <div>
                                 <h2 className="text-lg font-bold">{box.name}</h2>
@@ -89,7 +92,8 @@ export default function LobbyPage() {
                                 進入預購頁面 ➔
                             </a>
                         </div>
-                    ))
+                        )
+                    })
                 )}
             </div>
         </main>

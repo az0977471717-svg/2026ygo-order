@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
+import { isBoxOrderable } from '@/lib/box-status'
 
 const MAX_QTY_PER_SKU = 99
 
@@ -46,8 +47,7 @@ export async function POST(request: Request) {
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
-        const now = new Date()
-        if (box.status !== 'OPEN' || now < box.openAt || now > box.closeAt) {
+        if (!isBoxOrderable(box)) {
             return NextResponse.json({ success: false, error: '此卡盒目前不在預購期間' }, { status: 409 })
         }
 

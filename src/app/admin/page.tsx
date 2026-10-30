@@ -2,6 +2,14 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { getBoxStatusBadge } from '@/lib/box-status'
+
+// Date → <input type="datetime-local"> 需要的本地時間字串（YYYY-MM-DDTHH:mm）
+function toLocalInput(value: string | Date) {
+    const d = new Date(value)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 async function loadAdminBox(code: string): Promise<any> {
     try {
@@ -21,6 +29,16 @@ export default function AdminPage() {
     const [loading, setLoading] = useState(true)
     const [jsonInput, setJsonInput] = useState('')
     const [importing, setImporting] = useState(false)
+    const [openAtInput, setOpenAtInput] = useState('')
+    const [closeAtInput, setCloseAtInput] = useState('')
+    const [savingTime, setSavingTime] = useState(false)
+
+    // 載入卡盒資料時，同步帶入時間輸入框的值
+    const applyBox = (box: any) => {
+        setBoxData(box)
+        setOpenAtInput(box ? toLocalInput(box.openAt) : '')
+        setCloseAtInput(box ? toLocalInput(box.closeAt) : '')
+    }
 
     // 先載入所有卡盒，預設選第一個（依發售日新到舊）
     useEffect(() => {
@@ -45,12 +63,49 @@ export default function AdminPage() {
         if (!selectedCode) return
         let ignore = false
         loadAdminBox(selectedCode).then((box) => {
-            if (!ignore) setBoxData(box)
+            if (!ignore) applyBox(box)
         })
         return () => {
             ignore = true
         }
     }, [selectedCode])
+
+    // 儲存預購開放 / 截止時間
+    const handleSaveTime = async () => {
+        if (!openAtInput || !closeAtInput) {
+            alert('請填寫開放時間與截止時間！')
+            return
+        }
+        // datetime-local 是瀏覽器本地時間，轉成含時區的 ISO 字串再送出
+        const openAt = new Date(openAtInput)
+        const closeAt = new Date(closeAtInput)
+        if (openAt >= closeAt) {
+            alert('截止時間必須晚於開放時間！')
+            return
+        }
+
+        setSavingTime(true)
+        try {
+            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(selectedCode)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ openAt: openAt.toISOString(), closeAt: closeAt.toISOString() }),
+            })
+            const data = await res.json()
+            if (data.success) {
+                alert('預購時間已更新！')
+                setBoxes((prev) => prev.map((b) => (b.code === selectedCode ? { ...b, ...data.box } : b)))
+                applyBox({ ...boxData, openAt: data.box.openAt, closeAt: data.box.closeAt })
+            } else {
+                alert('更新失敗: ' + data.error)
+            }
+        } catch (e) {
+            console.error(e)
+            alert('更新請求失敗，請確認伺服器狀態')
+        } finally {
+            setSavingTime(false)
+        }
+    }
 
     // 處理後台批次匯入
     const handleBatchImport = async () => {
@@ -91,7 +146,7 @@ export default function AdminPage() {
             if (data.success) {
                 alert(data.message)
                 setJsonInput('')
-                setBoxData(await loadAdminBox(selectedCode)) // 重新整理後台清單
+                applyBox(await loadAdminBox(selectedCode)) // 重新整理後台清單
             } else {
                 alert('匯入失敗: ' + data.error)
             }
@@ -132,12 +187,51 @@ export default function AdminPage() {
                         >
                             {boxes.map((b) => (
                                 <option key={b.id} value={b.code}>
-                                    {b.code} - {b.name}（{b.status}）
+                                    {b.code} - {b.name}（{getBoxStatusBadge(b).label}）
                                 </option>
                             ))}
                         </select>
                     )}
                 </div>
+
+                {/* 預購時間設定 */}
+                {boxData && (
+                    <div className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
+                        <div className="flex items-center justify-between">
+                            <h2 className="font-bold text-sm text-slate-700">⏰ 預購時間設定</h2>
+                            <span className={`${getBoxStatusBadge(boxData).className} text-xs font-semibold px-2.5 py-0.5 rounded`}>
+                                {getBoxStatusBadge(boxData).label}
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <label className="text-xs text-gray-600 space-y-1">
+                                <span>開放時間</span>
+                                <input
+                                    type="datetime-local"
+                                    value={openAtInput}
+                                    onChange={(e) => setOpenAtInput(e.target.value)}
+                                    className="w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50"
+                                />
+                            </label>
+                            <label className="text-xs text-gray-600 space-y-1">
+                                <span>截止時間</span>
+                                <input
+                                    type="datetime-local"
+                                    value={closeAtInput}
+                                    onChange={(e) => setCloseAtInput(e.target.value)}
+                                    className="w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50"
+                                />
+                            </label>
+                        </div>
+                        <button
+                            onClick={handleSaveTime}
+                            disabled={savingTime}
+                            className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-xs hover:bg-slate-900 shadow-sm disabled:opacity-50"
+                        >
+                            {savingTime ? '儲存中...' : '💾 儲存預購時間'}
+                        </button>
+                    </div>
+                )}
 
                 {/* 後台批次建卡工具區塊 */}
                 <div className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
@@ -182,6 +276,9 @@ export default function AdminPage() {
                                 </div>
 
                                 <div className="space-y-2">
+                                    {card.skus.length === 0 && (
+                                        <p className="text-xs text-amber-600">此卡沒有任何稀有度品項，玩家無法預購，請重新匯入補上。</p>
+                                    )}
                                     {card.skus.map((sku: any) => (
                                         <div key={sku.id} className="bg-gray-50 p-3 rounded-lg border border-gray-100 space-y-2">
                                             <div className="flex justify-between items-center">

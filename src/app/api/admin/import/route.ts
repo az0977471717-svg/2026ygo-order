@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 
-type ImportCard = { cardNumber: string; name: string; imageUrl: string | null; rarities: Set<string> }
+// 匯入資料沒有列出 rarities 的卡，視為只有 N 版本
+const DEFAULT_RARITY = 'N'
+
+type ImportCard ={ cardNumber: string; name: string; imageUrl: string | null; rarities: Set<string> }
 
 export async function POST(request: Request) {
     try {
@@ -68,10 +71,13 @@ export async function POST(request: Request) {
                 RETURNING id, card_number
             `
 
-            // 依 (cardId, rarity) 唯一鍵略過已存在的 SKU
+            // 依 (cardId, rarity) 唯一鍵略過已存在的 SKU；沒有指定稀有度的卡預設為 N 卡
             const cardIdByNumber = new Map(upserted.map((r) => [r.card_number, r.id]))
             const skuData = cards.flatMap((c) =>
-                [...c.rarities].map((rarity) => ({ cardId: cardIdByNumber.get(c.cardNumber)!, rarity }))
+                (c.rarities.size > 0 ? [...c.rarities] : [DEFAULT_RARITY]).map((rarity) => ({
+                    cardId: cardIdByNumber.get(c.cardNumber)!,
+                    rarity,
+                }))
             )
             if (skuData.length > 0) {
                 await tx.cardSku.createMany({ data: skuData, skipDuplicates: true })

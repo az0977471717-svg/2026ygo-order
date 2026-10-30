@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
+import { getBoxStatusBadge, isBoxOrderable } from '@/lib/box-status'
 
 // 取得卡盒資料與目前玩家的號碼牌（放在元件外，effect 中以 .then 更新 state）
 async function loadBox(code: string): Promise<{ box: any; tickets: any[]; error: string }> {
@@ -49,8 +50,7 @@ export default function BoxOrder() {
 
     const totalQty = Object.values(qtyMap).reduce((sum, q) => sum + q, 0)
 
-    const now = new Date()
-    const isOpen = box && box.status === 'OPEN' && now >= new Date(box.openAt) && now <= new Date(box.closeAt)
+    const isOpen = box ? isBoxOrderable(box) : false
 
     const handleSubmit = async () => {
         if (totalQty === 0) return
@@ -108,6 +108,14 @@ export default function BoxOrder() {
             </header>
 
             <div className="max-w-md mx-auto p-4 space-y-6">
+                <div className="flex items-center gap-2 text-sm">
+                    <span className={`${getBoxStatusBadge(box).className} text-xs font-semibold px-2.5 py-0.5 rounded`}>
+                        {getBoxStatusBadge(box).label}
+                    </span>
+                    <span className="text-xs text-gray-500">
+                        {new Date(box.openAt).toLocaleString()} ~ {new Date(box.closeAt).toLocaleString()}
+                    </span>
+                </div>
                 {!isOpen && (
                     <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 rounded-lg">
                         此卡盒目前不在預購期間，僅能檢視。

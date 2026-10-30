@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 
+type ImportCard = { cardNumber: string; name: string; imageUrl: string | null; rarities: Set<string> }
+
 export async function POST(request: Request) {
     try {
         const body = await request.json()
@@ -19,63 +21,66 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: '找不到指定的卡盒代號' }, { status: 404 })
         }
 
-        // 2. 整批包在交易中，任一筆失敗就全部回滾，不會只匯入一半
-        const { importedCount, skippedCount } = await prisma.$transaction(
-            async (tx) => {
-                let importedCount = 0
-                let skippedCount = 0
+        // 2. 先在記憶體整理資料：驗證、去除空白、合併重複卡號（同一條 SQL 不能更新同一列兩次）
+        const cardMap = new Map<string, ImportCard>()
+        let skippedCount = 0
+        for (const item of cardsData) {
+            const cardNumber = typeof item?.cardNumber === 'string' ? item.cardNumber.trim() : ''
+            const name = typeof item?.name === 'string' ? item.name.trim() : ''
+            if (!cardNumber || !name) {
+                skippedCount++
+                continue
+            }
+            const imageUrl = typeof item.imageUrl === 'string' && item.imageUrl.trim() ? item.imageUrl.trim() : null
+            const rarities: string[] = Array.isArray(item.rarities)
+                ? item.rarities.filter((r: unknown) => typeof r === 'string' && r.trim()).map((r: string) => r.trim())
+                : []
 
-                for (const item of cardsData) {
-                    if (!item?.cardNumber || !item?.name) {
-                        skippedCount++
-                        continue
-                    }
+            const existing = cardMap.get(cardNumber)
+            if (existing) {
+                existing.name = name
+                if (imageUrl) existing.imageUrl = imageUrl
+                rarities.forEach((r) => existing.rarities.add(r))
+            } else {
+                cardMap.set(cardNumber, { cardNumber, name, imageUrl, rarities: new Set(rarities) })
+            }
+        }
 
-                    // imageUrl 沒提供時不覆蓋既有圖片；新建時存 null 而非空字串
-                    const imageUrl = typeof item.imageUrl === 'string' && item.imageUrl.trim() ? item.imageUrl.trim() : null
+        const cards = [...cardMap.values()]
+        if (cards.length === 0) {
+            return NextResponse.json({ success: false, error: '沒有可匯入的資料（每筆都需要 cardNumber 與 name）' }, { status: 400 })
+        }
 
-                    const card = await tx.card.upsert({
-                        where: {
-                            boxId_cardNumber: {
-                                boxId: box.id,
-                                cardNumber: item.cardNumber,
-                            },
-                        },
-                        update: {
-                            name: item.name,
-                            ...(imageUrl ? { imageUrl } : {}),
-                        },
-                        create: {
-                            boxId: box.id,
-                            cardNumber: item.cardNumber,
-                            name: item.name,
-                            imageUrl,
-                        },
-                    })
+        // 3. 批次寫入：不論幾張卡都只有 2 次資料庫查詢，避免逐筆查詢在遠端資料庫上逾時
+        await prisma.$transaction(async (tx) => {
+            // 一條 SQL 新增或更新所有卡片；imageUrl 沒提供時保留既有圖片
+            const upserted = await tx.$queryRaw<{ id: number; card_number: string }[]>`
+                INSERT INTO cards (box_id, card_number, name, image_url)
+                SELECT ${box.id}, t.card_number, t.name, t.image_url
+                FROM unnest(
+                    ${cards.map((c) => c.cardNumber)}::text[],
+                    ${cards.map((c) => c.name)}::text[],
+                    ${cards.map((c) => c.imageUrl)}::text[]
+                ) AS t(card_number, name, image_url)
+                ON CONFLICT (box_id, card_number) DO UPDATE
+                SET name = EXCLUDED.name,
+                    image_url = COALESCE(EXCLUDED.image_url, cards.image_url)
+                RETURNING id, card_number
+            `
 
-                    // 3. 處理稀有度 SKU（利用 (cardId, rarity) 唯一鍵 upsert，避免重複建立）
-                    if (Array.isArray(item.rarities)) {
-                        for (const rarity of item.rarities) {
-                            if (typeof rarity !== 'string' || !rarity.trim()) continue
-                            await tx.cardSku.upsert({
-                                where: { cardId_rarity: { cardId: card.id, rarity: rarity.trim() } },
-                                update: {},
-                                create: { cardId: card.id, rarity: rarity.trim() },
-                            })
-                        }
-                    }
-
-                    importedCount++
-                }
-
-                return { importedCount, skippedCount }
-            },
-            { timeout: 60_000 } // 大量卡表時預設 5 秒交易逾時不夠用
-        )
+            // 依 (cardId, rarity) 唯一鍵略過已存在的 SKU
+            const cardIdByNumber = new Map(upserted.map((r) => [r.card_number, r.id]))
+            const skuData = cards.flatMap((c) =>
+                [...c.rarities].map((rarity) => ({ cardId: cardIdByNumber.get(c.cardNumber)!, rarity }))
+            )
+            if (skuData.length > 0) {
+                await tx.cardSku.createMany({ data: skuData, skipDuplicates: true })
+            }
+        })
 
         return NextResponse.json({
             success: true,
-            message: `成功匯入/更新 ${importedCount} 筆卡片資料！` + (skippedCount ? `（略過 ${skippedCount} 筆缺少卡號或卡名的資料）` : ''),
+            message: `成功匯入/更新 ${cards.length} 筆卡片資料！` + (skippedCount ? `（略過 ${skippedCount} 筆缺少卡號或卡名的資料）` : ''),
         })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })

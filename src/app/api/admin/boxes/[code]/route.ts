@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
 
 // 修改卡盒的預購開放 / 截止時間
 export async function PATCH(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
         const { code } = await params
         const body = await request.json()
 

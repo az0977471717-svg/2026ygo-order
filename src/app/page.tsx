@@ -1,7 +1,10 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import { getBoxStatusBadge } from '@/lib/box-status'
+import { loadMe, type Me } from '@/lib/me'
+import MemberNotice from './member-notice'
 
 async function loadBoxes(): Promise<any[]> {
     try {
@@ -18,10 +21,15 @@ export default function LobbyPage() {
     const [boxes, setBoxes] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [seeding, setSeeding] = useState(false)
+    const [me, setMe] = useState<Me | null>(null)
+    const [loginError, setLoginError] = useState<string | null>(null)
 
     useEffect(() => {
-        loadBoxes().then((list) => {
+        Promise.all([loadBoxes(), loadMe()]).then(([list, user]) => {
             setBoxes(list)
+            setMe(user)
+            // LINE 登入失敗時，callback 會帶 ?loginError=原因 導回大廳
+            setLoginError(new URLSearchParams(window.location.search).get('loginError'))
             setLoading(false)
         })
     }, [])
@@ -53,15 +61,22 @@ export default function LobbyPage() {
                     <h1 className="text-lg font-bold">🃏 遊戲王群組預購大廳</h1>
                     <p className="text-xs text-emerald-100">請選擇下方要參與預購的卡盒</p>
                 </div>
-                <a href="/admin" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
-                    管理者後台 ⚙️
-                </a>
+                {me?.role === 'ADMIN' && (
+                    <Link href="/admin" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
+                        管理者後台 ⚙️
+                    </Link>
+                )}
             </header>
 
             <div className="max-w-md mx-auto p-4 space-y-4">
+                {loginError && (
+                    <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{loginError}</div>
+                )}
+                <MemberNotice me={me} />
                 {boxes.length === 0 ? (
                     <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-4">
                         <p className="text-sm text-gray-600">目前尚無開放中的卡盒資料。</p>
+                        {me?.role === 'ADMIN' && (
                         <button
                             onClick={handleSeed}
                             disabled={seeding}
@@ -69,6 +84,7 @@ export default function LobbyPage() {
                         >
                             {seeding ? '初始化中...' : '🚀 點此一鍵初始化測試卡盒'}
                         </button>
+                        )}
                     </div>
                 ) : (
                     boxes.map((box) => {

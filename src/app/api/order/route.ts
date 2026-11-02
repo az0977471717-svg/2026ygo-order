@@ -33,13 +33,13 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: '請至少選擇一張卡' }, { status: 400 })
         }
 
-        // 2. 玩家身分由伺服器端決定，不信任前端傳來的 lineUserId
+        // 2. 玩家身分由登入 cookie 決定，且必須是管理員核准過的群組成員
         const user = await getCurrentUser()
         if (!user) {
-            return NextResponse.json({ success: false, error: '找不到該玩家身分' }, { status: 404 })
+            return NextResponse.json({ success: false, error: '請先使用 LINE 登入' }, { status: 401 })
         }
         if (user.status !== 'APPROVED') {
-            return NextResponse.json({ success: false, error: '玩家尚未通過審核，無法預購' }, { status: 403 })
+            return NextResponse.json({ success: false, error: '帳號尚未通過管理員審核，無法預購' }, { status: 403 })
         }
 
         // 3. 卡盒必須是開放狀態且在預購期間內

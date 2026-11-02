@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { TEST_LINE_USER_ID } from '@/lib/current-user'
+import { requireAdmin } from '@/lib/current-user'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -20,9 +20,12 @@ const TEST_CARDS = [
 ]
 
 // 使用 POST：會寫入資料的操作不應該用 GET（避免被預先載入或爬蟲誤觸）
-// 全部使用 upsert，重複呼叫也不會出錯
+// 全部使用 upsert，重複呼叫也不會出錯；僅限管理員
 export async function POST() {
     try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
         // 預購期間以「現在」為基準，確保測試盒每次初始化後都可以下單
         const now = Date.now()
         const period = {
@@ -59,20 +62,7 @@ export async function POST() {
             }
         }
 
-        // 3. 建立一個測試玩家
-        const user = await prisma.user.upsert({
-            where: { lineUserId: TEST_LINE_USER_ID },
-            update: {},
-            create: {
-                lineUserId: TEST_LINE_USER_ID,
-                lineDisplayName: 'Danny (開發測試)',
-                groupNickname: '三把火',
-                role: 'PLAYER',
-                status: 'APPROVED',
-            },
-        })
-
-        return NextResponse.json({ success: true, message: '測試資料塞入成功！', box, user })
+        return NextResponse.json({ success: true, message: '測試資料塞入成功！', box })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }

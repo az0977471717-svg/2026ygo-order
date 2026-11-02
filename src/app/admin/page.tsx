@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { getBoxStatusBadge } from '@/lib/box-status'
+import { LINE_LOGIN_URL, loadMe, logout, type Me } from '@/lib/me'
 
 // Date → <input type="datetime-local"> 需要的本地時間字串（YYYY-MM-DDTHH:mm）
 function toLocalInput(value: string | Date) {
@@ -22,6 +23,23 @@ async function loadAdminBox(code: string): Promise<any> {
     }
 }
 
+async function loadUsers(): Promise<any[]> {
+    try {
+        const res = await fetch('/api/admin/users')
+        const data = await res.json()
+        return data.success ? data.users : []
+    } catch (e) {
+        console.error(e)
+        return []
+    }
+}
+
+const MEMBER_STATUS: Record<string, { label: string; className: string }> = {
+    PENDING: { label: '待審核', className: 'bg-amber-100 text-amber-800' },
+    APPROVED: { label: '已核准', className: 'bg-emerald-100 text-emerald-800' },
+    DISABLED: { label: '已停用', className: 'bg-red-100 text-red-700' },
+}
+
 export default function AdminPage() {
     const [boxes, setBoxes] = useState<any[]>([])
     const [selectedCode, setSelectedCode] = useState('')
@@ -32,6 +50,9 @@ export default function AdminPage() {
     const [openAtInput, setOpenAtInput] = useState('')
     const [closeAtInput, setCloseAtInput] = useState('')
     const [savingTime, setSavingTime] = useState(false)
+    const [me, setMe] = useState<Me | null>(null)
+    const [users, setUsers] = useState<any[]>([])
+    const [nicknameDrafts, setNicknameDrafts] = useState<Record<string, string>>({})
 
     // 載入卡盒資料時，同步帶入時間輸入框的值
     const applyBox = (box: any) => {
@@ -40,24 +61,54 @@ export default function AdminPage() {
         setCloseAtInput(box ? toLocalInput(box.closeAt) : '')
     }
 
-    // 先載入所有卡盒，預設選第一個（依發售日新到舊）
+    // 先確認是管理員，再載入所有卡盒（預設選第一個，依發售日新到舊）與會員清單
     useEffect(() => {
-        const fetchBoxes = async () => {
+        const init = async () => {
             try {
-                const res = await fetch('/api/boxes')
+                const user = await loadMe()
+                setMe(user)
+                if (user?.role !== 'ADMIN' || user.status !== 'APPROVED') return
+
+                const [res, userList] = await Promise.all([fetch('/api/boxes'), loadUsers()])
                 const data = await res.json()
                 if (data.success) {
                     setBoxes(data.boxes)
                     if (data.boxes.length > 0) setSelectedCode(data.boxes[0].code)
                 }
+                setUsers(userList)
             } catch (e) {
                 console.error(e)
             } finally {
                 setLoading(false)
             }
         }
-        fetchBoxes()
+        init()
     }, [])
+
+    // 審核會員 / 修改群組暱稱
+    const updateMember = async (id: string, patch: { status?: string; groupNickname?: string }) => {
+        try {
+            const res = await fetch(`/api/admin/users/${id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(patch),
+            })
+            const data = await res.json()
+            if (data.success) {
+                setUsers((prev) => prev.map((u) => (u.id === id ? data.user : u)))
+                setNicknameDrafts((prev) => {
+                    const next = { ...prev }
+                    delete next[id]
+                    return next
+                })
+            } else {
+                alert('更新失敗: ' + data.error)
+            }
+        } catch (e) {
+            console.error(e)
+            alert('更新請求失敗，請確認伺服器狀態')
+        }
+    }
 
     useEffect(() => {
         if (!selectedCode) return
@@ -160,6 +211,24 @@ export default function AdminPage() {
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入管理後台中...</div>
 
+    if (me?.role !== 'ADMIN' || me.status !== 'APPROVED') {
+        return (
+            <div className="p-8 text-center space-y-4">
+                <p className="text-gray-600">{me ? '您沒有管理員權限。' : '請先登入管理員帳號。'}</p>
+                <div className="flex justify-center gap-3 text-sm">
+                    {me ? (
+                        <button onClick={logout} className="underline text-gray-500">登出</button>
+                    ) : (
+                        <a href={LINE_LOGIN_URL} className="bg-[#06C755] text-white px-4 py-2 rounded-lg font-bold">LINE 登入</a>
+                    )}
+                    <Link href="/" className="underline text-emerald-600 py-2">回到大廳</Link>
+                </div>
+            </div>
+        )
+    }
+
+    const pendingCount = users.filter((u) => u.status === 'PENDING').length
+
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
             <header className="bg-slate-800 text-white p-4 shadow-md sticky top-0 z-10 flex justify-between items-center">
@@ -173,6 +242,74 @@ export default function AdminPage() {
             </header>
 
             <div className="max-w-2xl mx-auto p-4 space-y-6">
+                {/* 會員審核 */}
+                <div className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
+                    <h2 className="font-bold text-sm text-slate-700">
+                        👥 會員審核
+                        {pendingCount > 0 && (
+                            <span className="ml-2 bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded">{pendingCount} 位待審核</span>
+                        )}
+                    </h2>
+                    <p className="text-xs text-gray-500">玩家用 LINE 登入後會出現在這裡，確認是群組成員再核准；只有已核准的會員能下單。</p>
+                    {users.length === 0 ? (
+                        <p className="text-xs text-gray-400">目前沒有會員。</p>
+                    ) : (
+                        <div className="divide-y">
+                            {users.map((u) => {
+                                const badge = MEMBER_STATUS[u.status] ?? { label: u.status, className: 'bg-gray-100 text-gray-700' }
+                                const draft = nicknameDrafts[u.id] ?? u.groupNickname ?? ''
+                                return (
+                                    <div key={u.id} className="py-3 space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <span className="font-bold text-sm">{u.lineDisplayName}</span>
+                                                {u.role === 'ADMIN' && <span className="ml-1 text-xs text-slate-500">（管理員）</span>}
+                                                <div className="text-[10px] text-gray-400">
+                                                    登入於 {new Date(u.createdAt).toLocaleString()}
+                                                </div>
+                                            </div>
+                                            <span className={`${badge.className} text-xs font-semibold px-2 py-0.5 rounded shrink-0`}>{badge.label}</span>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <input
+                                                value={draft}
+                                                onChange={(e) => setNicknameDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                                                placeholder="群組暱稱"
+                                                aria-label={`${u.lineDisplayName} 的群組暱稱`}
+                                                className="flex-1 min-w-32 text-xs border rounded px-2 py-1 bg-gray-50"
+                                            />
+                                            {nicknameDrafts[u.id] !== undefined && (
+                                                <button
+                                                    onClick={() => updateMember(u.id, { groupNickname: draft })}
+                                                    className="text-xs bg-slate-200 px-2 py-1 rounded"
+                                                >
+                                                    儲存暱稱
+                                                </button>
+                                            )}
+                                            {u.status !== 'APPROVED' && (
+                                                <button
+                                                    onClick={() => updateMember(u.id, { status: 'APPROVED' })}
+                                                    className="text-xs bg-emerald-600 text-white px-3 py-1 rounded font-bold"
+                                                >
+                                                    核准
+                                                </button>
+                                            )}
+                                            {u.status !== 'DISABLED' && u.id !== me.id && (
+                                                <button
+                                                    onClick={() => updateMember(u.id, { status: 'DISABLED' })}
+                                                    className="text-xs bg-red-50 text-red-700 border border-red-200 px-3 py-1 rounded"
+                                                >
+                                                    停用
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    )}
+                </div>
+
                 {/* 卡盒選擇 */}
                 <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex items-center gap-3">
                     <label htmlFor="box-select" className="text-sm font-bold text-slate-700 shrink-0">目前卡盒</label>

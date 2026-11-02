@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
 
 // 取得該盒所有 SKU 的預購彙總與號碼牌清單
 export async function GET(request: Request) {
     try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
         const { searchParams } = new URL(request.url)
         const code = searchParams.get('code')
 

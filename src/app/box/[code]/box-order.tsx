@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { getBoxStatusBadge, isBoxOrderable } from '@/lib/box-status'
+import { loadMe, type Me } from '@/lib/me'
+import MemberNotice from '../../member-notice'
 
 // 取得卡盒資料與目前玩家的號碼牌（放在元件外，effect 中以 .then 更新 state）
 async function loadBox(code: string): Promise<{ box: any; tickets: any[]; error: string }> {
@@ -26,6 +28,7 @@ export default function BoxOrder() {
     const [loading, setLoading] = useState(true)
     const [qtyMap, setQtyMap] = useState<Record<number, number>>({})
     const [submitting, setSubmitting] = useState(false)
+    const [me, setMe] = useState<Me | null>(null)
 
     const applyResult = (result: Awaited<ReturnType<typeof loadBox>>) => {
         setBox(result.box)
@@ -36,8 +39,10 @@ export default function BoxOrder() {
 
     useEffect(() => {
         let ignore = false
-        loadBox(code).then((result) => {
-            if (!ignore) applyResult(result)
+        Promise.all([loadBox(code), loadMe()]).then(([result, user]) => {
+            if (ignore) return
+            setMe(user)
+            applyResult(result)
         })
         return () => {
             ignore = true
@@ -51,6 +56,8 @@ export default function BoxOrder() {
     const totalQty = Object.values(qtyMap).reduce((sum, q) => sum + q, 0)
 
     const isOpen = box ? isBoxOrderable(box) : false
+    // 卡盒在預購期間，且玩家是管理員核准過的會員，才能填張數與送出
+    const canOrder = isOpen && me?.status === 'APPROVED'
 
     const handleSubmit = async () => {
         if (totalQty === 0) return
@@ -121,6 +128,7 @@ export default function BoxOrder() {
                         此卡盒目前不在預購期間，僅能檢視。
                     </div>
                 )}
+                {me?.status !== 'APPROVED' && <MemberNotice me={me} />}
 
                 {/* 卡表與下單區 */}
                 <div className="space-y-4">
@@ -146,7 +154,7 @@ export default function BoxOrder() {
                                             <div className="flex items-center gap-2">
                                                 <button
                                                     onClick={() => changeQty(sku.id, -1)}
-                                                    disabled={!isOpen || !qtyMap[sku.id]}
+                                                    disabled={!canOrder || !qtyMap[sku.id]}
                                                     className="w-7 h-7 rounded bg-gray-200 font-bold disabled:opacity-40"
                                                     aria-label={`減少 ${card.name} ${sku.rarity}`}
                                                 >
@@ -155,7 +163,7 @@ export default function BoxOrder() {
                                                 <span className="w-6 text-center">{qtyMap[sku.id] || 0}</span>
                                                 <button
                                                     onClick={() => changeQty(sku.id, 1)}
-                                                    disabled={!isOpen}
+                                                    disabled={!canOrder}
                                                     className="w-7 h-7 rounded bg-emerald-600 text-white font-bold disabled:opacity-40"
                                                     aria-label={`增加 ${card.name} ${sku.rarity}`}
                                                 >
@@ -189,7 +197,7 @@ export default function BoxOrder() {
             </div>
 
             {/* 底部送出列 */}
-            {isOpen && (
+            {canOrder && (
                 <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-4">
                     <div className="max-w-md mx-auto flex items-center gap-3">
                         <span className="text-sm text-gray-600 flex-1">已選 {totalQty} 張</span>

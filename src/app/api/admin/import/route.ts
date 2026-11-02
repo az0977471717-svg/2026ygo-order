@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
 
 // 匯入資料沒有列出 rarities 的卡，視為只有 N 版本
 const DEFAULT_RARITY = 'N'
@@ -8,6 +9,9 @@ type ImportCard ={ cardNumber: string; name: string; imageUrl: string | null; ra
 
 export async function POST(request: Request) {
     try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
         const body = await request.json()
         const { boxCode, cardsData } = body // cardsData 是包含 cardNumber, name, imageUrl, rarities 的陣列
 

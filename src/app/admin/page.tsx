@@ -209,6 +209,24 @@ export default function AdminPage() {
         }
     }
 
+    // 管理員取消號碼牌（不受截單限制，會寫入操作紀錄）
+    const handleCancelTicket = async (ticket: any, label: string) => {
+        const name = ticket.order.user.groupNickname || ticket.order.user.lineDisplayName
+        if (!confirm(`確定取消 ${name} 的「${label}」號碼牌 #${ticket.id}？`)) return
+        try {
+            const res = await fetch(`/api/tickets/${ticket.id}/cancel`, { method: 'POST' })
+            const data = await res.json()
+            if (!data.success) {
+                alert('取消失敗: ' + data.error)
+                return
+            }
+            applyBox(await loadAdminBox(selectedCode))
+        } catch (e) {
+            console.error(e)
+            alert('取消請求失敗，請確認伺服器狀態')
+        }
+    }
+
     if (loading) return <div className="p-8 text-center text-gray-500">載入管理後台中...</div>
 
     if (me?.role !== 'ADMIN' || me.status !== 'APPROVED') {
@@ -329,6 +347,14 @@ export default function AdminPage() {
                             ))}
                         </select>
                     )}
+                    {selectedCode && (
+                        <Link
+                            href={`/admin/opening/${encodeURIComponent(selectedCode)}`}
+                            className="shrink-0 text-xs bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-emerald-700"
+                        >
+                            🎴 開盒配卡
+                        </Link>
+                    )}
                 </div>
 
                 {/* 預購時間設定 */}
@@ -394,7 +420,7 @@ export default function AdminPage() {
 
                 {/* 現有卡品與預購需求彙總 */}
                 <div className="space-y-4">
-                    <h3 className="font-bold text-gray-700">📋 目前卡盒預購需求彙總</h3>
+                    <h3 className="font-bold text-gray-700">📋 目前 {selectedCode || '—'} 單卡預購需求彙總</h3>
                     {!boxData || !boxData.cards || boxData.cards.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">目前尚無卡片資料，請使用上方工具匯入。</p>
                     ) : (
@@ -433,9 +459,19 @@ export default function AdminPage() {
                                                 ) : (
                                                     <div className="flex flex-wrap gap-1.5 pt-1">
                                                         {sku.tickets.map((t: any) => (
-                                                            <span key={t.id} className="bg-white border border-gray-200 px-2 py-1 rounded shadow-2xs">
-                                {t.order.user.groupNickname || t.order.user.lineDisplayName} <strong className="text-blue-600">#{t.id}</strong>
-                              </span>
+                                                            <span key={t.id} className="inline-flex items-center gap-1 bg-white border border-gray-200 px-2 py-1 rounded shadow-2xs">
+                                                                {t.order.user.groupNickname || t.order.user.lineDisplayName} <strong className="text-blue-600">#{t.id}</strong>
+                                                                {!t.isAllocated && (
+                                                                    <button
+                                                                        onClick={() => handleCancelTicket(t, `${card.name} ${sku.rarity}`)}
+                                                                        className="text-gray-400 hover:text-red-600 leading-none"
+                                                                        aria-label={`取消號碼牌 #${t.id}`}
+                                                                        title="取消此號碼牌"
+                                                                    >
+                                                                        ×
+                                                                    </button>
+                                                                )}
+                                                            </span>
                                                         ))}
                                                     </div>
                                                 )}

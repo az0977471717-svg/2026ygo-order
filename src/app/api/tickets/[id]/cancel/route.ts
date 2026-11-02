@@ -1,0 +1,79 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { getCurrentUser } from '@/lib/current-user'
+import { isBoxOrderable } from '@/lib/box-status'
+
+// 取消一張號碼牌（改為 CANCELLED，不刪資料，分配時只計算 ACTIVE 的號碼牌）
+// - 玩家：只能取消自己的，且限卡盒預購期間內（截單前）
+// - 管理員：可取消任何人的，不受截單限制
+// - 已分配的號碼牌一律不能取消
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+    try {
+        const user = await getCurrentUser()
+        if (!user) {
+            return NextResponse.json({ success: false, error: '請先登入' }, { status: 401 })
+        }
+
+        const { id } = await params
+        const ticketId = Number(id)
+        if (!Number.isInteger(ticketId)) {
+            return NextResponse.json({ success: false, error: '號碼牌編號錯誤' }, { status: 400 })
+        }
+
+        const ticket = await prisma.orderCardTicket.findUnique({
+            where: { id: ticketId },
+            include: { order: { include: { box: true } } },
+        })
+        if (!ticket) {
+            return NextResponse.json({ success: false, error: '找不到此號碼牌' }, { status: 404 })
+        }
+
+        const isAdmin = user.role === 'ADMIN' && user.status === 'APPROVED'
+        const isOwner = ticket.order.userId === user.id
+
+        if (!isAdmin) {
+            if (!isOwner) {
+                return NextResponse.json({ success: false, error: '只能取消自己的號碼牌' }, { status: 403 })
+            }
+            if (user.status !== 'APPROVED') {
+                return NextResponse.json({ success: false, error: '帳號未通過審核，無法操作' }, { status: 403 })
+            }
+            if (!isBoxOrderable(ticket.order.box)) {
+                return NextResponse.json({ success: false, error: '已截單，如需取消請聯絡管理員' }, { status: 409 })
+            }
+        }
+
+        if (ticket.status !== 'ACTIVE') {
+            return NextResponse.json({ success: false, error: '此號碼牌已取消' }, { status: 409 })
+        }
+        if (ticket.isAllocated) {
+            return NextResponse.json({ success: false, error: '此號碼牌已分配，無法取消' }, { status: 409 })
+        }
+
+        await prisma.$transaction(async (tx) => {
+            // 條件更新：同時送出兩次取消時，只有一次會成功
+            const result = await tx.orderCardTicket.updateMany({
+                where: { id: ticketId, status: 'ACTIVE', isAllocated: false },
+                data: { status: 'CANCELLED', cancelledAt: new Date() },
+            })
+            if (result.count === 0) throw new Error('此號碼牌已取消或已分配')
+
+            await tx.auditLog.create({
+                data: {
+                    boxId: ticket.order.boxId,
+                    actorUserId: user.id,
+                    targetUserId: ticket.order.userId,
+                    actionType: 'TICKET_CANCEL',
+                    skuId: ticket.skuId,
+                    ticketIds: [ticketId],
+                    beforeVal: { status: 'ACTIVE' },
+                    afterVal: { status: 'CANCELLED', byAdmin: isAdmin && !isOwner },
+                },
+            })
+        })
+
+        return NextResponse.json({ success: true, message: `號碼牌 #${ticketId} 已取消` })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}

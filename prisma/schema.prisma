@@ -31,6 +31,7 @@ model Box {
   closeAt     DateTime @map("close_at")
   boxPrice    Int?     @map("box_price")
   status      String   @default("DRAFT") // DRAFT, OPEN, ALLOCATING, SETTLED, ARCHIVED
+  allocatedAt DateTime? @map("allocated_at") // 公布配卡結果的時間；有值時玩家才看得到配卡結果
   cards       Card[]
   orders      Order[]
 
@@ -59,6 +60,7 @@ model CardSku {
   referencePrice Int?              @map("reference_price")
   priceUpdatedAt DateTime?         @map("price_updated_at")
   stockQty       Int               @default(0) @map("stock_qty")
+  pulledQty      Int?              @map("pulled_qty") // 開盒實際開出張數；null = 尚未填寫
   card           Card              @relation(fields: [cardId], references: [id])
   tickets        OrderCardTicket[]
 

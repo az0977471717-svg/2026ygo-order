@@ -58,6 +58,10 @@ export default function BoxOrder() {
     const isOpen = box ? isBoxOrderable(box) : false
     // 卡盒在預購期間，且玩家是管理員核准過的會員，才能填張數與送出
     const canOrder = isOpen && me?.status === 'APPROVED'
+    // 管理員公布配卡結果後，依號碼牌是否配到分成兩組
+    const isPublished = !!box?.allocatedAt
+    const gotTickets = tickets.filter((t) => t.isAllocated)
+    const missedTickets = tickets.filter((t) => !t.isAllocated)
 
     const handleSubmit = async () => {
         if (totalQty === 0) return
@@ -86,6 +90,22 @@ export default function BoxOrder() {
             alert('預購請求失敗，請確認網路狀態')
         } finally {
             setSubmitting(false)
+        }
+    }
+
+    const handleCancel = async (ticket: any) => {
+        if (!confirm(`確定取消「${ticket.sku.card.name} (${ticket.sku.rarity})」號碼牌 #${ticket.id}？\n取消後重新登記會排到最後面。`)) return
+        try {
+            const res = await fetch(`/api/tickets/${ticket.id}/cancel`, { method: 'POST' })
+            const data = await res.json()
+            if (!data.success) {
+                alert('取消失敗: ' + data.error)
+                return
+            }
+            applyResult(await loadBox(code))
+        } catch (e) {
+            console.error(e)
+            alert('取消請求失敗，請確認網路狀態')
         }
     }
 
@@ -181,16 +201,63 @@ export default function BoxOrder() {
                 {/* 我的號碼牌 */}
                 <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 space-y-3">
                     <h3 className="font-bold text-gray-700">🎟️ 我的預購與號碼牌</h3>
-                    {tickets.length === 0 ? (
+                    {isPublished && tickets.length > 0 ? (
+                        <div className="space-y-3 text-xs">
+                            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-sm">
+                                配卡結果已公布：預購 {tickets.length} 張，配到{' '}
+                                <strong className="text-emerald-700">{gotTickets.length}</strong> 張
+                                {missedTickets.length > 0 && (
+                                    <>
+                                        ，<strong className="text-red-600">{missedTickets.length}</strong> 張開出數量不足、沒有配到
+                                    </>
+                                )}
+                            </div>
+                            {gotTickets.length > 0 && (
+                                <div className="space-y-1.5">
+                                    <div className="font-bold text-emerald-700">✅ 可以拿到的卡</div>
+                                    {gotTickets.map((t) => (
+                                        <div key={t.id} className="flex justify-between bg-emerald-50 p-2 rounded">
+                                            <span>{t.sku.card.name} ({t.sku.rarity})</span>
+                                            <span className="text-gray-500">#{t.id}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            {missedTickets.length > 0 && (
+                                <div className="space-y-1.5">
+                                    <div className="font-bold text-red-600">❌ 已經沒有的卡</div>
+                                    {missedTickets.map((t) => (
+                                        <div key={t.id} className="flex justify-between bg-red-50 p-2 rounded text-gray-500">
+                                            <span>{t.sku.card.name} ({t.sku.rarity})</span>
+                                            <span>#{t.id}・開出 {t.sku.pulledQty ?? 0} 張</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    ) : tickets.length === 0 ? (
                         <p className="text-xs text-gray-400">目前尚無預購明細。</p>
                     ) : (
                         <div className="text-xs space-y-2">
                             {tickets.map((t) => (
-                                <div key={t.id} className="flex justify-between bg-gray-50 p-2 rounded">
-                                    <span>{t.sku.card.name} ({t.sku.rarity})</span>
+                                <div key={t.id} className="flex items-center justify-between gap-2 bg-gray-50 p-2 rounded">
+                                    <span className="flex-1">{t.sku.card.name} ({t.sku.rarity})</span>
                                     <span className="font-bold text-blue-600">號碼牌 #{t.id}</span>
+                                    {canOrder && !t.isAllocated && (
+                                        <button
+                                            onClick={() => handleCancel(t)}
+                                            className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
+                                        >
+                                            取消
+                                        </button>
+                                    )}
                                 </div>
                             ))}
+                            {canOrder ? (
+                                <p className="text-[10px] text-gray-400">截單前可自行取消；截單後如需取消請聯絡管理員。</p>
+                            ) : (
+                                <p className="text-[10px] text-gray-400">已截單，如需取消請聯絡管理員。</p>
+                            )}
                         </div>
                     )}
                 </div>

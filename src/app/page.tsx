@@ -112,6 +112,11 @@ export default function LobbyPage() {
                     })
                 )}
             </div>
+
+            <footer className="text-center text-xs text-gray-400 space-x-3">
+                <Link href="/privacy" className="hover:underline">隱私權政策</Link>
+                <Link href="/terms" className="hover:underline">使用條款</Link>
+            </footer>
         </main>
     )
 }

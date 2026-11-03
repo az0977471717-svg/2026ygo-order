@@ -1,9 +1,15 @@
 import { randomBytes } from 'crypto'
 import { NextResponse } from 'next/server'
 import { LINE_STATE_COOKIE } from '@/lib/session'
+import { TEST_LOGIN_ENABLED } from '@/lib/login-mode'
 
 // 第 1 步：把玩家導向 LINE 授權頁
 export async function GET(request: Request) {
+    // 測試模式停用 LINE 登入
+    if (TEST_LOGIN_ENABLED) {
+        return NextResponse.json({ success: false, error: 'Not Found' }, { status: 404 })
+    }
+
     const channelId = process.env.LINE_CHANNEL_ID
     if (!channelId) {
         return NextResponse.json({ success: false, error: '環境變數 LINE_CHANNEL_ID 未設定' }, { status: 500 })

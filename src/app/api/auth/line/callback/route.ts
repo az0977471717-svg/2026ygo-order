@@ -3,9 +3,15 @@ import { cookies } from 'next/headers'
 import { prisma } from '@/lib/prisma'
 import { isConfiguredAdmin } from '@/lib/current-user'
 import { LINE_STATE_COOKIE, SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/session'
+import { TEST_LOGIN_ENABLED } from '@/lib/login-mode'
 
 // 第 2 步：LINE 授權完成後導回這裡，用 code 換取玩家的 LINE 資料
 export async function GET(request: Request) {
+    // 測試模式停用 LINE 登入
+    if (TEST_LOGIN_ENABLED) {
+        return NextResponse.json({ success: false, error: 'Not Found' }, { status: 404 })
+    }
+
     const url = new URL(request.url)
     const code = url.searchParams.get('code')
     const state = url.searchParams.get('state')

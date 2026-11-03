@@ -25,5 +25,3 @@ export async function logout() {
     // 刻意整頁重新載入回大廳，清除所有頁面暫存的登入狀態
     window.location.assign(new URL('/', window.location.origin))
 }
-
-export const LINE_LOGIN_URL = '/api/auth/line/login'

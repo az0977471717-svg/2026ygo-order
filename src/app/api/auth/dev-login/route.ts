@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/session'
+import { TEST_LOGIN_ENABLED } from '@/lib/login-mode'
 
 // 本機開發用：不經過 LINE，直接以測試管理員身分登入
-// 正式環境（Vercel）一律回 404，不會被外人使用
+// 正式環境（Vercel）回 404；除非開啟測試模式（TEST_LOGIN=true），供測試部署使用
 export async function GET(request: Request) {
-    if (process.env.NODE_ENV === 'production') {
+    if (process.env.NODE_ENV === 'production' && !TEST_LOGIN_ENABLED) {
         return NextResponse.json({ success: false, error: 'Not Found' }, { status: 404 })
     }
 

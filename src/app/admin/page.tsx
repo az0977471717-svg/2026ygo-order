@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { getBoxStatusBadge } from '@/lib/box-status'
-import { LINE_LOGIN_URL, loadMe, logout, type Me } from '@/lib/me'
+import { loadMe, logout, type Me } from '@/lib/me'
+import LoginButton from '@/app/login-button'
 
 // Date → <input type="datetime-local"> 需要的本地時間字串（YYYY-MM-DDTHH:mm）
 function toLocalInput(value: string | Date) {
@@ -237,7 +238,7 @@ export default function AdminPage() {
                     {me ? (
                         <button onClick={logout} className="underline text-gray-500">登出</button>
                     ) : (
-                        <a href={LINE_LOGIN_URL} className="bg-[#06C755] text-white px-4 py-2 rounded-lg font-bold">LINE 登入</a>
+                        <LoginButton className="bg-[#06C755] text-white px-4 py-2 rounded-lg font-bold" />
                     )}
                     <Link href="/" className="underline text-emerald-600 py-2">回到大廳</Link>
                 </div>

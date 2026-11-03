@@ -1,6 +1,7 @@
 'use client'
 
-import { LINE_LOGIN_URL, logout, type Me } from '@/lib/me'
+import { logout, type Me } from '@/lib/me'
+import LoginButton from '@/app/login-button'
 
 // 依登入與審核狀態顯示提示：未登入 → 登入按鈕；待審核 / 停用 → 說明；已核准 → 顯示名稱與登出
 export default function MemberNotice({ me }: { me: Me | null }) {
@@ -8,12 +9,7 @@ export default function MemberNotice({ me }: { me: Me | null }) {
         return (
             <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between gap-3">
                 <p className="text-sm text-gray-600">請先登入，群組成員經管理員核准後即可預購。</p>
-                <a
-                    href={LINE_LOGIN_URL}
-                    className="shrink-0 bg-[#06C755] text-white px-4 py-2 rounded-lg font-bold text-sm hover:opacity-90"
-                >
-                    LINE 登入
-                </a>
+                <LoginButton className="shrink-0 bg-[#06C755] text-white px-4 py-2 rounded-lg font-bold text-sm hover:opacity-90" />
             </div>
         )
     }

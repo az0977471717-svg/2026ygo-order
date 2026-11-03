@@ -1,0 +1,100 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
+
+// 管理員審核退卡申請  body: { approve: boolean }
+// - 核准：該卡改為 CANCELLED；若這張卡已配到，自動遞補給同品項下一位還沒配到的號碼牌（依號碼牌順序）
+//         沒有人排隊時這張卡就成為剩卡
+// - 駁回：清除申請，維持原狀
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
+        const ticketId = Number((await params).id)
+        const body = await request.json().catch(() => ({}))
+        if (!Number.isInteger(ticketId) || typeof body?.approve !== 'boolean') {
+            return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
+        }
+
+        const ticket = await prisma.orderCardTicket.findUnique({
+            where: { id: ticketId },
+            include: { order: true },
+        })
+        if (!ticket || ticket.status !== 'ACTIVE' || !ticket.returnRequestedAt) {
+            return NextResponse.json({ success: false, error: '找不到待審核的退卡申請' }, { status: 404 })
+        }
+
+        const boxId = ticket.order.boxId
+
+        if (!body.approve) {
+            await prisma.$transaction(async (tx) => {
+                const updated = await tx.orderCardTicket.updateMany({
+                    where: { id: ticketId, status: 'ACTIVE', returnRequestedAt: { not: null } },
+                    data: { returnRequestedAt: null },
+                })
+                if (updated.count === 0) throw new Error('此申請已被處理，請重新整理')
+                await tx.auditLog.create({
+                    data: {
+                        boxId,
+                        actorUserId: auth.user.id,
+                        targetUserId: ticket.order.userId,
+                        actionType: 'TICKET_RETURN_REJECT',
+                        skuId: ticket.skuId,
+                        ticketIds: [ticketId],
+                        beforeVal: { returnRequestedAt: ticket.returnRequestedAt },
+                    },
+                })
+            })
+            return NextResponse.json({ success: true, message: '已駁回退卡申請' })
+        }
+
+        const promoted = await prisma.$transaction(async (tx) => {
+            // 條件更新：同時按兩次核准時，只有一次會成功
+            const updated = await tx.orderCardTicket.updateMany({
+                where: { id: ticketId, status: 'ACTIVE', returnRequestedAt: { not: null } },
+                data: { status: 'CANCELLED', cancelledAt: new Date(), isAllocated: false, returnRequestedAt: null },
+            })
+            if (updated.count === 0) throw new Error('此申請已被處理，請重新整理')
+
+            // 已配到的卡退回 → 遞補給同品項排最前面、還沒配到的號碼牌
+            let next: { id: number; ticketNo: number; order: { userId: string } } | null = null
+            if (ticket.isAllocated) {
+                next = await tx.orderCardTicket.findFirst({
+                    where: { skuId: ticket.skuId, status: 'ACTIVE', isAllocated: false, order: { boxId } },
+                    orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
+                    select: { id: true, ticketNo: true, order: { select: { userId: true } } },
+                })
+                if (next) {
+                    await tx.orderCardTicket.update({ where: { id: next.id }, data: { isAllocated: true } })
+                }
+            }
+
+            await tx.auditLog.create({
+                data: {
+                    boxId,
+                    actorUserId: auth.user.id,
+                    targetUserId: ticket.order.userId,
+                    actionType: 'TICKET_RETURN_APPROVE',
+                    skuId: ticket.skuId,
+                    ticketIds: next ? [ticketId, next.id] : [ticketId],
+                    beforeVal: { status: 'ACTIVE', isAllocated: ticket.isAllocated },
+                    afterVal: {
+                        status: 'CANCELLED',
+                        promotedTicketId: next?.id ?? null,
+                        promotedUserId: next?.order.userId ?? null,
+                    },
+                },
+            })
+            return next
+        })
+
+        let message = '已核准退卡'
+        if (ticket.isAllocated) {
+            message += promoted ? `，已遞補給號碼牌 #${promoted.ticketNo}` : '，沒有人排隊，這張成為剩卡'
+        }
+        return NextResponse.json({ success: true, message })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}

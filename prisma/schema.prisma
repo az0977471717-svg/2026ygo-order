@@ -32,6 +32,7 @@ model Box {
   boxPrice    Int?     @map("box_price")
   status      String   @default("DRAFT") // DRAFT, OPEN, ALLOCATING, SETTLED, ARCHIVED
   allocatedAt DateTime? @map("allocated_at") // 公布配卡結果的時間；有值時玩家才看得到配卡結果
+  ticketSeq   Int      @default(0) @map("ticket_seq") // 已發出的最大號碼牌；每次送出預購 +1
   cards       Card[]
   orders      Order[]
 
@@ -87,16 +88,19 @@ model Order {
   @@map("orders")
 }
 
-// 6. 單卡號碼牌明細 (1張 = 1筆 Row，id 即為號碼牌)
+// 6. 單卡預購明細 (1張 = 1筆 Row)
+//    號碼牌 ticketNo：同一次送出的卡共用同一個號碼，每盒從 1 開始；配卡依 ticketNo、再依 id 由小到大
 model OrderCardTicket {
   id                Int       @id @default(autoincrement())
   orderId           Int       @map("order_id")
   skuId             Int       @map("sku_id")
+  ticketNo          Int       @default(0) @map("ticket_no")
   status            String    @default("ACTIVE") // ACTIVE, CANCELLED
   isAllocated       Boolean   @default(false) @map("is_allocated")
   unitPriceSnapshot Int?      @map("unit_price_snapshot")
   createdAt         DateTime  @default(now()) @map("created_at")
   cancelledAt       DateTime? @map("cancelled_at")
+  returnRequestedAt DateTime? @map("return_requested_at") // 截單後玩家申請退卡的時間；null = 沒有待審核的退卡申請
   order             Order     @relation(fields: [orderId], references: [id])
   sku               CardSku   @relation(fields: [skuId], references: [id])
 

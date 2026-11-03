@@ -31,7 +31,7 @@ export async function GET(request: Request) {
                                             include: { user: true },
                                         },
                                     },
-                                    orderBy: { id: 'asc' }, // 依號碼牌順序排序
+                                    orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }], // 依號碼牌順序排序
                                 },
                             },
                         },

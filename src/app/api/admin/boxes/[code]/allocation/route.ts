@@ -61,7 +61,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
     }
 }
 
-// 公布配卡結果：每個品項依號碼牌由小到大，前「開出張數」張標記為已配到，其餘為未配到
+// 公布配卡結果：每個品項依號碼牌由小到大（同號碼牌再依明細 id），前「開出張數」張標記為已配到，其餘為未配到
 // 可重複公布（例如發現張數填錯），每次都會依目前的開出張數重新計算
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
@@ -76,7 +76,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     include: {
                         skus: {
                             include: {
-                                tickets: { where: { status: 'ACTIVE' }, orderBy: { id: 'asc' }, select: { id: true } },
+                                tickets: { where: { status: 'ACTIVE' }, orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }], select: { id: true } },
                             },
                         },
                     },

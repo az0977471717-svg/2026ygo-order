@@ -20,6 +20,17 @@ async function loadBox(code: string): Promise<{ box: any; tickets: any[]; error:
     }
 }
 
+// 依號碼牌分組（tickets 已依號碼牌排序）：同一次送出的卡共用一個號碼牌
+function groupByTicketNo(tickets: any[]) {
+    const groups: { ticketNo: number; items: any[] }[] = []
+    for (const t of tickets) {
+        const last = groups[groups.length - 1]
+        if (last && last.ticketNo === t.ticketNo) last.items.push(t)
+        else groups.push({ ticketNo: t.ticketNo, items: [t] })
+    }
+    return groups
+}
+
 export default function BoxOrder() {
     const { code } = useParams<{ code: string }>()
     const [box, setBox] = useState<any>(null)
@@ -62,6 +73,9 @@ export default function BoxOrder() {
     const isPublished = !!box?.allocatedAt
     const gotTickets = tickets.filter((t) => t.isAllocated)
     const missedTickets = tickets.filter((t) => !t.isAllocated)
+    // 截單後玩家可申請退卡（需管理員核准）
+    const canRequestReturn = !isOpen && me?.status === 'APPROVED'
+    const pendingReturnCount = tickets.filter((t) => t.returnRequestedAt).length
 
     const handleSubmit = async () => {
         if (totalQty === 0) return
@@ -94,7 +108,7 @@ export default function BoxOrder() {
     }
 
     const handleCancel = async (ticket: any) => {
-        if (!confirm(`確定取消「${ticket.sku.card.name} (${ticket.sku.rarity})」號碼牌 #${ticket.id}？\n取消後重新登記會排到最後面。`)) return
+        if (!confirm(`確定取消號碼牌 #${ticket.ticketNo} 的「${ticket.sku.card.name} (${ticket.sku.rarity})」？\n取消後重新登記會排到最後面。`)) return
         try {
             const res = await fetch(`/api/tickets/${ticket.id}/cancel`, { method: 'POST' })
             const data = await res.json()
@@ -107,6 +121,48 @@ export default function BoxOrder() {
             console.error(e)
             alert('取消請求失敗，請確認網路狀態')
         }
+    }
+
+    // 申請退卡（POST）或撤回申請（DELETE）
+    const handleReturn = async (ticket: any, withdraw: boolean) => {
+        const label = `「${ticket.sku.card.name} (${ticket.sku.rarity})」`
+        const question = withdraw
+            ? `確定撤回${label}的退卡申請？`
+            : `確定申請退回${label}？\n管理員核准後才會生效${ticket.isAllocated ? '，這張卡會遞補給下一位' : ''}。`
+        if (!confirm(question)) return
+        try {
+            const res = await fetch(`/api/tickets/${ticket.id}/return`, { method: withdraw ? 'DELETE' : 'POST' })
+            const data = await res.json()
+            if (!data.success) {
+                alert((withdraw ? '撤回失敗: ' : '申請失敗: ') + data.error)
+                return
+            }
+            applyResult(await loadBox(code))
+        } catch (e) {
+            console.error(e)
+            alert('請求失敗，請確認網路狀態')
+        }
+    }
+
+    // 退卡按鈕：尚未申請 → 申請退卡；已申請 → 顯示審核中與撤回
+    const returnAction = (t: any) => {
+        if (!canRequestReturn) return null
+        if (t.returnRequestedAt) {
+            return (
+                <span className="flex items-center gap-1 shrink-0">
+                    <span className="text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">退卡審核中</span>
+                    <button onClick={() => handleReturn(t, true)} className="underline text-gray-500">撤回</button>
+                </span>
+            )
+        }
+        return (
+            <button
+                onClick={() => handleReturn(t, false)}
+                className="shrink-0 text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
+            >
+                申請退卡
+            </button>
+        )
     }
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入卡盒中...</div>
@@ -216,12 +272,19 @@ export default function BoxOrder() {
                                 <div className="space-y-1.5">
                                     <div className="font-bold text-emerald-700">✅ 可以拿到的卡</div>
                                     {gotTickets.map((t) => (
-                                        <div key={t.id} className="flex justify-between bg-emerald-50 p-2 rounded">
-                                            <span>{t.sku.card.name} ({t.sku.rarity})</span>
-                                            <span className="text-gray-500">#{t.id}</span>
+                                        <div key={t.id} className="flex items-center justify-between gap-2 bg-emerald-50 p-2 rounded">
+                                            <span className="flex-1">{t.sku.card.name} ({t.sku.rarity})</span>
+                                            <span className="text-gray-500">#{t.ticketNo}</span>
+                                            {returnAction(t)}
                                         </div>
                                     ))}
                                 </div>
+                            )}
+                            {gotTickets.length > 0 && (
+                                <p className="text-[10px] text-gray-400">
+                                    不想要配到的卡可按「申請退卡」，管理員核准後會遞補給下一位。
+                                    {pendingReturnCount > 0 && `目前有 ${pendingReturnCount} 張審核中。`}
+                                </p>
                             )}
                             {missedTickets.length > 0 && (
                                 <div className="space-y-1.5">
@@ -229,7 +292,7 @@ export default function BoxOrder() {
                                     {missedTickets.map((t) => (
                                         <div key={t.id} className="flex justify-between bg-red-50 p-2 rounded text-gray-500">
                                             <span>{t.sku.card.name} ({t.sku.rarity})</span>
-                                            <span>#{t.id}・開出 {t.sku.pulledQty ?? 0} 張</span>
+                                            <span>#{t.ticketNo}・開出 {t.sku.pulledQty ?? 0} 張</span>
                                         </div>
                                     ))}
                                 </div>
@@ -238,25 +301,34 @@ export default function BoxOrder() {
                     ) : tickets.length === 0 ? (
                         <p className="text-xs text-gray-400">目前尚無預購明細。</p>
                     ) : (
-                        <div className="text-xs space-y-2">
-                            {tickets.map((t) => (
-                                <div key={t.id} className="flex items-center justify-between gap-2 bg-gray-50 p-2 rounded">
-                                    <span className="flex-1">{t.sku.card.name} ({t.sku.rarity})</span>
-                                    <span className="font-bold text-blue-600">號碼牌 #{t.id}</span>
-                                    {canOrder && !t.isAllocated && (
-                                        <button
-                                            onClick={() => handleCancel(t)}
-                                            className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
-                                        >
-                                            取消
-                                        </button>
-                                    )}
+                        <div className="text-xs space-y-3">
+                            {groupByTicketNo(tickets).map((g) => (
+                                <div key={g.ticketNo} className="border border-gray-100 rounded-lg overflow-hidden">
+                                    <div className="bg-blue-50 px-2 py-1 font-bold text-blue-700">
+                                        號碼牌 #{g.ticketNo}・{g.items.length} 張
+                                    </div>
+                                    <div className="divide-y divide-gray-100">
+                                        {g.items.map((t) => (
+                                            <div key={t.id} className="flex items-center justify-between gap-2 p-2">
+                                                <span className="flex-1">{t.sku.card.name} ({t.sku.rarity})</span>
+                                                {canOrder && !t.isAllocated && (
+                                                    <button
+                                                        onClick={() => handleCancel(t)}
+                                                        className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
+                                                    >
+                                                        取消
+                                                    </button>
+                                                )}
+                                                {returnAction(t)}
+                                            </div>
+                                        ))}
+                                    </div>
                                 </div>
                             ))}
                             {canOrder ? (
-                                <p className="text-[10px] text-gray-400">截單前可自行取消；截單後如需取消請聯絡管理員。</p>
+                                <p className="text-[10px] text-gray-400">截單前可直接取消；截單後需申請退卡，由管理員核准。</p>
                             ) : (
-                                <p className="text-[10px] text-gray-400">已截單，如需取消請聯絡管理員。</p>
+                                <p className="text-[10px] text-gray-400">已截單，如需退卡請按「申請退卡」，管理員核准後生效。</p>
                             )}
                         </div>
                     )}

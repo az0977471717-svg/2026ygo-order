@@ -150,7 +150,7 @@ export default function Opening() {
             for (const t of r.tickets) {
                 const user = t.order.user
                 const entry: MemberResult = map.get(user.id) ?? { id: user.id, name: userName(user), got: [], missed: [] }
-                const label = `${r.cardNumber} ${r.name}（${r.rarity}）#${t.id}`
+                const label = `${r.cardNumber} ${r.name}（${r.rarity}）#${t.ticketNo}`
                 if (t.isAllocated) entry.got.push(label)
                 else entry.missed.push(label)
                 map.set(user.id, entry)

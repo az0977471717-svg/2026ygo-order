@@ -61,7 +61,7 @@ export async function POST(request: Request) {
         }
 
         // 5. 在同一個交易中建立訂單與號碼牌，任何一步失敗就全部回滾
-        const createdCount = await prisma.$transaction(async (tx) => {
+        const { ticketNo, createdCount } = await prisma.$transaction(async (tx) => {
             // upsert 避免同一玩家同時送出時撞到 (boxId, userId) 唯一鍵
             const order = await tx.order.upsert({
                 where: { boxId_userId: { boxId: box.id, userId: user.id } },
@@ -69,19 +69,30 @@ export async function POST(request: Request) {
                 create: { boxId: box.id, userId: user.id },
             })
 
-            // 每一張卡產生一筆獨立的號碼牌
+            // 這次送出取得一個新號碼牌（原子遞增，多人同時送出也不會拿到同一號）
+            const { ticketSeq } = await tx.box.update({
+                where: { id: box.id },
+                data: { ticketSeq: { increment: 1 } },
+                select: { ticketSeq: true },
+            })
+
+            // 每一張卡一筆明細，同一次送出的卡共用同一個號碼牌
             const ticketsData = orderItems.flatMap(({ skuId, qty }) =>
                 Array.from({ length: qty }, () => ({
                     orderId: order.id,
                     skuId,
+                    ticketNo: ticketSeq,
                     status: 'ACTIVE',
                 }))
             )
             const result = await tx.orderCardTicket.createMany({ data: ticketsData })
-            return result.count
+            return { ticketNo: ticketSeq, createdCount: result.count }
         })
 
-        return NextResponse.json({ success: true, message: `預購提交成功，已取得 ${createdCount} 張號碼牌！` })
+        return NextResponse.json({
+            success: true,
+            message: `預購提交成功！號碼牌 #${ticketNo}，共 ${createdCount} 張卡。`,
+        })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }

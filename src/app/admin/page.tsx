@@ -213,7 +213,7 @@ export default function AdminPage() {
     // 管理員取消號碼牌（不受截單限制，會寫入操作紀錄）
     const handleCancelTicket = async (ticket: any, label: string) => {
         const name = ticket.order.user.groupNickname || ticket.order.user.lineDisplayName
-        if (!confirm(`確定取消 ${name} 的「${label}」號碼牌 #${ticket.id}？`)) return
+        if (!confirm(`確定取消 ${name} 號碼牌 #${ticket.ticketNo} 的「${label}」？`)) return
         try {
             const res = await fetch(`/api/tickets/${ticket.id}/cancel`, { method: 'POST' })
             const data = await res.json()
@@ -225,6 +225,30 @@ export default function AdminPage() {
         } catch (e) {
             console.error(e)
             alert('取消請求失敗，請確認伺服器狀態')
+        }
+    }
+
+    // 審核退卡申請：核准後若這張已配到，會自動遞補給下一位
+    const handleReviewReturn = async (r: any, approve: boolean) => {
+        const name = r.ticket.order.user.groupNickname || r.ticket.order.user.lineDisplayName
+        const action = approve ? '核准' : '駁回'
+        if (!confirm(`確定${action} ${name} 號碼牌 #${r.ticket.ticketNo}「${r.label}」的退卡申請？`)) return
+        try {
+            const res = await fetch(`/api/admin/tickets/${r.ticket.id}/return`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ approve }),
+            })
+            const data = await res.json()
+            if (!data.success) {
+                alert(`${action}失敗: ` + data.error)
+                return
+            }
+            alert(data.message)
+            applyBox(await loadAdminBox(selectedCode))
+        } catch (e) {
+            console.error(e)
+            alert('請求失敗，請確認伺服器狀態')
         }
     }
 
@@ -247,6 +271,16 @@ export default function AdminPage() {
     }
 
     const pendingCount = users.filter((u) => u.status === 'PENDING').length
+    // 目前卡盒中待審核的退卡申請（依申請時間先後）
+    const returnRequests: { ticket: any; label: string }[] = (boxData?.cards ?? [])
+        .flatMap((card: any) =>
+            card.skus.flatMap((sku: any) =>
+                sku.tickets
+                    .filter((t: any) => t.returnRequestedAt)
+                    .map((t: any) => ({ ticket: t, label: `${card.cardNumber} ${card.name}（${sku.rarity}）` }))
+            )
+        )
+        .sort((a: any, b: any) => new Date(a.ticket.returnRequestedAt).getTime() - new Date(b.ticket.returnRequestedAt).getTime())
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
@@ -358,6 +392,50 @@ export default function AdminPage() {
                     )}
                 </div>
 
+                {/* 退卡申請審核 */}
+                {boxData && (
+                    <div className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
+                        <h2 className="font-bold text-sm text-slate-700">
+                            ↩️ 退卡申請
+                            {returnRequests.length > 0 && (
+                                <span className="ml-2 bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded">{returnRequests.length} 筆待審核</span>
+                            )}
+                        </h2>
+                        <p className="text-xs text-gray-500">玩家截單後申請退卡，核准後才生效；已配到的卡核准退回後，會自動遞補給同品項下一位號碼牌。</p>
+                        {returnRequests.length === 0 ? (
+                            <p className="text-xs text-gray-400">目前沒有退卡申請。</p>
+                        ) : (
+                            <div className="divide-y">
+                                {returnRequests.map((r) => (
+                                    <div key={r.ticket.id} className="py-2 flex flex-wrap items-center gap-2 text-xs">
+                                        <div className="flex-1 min-w-40">
+                                            <div>
+                                                <strong>{r.ticket.order.user.groupNickname || r.ticket.order.user.lineDisplayName}</strong>
+                                                <span className="ml-1 text-blue-600 font-bold">#{r.ticket.ticketNo}</span>
+                                                {r.ticket.isAllocated && <span className="ml-1 bg-emerald-100 text-emerald-800 px-1.5 rounded">已配到</span>}
+                                            </div>
+                                            <div className="text-gray-600">{r.label}</div>
+                                            <div className="text-[10px] text-gray-400">申請於 {new Date(r.ticket.returnRequestedAt).toLocaleString()}</div>
+                                        </div>
+                                        <button
+                                            onClick={() => handleReviewReturn(r, true)}
+                                            className="bg-emerald-600 text-white px-3 py-1 rounded font-bold"
+                                        >
+                                            核准
+                                        </button>
+                                        <button
+                                            onClick={() => handleReviewReturn(r, false)}
+                                            className="bg-red-50 text-red-700 border border-red-200 px-3 py-1 rounded"
+                                        >
+                                            駁回
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
                 {/* 預購時間設定 */}
                 {boxData && (
                     <div className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
@@ -461,12 +539,13 @@ export default function AdminPage() {
                                                     <div className="flex flex-wrap gap-1.5 pt-1">
                                                         {sku.tickets.map((t: any) => (
                                                             <span key={t.id} className="inline-flex items-center gap-1 bg-white border border-gray-200 px-2 py-1 rounded shadow-2xs">
-                                                                {t.order.user.groupNickname || t.order.user.lineDisplayName} <strong className="text-blue-600">#{t.id}</strong>
+                                                                {t.order.user.groupNickname || t.order.user.lineDisplayName} <strong className="text-blue-600">#{t.ticketNo}</strong>
+                                                                {t.returnRequestedAt && <span className="text-amber-700" title="退卡審核中">↩</span>}
                                                                 {!t.isAllocated && (
                                                                     <button
                                                                         onClick={() => handleCancelTicket(t, `${card.name} ${sku.rarity}`)}
                                                                         className="text-gray-400 hover:text-red-600 leading-none"
-                                                                        aria-label={`取消號碼牌 #${t.id}`}
+                                                                        aria-label={`取消號碼牌 #${t.ticketNo} 的這張卡`}
                                                                         title="取消此號碼牌"
                                                                     >
                                                                         ×

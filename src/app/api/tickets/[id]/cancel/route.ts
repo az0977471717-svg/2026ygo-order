@@ -72,7 +72,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             })
         })
 
-        return NextResponse.json({ success: true, message: `號碼牌 #${ticketId} 已取消` })
+        return NextResponse.json({ success: true, message: `號碼牌 #${ticket.ticketNo} 的這張卡已取消` })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }

@@ -35,7 +35,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                     tickets: {
                         where: { status: 'ACTIVE' },
                         include: { sku: { include: { card: true } } },
-                        orderBy: { id: 'asc' },
+                        orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
                     },
                 },
             })

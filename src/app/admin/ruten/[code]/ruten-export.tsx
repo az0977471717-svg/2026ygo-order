@@ -20,6 +20,7 @@ import {
     type RutenSettings,
 } from '@/lib/ruten'
 import AdminHeader, { adminHome } from '../../admin-header'
+import RutenLookup from '../../ruten-lookup'
 
 // 導出露天批量上架：把公布配卡後的剩卡匯出成 ruten_auction_new.csv
 // - 露天價 = 個別指定的露天價（存在資料庫），否則用公式從群友價計算
@@ -509,9 +510,13 @@ export default function RutenExport() {
                                         <span className="flex-1 min-w-0">
                                             {/* 標題完整顯示：單行、太長時左右滑動（不截成 ...） */}
                                             <span className="block scroll-line font-bold">{title || '（名稱為空）'}</span>
-                                            <span className="block scroll-line text-[10px] text-gray-400">
-                                                群友價 {i.groupPrice === null ? '未定價' : formatPrice(i.groupPrice)}・料號 {i.cardNumber}-{i.rarity}
-                                                {!i.imageUrl && '・無圖片'}
+                                            <span className="flex items-center gap-1.5 text-[10px] text-gray-400">
+                                                <span className="flex-1 min-w-0 scroll-line">
+                                                    群友價 {i.groupPrice === null ? '未定價' : formatPrice(i.groupPrice)}・料號 {i.cardNumber}-{i.rarity}
+                                                    {!i.imageUrl && '・無圖片'}
+                                                </span>
+                                                {/* 到露天查價（新分頁）、複製卡號 */}
+                                                <RutenLookup cardNumber={i.cardNumber} />
                                             </span>
                                         </span>
                                         <span className="shrink-0 text-gray-400">$</span>

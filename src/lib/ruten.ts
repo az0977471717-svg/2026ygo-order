@@ -166,3 +166,9 @@ export function buildRutenCsv(items: RutenItem[], s: RutenSettings) {
     }
     return rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }
+
+// 露天查價：用卡號搜尋，價格由低到高（露天的排序參數 prc/ac）
+// openExternalBrowser=1：在 LINE 內建瀏覽器點開時，LINE 會改用手機的瀏覽器開啟（平台本身仍留在原處）
+export function rutenSearchUrl(keyword: string) {
+    return `https://www.ruten.com.tw/search/${encodeURIComponent(keyword.trim())}/?sort=prc%2Fac&openExternalBrowser=1`
+}

@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation'
 import { MAX_PRICE, formatPrice, type BillLine } from '@/lib/bill'
 import AdminHeader, { adminHome } from '../../admin-header'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-rows'
+import RutenLookup from '../../ruten-lookup'
 
 // 後台定價與費用頁
 // 1. 定價：為每個品項（卡 × 稀有度）設定單價；無人訂購的品項展開才載入
@@ -364,7 +365,11 @@ export default function Bills() {
             }`}
         >
             <div className="flex-1 min-w-0">
-                <div className="text-[10px] text-gray-400">{r.cardNumber}</div>
+                {/* 卡號旁：到露天查價（新分頁）、複製卡號 */}
+                <div className="flex items-center gap-1.5 text-[10px] text-gray-400">
+                    <span className="truncate">{r.cardNumber}</span>
+                    <RutenLookup cardNumber={r.cardNumber} />
+                </div>
                 <div className="text-sm font-bold truncate">
                     {r.name} <span className="text-xs font-normal bg-slate-100 px-1.5 rounded">{r.rarity}</span>
                 </div>

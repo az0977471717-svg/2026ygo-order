@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
+import MaintenanceBanner from './maintenance-banner'
 
 // 後台各頁共用的頁首；子頁面的返回連結帶上卡盒代號，回到後台時維持原本選的卡盒
 export function adminHome(code?: string) {
@@ -33,6 +34,10 @@ export default function AdminHeader({
                         {backLabel}
                     </Link>
                 )}
+            </div>
+            {/* 維護中提醒（貼齊頁首下緣） */}
+            <div className="-mx-4 -mb-4 mt-3 empty:hidden">
+                <MaintenanceBanner />
             </div>
         </header>
     )

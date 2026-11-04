@@ -151,3 +151,15 @@ model AuditLog {
 
   @@map("audit_logs")
 }
+// 9. 系統設定（只有一列，id = 1）
+//    維護模式：開啟時只有已核准的管理員能使用，其他人看到「系統維護中」、API 回 503（src/proxy.ts）
+model SiteSetting {
+  id                 Int       @id @default(1)
+  maintenance        Boolean   @default(false)
+  maintenanceMessage String?   @map("maintenance_message") // 維護說明，例：開盒配卡中，預計 22:00 結束
+  maintenanceSince   DateTime? @map("maintenance_since") // 這次開啟維護的時間
+  updatedBy          String?   @map("updated_by") // 最後切換的管理員 id
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@map("site_settings")
+}

@@ -1,0 +1,61 @@
+import { prisma } from '@/lib/prisma'
+import { MAX_MAINTENANCE_MESSAGE } from '@/lib/maintenance-status'
+
+// 系統維護模式（只在伺服器端使用）
+// - 狀態存在 site_settings（只有一列，id = 1），管理員在後台首頁切換
+// - 開啟時 src/proxy.ts 擋下所有請求：只有已核准的管理員能使用，
+//   其他人的頁面換成「系統維護中」、API 回 503；登入狀態不清除，維護結束後重新整理即可繼續使用
+// - 每個請求都會經過 proxy，所以狀態與管理員身分在記憶體快取 CACHE_MS，切換後最多 CACHE_MS 內全部生效
+
+const CACHE_MS = 5_000
+const SETTING_ID = 1
+export { MAX_MAINTENANCE_MESSAGE }
+
+export type MaintenanceState = { on: boolean; message: string | null; since: Date | null }
+
+let stateCache: { value: MaintenanceState; at: number } | null = null
+const adminCache = new Map<string, { value: boolean; at: number }>()
+
+export async function getMaintenance(): Promise<MaintenanceState> {
+    if (stateCache && Date.now() - stateCache.at < CACHE_MS) return stateCache.value
+    const row = await prisma.siteSetting.findUnique({ where: { id: SETTING_ID } })
+    const value = { on: row?.maintenance ?? false, message: row?.maintenanceMessage ?? null, since: row?.maintenanceSince ?? null }
+    stateCache = { value, at: Date.now() }
+    return value
+}
+
+// 維護期間可以使用的人：已核准的管理員
+export async function canBypassMaintenance(userId: string | null): Promise<boolean> {
+    if (!userId) return false
+    const cached = adminCache.get(userId)
+    if (cached && Date.now() - cached.at < CACHE_MS) return cached.value
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, status: true } })
+    const value = user?.role === 'ADMIN' && user.status === 'APPROVED'
+    // 只在維護期間查詢，人數不多；太多時整個清掉，避免無限成長
+    if (adminCache.size > 1000) adminCache.clear()
+    adminCache.set(userId, { value, at: Date.now() })
+    return value
+}
+
+export async function setMaintenance(on: boolean, message: string | null, actorUserId: string) {
+    const data = {
+        maintenance: on,
+        maintenanceMessage: on ? message : null,
+        maintenanceSince: on ? new Date() : null,
+        updatedBy: actorUserId,
+    }
+    await prisma.$transaction(async (tx) => {
+        const before = await tx.siteSetting.findUnique({ where: { id: SETTING_ID } })
+        await tx.siteSetting.upsert({ where: { id: SETTING_ID }, update: data, create: { id: SETTING_ID, ...data } })
+        await tx.auditLog.create({
+            data: {
+                actorUserId,
+                actionType: on ? 'MAINTENANCE_ON' : 'MAINTENANCE_OFF',
+                beforeVal: { maintenance: before?.maintenance ?? false, message: before?.maintenanceMessage ?? null },
+                afterVal: { maintenance: on, message: data.maintenanceMessage },
+            },
+        })
+    })
+    // 同一個伺服器執行個體立刻生效；其他執行個體（含 proxy）在快取過期後生效
+    stateCache = null
+}

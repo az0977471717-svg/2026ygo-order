@@ -7,6 +7,7 @@ import { loadMe, logout, type Me } from '@/lib/me'
 import LoginButton from '@/app/login-button'
 import AdminHeader from './admin-header'
 import BoxPicker from './box-picker'
+import MaintenanceToggle from './maintenance-toggle'
 
 // 後台首頁：選卡盒 → 一眼看到狀態與需提醒的事項 → 點功能按鈕進入各功能頁
 // - 會員審核、訂購明細 / 分卡清單、卡盒設定、退卡申請、開盒配卡、定價與費用都在各自的頁面
@@ -251,6 +252,8 @@ export default function AdminPage() {
                     </div>
                 )}
 
+                {/* 系統維護：大操作前讓玩家暫時無法使用 */}
+                <MaintenanceToggle />
             </div>
         </main>
     )

@@ -31,6 +31,7 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
     const [role, setRole] = useState<'PLAYER' | 'ADMIN'>('PLAYER')
     const [status, setStatus] = useState<'APPROVED' | 'PENDING'>('APPROVED')
     const [passcode, setPasscode] = useState('')
+    const [showPasscode, setShowPasscode] = useState(false)
     const [recent, setRecent] = useState<Recent[]>([])
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
@@ -143,16 +144,31 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
                     )}
 
                     {passcodeRequired && (
-                        <label className="block space-y-1 text-xs text-gray-600">
-                            <span>通行碼（請向管理員索取）</span>
-                            <input
-                                type="password"
-                                value={passcode}
-                                onChange={(e) => setPasscode(e.target.value)}
-                                autoComplete="off"
-                                className={field}
-                            />
-                        </label>
+                        <div className="space-y-1 text-xs text-gray-600">
+                            <label htmlFor="test-login-passcode">通行碼（請向管理員索取）</label>
+                            {/* 右側按鈕切換顯示 / 隱藏輸入的通行碼，方便確認有沒有打錯 */}
+                            <div className="relative">
+                                <input
+                                    id="test-login-passcode"
+                                    type={showPasscode ? 'text' : 'password'}
+                                    value={passcode}
+                                    onChange={(e) => setPasscode(e.target.value)}
+                                    autoComplete="off"
+                                    autoCapitalize="off"
+                                    spellCheck={false}
+                                    className={`${field} pr-16`}
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPasscode((v) => !v)}
+                                    aria-pressed={showPasscode}
+                                    aria-label={showPasscode ? '隱藏通行碼' : '顯示通行碼'}
+                                    className="absolute inset-y-0 right-0 px-3 text-xs text-slate-600 font-bold"
+                                >
+                                    {showPasscode ? '🙈 隱藏' : '👁 顯示'}
+                                </button>
+                            </div>
+                        </div>
                     )}
 
                     {error && <p className="text-sm text-red-600">{error}</p>}

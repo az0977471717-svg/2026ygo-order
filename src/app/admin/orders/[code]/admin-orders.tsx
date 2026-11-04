@@ -5,6 +5,7 @@ import { cardNameMatches } from '@/lib/display-name'
 import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '../../admin-header'
 import PickLinks from './pick-links'
+import ProxyOrder from './proxy-order'
 
 // 後台訂購明細 / 分卡清單（同一頁）
 // - 配卡前：每位會員依號碼牌列出訂了哪些卡，可取消號碼牌（×）
@@ -33,7 +34,11 @@ type Member = {
     checkedOut: boolean
     tickets: TicketGroup[]
 }
-type Result = { box: { code: string; name: string; allocatedAt: string | null } | null; members: Member[]; error: string }
+type Result = {
+    box: { code: string; name: string; allocatedAt: string | null; pricesLockedAt: string | null } | null
+    members: Member[]
+    error: string
+}
 
 async function loadOrders(code: string): Promise<Result> {
     try {
@@ -81,6 +86,16 @@ export default function AdminOrders() {
     const [showMissed, setShowMissed] = useState(false)
     const [keyword, setKeyword] = useState('')
     const [busy, setBusy] = useState(false)
+    // 分卡分組連結產生後固定的編號（群友 id → 編號）；沒有連結時依目前名稱順序編號
+    const [pickNumbers, setPickNumbers] = useState<Record<string, number> | null>(null)
+    // 代加剩卡、取消後讓分卡分組面板重新載入
+    const [refreshKey, setRefreshKey] = useState(0)
+    // 會員旁的「＋ 代加」：帶入代加剩卡面板
+    const [proxyPreset, setProxyPreset] = useState<{ id: string; name: string; seq: number } | null>(null)
+    const reload = async () => {
+        setResult(await loadOrders(code))
+        setRefreshKey((k) => k + 1)
+    }
 
     useEffect(() => {
         let ignore = false
@@ -100,7 +115,7 @@ export default function AdminOrders() {
             const res = await fetch(`/api/tickets/${item.cancelIds[0]}/cancel`, { method: 'POST' })
             const data = await res.json()
             if (!data.success) alert('取消失敗: ' + data.error)
-            setResult(await loadOrders(code))
+            await reload()
         } catch (e) {
             console.error(e)
             alert('取消請求失敗，請確認伺服器狀態')
@@ -133,9 +148,13 @@ export default function AdminOrders() {
         .filter((m) => m.tickets.length > 0)
     const totalQty = result.members.reduce((sum, m) => sum + (published ? m.gotQty : m.qty), 0)
     const memberCount = result.members.filter((m) => (published ? m.gotQty : m.qty) > 0).length
-    // 公布後：配到卡的會員依清單順序編號（#1、#2…），與分卡分組連結上的編號相同
-    const pickNo = new Map(
-        published ? result.members.filter((m) => m.gotQty > 0).map((m, i) => [m.id, i + 1] as const) : []
+    // 公布後：配到卡的會員依清單順序編號（#1、#2…）；產生分卡分組連結後改用固定的編號（後來加的接在最後）
+    const pickNo = new Map<string, number>(
+        !published
+            ? []
+            : pickNumbers
+              ? Object.entries(pickNumbers)
+              : result.members.filter((m) => m.gotQty > 0).map((m, i) => [m.id, i + 1] as const)
     )
 
     return (
@@ -148,7 +167,13 @@ export default function AdminOrders() {
 
             <div className="max-w-2xl mx-auto p-4 space-y-3">
                 {/* 開盒當天：切成幾組免登入的分卡連結給幫忙的人 */}
-                {published && <PickLinks code={result.box.code} memberCount={memberCount} />}
+                {published && (
+                    <PickLinks code={result.box.code} memberCount={memberCount} refreshKey={refreshKey} onNumbers={setPickNumbers} />
+                )}
+                {/* 現場有人要多買剩卡：管理員代加（只限公布配卡後） */}
+                {published && (
+                    <ProxyOrder code={result.box.code} pricesLocked={!!result.box.pricesLockedAt} preset={proxyPreset} onDone={reload} />
+                )}
 
                 <div className="flex items-center gap-2">
                     <input
@@ -193,6 +218,14 @@ export default function AdminOrders() {
                                 )}
                             </span>
                             <span className="text-xs text-gray-500 shrink-0">
+                                {published && (
+                                    <button
+                                        onClick={() => setProxyPreset({ id: m.id, name: m.name, seq: Date.now() })}
+                                        className="mr-2 text-[11px] text-slate-600 border border-slate-300 px-1.5 py-0.5 rounded"
+                                    >
+                                        ＋ 代加
+                                    </button>
+                                )}
                                 {published ? (
                                     <>
                                         配到 <strong className="text-emerald-700 text-base">{m.gotQty}</strong> 張

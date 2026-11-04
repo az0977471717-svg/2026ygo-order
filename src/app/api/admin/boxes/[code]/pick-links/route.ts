@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
-import { MAX_PICK_GROUPS, endOfTaipeiDay, loadPickMembers, newPickToken, splitIntoGroups } from '@/lib/pick-list'
+import { MAX_PICK_GROUPS, endOfTaipeiDay, loadPickMembers, loadPickState, newPickToken, splitIntoGroups } from '@/lib/pick-list'
 
 // 分卡分組連結（公布配卡後）
-// - GET：目前有效的連結（每組的編號範圍、人數、張數）；stale = 產生後配卡有變動（有配到卡的群友和分組時不同），請重新產生
-// - POST { groups }：重新產生，舊連結全部失效；依編號切成 groups 組連續範圍，張數盡量平均
+// - GET：目前有效的連結（每組的編號範圍、人數、張數）、後來加的（產生連結後才有的卡，最後再拿）、
+//        numbers（群友 id → 編號，後台分卡清單顯示同一組編號）
+// - POST { groups }：重新產生，舊連結全部失效；依人數平均切成 groups 組連續範圍
 // - DELETE：停用這盒全部連結
 // 連結本身免登入、唯讀（/pick/[token]），當天 23:59（台灣時間）失效
 
@@ -13,31 +14,29 @@ async function findBox(code: string) {
     return prisma.box.findUnique({ where: { code }, select: { id: true, code: true, allocatedAt: true } })
 }
 
-async function activeLinks(boxId: number) {
+async function currentState(boxId: number) {
     const links = await prisma.pickLink.findMany({
         where: { boxId, expiresAt: { gt: new Date() } },
         orderBy: { groupNo: 'asc' },
     })
-    const members = await loadPickMembers(boxId)
-    const byId = new Map(members.map((m) => [m.id, m]))
-    // 分組時的群友和現在有配到卡的群友不同（例如重新公布配卡、退卡遞補）→ 提醒重新產生
-    const linked = new Set(links.flatMap((l) => l.memberIds))
-    const stale =
-        links.length > 0 &&
-        (members.some((m) => !linked.has(m.id)) || [...linked].some((id) => !byId.has(id)) ||
-            links.some((l) => l.memberIds.some((id, i) => byId.get(id)?.no !== l.firstNo + i)))
+    const { numberOf, late, groupMembers } = await loadPickState(boxId, links)
     return {
-        stale,
         expiresAt: links[0]?.expiresAt ?? null,
-        links: links.map((l) => ({
-            groupNo: l.groupNo,
-            groupCount: l.groupCount,
-            token: l.token,
-            firstNo: l.firstNo,
-            lastNo: l.firstNo + l.memberIds.length - 1,
-            memberCount: l.memberIds.length,
-            qty: l.memberIds.reduce((sum, id) => sum + (byId.get(id)?.qty ?? 0), 0),
-        })),
+        links: links.map((l) => {
+            const members = groupMembers(l)
+            return {
+                groupNo: l.groupNo,
+                groupCount: l.groupCount,
+                token: l.token,
+                firstNo: l.firstNo,
+                lastNo: l.firstNo + l.memberIds.length - 1,
+                memberCount: l.memberIds.length,
+                qty: members.reduce((sum, m) => sum + m.qty, 0),
+            }
+        }),
+        // 有連結時才有意義；沒有連結時後台依目前名稱順序編號
+        late: links.length > 0 ? late : [],
+        numbers: links.length > 0 ? Object.fromEntries(numberOf) : null,
     }
 }
 
@@ -47,7 +46,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
         const box = await findBox((await params).code)
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
-        return NextResponse.json({ success: true, ...(await activeLinks(box.id)) })
+        return NextResponse.json({ success: true, ...(await currentState(box.id)) })
     } catch (error) {
         return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
     }
@@ -101,7 +100,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         return NextResponse.json({
             success: true,
             message: split.length < groups ? `群友只有 ${members.length} 位，已切成 ${split.length} 組` : undefined,
-            ...(await activeLinks(box.id)),
+            ...(await currentState(box.id)),
         })
     } catch (error) {
         return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })

@@ -1,0 +1,51 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
+import { displayName } from '@/lib/display-name'
+import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/place-order'
+
+// 管理員代加剩卡（開盒現場有人要多買剩卡，不用請他自己打開系統）
+// - 只限公布配卡後的剩卡加購：剩卡先搶先得、沒有號碼牌先後的問題；公布前代下單等於替人搶號碼牌，不開放
+// - 規則與群友自己買剩卡完全相同（lib/place-order）：只能買有剩的張數、定版後未定價的不能買、已結帳的變成補結帳
+// - 操作紀錄記下是哪位管理員代加（LEFTOVER_PURCHASE，byAdmin），群友在「我的訂單」看得到這些卡
+// body: { userId, items: [{ skuId, qty }] }
+export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
+        const body = await request.json().catch(() => ({}))
+        const userId = typeof body?.userId === 'string' ? body.userId : ''
+        if (!userId) return NextResponse.json({ success: false, error: '請選擇群友' }, { status: 400 })
+        const parsed = parseOrderItems(body?.items)
+        if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
+
+        const box = await prisma.box.findUnique({ where: { code: (await params).code }, select: { id: true } })
+        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        const target = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { groupNickname: true, lineDisplayName: true },
+        })
+        if (!target) return NextResponse.json({ success: false, error: '找不到此會員' }, { status: 404 })
+
+        const { ticketNo, createdCount, afterCheckout } = await placeOrder({
+            userId,
+            boxId: box.id,
+            items: parsed.items,
+            actorUserId: auth.user.id,
+            leftoverOnly: true,
+        })
+
+        return NextResponse.json({
+            success: true,
+            message:
+                `已替「${displayName(target)}」加入 ${createdCount} 張剩卡（號碼牌 #${ticketNo}）。` +
+                (afterCheckout ? '\n這位群友先前已結帳，新加的卡要到「我的訂單」補結帳。' : ''),
+        })
+    } catch (error) {
+        if (error instanceof OrderConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        }
+        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+    }
+}

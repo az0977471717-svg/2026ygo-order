@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { loadPickMembers } from '@/lib/pick-list'
+import { loadPickState } from '@/lib/pick-list'
 
 // 分卡分組連結的內容（免登入、唯讀；proxy 的維護模式不擋，開盒時可能正開著維護）
-// 只回傳這組群友的顯示名稱與配到的卡（依卡號排序）；連結不存在、已停用或過期 → 404
+// 只回傳這組群友的顯示名稱與「產生連結時就已經配到」的卡（依卡號排序），編號固定
+// 之後才有的卡（買剩卡、代加）列在後台的「後來加的」，最後再拿，不出現在這裡
+// 連結不存在、已停用或過期 → 404
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
     try {
         const { token } = await params
@@ -15,13 +17,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
             )
         }
         const box = await prisma.box.findUnique({ where: { id: link.boxId }, select: { code: true, name: true } })
-        const all = await loadPickMembers(link.boxId)
-        const byId = new Map(all.map((m) => [m.id, m]))
-        // 依分組時的順序；之後沒配到卡的群友（例如退卡）就不列
-        const members = link.memberIds
-            .map((id) => byId.get(id))
-            .filter((m) => !!m)
-            .map(({ id: _id, ...m }) => m)
+        const { groupMembers } = await loadPickState(link.boxId, [link])
+        const members = groupMembers(link).map(({ id: _id, ...m }) => m)
 
         return NextResponse.json(
             {

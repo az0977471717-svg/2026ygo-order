@@ -3,13 +3,16 @@
 import { useEffect, useState } from 'react'
 
 // 分卡清單頁的「分卡分組連結」（公布配卡後）
-// 開盒當天幫忙分卡的人不用是管理員：切成幾組，每組一個免登入的唯讀連結，口頭說好誰分第幾組（#幾號～#幾號）
-// 重新產生時舊連結全部失效；連結當天 23:59（台灣時間）失效，也可以提早停用
+// 開盒當天幫忙分卡的人不用是管理員：依人數切成幾組，每組一個免登入的唯讀連結，口頭說好誰分第幾組（#幾號～#幾號）
+// - 產生後編號固定；之後才有的卡（買剩卡、代加、退卡遞補給組外的人）列在「後來加的」，各組分完最後再拿
+// - 重新產生時舊連結全部失效；連結當天 23:59（台灣時間）失效，也可以提早停用
 
 const MAX_GROUPS = 10
 
 type Link = { groupNo: number; groupCount: number; token: string; firstNo: number; lastNo: number; memberCount: number; qty: number }
-type State = { links: Link[]; stale: boolean; expiresAt: string | null }
+type LateItem = { cardNumber: string; name: string; rarity: string; qty: number; pending: number }
+type Late = { id: string; no: number; name: string; qty: number; isNew: boolean; items: LateItem[] }
+type State = { links: Link[]; late: Late[]; expiresAt: string | null; numbers: Record<string, number> | null }
 
 async function copyText(text: string) {
     try {
@@ -29,23 +32,43 @@ async function copyText(text: string) {
     }
 }
 
-export default function PickLinks({ code, memberCount }: { code: string; memberCount: number }) {
+export default function PickLinks({
+    code,
+    memberCount,
+    refreshKey,
+    onNumbers,
+}: {
+    code: string
+    memberCount: number
+    refreshKey: number // 代加剩卡、取消後重新載入
+    onNumbers: (numbers: Record<string, number> | null) => void // 固定的編號，給分卡清單顯示
+}) {
     const [state, setState] = useState<State | null>(null)
     const [groups, setGroups] = useState('4')
     const [busy, setBusy] = useState(false)
     const [copied, setCopied] = useState<string | null>(null)
     const api = `/api/admin/boxes/${encodeURIComponent(code)}/pick-links`
 
+    const apply = (d: State) => {
+        setState(d)
+        onNumbers(d.numbers)
+    }
+
     useEffect(() => {
         let ignore = false
         fetch(api)
             .then((res) => res.json())
-            .then((d) => !ignore && d.success && setState({ links: d.links, stale: d.stale, expiresAt: d.expiresAt }))
+            .then((d) => {
+                if (!ignore && d.success) {
+                    setState(d)
+                    onNumbers(d.numbers)
+                }
+            })
             .catch(() => {})
         return () => {
             ignore = true
         }
-    }, [api])
+    }, [api, refreshKey, onNumbers])
 
     const urlOf = (l: Link) => `${window.location.origin}/pick/${l.token}`
 
@@ -64,7 +87,7 @@ export default function PickLinks({ code, memberCount }: { code: string; memberC
                 return
             }
             if (d.message) alert(d.message)
-            setState(method === 'POST' ? { links: d.links, stale: d.stale, expiresAt: d.expiresAt } : { links: [], stale: false, expiresAt: null })
+            apply(method === 'POST' ? d : { links: [], late: [], expiresAt: null, numbers: null })
         } catch (e) {
             console.error(e)
             alert('請求失敗，請確認網路狀態')
@@ -86,20 +109,15 @@ export default function PickLinks({ code, memberCount }: { code: string; memberC
     const groupsNum = Number(groups)
     const groupsValid = Number.isInteger(groupsNum) && groupsNum >= 1 && groupsNum <= MAX_GROUPS
     const hasLinks = (state?.links.length ?? 0) > 0
+    const lateQty = state?.late.reduce((sum, m) => sum + m.qty, 0) ?? 0
 
     return (
         <section className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
             <h2 className="font-bold text-sm text-slate-700">👥 分卡分組連結</h2>
             <p className="text-[11px] text-gray-500">
-                幫忙分卡的人不用登入：把 {memberCount} 位群友依下方編號切成幾組，每組一個唯讀連結，口頭說好誰分第幾組。
-                連結當天 23:59 失效；重新產生時舊連結會全部失效。
+                幫忙分卡的人不用登入：把 {memberCount} 位群友依編號平均切成幾組，每組一個唯讀連結，口頭說好誰分第幾組。
+                產生後編號固定；之後才買的剩卡列在「後來加的」，最後再拿。連結當天 23:59 失效，重新產生時舊連結會全部失效。
             </p>
-
-            {state?.stale && (
-                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
-                    ⚠️ 產生連結後配卡有變動（例如重新公布、退卡遞補），編號或名單可能對不上，請重新產生。
-                </p>
-            )}
 
             {hasLinks && state && (
                 <div className="border rounded-lg divide-y text-xs">
@@ -123,6 +141,40 @@ export default function PickLinks({ code, memberCount }: { code: string; memberC
                 </div>
             )}
 
+            {/* 後來加的：產生連結後才有的卡，各組分完最後再拿 */}
+            {hasLinks && state && state.late.length > 0 && (
+                <div className="border border-amber-200 bg-amber-50 rounded-lg text-xs">
+                    <p className="px-3 py-2 font-bold text-amber-900">
+                        🕐 後來加的（{state.late.length} 位・{lateQty} 張）：各組分完後最後再拿
+                    </p>
+                    <div className="divide-y divide-amber-100 border-t border-amber-200">
+                        {state.late.map((m) => (
+                            <div key={m.id} className="px-3 py-2 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold min-w-0 truncate">
+                                        <span className="text-blue-700 font-black mr-1.5">#{m.no}</span>
+                                        {m.name}
+                                        {m.isNew && <span className="ml-1.5 text-[10px] font-normal text-amber-800">（新）</span>}
+                                    </span>
+                                    <span className="shrink-0 text-gray-600">+{m.qty} 張</span>
+                                </div>
+                                {m.items.map((i) => (
+                                    <div key={`${i.cardNumber}-${i.rarity}`} className="flex items-center gap-2 text-gray-700">
+                                        <span className="w-24 shrink-0 text-gray-500">{i.cardNumber}</span>
+                                        <span className="flex-1 min-w-0 truncate">
+                                            {i.name}
+                                            {i.pending > 0 && <span className="ml-1 text-amber-700">↩{i.pending}</span>}
+                                        </span>
+                                        <span className="shrink-0 bg-white px-1.5 rounded">{i.rarity}</span>
+                                        <span className="shrink-0 w-8 text-right font-bold">× {i.qty}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
             <div className="flex items-center gap-2 text-xs">
                 <label className="flex items-center gap-1 text-gray-600 shrink-0">
                     切成
@@ -143,7 +195,7 @@ export default function PickLinks({ code, memberCount }: { code: string; memberC
                         run(
                             'POST',
                             hasLinks
-                                ? `確定重新切成 ${groupsNum} 組？目前的分卡連結會全部失效，要把新連結重新傳給大家。`
+                                ? `確定重新切成 ${groupsNum} 組？目前的分卡連結會全部失效、編號重新排，要把新連結重新傳給大家。`
                                 : `確定切成 ${groupsNum} 組並產生分卡連結？`
                         )
                     }

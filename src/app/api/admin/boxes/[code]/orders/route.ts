@@ -39,7 +39,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const { code } = await params
         const box = await prisma.box.findUnique({
             where: { code },
-            select: { id: true, code: true, name: true, closeAt: true, allocatedAt: true },
+            select: { id: true, code: true, name: true, closeAt: true, allocatedAt: true, pricesLockedAt: true },
         })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
@@ -127,7 +127,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
         return NextResponse.json({
             success: true,
-            box: { code: box.code, name: box.name, allocatedAt: box.allocatedAt },
+            box: { code: box.code, name: box.name, allocatedAt: box.allocatedAt, pricesLockedAt: box.pricesLockedAt },
             members: [...members.values()].sort((a, b) => a.name.localeCompare(b.name)),
         })
     } catch (error: any) {

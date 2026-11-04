@@ -1,0 +1,232 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { cardNameMatches } from '@/lib/display-name'
+
+// 分卡清單頁的「代加剩卡」（公布配卡後）：開盒現場有人要多買剩卡，管理員直接幫他加，不用請他打開系統
+// 規則與群友自己買剩卡相同：只能選還有剩的卡；定版後未定價的不能買；已結帳的群友會變成一筆補結帳
+// 代加的卡算「後來加的」，各組分完後最後再拿；操作紀錄會記下是哪位管理員代加
+
+type Leftover = { skuId: number; cardNumber: string; name: string; nameJp: string; rarity: string; qty: number; groupPrice: number | null }
+type User = { id: string; name: string }
+
+export default function ProxyOrder({
+    code,
+    pricesLocked,
+    preset,
+    onDone,
+}: {
+    code: string
+    pricesLocked: boolean
+    preset: { id: string; name: string; seq: number } | null // 從會員旁的「＋ 代加」帶入
+    onDone: () => void
+}) {
+    const [open, setOpen] = useState(false)
+    const [users, setUsers] = useState<User[] | null>(null)
+    const [leftovers, setLeftovers] = useState<Leftover[] | null>(null)
+    const [userQuery, setUserQuery] = useState('')
+    const [user, setUser] = useState<User | null>(null)
+    const [cardQuery, setCardQuery] = useState('')
+    const [cart, setCart] = useState<Record<number, number>>({})
+    const [busy, setBusy] = useState(false)
+
+    const load = async () => {
+        const [u, l] = await Promise.all([
+            fetch('/api/admin/users').then((r) => r.json()),
+            fetch(`/api/admin/boxes/${encodeURIComponent(code)}/ruten`).then((r) => r.json()),
+        ])
+        setUsers(
+            u.success
+                ? u.users
+                      .filter((x: { status: string; anonymized: boolean }) => x.status === 'APPROVED' && !x.anonymized)
+                      .map((x: { id: string; groupNickname: string | null; lineDisplayName: string }) => ({
+                          id: x.id,
+                          name: x.groupNickname || x.lineDisplayName,
+                      }))
+                : []
+        )
+        setLeftovers(l.success ? l.items : [])
+    }
+
+    // 從會員旁的「＋ 代加」開啟：帶入群友並展開
+    useEffect(() => {
+        if (!preset) return
+        let ignore = false
+        Promise.resolve().then(() => {
+            if (ignore) return
+            setOpen(true)
+            setUser({ id: preset.id, name: preset.name })
+            setUserQuery('')
+            setCart({})
+            document.getElementById('proxy-order')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            return load()
+        })
+        return () => {
+            ignore = true
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [preset?.seq])
+
+    const toggle = () => {
+        setOpen((v) => !v)
+        if (!users) load()
+    }
+
+    const canBuy = (i: Leftover) => !(pricesLocked && i.groupPrice === null)
+    const setQty = (i: Leftover, qty: number) =>
+        setCart((prev) => {
+            const next = { ...prev }
+            const q = Math.max(0, Math.min(i.qty, qty))
+            if (q === 0) delete next[i.skuId]
+            else next[i.skuId] = q
+            return next
+        })
+
+    const submit = async () => {
+        if (!user || !leftovers) return
+        const items = Object.entries(cart).map(([skuId, qty]) => ({ skuId: Number(skuId), qty }))
+        const lines = items
+            .map(({ skuId, qty }) => {
+                const i = leftovers.find((x) => x.skuId === skuId)
+                return i ? `${i.cardNumber} ${i.name}（${i.rarity}）× ${qty}` : ''
+            })
+            .join('\n')
+        if (!confirm(`確定替「${user.name}」加入這些剩卡？\n\n${lines}\n\n會寫入操作紀錄，群友在「我的訂單」看得到。`)) return
+        setBusy(true)
+        try {
+            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/proxy-order`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId: user.id, items }),
+            })
+            const d = await res.json()
+            alert(d.success ? d.message : '代加失敗: ' + d.error)
+            if (d.success) {
+                setCart({})
+                onDone()
+            }
+            await load()
+        } catch (e) {
+            console.error(e)
+            alert('請求失敗，請確認網路狀態')
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const ukw = userQuery.trim().toLowerCase()
+    const userMatches = ukw && users ? users.filter((u) => u.name.toLowerCase().includes(ukw)).slice(0, 6) : []
+    const ckw = cardQuery.trim().toLowerCase()
+    const shown = (leftovers ?? []).filter(
+        (i) => cart[i.skuId] || !ckw || i.cardNumber.toLowerCase().includes(ckw) || cardNameMatches(i, ckw)
+    )
+    const cartQty = Object.values(cart).reduce((sum, q) => sum + q, 0)
+
+    return (
+        <section id="proxy-order" className="bg-white rounded-xl shadow-sm border border-slate-200 scroll-mt-28">
+            <button onClick={toggle} aria-expanded={open} className="w-full flex justify-between px-4 py-3 text-sm font-bold text-slate-700">
+                <span>🛍️ 代加剩卡</span>
+                <span className="text-xs font-normal text-gray-400">{open ? '收合 ▲' : '展開 ▼'}</span>
+            </button>
+            {open && (
+                <div className="px-4 pb-4 space-y-3 border-t pt-3">
+                    <p className="text-[11px] text-gray-500">
+                        現場有人要多買剩卡時，替他加入；規則和群友自己買剩卡一樣。加入的卡列在「後來加的」，最後再拿。
+                    </p>
+
+                    {/* 選群友 */}
+                    {user ? (
+                        <div className="flex items-center justify-between gap-2 text-sm bg-slate-50 rounded-lg px-3 py-2">
+                            <span>
+                                群友：<strong>{user.name}</strong>
+                            </span>
+                            <button onClick={() => setUser(null)} className="text-xs underline text-gray-500">
+                                換人
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="space-y-1">
+                            <input
+                                value={userQuery}
+                                onChange={(e) => setUserQuery(e.target.value)}
+                                placeholder={users ? '搜尋群友（LINE 名稱或群組暱稱）' : '載入群友中...'}
+                                aria-label="搜尋要代加的群友"
+                                className="w-full text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
+                            />
+                            {userMatches.length > 0 && (
+                                <div className="border rounded-lg divide-y text-sm">
+                                    {userMatches.map((u) => (
+                                        <button key={u.id} onClick={() => setUser(u)} className="w-full text-left px-3 py-1.5 hover:bg-slate-50">
+                                            {u.name}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            {ukw && users && userMatches.length === 0 && <p className="text-xs text-gray-400">找不到已核准的群友</p>}
+                        </div>
+                    )}
+
+                    {/* 選剩卡 */}
+                    <input
+                        value={cardQuery}
+                        onChange={(e) => setCardQuery(e.target.value)}
+                        placeholder="搜尋剩卡（卡號後幾碼或卡名）"
+                        aria-label="搜尋剩卡"
+                        className="w-full text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
+                    />
+                    <div className="max-h-72 overflow-y-auto border rounded-lg divide-y text-xs">
+                        {leftovers === null ? (
+                            <p className="px-3 py-2 text-gray-400">載入剩卡中...</p>
+                        ) : shown.length === 0 ? (
+                            <p className="px-3 py-2 text-gray-400">{leftovers.length === 0 ? '目前沒有剩卡。' : '找不到符合的剩卡'}</p>
+                        ) : (
+                            shown.map((i) => {
+                                const q = cart[i.skuId] ?? 0
+                                const ok = canBuy(i)
+                                return (
+                                    <div key={i.skuId} className={`flex items-center gap-2 px-3 py-1.5 ${ok ? '' : 'opacity-50'}`}>
+                                        <span className="w-24 shrink-0 text-gray-500 truncate">{i.cardNumber}</span>
+                                        <span className="flex-1 min-w-0 truncate">{i.name}</span>
+                                        <span className="shrink-0 bg-slate-100 px-1.5 rounded">{i.rarity}</span>
+                                        <span className="shrink-0 w-12 text-right text-gray-500">剩 {i.qty}</span>
+                                        {ok ? (
+                                            <span className="shrink-0 flex items-center gap-1">
+                                                <button
+                                                    onClick={() => setQty(i, q - 1)}
+                                                    disabled={q === 0}
+                                                    aria-label={`${i.cardNumber} ${i.rarity} 減一張`}
+                                                    className="w-7 h-7 rounded border disabled:opacity-30"
+                                                >
+                                                    −
+                                                </button>
+                                                <span className="w-5 text-center font-bold">{q}</span>
+                                                <button
+                                                    onClick={() => setQty(i, q + 1)}
+                                                    disabled={q >= i.qty}
+                                                    aria-label={`${i.cardNumber} ${i.rarity} 加一張`}
+                                                    className="w-7 h-7 rounded border disabled:opacity-30"
+                                                >
+                                                    ＋
+                                                </button>
+                                            </span>
+                                        ) : (
+                                            <span className="shrink-0 text-[10px] text-gray-500">尚未定價</span>
+                                        )}
+                                    </div>
+                                )
+                            })
+                        )}
+                    </div>
+
+                    <button
+                        onClick={submit}
+                        disabled={busy || !user || cartQty === 0}
+                        className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-40"
+                    >
+                        {busy ? '處理中...' : !user ? '請先選群友' : cartQty === 0 ? '請選剩卡' : `替 ${user.name} 加入 ${cartQty} 張`}
+                    </button>
+                </div>
+            )}
+        </section>
+    )
+}

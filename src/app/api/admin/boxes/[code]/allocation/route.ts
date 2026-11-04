@@ -125,6 +125,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 if (!current) throw new BoxConflict('找不到此卡盒')
                 // 公布會把狀態改成配卡中，封存的卡盒不能公布（否則等於偷偷重新開團）
                 if (current.status === 'ARCHIVED') throw new BoxConflict('此卡盒已封存，無法修改配卡，請先重新開團')
+                // 準備中（沒有公開給群友）的卡盒不能公布：公布會把狀態改成配卡中，卡盒會出現在大廳並開放剩卡加購
+                // 只上露天、不開團的卡盒填好開出張數後直接到露天上架導出
+                if (current.status === 'DRAFT') {
+                    throw new BoxConflict('這盒還沒公開給群友。只上露天的話，填好開出張數後直接到「露天批量上架」導出；要開團請先公開')
+                }
                 if (new Date() <= current.closeAt) throw new BoxConflict('尚未截單，無法公布配卡結果')
                 // 已有玩家結帳時，重新計算可能改到已結帳的卡，因此不允許重新公布
                 const checkedOut = await tx.order.count({ where: { boxId: found.id, checkedOutAt: { not: null } } })

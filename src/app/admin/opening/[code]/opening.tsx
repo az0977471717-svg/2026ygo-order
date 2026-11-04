@@ -13,6 +13,8 @@ import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-
 // 只載入有人訂購的品項；無人訂購的品項展開才載入，也可以填開出張數（開出的全部算剩卡）
 // 公布後調低開出張數必須填寫原因，玩家在「我的訂單」看得到
 // 公布後給管理員分卡用的「分卡清單」是獨立頁面（/admin/orders/[code]）
+// 準備中（沒有公開給群友）的卡盒：不開團、只上露天，只填開出張數，不能公布配卡（公布會讓卡盒出現在大廳），
+// 填好後到「露天批量上架」導出，數量 = 開出張數
 
 export default function Opening() {
     const { code } = useParams<{ code: string }>()
@@ -48,7 +50,10 @@ export default function Opening() {
     useEffect(() => {
         let ignore = false
         loadSkus(code).then((r) => {
-            if (!ignore) setResult(r)
+            if (ignore) return
+            setResult(r)
+            // 準備中的卡盒沒有人訂購，品項都在「無人訂購」，直接展開
+            if (r.box?.status === 'DRAFT') setShowEmpty(true)
         })
         return () => {
             ignore = true
@@ -62,6 +67,7 @@ export default function Opening() {
     const totalDemand = demandRows.reduce((sum, r) => sum + r.demand, 0)
     const isClosed = box ? new Date() > new Date(box.closeAt) : false
     const isPublished = !!box?.allocatedAt
+    const isDraft = box?.status === 'DRAFT'
 
     // 輸入框的值：有改過用草稿，沒改過用資料庫的值
     const inputValue = (r: SkuRow) => drafts[r.skuId] ?? (r.pulledQty === null ? '' : String(r.pulledQty))
@@ -164,12 +170,27 @@ export default function Opening() {
             />
 
             <div className="max-w-md mx-auto p-3 space-y-4">
-                {!isClosed && (
+                {isDraft && (
+                    <div className="bg-sky-50 border border-sky-200 text-sky-900 text-sm p-3 rounded-lg space-y-2">
+                        <p>
+                            這盒<strong>還沒公開給群友</strong>（準備中）。只上露天、不開團的話，在下方填好開出張數後按「儲存張數」，
+                            再到露天批量上架導出，數量 = 開出張數。
+                        </p>
+                        <p className="text-xs">要開團的話請先到卡盒設定「公開給玩家」；準備中的卡盒不能公布配卡（公布後卡盒會出現在大廳）。</p>
+                        <Link
+                            href={`/admin/ruten/${encodeURIComponent(box.code)}`}
+                            className="block text-center bg-sky-600 text-white py-2 rounded-lg font-bold"
+                        >
+                            🛒 前往露天批量上架 →
+                        </Link>
+                    </div>
+                )}
+                {!isDraft && !isClosed && (
                     <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 rounded-lg">
                         尚未截單（{new Date(box.closeAt).toLocaleString()}），需求張數可能還會變動，截單後才能公布配卡。
                     </div>
                 )}
-                {isClosed && !isPublished && (
+                {!isDraft && isClosed && !isPublished && (
                     <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm p-3 rounded-lg">
                         目前為加購期間，公布配卡後就無法再加購。
                     </div>
@@ -198,7 +219,9 @@ export default function Opening() {
                         <span className="w-16 text-center">開出</span>
                     </div>
                     {demandRows.length === 0 && (
-                        <p className="text-sm text-gray-400 text-center py-6">此卡盒目前沒有任何訂購。</p>
+                        <p className="text-sm text-gray-400 text-center py-6">
+                            {isDraft ? '準備中的卡盒沒有訂購，請在下方「無人訂購」填開出張數。' : '此卡盒目前沒有任何訂購。'}
+                        </p>
                     )}
                     {demandRows.map((r) => {
                         const pulled = pulledOf(r)
@@ -235,7 +258,9 @@ export default function Opening() {
                         {showEmpty && (
                             <div className="divide-y border-t">
                                 <p className="px-3 py-2 text-[11px] text-gray-400">
-                                    有開出的話填上張數，公布配卡後全部算剩卡，可剩卡加購、導出露天。
+                                    {isDraft
+                                        ? '有開出的話填上張數，儲存後可到露天批量上架導出（數量 = 開出張數）。'
+                                        : '有開出的話填上張數，公布配卡後全部算剩卡，可剩卡加購、導出露天。'}
                                 </p>
                                 {emptyRows === null ? (
                                     <p className="px-3 py-2 text-xs text-gray-400">載入中...</p>
@@ -286,13 +311,24 @@ export default function Opening() {
                     >
                         {saving ? '處理中...' : '💾 儲存張數'}
                     </button>
-                    <button
-                        onClick={handlePublish}
-                        disabled={saving || !isClosed || demandRows.length === 0 || reasonMissing}
-                        className="flex-1 bg-emerald-600 text-white py-3 rounded-lg font-bold text-sm disabled:opacity-50"
-                    >
-                        {isPublished ? '🔄 重新公布' : '📢 公布配卡'}
-                    </button>
+                    {isDraft ? (
+                        <Link
+                            href={`/admin/ruten/${encodeURIComponent(box.code)}`}
+                            className={`flex-1 text-center bg-sky-600 text-white py-3 rounded-lg font-bold text-sm ${dirty ? 'pointer-events-none opacity-50' : ''}`}
+                            aria-disabled={dirty}
+                            title={dirty ? '請先儲存張數' : undefined}
+                        >
+                            🛒 露天上架
+                        </Link>
+                    ) : (
+                        <button
+                            onClick={handlePublish}
+                            disabled={saving || !isClosed || demandRows.length === 0 || reasonMissing}
+                            className="flex-1 bg-emerald-600 text-white py-3 rounded-lg font-bold text-sm disabled:opacity-50"
+                        >
+                            {isPublished ? '🔄 重新公布' : '📢 公布配卡'}
+                        </button>
+                    )}
                 </div>
             </div>
         </main>

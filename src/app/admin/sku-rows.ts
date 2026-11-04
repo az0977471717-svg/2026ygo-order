@@ -15,6 +15,7 @@ export type SkuRow = {
 export type SkuBox = {
     code: string
     name: string
+    status: string // DRAFT = 準備中（沒有公開給群友，可只填開出張數、直接導出露天）
     closeAt: string
     allocatedAt: string | null
     emptyCount: number

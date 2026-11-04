@@ -15,7 +15,11 @@ import {
     type RutenSettings,
 } from '@/lib/ruten'
 
-// 導出露天批量上架：公布配卡後的剩卡，數量 = 剩餘張數
+// 導出露天批量上架，兩種卡盒可以導出：
+// - 開團後的剩卡（已公布配卡）：數量 = 剩餘張數（開出張數 − 已配到與排隊中的張數）
+// - 不開團、只上露天（準備中，沒有公開給群友）：群友不能下單、也沒有人訂過，數量 = 開出張數
+//   （同一個剩卡公式，沒有訂購時結果就是開出張數）
+// 開團中但還沒公布配卡的卡盒不能導出：群友還能加購或取消，張數會變，上架後可能重複賣出
 // 露天價 = 個別指定的露天價，否則依匯出設定的公式從群友價計算（lib/ruten.ts）
 // - GET：剩卡清單（含群友價與個別指定的露天價），前台即時用公式算預覽
 // - POST：依設定產生 ruten_auction_new.csv 下載（預設 Big5，同 Excel 另存的編碼）
@@ -24,13 +28,22 @@ import {
 async function findBox(code: string) {
     const box = await prisma.box.findUnique({
         where: { code },
-        select: { id: true, code: true, name: true, allocatedAt: true },
+        select: { id: true, code: true, name: true, status: true, allocatedAt: true },
     })
     if (!box) return { error: NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 }) }
-    if (!box.allocatedAt) {
-        return { error: NextResponse.json({ success: false, error: '尚未公布配卡，還沒有剩卡可以上架' }, { status: 409 }) }
+    const direct = box.status === 'DRAFT'
+    if (!box.allocatedAt && !direct) {
+        return {
+            error: NextResponse.json(
+                {
+                    success: false,
+                    error: '開團中的卡盒要公布配卡後才能導出剩卡（群友還能加購或取消，張數會變）。只上露天、不開團的卡盒請維持「準備中」，不要公開',
+                },
+                { status: 409 }
+            ),
+        }
     }
-    return { box }
+    return { box: { ...box, direct } }
 }
 
 async function loadItems(box: { id: number; name: string }): Promise<RutenItem[]> {
@@ -71,7 +84,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
         return NextResponse.json({
             success: true,
-            box: { code: found.box.code, name: found.box.name },
+            // direct：不開團、只上露天（準備中），數量 = 開出張數
+            box: { code: found.box.code, name: found.box.name, direct: found.box.direct },
             items: await loadItems(found.box),
         })
     } catch (error: any) {

@@ -199,13 +199,25 @@ export default function HelpPage() {
                                 <p>需要額外退款或補收時，用「新增退款／補收」。</p>
                             </Step>
                             <Step n={12} title="剩卡上露天（選用）" where="後台首頁 → 🛒 露天批量上架">
-                                <p>匯出剩卡為 ruten_auction_new.csv。露天價可用公式（群友價 × 倍率 + 加價）或個別指定，不影響群友價。每張卡也有「🔍 露天」可以查目前行情。</p>
+                                <p>匯出剩卡為 ruten_auction_new.csv。露天價可用公式（群友價 × 倍率 + 加價）、個別指定，或用「⚡ 批次設定露天價」依稀有度一次填入，不影響群友價。每張卡也有「🔍 露天」可以查目前行情。</p>
+                                <Warn>開團中的卡盒要公布配卡後才能導出（群友還能加購或取消，張數會變）。</Warn>
                             </Step>
                             <Step n={13} title="結團（封存）" where="卡盒設定 → 📁 封存">
                                 <p>封存後大廳不再顯示，玩家只能結帳。之後可以「重新開團」。</p>
                                 <Warn>有退卡申請還沒審核時不能封存。建錯的卡盒（沒人下過單）可以直接「刪除卡盒」；有人下過單只能封存。</Warn>
                             </Step>
                         </ol>
+
+                        <h3 className="font-bold pt-2">🛒 不開團、只上露天</h3>
+                        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 text-sm space-y-2">
+                            <p>不開團給群友、只用這裡整理露天上架時，卡盒全程維持<strong>準備中</strong>，不要按「公開給玩家」：</p>
+                            <ol className="list-decimal pl-5 space-y-1 text-gray-600">
+                                <li>新增卡盒、匯入卡表（同上方步驟 1、2）。</li>
+                                <li>🎴 開盒配卡：在「無人訂購」填每個品項開出的張數，按「儲存張數」（不用、也不能公布配卡）。</li>
+                                <li>🛒 露天批量上架：數量 = 開出張數。用「⚡ 批次設定露天價」或逐張填露天價（可按「🔍 露天」查行情），再導出 CSV。</li>
+                            </ol>
+                            <p className="text-gray-600">之後想改成開團，再到卡盒設定「公開給玩家」即可，照一般流程走。</p>
+                        </div>
 
                         <h3 className="font-bold pt-2">👥 會員管理</h3>
                         <div className="bg-white rounded-xl shadow-sm border border-slate-200 divide-y text-sm">

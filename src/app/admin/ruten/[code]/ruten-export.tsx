@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { cardNameMatches } from '@/lib/display-name'
+import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { formatPrice } from '@/lib/bill'
 import {
@@ -21,8 +22,12 @@ import {
 } from '@/lib/ruten'
 import AdminHeader, { adminHome } from '../../admin-header'
 import RutenLookup from '../../ruten-lookup'
+import { sortRarities } from '@/lib/rarity'
 
-// 導出露天批量上架：把公布配卡後的剩卡匯出成 ruten_auction_new.csv
+// 導出露天批量上架：把剩卡匯出成 ruten_auction_new.csv
+// - 開團後：公布配卡後還有剩的卡，數量 = 剩餘張數
+// - 不開團、只上露天（卡盒維持準備中）：數量 = 開盒配卡頁填的開出張數；沒有群友價，露天價要個別指定或批次設定
+// - 批次設定露天價：依稀有度一次填入露天價（只填進輸入框，按「儲存露天價」才生效）
 // - 露天價 = 個別指定的露天價（存在資料庫），否則用公式從群友價計算
 // - 上架設定與公式記在這台裝置的瀏覽器，下次匯出不用重填
 // - 匯出預覽上方有固定的搜尋列：輸入卡號後幾碼或卡名，跳到該卡並選取露天價欄
@@ -30,7 +35,8 @@ import RutenLookup from '../../ruten-lookup'
 
 const SETTINGS_KEY = 'ruten-export-settings'
 
-type Preview = { box: { code: string; name: string } | null; items: RutenItem[]; error: string }
+// direct：不開團、只上露天（準備中的卡盒），數量 = 開出張數
+type Preview = { box: { code: string; name: string; direct: boolean } | null; items: RutenItem[]; error: string }
 
 async function loadPreview(code: string): Promise<Preview> {
     try {
@@ -79,6 +85,11 @@ export default function RutenExport() {
     const jumpBarRef = useRef<HTMLDivElement>(null)
     // 手機（觸控）上正在輸入：隱藏底部導出列，避免和鍵盤一起蓋住輸入格
     const [typingOnTouch, setTypingOnTouch] = useState(false)
+    // 批次設定露天價
+    const [showBatch, setShowBatch] = useState(false)
+    const [batchRarities, setBatchRarities] = useState<string[]>([])
+    const [batchOnlyEmpty, setBatchOnlyEmpty] = useState(true)
+    const [batchPrice, setBatchPrice] = useState('')
 
     // 讓聚焦的輸入格出現在「固定搜尋列下方、鍵盤上方」：等鍵盤彈出、畫面縮小後再量
     const keepInputVisible = (el: HTMLElement) => {
@@ -151,6 +162,20 @@ export default function RutenExport() {
     const exportable = items.filter((i) => finalOf(i) !== null)
     const totalQty = exportable.reduce((sum, i) => sum + i.qty, 0)
     const dirty = Object.keys(drafts).length > 0
+
+    // 批次設定露天價：選稀有度 → 只填還沒個別指定的（或覆蓋）→ 填進輸入框，按「儲存露天價」才生效
+    const rarities = sortRarities([...new Set(items.map((i) => i.rarity))], (r) => r)
+    const batchTargets = items.filter((i) => batchRarities.includes(i.rarity) && (!batchOnlyEmpty || overrideValue(i) === ''))
+    const batchPriceNum = Number(batchPrice)
+    const batchPriceValid =
+        batchPrice.trim() !== '' && Number.isInteger(batchPriceNum) && batchPriceNum >= 0 && batchPriceNum <= MAX_RUTEN_PRICE
+    const toggleBatchRarity = (rarity: string) =>
+        setBatchRarities((prev) => (prev.includes(rarity) ? prev.filter((r) => r !== rarity) : [...prev, rarity]))
+    const applyBatch = () => {
+        if (!batchPriceValid || batchTargets.length === 0) return
+        const value = String(batchPriceNum)
+        setDrafts((prev) => ({ ...prev, ...Object.fromEntries(batchTargets.map((i) => [i.skuId, value])) }))
+    }
 
     // 儲存個別露天價；成功回傳 true
     const saveOverrides = async () => {
@@ -280,13 +305,28 @@ export default function RutenExport() {
         <main className="min-h-screen bg-gray-100 pb-28 text-gray-800">
             <AdminHeader
                 title="🛒 導出露天批量上架工具"
-                subtitle={`${preview.box.code}・剩卡 ${items.length} 項`}
+                subtitle={`${preview.box.code}・${preview.box.direct ? '不開團' : '剩卡'} ${items.length} 項`}
                 backHref={adminHome(code)}
             />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
+                {preview.box.direct ? (
+                    <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
+                        <p>
+                            這盒<strong>沒有開團</strong>（準備中，群友看不到），數量 = 開盒配卡頁填的開出張數。
+                            {items.length === 0 && ' 目前還沒有填開出張數的品項。'}
+                        </p>
+                        <p>沒有群友價，露天價請在下方逐張填寫，或用「批次設定露天價」依稀有度一次填入。</p>
+                        <Link href={`/admin/opening/${encodeURIComponent(preview.box.code)}`} className="inline-block underline font-bold">
+                            🎴 到開盒配卡填開出張數 →
+                        </Link>
+                    </div>
+                ) : (
+                    <p className="text-xs text-gray-500">
+                        匯出公布配卡後還有剩的卡，數量為剩餘張數。露天價和群友價分開：可在下方個別指定，沒指定的依「露天價公式」從群友價計算。
+                    </p>
+                )}
                 <p className="text-xs text-gray-500">
-                    匯出公布配卡後還有剩的卡，數量為剩餘張數。露天價和群友價分開：可在下方個別指定，沒指定的依「露天價公式」從群友價計算。
                     下載的 <code>ruten_auction_new.csv</code> 可直接在露天「Excel 大量上架」上傳。
                 </p>
 
@@ -449,6 +489,75 @@ export default function RutenExport() {
                     <p className="px-4 pb-2 text-[10px] text-gray-400">
                         露天價欄位留空 = 依公式計算（灰字為公式價）；填入數字 = 個別指定，會存起來下次沿用。沒有價格的剩卡會變淡、不會匯出。
                     </p>
+
+                    {/* 批次設定露天價（可收合） */}
+                    {items.length > 0 && (
+                        <div className="mx-4 mb-3 border rounded-lg">
+                            <button
+                                onClick={() => setShowBatch((v) => !v)}
+                                aria-expanded={showBatch}
+                                className="w-full flex justify-between px-3 py-2 text-xs font-bold text-slate-700"
+                            >
+                                <span>⚡ 批次設定露天價</span>
+                                <span className="font-normal text-gray-400">{showBatch ? '收合 ▲' : '展開 ▼'}</span>
+                            </button>
+                            {showBatch && (
+                                <div className="space-y-2 px-3 pb-3">
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {rarities.map((rarity) => {
+                                            const on = batchRarities.includes(rarity)
+                                            return (
+                                                <button
+                                                    key={rarity}
+                                                    onClick={() => toggleBatchRarity(rarity)}
+                                                    aria-pressed={on}
+                                                    className={`text-xs font-bold px-2.5 py-1 rounded-full border ${
+                                                        on ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'
+                                                    }`}
+                                                >
+                                                    {rarity}
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
+                                        <label className="flex items-center gap-1">
+                                            <input type="radio" checked={batchOnlyEmpty} onChange={() => setBatchOnlyEmpty(true)} />
+                                            只填還沒指定的
+                                        </label>
+                                        <label className="flex items-center gap-1">
+                                            <input type="radio" checked={!batchOnlyEmpty} onChange={() => setBatchOnlyEmpty(false)} />
+                                            覆蓋已指定的
+                                        </label>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-gray-400 text-sm">$</span>
+                                        <input
+                                            type="number"
+                                            inputMode="numeric"
+                                            min={0}
+                                            max={MAX_RUTEN_PRICE}
+                                            value={batchPrice}
+                                            onChange={(e) => setBatchPrice(e.target.value)}
+                                            placeholder="露天價"
+                                            aria-label="批次設定的露天價"
+                                            className="w-28 text-right text-sm border rounded-lg px-2 py-1.5 bg-gray-50"
+                                        />
+                                        <button
+                                            onClick={applyBatch}
+                                            disabled={!batchPriceValid || batchTargets.length === 0}
+                                            className="flex-1 bg-slate-800 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-40"
+                                        >
+                                            {batchRarities.length === 0 ? '請先選稀有度' : `套用到 ${batchTargets.length} 個品項`}
+                                        </button>
+                                    </div>
+                                    <p className="text-[10px] text-gray-400">
+                                        套用後只是填進下方的露天價欄（黃色），可再逐項調整，按「💾 儲存露天價」或導出時才會存起來。
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                    )}
                     {items.length > 0 && (
                         <div ref={jumpBarRef} className="sticky z-[5] bg-white border-y px-4 py-2 space-y-2" style={{ top: headerHeight }}>
                             <input
@@ -490,7 +599,9 @@ export default function RutenExport() {
                         </div>
                     )}
                     {items.length === 0 ? (
-                        <p className="text-xs text-gray-400 text-center py-6">目前沒有剩卡。</p>
+                        <p className="text-xs text-gray-400 text-center py-6">
+                            {preview.box.direct ? '還沒有填開出張數的品項，請先到開盒配卡填寫。' : '目前沒有剩卡。'}
+                        </p>
                     ) : (
                         <div className="divide-y divide-gray-100 text-xs">
                             {items.map((i) => {

@@ -122,7 +122,12 @@ export default function AdminPage() {
                   label: box.allocatedAt ? '分卡清單' : '訂購明細',
                   hint: box.allocatedAt ? '依會員・號碼牌分卡' : '依會員・號碼牌查看',
               },
-              { href: `/admin/opening/${enc}`, icon: '🎴', label: '開盒配卡', hint: box.allocatedAt ? '已公布配卡' : '填開出張數・公布' },
+              {
+                  href: `/admin/opening/${enc}`,
+                  icon: '🎴',
+                  label: '開盒配卡',
+                  hint: box.allocatedAt ? '已公布配卡' : box.status === 'DRAFT' ? '不開團：只填開出張數' : '填開出張數・公布',
+              },
               { href: `/admin/bills/${enc}`, icon: '💰', label: '定價與費用', hint: '單價・玩家費用' },
               {
                   href: `/admin/returns/${enc}`,
@@ -136,7 +141,8 @@ export default function AdminPage() {
                   href: `/admin/ruten/${enc}`,
                   icon: '🛒',
                   label: '露天批量上架',
-                  hint: box.allocatedAt ? '導出剩卡 CSV' : '公布配卡後可用',
+                  // 準備中（不開團）的卡盒可直接用開出張數導出
+                  hint: box.allocatedAt ? '導出剩卡 CSV' : box.status === 'DRAFT' ? '不開團直接導出' : '公布配卡後可用',
               },
           ]
         : []

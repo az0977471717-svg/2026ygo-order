@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { cardName } from '@/lib/display-name'
 import { requireAdmin } from '@/lib/current-user'
 
 // 開盒配卡、定價共用的品項清單：一個品項一行，只帶張數統計，不帶卡圖與號碼牌明細
@@ -46,7 +47,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                 rarity: true,
                 pulledQty: true,
                 referencePrice: true,
-                card: { select: { cardNumber: true, name: true } },
+                card: { select: { cardNumber: true, name: true, nameZh: true } },
             },
         })
 
@@ -54,7 +55,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             .map((s) => ({
                 skuId: s.id,
                 cardNumber: s.card.cardNumber,
-                name: s.card.name,
+                name: cardName(s.card),
+                nameJp: s.card.name,
                 rarity: s.rarity,
                 pulledQty: s.pulledQty,
                 price: s.referencePrice,

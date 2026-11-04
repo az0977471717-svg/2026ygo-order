@@ -7,6 +7,9 @@
 // 明細依卡號排序，同卡號依品項建立順序（即匯入時的稀有度順序）
 // 單價：已結帳的卡用結帳時鎖定的單價（unit_price_snapshot），其餘用品項目前的定價（card_skus.reference_price）
 // 未定價的品項不計入總額，另外列出張數
+// 卡名：有中文名用中文名，沒有用日文名
+
+import { cardName } from './display-name'
 
 export type BillTicket = {
     isAllocated: boolean
@@ -15,7 +18,7 @@ export type BillTicket = {
         id: number
         rarity: string
         referencePrice: number | null
-        card: { cardNumber: string; name: string }
+        card: { cardNumber: string; name: string; nameZh?: string | null }
     }
 }
 
@@ -48,7 +51,7 @@ export function computeBill(tickets: BillTicket[], published: boolean): Bill {
         const line = map.get(key) ?? {
             skuId: t.sku.id,
             cardNumber: t.sku.card.cardNumber,
-            name: t.sku.card.name,
+            name: cardName(t.sku.card),
             rarity: t.sku.rarity,
             qty: 0,
             unitPrice,

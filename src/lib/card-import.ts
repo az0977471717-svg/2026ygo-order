@@ -1,0 +1,201 @@
+// 卡表匯入的解析（前台預覽、後台 API 共用；此檔不可 import prisma）
+// 支援兩種輸入：
+// 1. 遊戯王カードWiki（yugioh-wiki.net）「収録カードリスト」的文字：
+//      IMPH-JP002 《太陽神の処刑人－マキュラ》 Super,Secret,Prismatic Secret
+//      IMPH-JP003 《太陽神の殺戮機－ギル・ガース》            ← 沒寫稀有度 = Normal
+//      IMPH-JP030 《…》 Ultra,Secret,Prismatic Secret(Overframe)  ← Overframe 當成獨立品項 OF
+//    ＋1 再錄卡（JPS01…）一起匯入；Token（JPT01…）不匯入
+// 2. JSON 陣列（例如請 Gemini 整理的）：可以包在 ```json 區塊裡、欄位名稱可以是常見的別名、
+//    稀有度可以是陣列或「UR/SER」「UR, SER」這種字串
+
+import { COMMON_RARITIES } from './rarity'
+
+export type ImportRow = {
+    cardNumber: string
+    name: string // 日文卡名
+    nameZh: string | null // 中文卡名（預覽時查詢百鴿後填入，可手動修改）
+    imageUrl: string | null
+    rarities: string[] // 已轉成系統縮寫；不認得的保留原文
+    unknownRarities: string[] // 不認得的稀有度（預覽時以黃色提醒）
+}
+
+// 稀有度寫法 → 系統縮寫（比對時忽略大小寫、空白、連字號、底線、撇號）
+const RARITY_ALIASES: Record<string, string> = {
+    normal: 'N',
+    ノーマル: 'N',
+    nrare: 'NR',
+    normalrare: 'NR',
+    ノーマルレア: 'NR',
+    rare: 'R',
+    レア: 'R',
+    super: 'SR',
+    superrare: 'SR',
+    スーパー: 'SR',
+    スーパーレア: 'SR',
+    ultra: 'UR',
+    ultrarare: 'UR',
+    ウルトラ: 'UR',
+    ウルトラレア: 'UR',
+    ultimate: 'UTR',
+    ultimaterare: 'UTR',
+    レリーフ: 'UTR',
+    secret: 'SER',
+    secretrare: 'SER',
+    sec: 'SER',
+    シークレット: 'SER',
+    シークレットレア: 'SER',
+    prismaticsecret: 'PSER',
+    prismaticsecretrare: 'PSER',
+    プリズマティックシークレット: 'PSER',
+    プリズマティックシークレットレア: 'PSER',
+    quartercenturysecret: 'QCSER',
+    quartercenturysecretrare: 'QCSER',
+    クォーターセンチュリーシークレット: 'QCSER',
+    クォーターセンチュリーシークレットレア: 'QCSER',
+    holographic: 'HR',
+    holographicrare: 'HR',
+    ホログラフィック: 'HR',
+    ホログラフィックレア: 'HR',
+    collectors: 'CR',
+    collectorsrare: 'CR',
+    コレクターズ: 'CR',
+    コレクターズレア: 'CR',
+    gold: 'GR',
+    goldrare: 'GR',
+    ゴールド: 'GR',
+    ゴールドレア: 'GR',
+    extrasecret: 'ESR',
+    extrasecretrare: 'ESR',
+    エクストラシークレット: 'ESR',
+    エクストラシークレットレア: 'ESR',
+    ultraparallel: 'UPR',
+    ultraparallelrare: 'UPR',
+    overframe: 'OF',
+    オーバーフレーム: 'OF',
+}
+
+const aliasKey = (s: string) => s.toLowerCase().replace(/[\s\-_'’・]/g, '')
+
+// 一個稀有度寫法 → { rarity, known }；已經是系統縮寫的直接用（統一大寫）
+export function normalizeRarity(raw: string): { rarity: string; known: boolean } {
+    const text = raw.trim()
+    const upper = text.toUpperCase()
+    if (COMMON_RARITIES.includes(upper)) return { rarity: upper, known: true }
+    const alias = RARITY_ALIASES[aliasKey(text)]
+    if (alias) return { rarity: alias, known: true }
+    return { rarity: text, known: false }
+}
+
+// 稀有度字串 / 陣列 → 縮寫清單；括號裡的（例如 (Overframe)）也當成稀有度
+function parseRarities(input: unknown): { rarities: string[]; unknown: string[] } {
+    const tokens: string[] = []
+    const pushText = (text: string) => {
+        // 括號內容拆出來另外處理，例：Prismatic Secret(Overframe) → Prismatic Secret、Overframe
+        const inner = [...text.matchAll(/[(（]([^()（）]*)[)）]/g)].map((m) => m[1])
+        const outer = text.replace(/[(（][^()（）]*[)）]/g, ',')
+        for (const part of [outer, ...inner]) {
+            tokens.push(...part.split(/[,、，/／|]/).map((t) => t.trim()).filter(Boolean))
+        }
+    }
+    if (Array.isArray(input)) input.forEach((r) => typeof r === 'string' && pushText(r))
+    else if (typeof input === 'string') pushText(input)
+
+    const rarities: string[] = []
+    const unknown: string[] = []
+    for (const t of tokens) {
+        const { rarity, known } = normalizeRarity(t)
+        if (!rarities.includes(rarity)) rarities.push(rarity)
+        if (!known && !unknown.includes(rarity)) unknown.push(rarity)
+    }
+    return { rarities, unknown }
+}
+
+// 同卡號合併（後面的卡名蓋過前面、稀有度聯集）
+function mergeRows(rows: ImportRow[]): ImportRow[] {
+    const map = new Map<string, ImportRow>()
+    for (const r of rows) {
+        const existing = map.get(r.cardNumber)
+        if (!existing) {
+            map.set(r.cardNumber, { ...r, rarities: [...r.rarities], unknownRarities: [...r.unknownRarities] })
+            continue
+        }
+        existing.name = r.name || existing.name
+        existing.nameZh = r.nameZh || existing.nameZh
+        existing.imageUrl = r.imageUrl || existing.imageUrl
+        for (const x of r.rarities) if (!existing.rarities.includes(x)) existing.rarities.push(x)
+        for (const x of r.unknownRarities) if (!existing.unknownRarities.includes(x)) existing.unknownRarities.push(x)
+    }
+    return [...map.values()]
+}
+
+// wiki 卡表的一行：卡號（JP 或 JPS，不含 Token 的 JPT）＋《卡名》＋稀有度（可省略 = Normal）
+const WIKI_LINE = /([A-Z0-9]{2,8}-JPS?\d{2,4})\s*《(.+)》\s*(.*)$/
+
+export function parseWikiText(text: string): ImportRow[] {
+    const rows: ImportRow[] = []
+    for (const line of text.split(/\r?\n/)) {
+        const m = line.match(WIKI_LINE)
+        if (!m) continue
+        const [, cardNumber, name, rest] = m
+        const parsed = parseRarities(rest.trim())
+        rows.push({
+            cardNumber,
+            name: name.trim(),
+            nameZh: null,
+            imageUrl: null,
+            // 沒寫稀有度的卡是 Normal
+            rarities: parsed.rarities.length > 0 ? parsed.rarities : ['N'],
+            unknownRarities: parsed.unknown,
+        })
+    }
+    return mergeRows(rows)
+}
+
+// JSON 欄位的常見別名
+const pick = (item: Record<string, unknown>, keys: string[]) => {
+    for (const k of keys) if (item[k] !== undefined && item[k] !== null) return item[k]
+    return undefined
+}
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
+
+export function parseJsonCards(text: string): ImportRow[] | null {
+    // 去掉 ```json 區塊標記與前後說明文字，取第一個 [ 到最後一個 ]
+    const start = text.indexOf('[')
+    const end = text.lastIndexOf(']')
+    if (start === -1 || end <= start) return null
+    let data: unknown
+    try {
+        data = JSON.parse(text.slice(start, end + 1))
+    } catch {
+        return null
+    }
+    if (!Array.isArray(data)) return null
+
+    const rows: ImportRow[] = []
+    for (const raw of data) {
+        if (!raw || typeof raw !== 'object') continue
+        const item = raw as Record<string, unknown>
+        const cardNumber = str(pick(item, ['cardNumber', 'card_number', 'number', 'code', '卡號', 'カード番号']))
+        const name = str(pick(item, ['name', 'jpName', 'jp_name', 'nameJp', '日文名', '卡名', 'カード名']))
+        if (!cardNumber || !name) continue
+        const parsed = parseRarities(pick(item, ['rarities', 'rarity', '稀有度', 'レアリティ']))
+        rows.push({
+            cardNumber,
+            name,
+            nameZh: str(pick(item, ['nameZh', 'name_zh', 'cnName', 'cn_name', '中文名', '中文卡名'])) || null,
+            imageUrl: str(pick(item, ['imageUrl', 'image_url', 'image', 'img', '卡圖', '圖片'])) || null,
+            rarities: parsed.rarities,
+            unknownRarities: parsed.unknown,
+        })
+    }
+    return mergeRows(rows)
+}
+
+// 自動判斷：內容裡有 JSON 陣列（[ { ... } ]，前後可以有說明文字）就用 JSON 解析，否則當成 wiki 卡表文字
+export function parseCardText(text: string): ImportRow[] {
+    if (/\[\s*\{/.test(text)) {
+        const rows = parseJsonCards(text)
+        if (rows && rows.length > 0) return rows
+    }
+    return parseWikiText(text)
+}

@@ -6,7 +6,7 @@ import { parseCardInput, type CardInput } from '@/lib/card-input'
 
 // 卡盒設定頁的卡片管理
 // - GET：卡片清單，每個品項附上訂購過的張數（含已取消），有人訂過的品項不能移除
-// - POST：新增一張卡  body: { cardNumber, name, imageUrl?, rarities? }
+// - POST：新增一張卡  body: { cardNumber, name, nameZh?, imageUrl?, rarities? }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
@@ -24,6 +24,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                     id: true,
                     cardNumber: true,
                     name: true,
+                    nameZh: true,
                     imageUrl: true,
                     skus: { orderBy: { id: 'asc' }, select: { id: true, rarity: true } },
                 },
@@ -74,6 +75,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 boxId: box.id,
                 cardNumber: input.cardNumber,
                 name: input.name,
+                nameZh: input.nameZh,
                 imageUrl: input.imageUrl,
                 skus: { create: input.rarities.map((rarity) => ({ rarity })) },
             },

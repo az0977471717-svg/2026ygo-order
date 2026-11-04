@@ -3,7 +3,8 @@
 export type SkuRow = {
     skuId: number
     cardNumber: string
-    name: string
+    name: string // 顯示名稱：有中文名用中文名，沒有用日文名
+    nameJp: string // 日文官方卡名
     rarity: string
     pulledQty: number | null
     price: number | null

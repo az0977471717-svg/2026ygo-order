@@ -6,6 +6,7 @@ import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isPreorderOpen } from '
 import { loadMe, type Me } from '@/lib/me'
 import type { BoxCatalog } from '@/lib/catalog'
 import { rarityRank } from '@/lib/rarity'
+import { cardName } from '@/lib/display-name'
 import MemberNotice from '../../member-notice'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前為加購，號碼牌接續預購往後排
@@ -283,7 +284,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                 {card.imageUrl ? (
                                     <img
                                         src={card.imageUrl}
-                                        alt={card.name}
+                                        alt={cardName(card)}
                                         loading="lazy"
                                         className="w-16 h-22 object-cover rounded bg-gray-100"
                                     />
@@ -293,7 +294,9 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                 <div className="flex-1 space-y-2">
                                     <div>
                                         <div className="text-xs text-gray-400">{card.cardNumber}</div>
-                                        <div className="font-bold">{card.name}</div>
+                                        <div className="font-bold">{cardName(card)}</div>
+                                        {/* 有中文名時，日文原名小字顯示在下方 */}
+                                        {card.nameZh && <div className="text-[11px] text-gray-400">{card.name}</div>}
                                     </div>
                                     {card.skus.map((sku) => (
                                         <div key={sku.id} className="flex justify-between items-center text-sm">
@@ -320,7 +323,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                                     onClick={() => changeQty(sku.id, -1, skuMax(sku.id))}
                                                     disabled={!canOrder || !qtyMap[sku.id]}
                                                     className="w-7 h-7 rounded bg-gray-200 font-bold disabled:opacity-40"
-                                                    aria-label={`減少 ${card.name} ${sku.rarity}`}
+                                                    aria-label={`減少 ${cardName(card)} ${sku.rarity}`}
                                                 >
                                                     −
                                                 </button>
@@ -329,7 +332,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                                     onClick={() => changeQty(sku.id, 1, skuMax(sku.id))}
                                                     disabled={!canOrder || (qtyMap[sku.id] || 0) >= skuMax(sku.id)}
                                                     className="w-7 h-7 rounded bg-emerald-600 text-white font-bold disabled:opacity-40"
-                                                    aria-label={`增加 ${card.name} ${sku.rarity}`}
+                                                    aria-label={`增加 ${cardName(card)} ${sku.rarity}`}
                                                 >
                                                     +
                                                 </button>

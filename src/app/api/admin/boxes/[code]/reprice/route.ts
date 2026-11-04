@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { cardName } from '@/lib/display-name'
 import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE, formatPrice } from '@/lib/bill'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
@@ -36,14 +37,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
         const sku = await prisma.cardSku.findFirst({
             where: { id: skuId, card: { boxId: box.id } },
-            select: { id: true, rarity: true, referencePrice: true, card: { select: { cardNumber: true, name: true } } },
+            select: { id: true, rarity: true, referencePrice: true, card: { select: { cardNumber: true, name: true, nameZh: true } } },
         })
         if (!sku) return NextResponse.json({ success: false, error: '找不到此品項' }, { status: 404 })
         if (sku.referencePrice === price) {
             return NextResponse.json({ success: false, error: '價格沒有變動' }, { status: 400 })
         }
 
-        const label = `${sku.card.cardNumber} ${sku.card.name}（${sku.rarity}）`
+        const label = `${sku.card.cardNumber} ${cardName(sku.card)}（${sku.rarity}）`
         const result = await prisma.$transaction(async (tx) => {
             // 鎖住卡盒：與結帳依序執行，正在進行的結帳完成後才改價，退款才算得到剛結帳的玩家
             const current = await lockBox(tx, box.id)

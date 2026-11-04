@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { cardNameMatches } from '@/lib/display-name'
 import { useParams } from 'next/navigation'
 import { formatPrice } from '@/lib/bill'
 import {
@@ -254,7 +255,7 @@ export default function RutenExport() {
             items.filter((i) => num(i) === kw),
             items.filter((i) => num(i).endsWith(kw)),
             items.filter((i) => num(i).includes(kw)),
-            items.filter((i) => i.name.toLowerCase().includes(kw)),
+            items.filter((i) => cardNameMatches(i, kw)),
         ]
             .flat()
             .filter((i) => !seen.has(i.skuId) && seen.add(i.skuId))

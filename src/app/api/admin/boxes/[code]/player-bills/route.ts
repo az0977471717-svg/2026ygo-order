@@ -41,7 +41,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                                 id: true,
                                 rarity: true,
                                 referencePrice: true,
-                                card: { select: { cardNumber: true, name: true } },
+                                card: { select: { cardNumber: true, name: true, nameZh: true } },
                             },
                         },
                     },

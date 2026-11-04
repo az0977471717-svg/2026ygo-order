@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { cardNameMatches } from '@/lib/display-name'
 import { useParams } from 'next/navigation'
 import { MAX_PRICE, formatPrice, type BillLine } from '@/lib/bill'
 import AdminHeader, { adminHome } from '../../admin-header'
@@ -192,7 +193,7 @@ export default function Bills() {
             rows.filter((r) => num(r) === kw),
             rows.filter((r) => num(r).endsWith(kw)),
             rows.filter((r) => num(r).includes(kw)),
-            rows.filter((r) => r.name.toLowerCase().includes(kw)),
+            rows.filter((r) => cardNameMatches(r, kw)),
         ]
         const seen = new Set<number>()
         return tiers.flat().filter((r) => !seen.has(r.skuId) && seen.add(r.skuId))

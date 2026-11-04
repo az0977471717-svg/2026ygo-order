@@ -5,7 +5,8 @@ const MAX_NAME = 100
 const MAX_RARITY = 20
 const MAX_RARITIES = 20
 
-export type CardInput = { cardNumber: string; name: string; imageUrl: string | null; rarities: string[] }
+// name：日文官方卡名（必填）；nameZh：中文卡名（選填，空白存成 null）
+export type CardInput = { cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; rarities: string[] }
 
 // 回傳 { input } 或 { error }；partial = 編輯時只驗證有傳的欄位
 export function parseCardInput(body: any, partial = false): { input: Partial<CardInput> } | { error: string } {
@@ -22,6 +23,11 @@ export function parseCardInput(body: any, partial = false): { input: Partial<Car
         if (!name) return { error: '請填寫卡名' }
         if (name.length > MAX_NAME) return { error: `卡名限 ${MAX_NAME} 字` }
         input.name = name
+    }
+    if (!partial || body?.nameZh !== undefined) {
+        const nameZh = typeof body?.nameZh === 'string' ? body.nameZh.trim() : ''
+        if (nameZh.length > MAX_NAME) return { error: `中文卡名限 ${MAX_NAME} 字` }
+        input.nameZh = nameZh || null
     }
     if (!partial || body?.imageUrl !== undefined) {
         const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl.trim() : ''

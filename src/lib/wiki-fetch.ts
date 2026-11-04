@@ -1,0 +1,69 @@
+import iconv from 'iconv-lite'
+
+// 讀取遊戯王カードWiki（yugioh-wiki.net）的卡盒頁面，轉成純文字（只在伺服器端使用）
+// - 只允許 https://yugioh-wiki.net/ 的網址，避免被拿來讓伺服器去讀任意網址
+// - 只在管理員按「讀取」時讀一次，不定期抓取
+// - wiki 頁面是 EUC-JP 編碼，依回應的 charset 轉成 UTF-8
+
+const ALLOWED_HOST = 'yugioh-wiki.net'
+const MAX_BYTES = 3 * 1024 * 1024
+const TIMEOUT_MS = 15_000
+
+export class WikiFetchError extends Error {}
+
+export function checkWikiUrl(input: string): URL {
+    let url: URL
+    try {
+        url = new URL(input.trim())
+    } catch {
+        throw new WikiFetchError('網址格式錯誤')
+    }
+    if (url.protocol !== 'https:' || url.hostname !== ALLOWED_HOST) {
+        throw new WikiFetchError(`只支援 ${ALLOWED_HOST} 的網址，例：https://yugioh-wiki.net/?IMMORTAL%20PHOENIX`)
+    }
+    return url
+}
+
+// HTML → 純文字：區塊結尾換行、移除標籤、還原常見的 HTML 字元
+function htmlToText(html: string) {
+    return html
+        .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/(li|p|div|h\d|tr|dd|dt)>/gi, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+        .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+        .replace(/&amp;/g, '&')
+}
+
+export async function fetchWikiText(input: string): Promise<string> {
+    const url = checkWikiUrl(input)
+    let res: Response
+    try {
+        res = await fetch(url, {
+            headers: { 'User-Agent': 'card-preorder-import/1.0 (group buying card list import)' },
+            redirect: 'error',
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+            cache: 'no-store',
+        })
+    } catch {
+        throw new WikiFetchError('讀取 wiki 失敗（連線逾時或被拒絕），可以改用「貼上卡表文字」')
+    }
+    if (!res.ok) throw new WikiFetchError(`讀取 wiki 失敗（HTTP ${res.status}），可以改用「貼上卡表文字」`)
+
+    const buffer = Buffer.from(await res.arrayBuffer())
+    if (buffer.length > MAX_BYTES) throw new WikiFetchError('頁面太大，無法讀取')
+
+    // 編碼：先看回應標頭，再看 HTML 的 meta，都沒有時用 wiki 的 EUC-JP
+    const head = buffer.subarray(0, 2048).toString('latin1')
+    const charset =
+        res.headers.get('content-type')?.match(/charset=([\w-]+)/i)?.[1] ??
+        head.match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1] ??
+        'euc-jp'
+    const html = iconv.encodingExists(charset) ? iconv.decode(buffer, charset) : buffer.toString('utf8')
+    return htmlToText(html)
+}

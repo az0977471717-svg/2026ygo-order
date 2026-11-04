@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation'
 import { canPlayerCancelTicket, getBoxPhase, getBoxStatusBadge, isAddonTicket, isPreorderOpen } from '@/lib/box-status'
 import { loadMe, type Me } from '@/lib/me'
 import { computeBill, formatPrice } from '@/lib/bill'
+import { cardName } from '@/lib/display-name'
 import MemberNotice from '../../member-notice'
 
 // 我的訂單（單一卡盒）：明細與費用合併在同一張表，一張卡（同稀有度）一行
@@ -77,7 +78,7 @@ function groupBySku(tickets: any[]): SkuGroup[] {
         const g: SkuGroup = map.get(t.skuId) ?? {
             skuId: t.skuId,
             cardNumber: t.sku.card.cardNumber,
-            name: t.sku.card.name,
+            name: cardName(t.sku.card),
             rarity: t.sku.rarity,
             pulledQty: t.sku.pulledQty,
             tickets: [],

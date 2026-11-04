@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
-import { displayName } from '@/lib/display-name'
+import { cardName, displayName } from '@/lib/display-name'
 
 // 後台訂購明細（配卡前）/ 分卡清單（公布配卡後）共用
 // 每位會員依號碼牌分區；同一個號碼牌底下，同一張卡（同稀有度、同配卡結果）合併成「× 張數」
@@ -10,7 +10,8 @@ import { displayName } from '@/lib/display-name'
 type Item = {
     skuId: number
     cardNumber: string
-    name: string
+    name: string // 顯示名稱：有中文名用中文名，沒有用日文名
+    nameJp: string // 日文官方卡名
     rarity: string
     qty: number
     // ordered：配卡前；got / missed：公布後配到 / 沒配到
@@ -54,7 +55,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 isAllocated: true,
                 returnRequestedAt: true,
                 createdAt: true,
-                sku: { select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true } } } },
+                sku: { select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true } } } },
                 order: {
                     select: {
                         userId: true,
@@ -90,7 +91,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 item = {
                     skuId: t.sku.id,
                     cardNumber: t.sku.card.cardNumber,
-                    name: t.sku.card.name,
+                    name: cardName(t.sku.card),
+                    nameJp: t.sku.card.name,
                     rarity: t.sku.rarity,
                     qty: 0,
                     state,

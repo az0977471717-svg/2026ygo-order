@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { getBoxStatusBadge } from '@/lib/box-status'
 import AdminHeader, { adminHome } from '../../admin-header'
 import CardManager from './card-manager'
+import CardImporter from './card-importer'
 
 // 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、封存 / 重新開團、刪除卡盒
 // 新增的卡盒是「準備中」，玩家看不到，準備好後按「公開給玩家」
@@ -27,8 +28,6 @@ async function loadBox(code: string): Promise<{ box: any; error: string }> {
     }
 }
 
-const IMPORT_EXAMPLE = '[{ "cardNumber": "1307-JP001", "name": "卡名", "imageUrl": "網址", "rarities": ["UR", "R"] }]'
-
 export default function Settings() {
     const { code } = useParams<{ code: string }>()
     const router = useRouter()
@@ -40,7 +39,6 @@ export default function Settings() {
     const [openAtInput, setOpenAtInput] = useState('')
     const [closeAtInput, setCloseAtInput] = useState('')
     const [busy, setBusy] = useState(false)
-    const [jsonInput, setJsonInput] = useState('')
     // 匯入後讓卡片管理重新載入
     const [cardsVersion, setCardsVersion] = useState(0)
     const [deleteConfirm, setDeleteConfirm] = useState('')
@@ -119,39 +117,6 @@ export default function Settings() {
         )
         if (ok) {
             alert('卡盒資料已更新！')
-            await reload()
-        }
-    }
-
-    const handleBatchImport = async () => {
-        if (!jsonInput.trim()) {
-            alert('請先貼入 JSON 資料！')
-            return
-        }
-        // JSON 解析錯誤與 API 請求錯誤分開處理，避免錯誤訊息誤導
-        let parsedData: unknown
-        try {
-            parsedData = JSON.parse(jsonInput)
-        } catch {
-            alert('JSON 格式錯誤，請檢查語法是否正確！')
-            return
-        }
-        if (!Array.isArray(parsedData)) {
-            alert('JSON 最外層必須是陣列 [ ... ]')
-            return
-        }
-        const ok = await run(
-            () =>
-                fetch('/api/admin/import', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ boxCode: code, cardsData: parsedData }),
-                }),
-            '匯入失敗'
-        )
-        if (ok) {
-            setJsonInput('')
-            setCardsVersion((v) => v + 1)
             await reload()
         }
     }
@@ -318,34 +283,14 @@ export default function Settings() {
                     </button>
                 </section>
 
-                {/* 匯入卡表 */}
-                <section className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
-                    <div className="flex items-center justify-between">
-                        <h2 className="font-bold text-sm text-slate-700">📦 匯入卡表（JSON）</h2>
-                        <span className="text-xs text-gray-500">目前 {box.cardCount} 張卡</span>
-                    </div>
-                    <p className="text-xs text-gray-500">
-                        貼上 JSON 陣列，格式範例：<code className="bg-gray-100 px-1 rounded break-all">{IMPORT_EXAMPLE}</code>
-                        <br />
-                        同卡號會更新卡名與卡圖、補上新的稀有度；不會刪除既有的卡或稀有度（要刪除請用下方卡片管理）。
-                        <br />
-                        每張卡都要寫 <code className="bg-gray-100 px-1 rounded">rarities</code>，沒寫稀有度的卡會略過不匯入，並在結果中列出。
-                    </p>
-                    <textarea
-                        rows={5}
-                        value={jsonInput}
-                        onChange={(e) => setJsonInput(e.target.value)}
-                        placeholder="請在此貼上 JSON 卡表陣列..."
-                        className="w-full text-xs font-mono p-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 bg-gray-50"
-                    />
-                    <button
-                        onClick={handleBatchImport}
-                        disabled={busy}
-                        className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-xs hover:bg-slate-900 shadow-sm disabled:opacity-50"
-                    >
-                        🚀 執行批次匯入
-                    </button>
-                </section>
+                {/* 匯入卡表（wiki 網址 / 貼上文字 / JSON，預覽後匯入） */}
+                <CardImporter
+                    code={code}
+                    onImported={() => {
+                        setCardsVersion((v) => v + 1)
+                        reload()
+                    }}
+                />
 
                 {/* 卡片管理（展開才載入） */}
                 <CardManager key={cardsVersion} code={code} onChanged={reload} />

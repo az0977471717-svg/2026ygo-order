@@ -70,7 +70,8 @@ export const DEFAULT_RUTEN_SETTINGS: RutenSettings = {
 export type RutenItem = {
     skuId: number
     cardNumber: string
-    name: string
+    name: string // 顯示名稱：有中文名用中文名，沒有用日文名
+    nameJp: string // 日文官方卡名
     rarity: string
     boxName: string
     groupPrice: number | null // 群友價（後台定價）
@@ -97,13 +98,14 @@ export function finalRutenPrice(item: Pick<RutenItem, 'groupPrice' | 'rutenPrice
     return item.rutenPrice ?? formulaPrice(item.groupPrice, s)
 }
 
-// 範本可用的變數
-export const TITLE_VARS = ['{卡號}', '{卡名}', '{稀有度}', '{盒名}']
+// 範本可用的變數：{卡名} 有中文名用中文名、沒有用日文名；{日文名} 固定用日文官方卡名
+export const TITLE_VARS = ['{卡號}', '{卡名}', '{日文名}', '{稀有度}', '{盒名}']
 
 function fill(template: string, item: RutenItem) {
     return template
         .replaceAll('{卡號}', item.cardNumber)
         .replaceAll('{卡名}', item.name)
+        .replaceAll('{日文名}', item.nameJp)
         .replaceAll('{稀有度}', item.rarity)
         .replaceAll('{盒名}', item.boxName)
         .replace(/\s+/g, ' ')

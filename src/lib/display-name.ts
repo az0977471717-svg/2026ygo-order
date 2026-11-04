@@ -3,3 +3,14 @@
 export function displayName(user: { groupNickname: string | null; lineDisplayName: string }) {
     return user.groupNickname || user.lineDisplayName
 }
+
+// 卡片顯示名稱：有中文名用中文名，沒有用日文名（name 是日文官方名稱）
+export function cardName(card: { name: string; nameZh?: string | null }) {
+    return card.nameZh || card.name
+}
+
+// 搜尋卡名時同時比對中文名與日文名（已轉小寫）
+export function cardNameMatches(card: { name: string; nameZh?: string | null; nameJp?: string | null }, keyword: string) {
+    const kw = keyword.toLowerCase()
+    return [card.name, card.nameZh, card.nameJp].some((n) => !!n && n.toLowerCase().includes(kw))
+}

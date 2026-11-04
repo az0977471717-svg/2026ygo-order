@@ -30,7 +30,15 @@ export type LobbyBox = {
 }
 
 export type BoxCatalog = LobbyBox & {
-    cards: { id: number; cardNumber: string; name: string; imageUrl: string | null; skus: { id: number; rarity: string }[] }[]
+    // name：日文官方卡名；nameZh：中文卡名（沒有時為 null，顯示日文名）
+    cards: {
+        id: number
+        cardNumber: string
+        name: string
+        nameZh: string | null
+        imageUrl: string | null
+        skus: { id: number; rarity: string }[]
+    }[]
 }
 
 const boxFields = { id: true, code: true, name: true, status: true, openAt: true, closeAt: true, allocatedAt: true } as const
@@ -83,6 +91,7 @@ export async function getBoxCatalog(code: string): Promise<BoxCatalog | null> {
                     id: true,
                     cardNumber: true,
                     name: true,
+                    nameZh: true,
                     imageUrl: true,
                     skus: { orderBy: { id: 'asc' }, select: { id: true, rarity: true } },
                 },

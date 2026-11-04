@@ -5,7 +5,7 @@ import { revalidateBox } from '@/lib/catalog'
 import { parseCardInput } from '@/lib/card-input'
 
 // 編輯 / 刪除單張卡
-// - PATCH：可改卡號、卡名、卡圖、稀有度（有傳的欄位才改）
+// - PATCH：可改卡號、日文卡名、中文卡名、卡圖、稀有度（有傳的欄位才改）
 //   稀有度：新增的建立品項；移除的品項若有人訂過（含已取消）就不能移除，保留號碼牌紀錄
 // - DELETE：只限所有品項都沒有人訂過的卡
 
@@ -19,6 +19,7 @@ async function loadCard(idParam: string) {
             boxId: true,
             cardNumber: true,
             name: true,
+            nameZh: true,
             imageUrl: true,
             box: { select: { code: true } },
             skus: { select: { id: true, rarity: true, _count: { select: { tickets: true } } } },
@@ -70,6 +71,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 data: {
                     ...(input.cardNumber !== undefined && { cardNumber: input.cardNumber }),
                     ...(input.name !== undefined && { name: input.name }),
+                    ...(input.nameZh !== undefined && { nameZh: input.nameZh }),
                     ...(input.imageUrl !== undefined && { imageUrl: input.imageUrl }),
                 },
             })
@@ -91,6 +93,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                     beforeVal: {
                         cardNumber: card.cardNumber,
                         name: card.name,
+                        nameZh: card.nameZh,
                         imageUrl: card.imageUrl,
                         rarities: card.skus.map((s) => s.rarity),
                     },
@@ -134,6 +137,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
                     beforeVal: {
                         cardNumber: card.cardNumber,
                         name: card.name,
+                        nameZh: card.nameZh,
                         imageUrl: card.imageUrl,
                         rarities: card.skus.map((s) => s.rarity),
                     },

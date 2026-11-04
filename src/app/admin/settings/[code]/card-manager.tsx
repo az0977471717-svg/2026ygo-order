@@ -2,16 +2,19 @@
 
 import { useState } from 'react'
 import RarityPicker from './rarity-picker'
+import { cardName, cardNameMatches } from '@/lib/display-name'
 
 // 卡盒設定頁的卡片管理：展開才載入卡片清單
 // - 新增一張卡、編輯卡號 / 卡名 / 卡圖 / 稀有度、刪除卡
-// - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除，伺服器也會再檢查
+// - 批次刪除（例如匯錯卡表）：勾選卡片，或搜尋後「全選目前列表」，再按「刪除已選」
+// - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除（也不能勾選），伺服器也會再檢查
 
 type Sku = { id: number; rarity: string; ticketCount: number }
-type Card = { id: number; cardNumber: string; name: string; imageUrl: string | null; skus: Sku[] }
-type Form = { cardNumber: string; name: string; imageUrl: string; rarities: string[] }
+// name：日文官方卡名；nameZh：中文卡名（沒有時顯示日文名）
+type Card = { id: number; cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; skus: Sku[] }
+type Form = { cardNumber: string; name: string; nameZh: string; imageUrl: string; rarities: string[] }
 
-const emptyForm: Form = { cardNumber: '', name: '', imageUrl: '', rarities: [] }
+const emptyForm: Form = { cardNumber: '', name: '', nameZh: '', imageUrl: '', rarities: [] }
 
 
 async function loadCards(code: string): Promise<Card[] | null> {
@@ -32,10 +35,47 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
     const [adding, setAdding] = useState<Form | null>(null)
     const [editing, setEditing] = useState<{ id: number; form: Form } | null>(null)
     const [busy, setBusy] = useState(false)
+    // 批次刪除勾選的卡（只能勾沒有訂購紀錄的）
+    const [selected, setSelected] = useState<Set<number>>(new Set())
 
     const reload = async () => {
         setCards(await loadCards(code))
+        setSelected(new Set())
         onChanged()
+    }
+
+    const toggleSelect = (id: number) =>
+        setSelected((prev) => {
+            const next = new Set(prev)
+            if (next.has(id)) next.delete(id)
+            else next.add(id)
+            return next
+        })
+
+    const handleBatchDelete = async () => {
+        const picked = (cards ?? []).filter((c) => selected.has(c.id))
+        if (picked.length === 0) return
+        const preview = picked
+            .slice(0, 10)
+            .map((c) => `${c.cardNumber} ${cardName(c)}`)
+            .join('\n')
+        if (!confirm(`確定刪除已選的 ${picked.length} 張卡？\n\n${preview}${picked.length > 10 ? `\n…等 ${picked.length} 張` : ''}\n\n刪除後無法復原。`)) return
+        setBusy(true)
+        try {
+            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/cards/batch-delete`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cardIds: picked.map((c) => c.id) }),
+            })
+            const data = await res.json()
+            alert(data.success ? data.message : '刪除失敗: ' + data.error)
+            await reload()
+        } catch (e) {
+            console.error(e)
+            alert('刪除請求失敗，請確認網路狀態')
+        } finally {
+            setBusy(false)
+        }
     }
 
     const toggle = async () => {
@@ -71,6 +111,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
     const toBody = (f: Form) => ({
         cardNumber: f.cardNumber,
         name: f.name,
+        nameZh: f.nameZh,
         imageUrl: f.imageUrl,
         rarities: f.rarities,
     })
@@ -86,15 +127,26 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
     }
 
     const handleDelete = async (c: Card) => {
-        if (!confirm(`確定刪除 ${c.cardNumber} ${c.name}？`)) return
+        if (!confirm(`確定刪除 ${c.cardNumber} ${cardName(c)}？`)) return
         await send(`/api/admin/cards/${c.id}`, 'DELETE')
     }
 
     const kw = keyword.trim().toLowerCase()
     const list = (cards ?? []).filter(
-        (c) => !kw || c.cardNumber.toLowerCase().includes(kw) || c.name.toLowerCase().includes(kw)
+        (c) => !kw || c.cardNumber.toLowerCase().includes(kw) || cardNameMatches(c, kw)
     )
     const field = 'w-full text-sm border rounded-lg px-2 py-1 bg-gray-50'
+    const isUsed = (c: Card) => c.skus.some((s) => s.ticketCount > 0)
+    // 目前列表中可以刪除的卡（沒有訂購紀錄）
+    const selectableInList = list.filter((c) => !isUsed(c))
+    const allListSelected = selectableInList.length > 0 && selectableInList.every((c) => selected.has(c.id))
+    const toggleSelectList = () =>
+        setSelected((prev) => {
+            const next = new Set(prev)
+            if (allListSelected) selectableInList.forEach((c) => next.delete(c.id))
+            else selectableInList.forEach((c) => next.add(c.id))
+            return next
+        })
     const boxRarities = [...new Set((cards ?? []).flatMap((c) => c.skus.map((s) => s.rarity)))]
 
     const formFields = (f: Form, set: (f: Form) => void, lockedRarities: string[] = []) => (
@@ -104,8 +156,12 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                 <input value={f.cardNumber} onChange={(e) => set({ ...f, cardNumber: e.target.value })} className={field} />
             </label>
             <label className="space-y-0.5">
-                <span>卡名 *</span>
+                <span>日文卡名 *</span>
                 <input value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} className={field} />
+            </label>
+            <label className="space-y-0.5">
+                <span>中文卡名（沒填時顯示日文卡名）</span>
+                <input value={f.nameZh} onChange={(e) => set({ ...f, nameZh: e.target.value })} className={field} />
             </label>
             <label className="space-y-0.5">
                 <span>卡圖網址</span>
@@ -187,6 +243,33 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                             <p className="text-[10px] text-gray-400">
                                 共 {cards.length} 張卡{kw && `，符合 ${list.length} 張`}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。
                             </p>
+
+                            {/* 批次刪除：搜尋卡號開頭（例：BETB-）後全選目前列表，再刪除 */}
+                            {cards.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <button
+                                        onClick={toggleSelectList}
+                                        disabled={busy || selectableInList.length === 0}
+                                        className="border border-slate-300 px-2 py-1 rounded disabled:opacity-40"
+                                    >
+                                        {allListSelected ? '取消全選目前列表' : `全選目前列表（${selectableInList.length} 張可刪）`}
+                                    </button>
+                                    {selected.size > 0 && (
+                                        <>
+                                            <button onClick={() => setSelected(new Set())} disabled={busy} className="underline text-gray-500">
+                                                清除選取
+                                            </button>
+                                            <button
+                                                onClick={handleBatchDelete}
+                                                disabled={busy}
+                                                className="ml-auto bg-red-600 text-white px-3 py-1 rounded font-bold disabled:opacity-40"
+                                            >
+                                                🗑️ 刪除已選 {selected.size} 張
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                            )}
                             <div className="divide-y divide-gray-100 border-y border-gray-100 text-xs">
                                 {list.map((c) => {
                                     const used = c.skus.some((s) => s.ticketCount > 0)
@@ -194,10 +277,23 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                     return (
                                         <div key={c.id} className="py-2 space-y-2">
                                             <div className="flex items-center gap-2">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selected.has(c.id)}
+                                                    onChange={() => toggleSelect(c.id)}
+                                                    disabled={busy || used}
+                                                    title={used ? '已有訂購紀錄，不能刪除' : undefined}
+                                                    aria-label={`選取 ${c.cardNumber}`}
+                                                    className="shrink-0 disabled:opacity-30"
+                                                />
                                                 <span className="text-gray-400 w-24 shrink-0 truncate">{c.cardNumber}</span>
-                                                <span className="flex-1 min-w-0 truncate font-bold">
-                                                    {c.name}
-                                                    {!c.imageUrl && <span className="ml-1 font-normal text-[10px] text-gray-400">無圖</span>}
+                                                <span className="flex-1 min-w-0">
+                                                    <span className="block truncate font-bold">
+                                                        {cardName(c)}
+                                                        {!c.nameZh && <span className="ml-1 font-normal text-[10px] text-amber-600">無中文名</span>}
+                                                        {!c.imageUrl && <span className="ml-1 font-normal text-[10px] text-gray-400">無圖</span>}
+                                                    </span>
+                                                    {c.nameZh && <span className="block truncate text-[10px] text-gray-400">{c.name}</span>}
                                                 </span>
                                                 <span className="flex flex-wrap gap-0.5 shrink-0 max-w-[40%] justify-end">
                                                     {c.skus.map((s) => (
@@ -220,6 +316,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                                                     form: {
                                                                         cardNumber: c.cardNumber,
                                                                         name: c.name,
+                                                                        nameZh: c.nameZh ?? '',
                                                                         imageUrl: c.imageUrl ?? '',
                                                                         rarities: c.skus.map((s) => s.rarity),
                                                                     },

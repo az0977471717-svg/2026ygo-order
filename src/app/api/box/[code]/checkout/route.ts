@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { cardName } from '@/lib/display-name'
 import { getCurrentUser } from '@/lib/current-user'
 import { lockBox } from '@/lib/box-lock'
 import { groupIdsBy } from '@/lib/group-ids'
@@ -67,7 +68,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             }
             const unpriced = toLock.filter((t) => t.sku.referencePrice === null)
             if (unpriced.length > 0) {
-                const names = [...new Set(unpriced.map((t) => `${t.sku.card.name}（${t.sku.rarity}）`))]
+                const names = [...new Set(unpriced.map((t) => `${cardName(t.sku.card)}（${t.sku.rarity}）`))]
                 return { error: `以下卡片尚未定價，請等管理員定價後再結帳：${names.join('、')}`, status: 409 }
             }
 

@@ -46,7 +46,8 @@ model Card {
   id         Int       @id @default(autoincrement())
   boxId      Int       @map("box_id")
   cardNumber String    @map("card_number") // 例: IMPH-JP001
-  name       String
+  name       String    // 日文卡名（官方名稱，與 wiki / 官網比對用）
+  nameZh     String?   @map("name_zh") // 中文卡名（繁體，匯入時從百鴿 cn_name 轉換，可手動修改）；null = 沒有中文名，顯示日文名
   imageUrl   String?   @map("image_url")
   box        Box       @relation(fields: [boxId], references: [id])
   skus       CardSku[]

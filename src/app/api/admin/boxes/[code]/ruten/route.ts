@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import iconv from 'iconv-lite'
 import { prisma } from '@/lib/prisma'
+import { cardName } from '@/lib/display-name'
 import { requireAdmin } from '@/lib/current-user'
 import { getLeftovers } from '@/lib/leftover'
 import { groupIdsBy } from '@/lib/group-ids'
@@ -41,14 +42,15 @@ async function loadItems(box: { id: number; name: string }): Promise<RutenItem[]
             rarity: true,
             referencePrice: true,
             rutenPrice: true,
-            card: { select: { cardNumber: true, name: true, imageUrl: true } },
+            card: { select: { cardNumber: true, name: true, nameZh: true, imageUrl: true } },
         },
     })
     return skus
         .map((s) => ({
             skuId: s.id,
             cardNumber: s.card.cardNumber,
-            name: s.card.name,
+            name: cardName(s.card),
+            nameJp: s.card.name,
             rarity: s.rarity,
             boxName: box.name,
             groupPrice: s.referencePrice,

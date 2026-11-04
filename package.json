@@ -12,6 +12,7 @@
     "@prisma/client": "^6.19.3",
     "iconv-lite": "0.7.3",
     "next": "16.4.3",
+    "opencc-js": "1.4.2",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

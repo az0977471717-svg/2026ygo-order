@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { cardNameMatches } from '@/lib/display-name'
 import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '../../admin-header'
 
@@ -12,7 +13,8 @@ import AdminHeader, { adminHome } from '../../admin-header'
 type Item = {
     skuId: number
     cardNumber: string
-    name: string
+    name: string // 顯示名稱：有中文名用中文名，沒有用日文名
+    nameJp: string // 日文官方卡名
     rarity: string
     qty: number
     state: 'ordered' | 'got' | 'missed'
@@ -63,7 +65,7 @@ function filterMembers(members: Member[], keyword: string): Member[] {
                 .map((g) => ({
                     ...g,
                     items: g.items.filter(
-                        (i) => i.cardNumber.toLowerCase().includes(kw) || i.name.toLowerCase().includes(kw)
+                        (i) => i.cardNumber.toLowerCase().includes(kw) || cardNameMatches(i, kw)
                     ),
                 }))
                 .filter((g) => g.items.length > 0)

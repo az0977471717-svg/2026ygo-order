@@ -1,0 +1,166 @@
+// 露天拍賣「Excel 大量上架」CSV（ruten_auction_new.csv）
+// 欄位依露天範本 ruten_auction_new.xlsx 第 19 列（共 34 欄），檔案第一列就是這列標題
+// 此檔不 import prisma / iconv，前台設定頁也會使用
+//
+// 露天價與群友價分開：露天價 = 個別指定的露天價（card_skus.ruten_price）
+//                       沒指定時 = 群友價 × 倍率 + 加價，依取整單位無條件進位，且不低於最低價
+// 群友的帳單、結帳只看群友價，露天價只在匯出時使用
+
+export const RUTEN_HEADERS = [
+    '類別(必填)', '物品名稱(必填)', '商品價格(必填)', '數量(必填)', '自訂賣場分類', '物品說明', '物品新舊',
+    '圖片1', '圖片2', '圖片3', '物品所在地', '評價總分需大於', '差勁評價需小於', '棄單不可超過次數',
+    '手工製品', '附禮盒/提袋', '原廠保固', '賣家保固', '到府安裝', 'DIY安裝', '專櫃正品', '公司貨',
+    '平行輸入', '可開發票', '可開收據', '附保證書', '附鑑定書', '有多種尺寸', '有多種顏色', '海外運送',
+    '賣家自用料號', '備貨狀態', '預計出貨年月(若備貨狀態為2，則必填)', '較長備商品出貨天數(若備貨狀態為6，則必填)',
+] as const
+
+export const RUTEN_LOCATIONS = [
+    '台北市', '新北市', '基隆市', '宜蘭縣', '桃園市', '新竹市', '新竹縣', '苗栗縣', '台中市', '彰化縣', '南投縣',
+    '嘉義市', '嘉義縣', '雲林縣', '台南市', '高雄市', '屏東縣', '花蓮縣', '台東縣', '澎湖縣', '金門縣', '連江縣',
+]
+
+export const RUTEN_CONDITIONS = ['全新', '二手(使用過)', '物品中描述']
+
+// 剩卡是現貨，只開放不需要額外日期的備貨狀態
+export const RUTEN_STOCK_STATUS: Record<string, string> = {
+    '3': '24 小時內出貨',
+    '1': '3 天內出貨',
+    '4': '7 天內出貨',
+    '0': '14 天內出貨',
+    '5': '21 天內出貨',
+}
+
+export const TITLE_MAX = 60
+export const MAX_RUTEN_PRICE = 9_999_999
+export const ROUND_UNITS = ['1', '10', '100']
+export const ITEM_CODE_MAX = 50
+
+export type RutenSettings = {
+    category: string // 露天類別編號（必填，數字）
+    storeCategory: string // 自訂賣場分類編號（選填）
+    location: string // 物品所在地（選填）
+    condition: string // 物品新舊
+    stockStatus: string // 備貨狀態
+    titleTemplate: string // 物品名稱範本
+    description: string // 物品說明（可用 HTML，選填）
+    encoding: 'big5' | 'utf8'
+    // 露天價公式（沒有個別指定露天價的品項使用）
+    priceRate: string // 倍率，例 1.2
+    priceAdd: string // 加價（元，可為負數）
+    roundTo: string // 取整單位：1 / 10 / 100，無條件進位
+    minPrice: string // 最低價
+}
+
+export const DEFAULT_RUTEN_SETTINGS: RutenSettings = {
+    category: '',
+    storeCategory: '',
+    location: '',
+    condition: '全新',
+    stockStatus: '1',
+    titleTemplate: '遊戲王 {卡號} {卡名} {稀有度}',
+    description: '',
+    encoding: 'big5',
+    // 預設等於群友價，請依露天手續費、包材與運費成本調整
+    priceRate: '1',
+    priceAdd: '0',
+    roundTo: '1',
+    minPrice: '0',
+}
+
+export type RutenItem = {
+    skuId: number
+    cardNumber: string
+    name: string
+    rarity: string
+    boxName: string
+    groupPrice: number | null // 群友價（後台定價）
+    rutenPrice: number | null // 個別指定的露天價；null = 用公式
+    qty: number
+    imageUrl: string | null
+}
+
+// 公式算出的露天價；群友價未定價時回傳 null
+export function formulaPrice(groupPrice: number | null, s: RutenSettings): number | null {
+    if (groupPrice === null) return null
+    const rate = Number(s.priceRate)
+    const add = Number(s.priceAdd)
+    const unit = Number(s.roundTo)
+    const min = Number(s.minPrice)
+    // 先四捨五入到小數兩位，避免 100 × 1.1 = 110.00000000000001 被進位成 111
+    const raw = Math.round((groupPrice * rate + add) * 100) / 100
+    const rounded = Math.ceil(raw / unit) * unit
+    return Math.min(MAX_RUTEN_PRICE, Math.max(min, rounded, 0))
+}
+
+// 實際上架價：個別指定優先，否則用公式
+export function finalRutenPrice(item: Pick<RutenItem, 'groupPrice' | 'rutenPrice'>, s: RutenSettings) {
+    return item.rutenPrice ?? formulaPrice(item.groupPrice, s)
+}
+
+// 範本可用的變數
+export const TITLE_VARS = ['{卡號}', '{卡名}', '{稀有度}', '{盒名}']
+
+function fill(template: string, item: RutenItem) {
+    return template
+        .replaceAll('{卡號}', item.cardNumber)
+        .replaceAll('{卡名}', item.name)
+        .replaceAll('{稀有度}', item.rarity)
+        .replaceAll('{盒名}', item.boxName)
+        .replace(/\s+/g, ' ')
+        .trim()
+}
+
+// 依字元（不是 byte）截斷，避免切壞中文
+const truncate = (s: string, max: number) => [...s].slice(0, max).join('')
+
+export function buildTitle(template: string, item: RutenItem) {
+    return truncate(fill(template, item), TITLE_MAX)
+}
+
+// 回傳設定錯誤訊息；沒有錯誤回傳空字串
+export function validateRutenSettings(s: RutenSettings) {
+    if (!/^\d{4,30}$/.test(s.category)) return '請填寫露天類別編號（數字）'
+    if (s.storeCategory && !/^\d{1,30}$/.test(s.storeCategory)) return '自訂賣場分類需為數字編號'
+    if (s.location && !RUTEN_LOCATIONS.includes(s.location)) return '物品所在地不在露天的選項中'
+    if (!RUTEN_CONDITIONS.includes(s.condition)) return '物品新舊不在露天的選項中'
+    if (!(s.stockStatus in RUTEN_STOCK_STATUS)) return '備貨狀態錯誤'
+    if (!s.titleTemplate.trim()) return '請填寫物品名稱範本'
+    if (s.encoding !== 'big5' && s.encoding !== 'utf8') return '編碼錯誤'
+    const rate = Number(s.priceRate)
+    if (!s.priceRate.trim() || !Number.isFinite(rate) || rate < 0.1 || rate > 10) return '倍率需介於 0.1 ~ 10'
+    const add = Number(s.priceAdd)
+    if (!Number.isInteger(add) || Math.abs(add) > 99_999) return '加價需為 -99999 ~ 99999 的整數'
+    if (!ROUND_UNITS.includes(s.roundTo)) return '取整單位錯誤'
+    const min = Number(s.minPrice)
+    if (!Number.isInteger(min) || min < 0 || min > MAX_RUTEN_PRICE) return '最低價需為 0 以上的整數'
+    return ''
+}
+
+function csvCell(value: string | number) {
+    const s = String(value)
+    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s
+}
+
+// 產生 CSV 文字（CRLF 換行，同 Excel 另存的格式）；算不出露天價的品項略過
+export function buildRutenCsv(items: RutenItem[], s: RutenSettings) {
+    const rows: (string | number)[][] = [[...RUTEN_HEADERS]]
+    for (const item of items) {
+        const price = finalRutenPrice(item, s)
+        if (price === null) continue
+        const row: (string | number)[] = new Array(RUTEN_HEADERS.length).fill('')
+        row[0] = s.category
+        row[1] = buildTitle(s.titleTemplate, item)
+        row[2] = price
+        row[3] = Math.min(item.qty, 9999)
+        row[4] = s.storeCategory
+        row[5] = s.description
+        row[6] = s.condition
+        // 露天接受已上傳的圖片連結
+        row[7] = item.imageUrl && /^https?:\/\//.test(item.imageUrl) ? item.imageUrl : ''
+        row[10] = s.location
+        row[30] = truncate(`${item.cardNumber}-${item.rarity}`, ITEM_CODE_MAX)
+        row[31] = s.stockStatus
+        rows.push(row)
+    }
+    return rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
+}

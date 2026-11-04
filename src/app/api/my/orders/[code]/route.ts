@@ -1,0 +1,80 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { getCurrentUser } from '@/lib/current-user'
+
+// 我的訂單（單一卡盒）：只回卡盒基本資料與自己的有效明細，不帶整份卡表
+export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const user = await getCurrentUser()
+        if (!user) {
+            return NextResponse.json({ success: false, error: '請先登入' }, { status: 401 })
+        }
+
+        const { code } = await params
+        const box = await prisma.box.findUnique({
+            where: { code },
+            select: {
+                id: true,
+                code: true,
+                name: true,
+                status: true,
+                openAt: true,
+                closeAt: true,
+                allocatedAt: true,
+                pricesLockedAt: true,
+            },
+        })
+        if (!box) {
+            return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        }
+
+        const order = await prisma.order.findUnique({
+            where: { boxId_userId: { boxId: box.id, userId: user.id } },
+            select: {
+                checkedOutAt: true,
+                checkoutTotal: true,
+                // 結帳後的退款 / 補收
+                adjustments: {
+                    orderBy: { createdAt: 'asc' },
+                    select: { id: true, amount: true, reason: true, status: true, createdAt: true, closeNote: true },
+                },
+                tickets: {
+                    where: { status: 'ACTIVE' },
+                    orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
+                    select: {
+                        id: true,
+                        skuId: true,
+                        ticketNo: true,
+                        isAllocated: true,
+                        unitPriceSnapshot: true,
+                        createdAt: true,
+                        returnRequestedAt: true,
+                        sku: {
+                            select: {
+                                id: true,
+                                rarity: true,
+                                referencePrice: true,
+                                pulledQty: true,
+                                card: { select: { cardNumber: true, name: true } },
+                            },
+                        },
+                    },
+                },
+            },
+        })
+
+        const { id: _boxId, ...boxInfo } = box
+        void _boxId
+        return NextResponse.json({
+            success: true,
+            box: boxInfo,
+            tickets: order?.tickets ?? [],
+            adjustments: order?.adjustments ?? [],
+            checkout: order?.checkedOutAt
+                ? { checkedOutAt: order.checkedOutAt, checkoutTotal: order.checkoutTotal }
+                : null,
+        })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}

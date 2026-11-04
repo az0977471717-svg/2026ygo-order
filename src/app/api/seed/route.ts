@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { revalidateBox } from '@/lib/catalog'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -62,6 +63,8 @@ export async function POST() {
             }
         }
 
+        // 管理員在大廳按初始化後要馬上看到卡盒，這裡立即過期（罕見操作，不會造成擊穿）
+        revalidateBox(box.code, true)
         return NextResponse.json({ success: true, message: '測試資料塞入成功！', box })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })

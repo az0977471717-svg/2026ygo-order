@@ -1,0 +1,207 @@
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import type { ReactNode } from 'react'
+import AdminOnly from './admin-only'
+
+// 使用說明：玩家常見問題 + 管理員操作流程（純靜態頁）
+// 管理員操作流程只在管理員帳號登入時顯示（AdminOnly 在瀏覽器確認身分）
+// 功能規則改了要記得同步更新這裡
+
+export const metadata: Metadata = {
+    title: '使用說明｜遊戲王群組團購',
+}
+
+function Q({ q, children }: { q: string; children: ReactNode }) {
+    return (
+        <details className="group bg-white rounded-xl shadow-sm border border-gray-100">
+            <summary className="cursor-pointer list-none flex justify-between gap-2 px-4 py-3 font-bold text-sm">
+                <span>{q}</span>
+                <span className="text-gray-400 group-open:rotate-180 transition-transform">▾</span>
+            </summary>
+            <div className="px-4 pb-4 text-sm text-gray-700 space-y-2 leading-relaxed">{children}</div>
+        </details>
+    )
+}
+
+function Step({ n, title, where, children }: { n: number; title: string; where: string; children: ReactNode }) {
+    return (
+        <li className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+            <div className="flex items-baseline gap-2">
+                <span className="shrink-0 w-7 h-7 rounded-full bg-slate-800 text-white text-sm font-bold flex items-center justify-center">
+                    {n}
+                </span>
+                <span className="font-bold">{title}</span>
+            </div>
+            <p className="text-xs text-slate-500">📍 {where}</p>
+            <div className="text-sm text-gray-700 space-y-1 leading-relaxed">{children}</div>
+        </li>
+    )
+}
+
+const Warn = ({ children }: { children: ReactNode }) => <p className="text-amber-800 bg-amber-50 rounded px-2 py-1">⚠️ {children}</p>
+
+export default function HelpPage() {
+    return (
+        <main className="min-h-screen bg-gray-50 pb-12 text-gray-800">
+            <header className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10">
+                <div>
+                    <h1 className="text-lg font-bold scroll-line">❓ 使用說明</h1>
+                    <p className="text-xs text-emerald-100 scroll-line">常見問題與操作說明</p>
+                </div>
+                <div className="flex flex-wrap gap-2 mt-3">
+                    <Link href="/" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
+                        ← 大廳
+                    </Link>
+                </div>
+            </header>
+
+            <div className="max-w-2xl mx-auto p-4 space-y-8">
+                <AdminOnly>
+                    <nav className="grid grid-cols-2 gap-3 text-sm font-bold">
+                        <a href="#player" className="bg-white rounded-xl shadow-sm border border-gray-100 py-3 text-center">
+                            🃏 玩家常見問題
+                        </a>
+                        <a href="#admin" className="bg-white rounded-xl shadow-sm border border-gray-100 py-3 text-center">
+                            ⚙️ 管理員操作流程
+                        </a>
+                    </nav>
+                </AdminOnly>
+
+                {/* 玩家 */}
+                <section id="player" className="space-y-3 scroll-mt-24">
+                    <h2 className="text-lg font-bold">🃏 玩家常見問題</h2>
+
+                    <Q q="怎麼開始？">
+                        <p>在大廳按「LINE 登入」，第一次登入後要等管理員核准，核准後就能下單。</p>
+                        <p>大廳列出目前開放的卡盒，點「進入預購頁面」選卡。</p>
+                    </Q>
+
+                    <Q q="怎麼下單？號碼牌是什麼？">
+                        <p>在卡盒頁按「＋」選張數，按下方「送出」。每送出一次會拿到一個<strong>號碼牌</strong>，同一次送出的卡共用同一個號碼。</p>
+                        <p>開盒後，同一張卡依<strong>號碼牌由小到大</strong>分配，開出幾張就給前幾位，所以越早送出越前面。</p>
+                    </Q>
+
+                    <Q q="預購、加購、剩卡加購有什麼不同？">
+                        <p>
+                            <strong>預購</strong>：截單前下的單。
+                        </p>
+                        <p>
+                            <strong>加購</strong>（卡片框是土黃色）：截單後到公布配卡前還能下單，號碼牌接在預購後面，配卡時排在所有預購之後。
+                        </p>
+                        <p>
+                            <strong>剩卡加購</strong>：公布配卡後，開出有剩的卡開放購買，先搶先得，買到就直接算配到。
+                        </p>
+                    </Q>
+
+                    <Q q="想取消或退卡怎麼辦？">
+                        <p>到右上角「我的訂單」，在那張卡按「取消」或「申請退卡」，可以選張數。同一張卡有多個號碼牌時，會先處理排在最後面的。</p>
+                        <ul className="list-disc pl-5 space-y-1">
+                            <li>截單前：可以直接取消。取消後重新下單會排到最後。</li>
+                            <li>加購期間：加購的卡可以直接取消；預購的卡要申請退卡。</li>
+                            <li>公布配卡後：只有配到的卡要退，需申請退卡。</li>
+                            <li>申請退卡要等管理員核准；已配到的卡退回後會遞補給排在後面的其他玩家（不會補回給你自己）。</li>
+                            <li>結帳後就不能再退卡，有問題請聯絡管理員。</li>
+                        </ul>
+                    </Q>
+
+                    <Q q="為什麼金額寫「預估」？什麼時候可以結帳？">
+                        <p>管理員還在定價時，金額只是預估，可能會變。要等兩件事都完成才能結帳：</p>
+                        <ol className="list-decimal pl-5 space-y-1">
+                            <li>管理員公布配卡結果（知道你實際配到哪些卡）</li>
+                            <li>管理員把價格<strong>定版</strong></li>
+                        </ol>
+                        <p>可以結帳時，「我的訂單」下方會出現「確認結帳」。結帳後金額鎖定，之後漲價不影響你。</p>
+                    </Q>
+
+                    <Q q="結帳後收到退款通知？">
+                        <p>如果管理員結帳後降價，「我的訂單」會出現一筆「退款」。收到管理員退給你的錢後，請按「已收到」。</p>
+                        <p>如果有「補繳」，付款後由管理員確認，你不用按。</p>
+                    </Q>
+
+                    <Q q="卡盒顯示「已結團」？">
+                        <p>管理員已經結束這盒的團購。還沒結帳的話可以照常結帳，但不能再下單、取消或退卡。</p>
+                    </Q>
+                </section>
+
+                {/* 管理員（只有管理員帳號看得到） */}
+                <AdminOnly>
+                    <section id="admin" className="space-y-3 scroll-mt-24">
+                        <h2 className="text-lg font-bold">⚙️ 管理員操作流程</h2>
+                        <p className="text-sm text-gray-600">一盒團購照下面的順序走。有些步驟做了之後就不能回頭，請留意 ⚠️。</p>
+
+                        <ol className="space-y-3">
+                            <Step n={1} title="新增卡盒" where="後台首頁 → 卡盒選單旁「＋ 新增」">
+                                <p>填代號、名稱、發售日、預購開放與截止時間。建立後是「準備中」，玩家看不到。</p>
+                                <Warn>卡盒代號建立後不能修改。</Warn>
+                            </Step>
+                            <Step n={2} title="匯入卡表" where="卡盒設定 → 匯入卡表（JSON）／卡片管理">
+                                <p>貼 JSON 一次匯入，或在「卡片管理」逐張新增、編輯、刪除。同卡號再匯入會更新卡名與卡圖、補上新稀有度。</p>
+                                <Warn>有人訂過的稀有度不能移除，有訂購紀錄的卡不能刪除。</Warn>
+                            </Step>
+                            <Step n={3} title="公開給玩家" where="卡盒設定 → 最上方「🚀 公開給玩家」">
+                                <p>至少要有一張卡。開放時間還沒到，玩家會先看到「尚未開放」。還沒有人下單前可以取消公開。</p>
+                            </Step>
+                            <Step n={4} title="預購期間" where="後台首頁 → 👥 會員審核、📋 訂購明細">
+                                <p>新玩家登入後要在「會員審核」核准才能下單。「訂購明細」可依會員、號碼牌查看訂單，必要時取消某張卡。</p>
+                            </Step>
+                            <Step n={5} title="截單與加購" where="卡盒設定 → 卡盒資料（調整截止時間）">
+                                <p>截止時間一到自動變成加購期間，玩家仍可加購，號碼牌排在預購之後。</p>
+                            </Step>
+                            <Step n={6} title="開盒、公布配卡" where="後台首頁 → 🎴 開盒配卡">
+                                <p>填每個品項實際開出的張數，按「公布配卡」，系統依號碼牌自動分配。公布後開出有剩的卡會開放剩卡加購。</p>
+                                <Warn>已經有玩家結帳後，就不能重新公布配卡。</Warn>
+                            </Step>
+                            <Step n={7} title="定價" where="後台首頁 → 💰 定價與費用 → 定價">
+                                <p>可用「批量定價」依稀有度一次填價格，或用上方搜尋（打卡號後幾碼、卡名，或點稀有度快捷）跳到某張卡改價，最後按「儲存價格」。</p>
+                            </Step>
+                            <Step n={8} title="定版價格" where="定價與費用 → 最上方「🔒 定版價格」">
+                                <p>有人訂購的品項都定價後才能定版。<strong>定版後玩家才能結帳。</strong></p>
+                                <Warn>
+                                    有玩家結帳後就不能解除定版。要改價請按該品項的「改價」並填原因：降價會自動為已結帳的玩家記一筆退款；漲價不向已結帳的玩家補收。
+                                </Warn>
+                            </Step>
+                            <Step n={9} title="分卡" where="後台首頁 → 📋 分卡清單（公布配卡後）">
+                                <p>依會員、號碼牌列出配到的卡，同卡合併成「× 張數」，照著分卡即可，可搜尋會員或卡號。</p>
+                            </Step>
+                            <Step n={10} title="退卡申請" where="後台首頁 → ↩️ 退卡申請（有申請時按鈕會顯示數字）">
+                                <p>核准後該卡取消；已配到的卡會自動遞補給同品項下一位號碼牌（跳過退卡的本人），沒有其他人排隊就變成剩卡。</p>
+                            </Step>
+                            <Step n={11} title="財務：退款與補收" where="後台右上 → 💵 財務">
+                                <p>列出還欠哪位群友多少（退款）、哪位群友還欠多少（補收）。處理完按「已退款／已收到」，可填備註（例如轉帳末五碼）。玩家也可以自己按「已收到」退款。</p>
+                                <p>需要額外退款或補收時，用「新增退款／補收」。</p>
+                            </Step>
+                            <Step n={12} title="剩卡上露天（選用）" where="後台首頁 → 🛒 露天批量上架">
+                                <p>匯出剩卡為 ruten_auction_new.csv。露天價可用公式（群友價 × 倍率 + 加價）或個別指定，不影響群友價。</p>
+                            </Step>
+                            <Step n={13} title="結團（封存）" where="卡盒設定 → 📁 封存">
+                                <p>封存後大廳不再顯示，玩家只能結帳。之後可以「重新開團」。</p>
+                                <Warn>有退卡申請還沒審核時不能封存。建錯的卡盒（沒人下過單）可以直接「刪除卡盒」；有人下過單只能封存。</Warn>
+                            </Step>
+                        </ol>
+
+                        <h3 className="font-bold pt-2">常見卡關</h3>
+                        <div className="bg-white rounded-xl shadow-sm border border-slate-200 divide-y text-sm">
+                            {[
+                                ['玩家說不能結帳', '確認：已公布配卡、價格已定版、配到的卡都有定價、沒有審核中的退卡申請。'],
+                                ['不能刪除卡盒或卡片', '已經有人下過單（含已取消）。卡盒請改用封存；卡片可以編輯但不能刪。'],
+                                ['不能解除定版', '已經有人結帳。請用各品項的「改價」，系統會自動處理退款。'],
+                                ['公開或修改後前台沒看到', '重新整理頁面；玩家端最多約 30 秒會自動更新。'],
+                                ['不能封存', '還有退卡申請沒審核，請先到「退卡申請」處理。'],
+                            ].map(([q, a]) => (
+                                <div key={q} className="px-4 py-3">
+                                    <div className="font-bold">{q}</div>
+                                    <div className="text-gray-600">{a}</div>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                </AdminOnly>
+
+                <p className="text-center text-xs text-gray-400 space-x-3">
+                    <Link href="/terms" className="hover:underline">使用條款</Link>
+                    <Link href="/privacy" className="hover:underline">隱私權政策</Link>
+                </p>
+            </div>
+        </main>
+    )
+}

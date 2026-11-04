@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { revalidateBox } from '@/lib/catalog'
 
-// 匯入資料沒有列出 rarities 的卡，視為只有 N 版本
-const DEFAULT_RARITY = 'N'
+// 沒有列出 rarities 的卡會略過不匯入（N 是普卡，是實際的稀有度，不拿來當「沒寫」的預設值），並在結果列出
+const SKIPPED_LIST_MAX = 20
 
 type ImportCard ={ cardNumber: string; name: string; imageUrl: string | null; rarities: Set<string> }
 
@@ -53,9 +54,29 @@ export async function POST(request: Request) {
             }
         }
 
-        const cards = [...cardMap.values()]
+        // 同卡號合併後仍沒有任何稀有度的卡：略過，結果裡列出來
+        const noRarity = [...cardMap.values()].filter((c) => c.rarities.size === 0)
+        const cards = [...cardMap.values()].filter((c) => c.rarities.size > 0)
+        const noRarityText =
+            noRarity.length === 0
+                ? ''
+                : `略過 ${noRarity.length} 張沒有稀有度的卡：` +
+                  noRarity
+                      .slice(0, SKIPPED_LIST_MAX)
+                      .map((c) => `${c.cardNumber} ${c.name}`)
+                      .join('、') +
+                  (noRarity.length > SKIPPED_LIST_MAX ? '…' : '')
         if (cards.length === 0) {
-            return NextResponse.json({ success: false, error: '沒有可匯入的資料（每筆都需要 cardNumber 與 name）' }, { status: 400 })
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: noRarityText
+                        ? `沒有可匯入的資料。${noRarityText}`
+                        : '沒有可匯入的資料（每筆都需要 cardNumber 與 name）',
+                    skippedNoRarity: noRarity.map((c) => c.cardNumber),
+                },
+                { status: 400 }
+            )
         }
 
         // 3. 批次寫入：不論幾張卡都只有 2 次資料庫查詢，避免逐筆查詢在遠端資料庫上逾時
@@ -75,10 +96,10 @@ export async function POST(request: Request) {
                 RETURNING id, card_number
             `
 
-            // 依 (cardId, rarity) 唯一鍵略過已存在的 SKU；沒有指定稀有度的卡預設為 N 卡
+            // 依 (cardId, rarity) 唯一鍵略過已存在的 SKU（沒有稀有度的卡前面已經略過）
             const cardIdByNumber = new Map(upserted.map((r) => [r.card_number, r.id]))
             const skuData = cards.flatMap((c) =>
-                (c.rarities.size > 0 ? [...c.rarities] : [DEFAULT_RARITY]).map((rarity) => ({
+                [...c.rarities].map((rarity) => ({
                     cardId: cardIdByNumber.get(c.cardNumber)!,
                     rarity,
                 }))
@@ -88,9 +109,15 @@ export async function POST(request: Request) {
             }
         })
 
+        // 卡表變了，清除卡盒頁快取
+        revalidateBox(box.code)
         return NextResponse.json({
             success: true,
-            message: `成功匯入/更新 ${cards.length} 筆卡片資料！` + (skippedCount ? `（略過 ${skippedCount} 筆缺少卡號或卡名的資料）` : ''),
+            message:
+                `成功匯入/更新 ${cards.length} 筆卡片資料！` +
+                (skippedCount ? `\n略過 ${skippedCount} 筆缺少卡號或卡名的資料。` : '') +
+                (noRarityText ? `\n${noRarityText}` : ''),
+            skippedNoRarity: noRarity.map((c) => c.cardNumber),
         })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })

@@ -1,0 +1,91 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
+import { revalidateBox } from '@/lib/catalog'
+import { parseCardInput, type CardInput } from '@/lib/card-input'
+
+// 卡盒設定頁的卡片管理
+// - GET：卡片清單，每個品項附上訂購過的張數（含已取消），有人訂過的品項不能移除
+// - POST：新增一張卡  body: { cardNumber, name, imageUrl?, rarities? }
+
+export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
+        const box = await prisma.box.findUnique({ where: { code: (await params).code }, select: { id: true } })
+        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+
+        const [cards, counts] = await Promise.all([
+            prisma.card.findMany({
+                where: { boxId: box.id },
+                orderBy: { cardNumber: 'asc' },
+                select: {
+                    id: true,
+                    cardNumber: true,
+                    name: true,
+                    imageUrl: true,
+                    skus: { orderBy: { id: 'asc' }, select: { id: true, rarity: true } },
+                },
+            }),
+            prisma.orderCardTicket.groupBy({
+                by: ['skuId'],
+                where: { sku: { card: { boxId: box.id } } },
+                _count: { _all: true },
+            }),
+        ])
+        const used = new Map(counts.map((c) => [c.skuId, c._count._all]))
+
+        return NextResponse.json({
+            success: true,
+            cards: cards.map((c) => ({
+                ...c,
+                skus: c.skus.map((s) => ({ ...s, ticketCount: used.get(s.id) ?? 0 })),
+            })),
+        })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}
+
+export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
+        const parsed = parseCardInput(await request.json().catch(() => ({})))
+        if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
+        const input = parsed.input as CardInput
+
+        const { code } = await params
+        const box = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+
+        const exists = await prisma.card.findUnique({
+            where: { boxId_cardNumber: { boxId: box.id, cardNumber: input.cardNumber } },
+            select: { id: true },
+        })
+        if (exists) {
+            return NextResponse.json({ success: false, error: `卡號 ${input.cardNumber} 已經存在，請直接編輯` }, { status: 409 })
+        }
+
+        const card = await prisma.card.create({
+            data: {
+                boxId: box.id,
+                cardNumber: input.cardNumber,
+                name: input.name,
+                imageUrl: input.imageUrl,
+                skus: { create: input.rarities.map((rarity) => ({ rarity })) },
+            },
+            select: { id: true },
+        })
+        await prisma.auditLog.create({
+            data: { boxId: box.id, actorUserId: auth.user.id, actionType: 'CARD_CREATE', afterVal: { id: card.id, ...input } },
+        })
+
+        revalidateBox(code)
+        return NextResponse.json({ success: true, message: `已新增 ${input.cardNumber} ${input.name}` })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}

@@ -1,0 +1,77 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
+import { computeBill } from '@/lib/bill'
+
+// 定價與費用頁「依玩家」（伺服器端算好，切到這個分頁才載入）
+// - 預設：每位玩家一行摘要（張數、總額、未定價張數、結帳時間），不帶明細
+// - ?user=<userId>：只回傳該玩家的費用明細（前台點開玩家時才載入）
+// 計算方式與玩家前台相同（lib/bill.ts）：配卡公布前以所有有效卡預估，公布後只算配到的卡
+export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
+        const { code } = await params
+        const box = await prisma.box.findUnique({ where: { code }, select: { id: true, allocatedAt: true } })
+        if (!box) {
+            return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        }
+        const published = !!box.allocatedAt
+        const onlyUser = new URL(request.url).searchParams.get('user')
+
+        const orders = await prisma.order.findMany({
+            where: {
+                boxId: box.id,
+                tickets: { some: { status: 'ACTIVE' } },
+                ...(onlyUser ? { userId: onlyUser } : {}),
+            },
+            select: {
+                userId: true,
+                checkedOutAt: true,
+                user: { select: { groupNickname: true, lineDisplayName: true } },
+                tickets: {
+                    where: { status: 'ACTIVE' },
+                    select: {
+                        isAllocated: true,
+                        unitPriceSnapshot: true,
+                        sku: {
+                            select: {
+                                id: true,
+                                rarity: true,
+                                referencePrice: true,
+                                card: { select: { cardNumber: true, name: true } },
+                            },
+                        },
+                    },
+                },
+            },
+        })
+
+        if (onlyUser) {
+            const order = orders[0]
+            const bill = order ? computeBill(order.tickets, published) : null
+            return NextResponse.json({ success: true, lines: bill?.lines ?? [] })
+        }
+
+        // 未結帳的排前面（要追款的對象），同狀態依金額大到小
+        const players = orders
+            .map((o) => {
+                const { totalQty, total, unpricedQty } = computeBill(o.tickets, published)
+                return {
+                    userId: o.userId,
+                    name: o.user.groupNickname || o.user.lineDisplayName,
+                    checkedOutAt: o.checkedOutAt,
+                    totalQty,
+                    total,
+                    unpricedQty,
+                }
+            })
+            .filter((p) => p.totalQty > 0)
+            .sort((a, b) => Number(!!a.checkedOutAt) - Number(!!b.checkedOutAt) || b.total - a.total)
+
+        return NextResponse.json({ success: true, published, players })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}

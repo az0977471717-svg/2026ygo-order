@@ -1,89 +1,56 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
+import AdminHeader, { adminHome } from '../../admin-header'
+import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-rows'
 
 // 開盒配卡頁（給老闆在開盒現場用手機看）
-// 1. 開盒對照：依卡號 → 稀有度列出有人預購的品項與需求張數，邊開邊喊
+// 1. 開盒對照：依卡號 → 稀有度列出有人訂購的品項與需求張數，邊開邊喊
 // 2. 填開出張數：全部開完分類後，在每一行填實際開出張數
 // 3. 公布配卡：依號碼牌順序自動分配，玩家在卡盒頁看到自己配到 / 沒配到哪些卡
-
-type Row = {
-    skuId: number
-    cardNumber: string
-    name: string
-    rarity: string
-    pulledQty: number | null
-    tickets: any[]
-}
-
-async function loadBox(code: string): Promise<{ box: any; error: string }> {
-    try {
-        const res = await fetch(`/api/admin/allocate?code=${encodeURIComponent(code)}`)
-        const data = await res.json()
-        return data.success ? { box: data.box, error: '' } : { box: null, error: data.error }
-    } catch (e) {
-        console.error(e)
-        return { box: null, error: '載入失敗，請稍後再試' }
-    }
-}
-
-function userName(user: any) {
-    return user.groupNickname || user.lineDisplayName
-}
+// 只載入有人訂購的品項；無人訂購的品項展開才載入
+// 公布後給管理員分卡用的「分卡清單」是獨立頁面（/admin/orders/[code]）
 
 export default function Opening() {
     const { code } = useParams<{ code: string }>()
-    const [box, setBox] = useState<any>(null)
-    const [error, setError] = useState('')
-    const [loading, setLoading] = useState(true)
+    const [result, setResult] = useState<SkuResult | null>(null)
     const [drafts, setDrafts] = useState<Record<number, string>>({})
     const [saving, setSaving] = useState(false)
+    const [emptyRows, setEmptyRows] = useState<SkuRow[] | null>(null)
     const [showEmpty, setShowEmpty] = useState(false)
 
-    const apply = (result: Awaited<ReturnType<typeof loadBox>>) => {
-        setBox(result.box)
-        setError(result.error)
+    const apply = (r: SkuResult) => {
+        setResult(r)
         setDrafts({})
-        setLoading(false)
     }
 
     useEffect(() => {
         let ignore = false
-        loadBox(code).then((result) => {
-            if (!ignore) apply(result)
+        loadSkus(code).then((r) => {
+            if (!ignore) setResult(r)
         })
         return () => {
             ignore = true
         }
     }, [code])
 
-    // 攤平成「一個品項一行」，卡號已由 API 排序，稀有度維持匯入順序
-    const rows: Row[] = useMemo(
-        () =>
-            (box?.cards ?? []).flatMap((card: any) =>
-                card.skus.map((sku: any) => ({
-                    skuId: sku.id,
-                    cardNumber: card.cardNumber,
-                    name: card.name,
-                    rarity: sku.rarity,
-                    pulledQty: sku.pulledQty,
-                    tickets: sku.tickets,
-                }))
-            ),
-        [box]
-    )
-    const demandRows = rows.filter((r) => r.tickets.length > 0)
-    const emptyRows = rows.filter((r) => r.tickets.length === 0)
-    const totalDemand = demandRows.reduce((sum, r) => sum + r.tickets.length, 0)
+    const toggleEmpty = async () => {
+        const next = !showEmpty
+        setShowEmpty(next)
+        if (next && emptyRows === null) setEmptyRows(await loadEmptySkus(code))
+    }
 
+    const box = result?.box ?? null
+    const demandRows = result?.rows ?? []
+    const totalDemand = demandRows.reduce((sum, r) => sum + r.demand, 0)
     const isClosed = box ? new Date() > new Date(box.closeAt) : false
     const isPublished = !!box?.allocatedAt
 
     // 輸入框的值：有改過用草稿，沒改過用資料庫的值
-    const inputValue = (r: Row) => drafts[r.skuId] ?? (r.pulledQty === null ? '' : String(r.pulledQty))
-    const pulledOf = (r: Row) => {
+    const inputValue = (r: SkuRow) => drafts[r.skuId] ?? (r.pulledQty === null ? '' : String(r.pulledQty))
+    const pulledOf = (r: SkuRow) => {
         const v = inputValue(r)
         return v === '' ? null : Number(v)
     }
@@ -112,7 +79,7 @@ export default function Opening() {
     const handleSave = async () => {
         setSaving(true)
         try {
-            if (await save()) apply(await loadBox(code))
+            if (await save()) apply(await loadSkus(code))
         } catch (e) {
             console.error(e)
             alert('儲存請求失敗，請確認網路狀態')
@@ -132,7 +99,7 @@ export default function Opening() {
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/allocation`, { method: 'POST' })
             const data = await res.json()
             alert(data.success ? data.message : '公布失敗: ' + data.error)
-            apply(await loadBox(code))
+            apply(await loadSkus(code))
         } catch (e) {
             console.error(e)
             alert('公布請求失敗，請確認網路狀態')
@@ -141,48 +108,24 @@ export default function Opening() {
         }
     }
 
-    // 公布後：依會員整理配到 / 沒配到的卡，方便老闆分卡
-    type MemberResult = { id: string; name: string; got: string[]; missed: string[] }
-    const members = ((): MemberResult[] => {
-        if (!isPublished) return []
-        const map = new Map<string, MemberResult>()
-        for (const r of demandRows) {
-            for (const t of r.tickets) {
-                const user = t.order.user
-                const entry: MemberResult = map.get(user.id) ?? { id: user.id, name: userName(user), got: [], missed: [] }
-                const label = `${r.cardNumber} ${r.name}（${r.rarity}）#${t.ticketNo}`
-                if (t.isAllocated) entry.got.push(label)
-                else entry.missed.push(label)
-                map.set(user.id, entry)
-            }
-        }
-        return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
-    })()
+    if (!result) return <div className="p-8 text-center text-gray-500">載入開盒資料中...</div>
 
-    if (loading) return <div className="p-8 text-center text-gray-500">載入開盒資料中...</div>
-
-    if (error || !box) {
+    if (result.error || !box) {
         return (
-            <div className="p-8 text-center space-y-4">
-                <p className="text-gray-500">{error || '找不到此卡盒'}</p>
-                <Link href="/admin" className="text-emerald-600 underline text-sm">回到後台</Link>
-            </div>
+            <main className="min-h-screen bg-gray-100 text-gray-800">
+                <AdminHeader title="🎴 開盒配卡" backHref={adminHome(code)} />
+                <p className="p-8 text-center text-gray-500">{result.error || '找不到此卡盒'}</p>
+            </main>
         )
     }
 
     return (
         <main className="min-h-screen bg-gray-100 pb-28 text-gray-800">
-            <header className="bg-slate-800 text-white p-4 shadow-md sticky top-0 z-10 flex justify-between items-center">
-                <div>
-                    <h1 className="text-lg font-bold">🎴 {box.code} 開盒配卡</h1>
-                    <p className="text-xs text-slate-300">
-                        有人預購 {demandRows.length} 項・共 {totalDemand} 張・已填 {filledCount}/{demandRows.length}
-                    </p>
-                </div>
-                <Link href="/admin" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
-                    ← 後台
-                </Link>
-            </header>
+            <AdminHeader
+                title={`🎴 ${box.code} 開盒配卡`}
+                subtitle={`有人訂購 ${demandRows.length} 項・共 ${totalDemand} 張・已填 ${filledCount}/${demandRows.length}`}
+                backHref={adminHome(code)}
+            />
 
             <div className="max-w-md mx-auto p-3 space-y-4">
                 {!isClosed && (
@@ -190,9 +133,20 @@ export default function Opening() {
                         尚未截單（{new Date(box.closeAt).toLocaleString()}），需求張數可能還會變動，截單後才能公布配卡。
                     </div>
                 )}
-                {isPublished && (
-                    <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm p-3 rounded-lg">
-                        已於 {new Date(box.allocatedAt).toLocaleString()} 公布配卡結果。修改開出張數後需再按一次公布。
+                {isClosed && !isPublished && (
+                    <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm p-3 rounded-lg">
+                        目前為加購期間，公布配卡後就無法再加購。
+                    </div>
+                )}
+                {isPublished && box.allocatedAt && (
+                    <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm p-3 rounded-lg space-y-2">
+                        <p>已於 {new Date(box.allocatedAt).toLocaleString()} 公布配卡結果。修改開出張數後需再按一次公布。</p>
+                        <Link
+                            href={`/admin/orders/${encodeURIComponent(box.code)}`}
+                            className="block text-center bg-emerald-600 text-white py-2 rounded-lg font-bold"
+                        >
+                            📋 前往分卡清單 →
+                        </Link>
                     </div>
                 )}
 
@@ -204,11 +158,11 @@ export default function Opening() {
                         <span className="w-16 text-center">開出</span>
                     </div>
                     {demandRows.length === 0 && (
-                        <p className="text-sm text-gray-400 text-center py-6">此卡盒目前沒有任何預購。</p>
+                        <p className="text-sm text-gray-400 text-center py-6">此卡盒目前沒有任何訂購。</p>
                     )}
                     {demandRows.map((r) => {
                         const pulled = pulledOf(r)
-                        const diff = pulled === null ? null : pulled - r.tickets.length
+                        const diff = pulled === null ? null : pulled - r.demand
                         return (
                             <div key={r.skuId} className="grid grid-cols-[1fr_auto_auto] gap-2 items-center px-3 py-2.5">
                                 <div className="min-w-0">
@@ -224,7 +178,7 @@ export default function Opening() {
                                         <div className="text-[11px] text-emerald-600">多 {diff} 張</div>
                                     )}
                                 </div>
-                                <span className="w-12 text-center text-2xl font-black text-emerald-600">{r.tickets.length}</span>
+                                <span className="w-12 text-center text-2xl font-black text-emerald-600">{r.demand}</span>
                                 <input
                                     type="number"
                                     inputMode="numeric"
@@ -241,55 +195,29 @@ export default function Opening() {
                     })}
                 </section>
 
-                {/* 無人預購 */}
-                {emptyRows.length > 0 && (
+                {/* 無人訂購：展開才載入 */}
+                {box.emptyCount > 0 && (
                     <section className="bg-white rounded-xl shadow-sm">
-                        <button
-                            onClick={() => setShowEmpty((v) => !v)}
-                            className="w-full flex justify-between px-3 py-3 text-sm text-gray-500"
-                        >
-                            <span>無人預購（{emptyRows.length} 項）</span>
+                        <button onClick={toggleEmpty} className="w-full flex justify-between px-3 py-3 text-sm text-gray-500">
+                            <span>無人訂購（{box.emptyCount} 項）</span>
                             <span>{showEmpty ? '收合 ▲' : '展開 ▼'}</span>
                         </button>
                         {showEmpty && (
                             <div className="divide-y border-t text-xs text-gray-500">
-                                {emptyRows.map((r) => (
-                                    <div key={r.skuId} className="px-3 py-1.5">
-                                        {r.cardNumber} <span className="font-bold">{r.rarity}</span> {r.name}
-                                    </div>
-                                ))}
+                                {emptyRows === null ? (
+                                    <p className="px-3 py-2 text-gray-400">載入中...</p>
+                                ) : (
+                                    emptyRows.map((r) => (
+                                        <div key={r.skuId} className="px-3 py-1.5">
+                                            {r.cardNumber} <span className="font-bold">{r.rarity}</span> {r.name}
+                                        </div>
+                                    ))
+                                )}
                             </div>
                         )}
                     </section>
                 )}
 
-                {/* 公布後：依會員分卡 */}
-                {isPublished && (
-                    <section className="space-y-2">
-                        <h2 className="font-bold text-gray-700">📦 依會員分卡</h2>
-                        {members.map((m) => (
-                            <div key={m.id} className="bg-white rounded-xl shadow-sm p-3 space-y-1.5">
-                                <div className="flex justify-between items-center">
-                                    <span className="font-bold">{m.name}</span>
-                                    <span className="text-xs text-gray-500">
-                                        配到 <strong className="text-emerald-600">{m.got.length}</strong>
-                                        {m.missed.length > 0 && (
-                                            <> ・未配到 <strong className="text-red-600">{m.missed.length}</strong></>
-                                        )}
-                                    </span>
-                                </div>
-                                <ul className="text-xs space-y-0.5">
-                                    {m.got.map((g) => (
-                                        <li key={g}>✅ {g}</li>
-                                    ))}
-                                    {m.missed.map((g) => (
-                                        <li key={g} className="text-gray-400 line-through">❌ {g}</li>
-                                    ))}
-                                </ul>
-                            </div>
-                        ))}
-                    </section>
-                )}
             </div>
 
             {/* 底部操作列 */}

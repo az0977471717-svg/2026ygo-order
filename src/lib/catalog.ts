@@ -1,0 +1,112 @@
+import { cacheLife, cacheTag, revalidateTag } from 'next/cache'
+import { prisma } from '@/lib/prisma'
+
+// 公開、很少變動的資料：大廳的卡盒列表、卡盒頁的卡表
+// - 用 'use cache' 快取，並預先渲染進頁面（存在平台的 ISR 快取，serverless 也能跨請求共用）
+// - 只在管理員改動時清除：revalidateTag(tag, 'max') 是 stale-while-revalidate，
+//   清除後下一個請求先拿舊資料、背景重建一次，不會讓大量請求同時打到資料庫（避免快取擊穿）
+// - 會變動的即時資料（自己的訂購、剩卡張數、配卡狀態）不放這裡，由 API 即時查詢
+
+export const BOXES_TAG = 'boxes'
+
+// 快取時間：伺服器端長時間快取（30 天後背景更新、最長 1 年），靠管理員改動時清除；
+// 瀏覽器端只沿用 30 秒（Next 允許的最小值），因為後台 API 清除快取清不到玩家瀏覽器裡的頁面，
+// 預設 5 分鐘會讓剛公開或修改的卡盒在已開過大廳的瀏覽器裡晚好幾分鐘才出現
+const CATALOG_CACHE_LIFE = { stale: 30, revalidate: 60 * 60 * 24 * 30, expire: 60 * 60 * 24 * 365 }
+export const boxTag = (code: string) => `box:${code}`
+
+// 卡盒代號格式：不符合的直接當作不存在，不查資料庫也不寫快取（避免快取穿透）
+const BOX_CODE_RE = /^[A-Za-z0-9_-]{1,32}$/
+export const isValidBoxCode = (code: string) => BOX_CODE_RE.test(code)
+
+export type LobbyBox = {
+    id: number
+    code: string
+    name: string
+    status: string
+    openAt: string
+    closeAt: string
+    allocatedAt: string | null
+}
+
+export type BoxCatalog = LobbyBox & {
+    cards: { id: number; cardNumber: string; name: string; imageUrl: string | null; skus: { id: number; rarity: string }[] }[]
+}
+
+const boxFields = { id: true, code: true, name: true, status: true, openAt: true, closeAt: true, allocatedAt: true } as const
+
+function toLobbyBox(b: {
+    id: number
+    code: string
+    name: string
+    status: string
+    openAt: Date
+    closeAt: Date
+    allocatedAt: Date | null
+}): LobbyBox {
+    return {
+        ...b,
+        openAt: b.openAt.toISOString(),
+        closeAt: b.closeAt.toISOString(),
+        allocatedAt: b.allocatedAt?.toISOString() ?? null,
+    }
+}
+
+// 大廳卡盒列表（依發售日新到舊）；準備中、已封存的卡盒不顯示
+export async function getLobbyBoxes(): Promise<LobbyBox[]> {
+    'use cache'
+    cacheLife(CATALOG_CACHE_LIFE)
+    cacheTag(BOXES_TAG)
+
+    const boxes = await prisma.box.findMany({
+        where: { status: { notIn: ['DRAFT', 'ARCHIVED'] } },
+        orderBy: { releaseDate: 'desc' },
+        select: boxFields,
+    })
+    return boxes.map(toLobbyBox)
+}
+
+// 卡盒頁的卡表；找不到或還在準備中（未公開）回傳 null，頁面顯示 404
+// null 也會快取，建立同代號的卡盒、公開時一併清除
+export async function getBoxCatalog(code: string): Promise<BoxCatalog | null> {
+    'use cache'
+    cacheLife(CATALOG_CACHE_LIFE)
+    cacheTag(boxTag(code))
+
+    const box = await prisma.box.findUnique({
+        where: { code },
+        select: {
+            ...boxFields,
+            cards: {
+                orderBy: { cardNumber: 'asc' },
+                select: {
+                    id: true,
+                    cardNumber: true,
+                    name: true,
+                    imageUrl: true,
+                    skus: { orderBy: { id: 'asc' }, select: { id: true, rarity: true } },
+                },
+            },
+        },
+    })
+    if (!box || box.status === 'DRAFT') return null
+    const { cards, ...info } = box
+    return { ...toLobbyBox(info), cards }
+}
+
+// 預先渲染的卡盒：還能下單的（預購 / 加購 / 剩卡加購）
+export async function getActiveBoxCodes(): Promise<string[]> {
+    const boxes = await prisma.box.findMany({
+        where: { status: { in: ['OPEN', 'ALLOCATING'] } },
+        select: { code: true },
+    })
+    return boxes.map((b) => b.code)
+}
+
+// 管理員改動卡盒或卡表後呼叫；profile 'max' = stale-while-revalidate
+// immediate：需要馬上看到結果的少數情況（例如初始化測試卡盒），改為立即過期
+export function revalidateBox(code: string, immediate = false) {
+    const profile = immediate ? { expire: 0 } : 'max'
+    revalidateTag(boxTag(code), profile)
+    revalidateTag(BOXES_TAG, profile)
+}

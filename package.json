@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
+    "iconv-lite": "0.7.3",
     "init": "^0.1.2",
     "next": "16.4.3",
     "react": "19.3.0",

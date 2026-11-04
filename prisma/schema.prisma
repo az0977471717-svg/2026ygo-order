@@ -31,8 +31,10 @@ model Box {
   closeAt     DateTime @map("close_at")
   boxPrice    Int?     @map("box_price")
   status      String   @default("DRAFT") // DRAFT, OPEN, ALLOCATING, SETTLED, ARCHIVED
+  statusBeforeArchive String? @map("status_before_archive") // 封存前的狀態，重新開團時恢復；未封存為 null
   allocatedAt DateTime? @map("allocated_at") // 公布配卡結果的時間；有值時玩家才看得到配卡結果
   ticketSeq   Int      @default(0) @map("ticket_seq") // 已發出的最大號碼牌；每次送出預購 +1
+  pricesLockedAt DateTime? @map("prices_locked_at") // 價格定版時間；定版後玩家才能結帳，管理員改價需走「定版後改價」
   cards       Card[]
   orders      Order[]
 
@@ -62,6 +64,7 @@ model CardSku {
   priceUpdatedAt DateTime?         @map("price_updated_at")
   stockQty       Int               @default(0) @map("stock_qty")
   pulledQty      Int?              @map("pulled_qty") // 開盒實際開出張數；null = 尚未填寫
+  rutenPrice     Int?              @map("ruten_price") // 露天上架價個別指定；null = 依匯出設定的公式從群友價計算
   card           Card              @relation(fields: [cardId], references: [id])
   tickets        OrderCardTicket[]
 
@@ -80,9 +83,12 @@ model Order {
   adjustmentNote       String?           @map("adjustment_note")
   paidAmount           Int               @default(0) @map("paid_amount")
   isSettled            Boolean           @default(false) @map("is_settled")
+  checkedOutAt         DateTime?         @map("checked_out_at") // 玩家按下結帳的時間；結帳後配到的卡單價鎖在 order_card_tickets.unit_price_snapshot
+  checkoutTotal        Int?              @map("checkout_total") // 結帳當下確認的單卡總額
   box                  Box               @relation(fields: [boxId], references: [id])
   user                 User              @relation(fields: [userId], references: [id])
   tickets              OrderCardTicket[]
+  adjustments          OrderAdjustment[]
 
   @@unique([boxId, userId])
   @@map("orders")
@@ -97,7 +103,7 @@ model OrderCardTicket {
   ticketNo          Int       @default(0) @map("ticket_no")
   status            String    @default("ACTIVE") // ACTIVE, CANCELLED
   isAllocated       Boolean   @default(false) @map("is_allocated")
-  unitPriceSnapshot Int?      @map("unit_price_snapshot")
+  unitPriceSnapshot Int?      @map("unit_price_snapshot") // 結帳時鎖定的單價；null = 尚未結帳
   createdAt         DateTime  @default(now()) @map("created_at")
   cancelledAt       DateTime? @map("cancelled_at")
   returnRequestedAt DateTime? @map("return_requested_at") // 截單後玩家申請退卡的時間；null = 沒有待審核的退卡申請
@@ -107,7 +113,29 @@ model OrderCardTicket {
   @@map("order_card_tickets")
 }
 
-// 7. 操作紀錄表
+// 7. 訂單調整帳：結帳後的退款 / 補收，每一筆都要處理完才算結清
+//    amount < 0：要退給玩家（我們欠玩家）；amount > 0：玩家要補繳（玩家欠我們）
+//    status：OPEN 待處理 → CLOSED 已結清（退款由玩家按「已收到」或管理員標記；補收由管理員標記已收到）
+model OrderAdjustment {
+  id        Int       @id @default(autoincrement())
+  orderId   Int       @map("order_id")
+  amount    Int
+  reason    String
+  source    String    @default("MANUAL") // MANUAL 手動調整、PRICE_CHANGE 定版後改價自動產生
+  skuId     Int?      @map("sku_id") // 定版後改價時對應的品項
+  status    String    @default("OPEN") // OPEN, CLOSED
+  createdBy String    @map("created_by")
+  createdAt DateTime  @default(now()) @map("created_at")
+  closedBy  String?   @map("closed_by")
+  closedAt  DateTime? @map("closed_at")
+  closeNote String?   @map("close_note") // 結清方式，例：玩家確認已收到、轉帳末五碼
+  order     Order     @relation(fields: [orderId], references: [id])
+
+  @@index([status])
+  @@map("order_adjustments")
+}
+
+// 8. 操作紀錄表
 model AuditLog {
   id           Int      @id @default(autoincrement())
   boxId        Int?     @map("box_id")

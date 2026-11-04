@@ -2,80 +2,120 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
-import { getBoxStatusBadge, isBoxOrderable } from '@/lib/box-status'
+import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isPreorderOpen } from '@/lib/box-status'
 import { loadMe, type Me } from '@/lib/me'
+import type { BoxCatalog } from '@/lib/catalog'
+import { rarityRank } from '@/lib/rarity'
 import MemberNotice from '../../member-notice'
 
-// 取得卡盒資料與目前玩家的號碼牌（放在元件外，effect 中以 .then 更新 state）
-async function loadBox(code: string): Promise<{ box: any; tickets: any[]; error: string }> {
+// 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前為加購，號碼牌接續預購往後排
+// 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
+// 已訂購的明細、取消 / 退卡、費用與結帳都在「我的訂單」（/orders/[code]）
+//
+// 卡表（catalog）由伺服器預先渲染並快取，打開就看得到；
+// 即時資料（卡盒目前狀態、自己的明細、剩卡張數）載入後才能下單。
+// 稀有度 tag（固定在頁首）：可複選，只顯示有該稀有度的卡、且卡片裡只列出該稀有度；切換 tag 時已選的張數會保留
+// 依「現在時間」判斷的狀態與日期顯示也等即時資料載入後才算，避免伺服器與瀏覽器渲染結果不同
+
+type Live = {
+    box: { status: string; openAt: string; closeAt: string; allocatedAt: string | null }
+    tickets: { skuId: number; ticketNo: number }[]
+    leftovers: Record<string, number> | null
+}
+
+async function loadLive(code: string): Promise<{ live: Live | null; error: string }> {
     try {
         const res = await fetch(`/api/box/${encodeURIComponent(code)}`)
         const data = await res.json()
-        if (data.success) return { box: data.box, tickets: data.tickets, error: '' }
-        return { box: null, tickets: [], error: data.error }
+        if (data.success) return { live: { box: data.box, tickets: data.tickets, leftovers: data.leftovers }, error: '' }
+        return { live: null, error: data.error }
     } catch (e) {
         console.error(e)
-        return { box: null, tickets: [], error: '載入失敗，請稍後再試' }
+        return { live: null, error: '載入失敗，請稍後再試' }
     }
 }
 
-// 依號碼牌分組（tickets 已依號碼牌排序）：同一次送出的卡共用一個號碼牌
-function groupByTicketNo(tickets: any[]) {
-    const groups: { ticketNo: number; items: any[] }[] = []
-    for (const t of tickets) {
-        const last = groups[groups.length - 1]
-        if (last && last.ticketNo === t.ticketNo) last.items.push(t)
-        else groups.push({ ticketNo: t.ticketNo, items: [t] })
-    }
-    return groups
-}
-
-export default function BoxOrder() {
-    const { code } = useParams<{ code: string }>()
-    const [box, setBox] = useState<any>(null)
-    const [tickets, setTickets] = useState<any[]>([])
-    const [error, setError] = useState('')
-    const [loading, setLoading] = useState(true)
+export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
+    const code = catalog.code
+    const [live, setLive] = useState<Live | null>(null)
+    const [liveError, setLiveError] = useState('')
     const [qtyMap, setQtyMap] = useState<Record<number, number>>({})
     const [submitting, setSubmitting] = useState(false)
     const [me, setMe] = useState<Me | null>(null)
+    // 選中的稀有度 tag；空陣列 = 全部
+    const [rarityFilter, setRarityFilter] = useState<string[]>([])
 
-    const applyResult = (result: Awaited<ReturnType<typeof loadBox>>) => {
-        setBox(result.box)
-        setTickets(result.tickets)
-        setError(result.error)
-        setLoading(false)
+    const applyLive = (result: Awaited<ReturnType<typeof loadLive>>) => {
+        setLive(result.live)
+        setLiveError(result.error)
     }
 
     useEffect(() => {
         let ignore = false
-        Promise.all([loadBox(code), loadMe()]).then(([result, user]) => {
+        Promise.all([loadLive(code), loadMe()]).then(([result, user]) => {
             if (ignore) return
             setMe(user)
-            applyResult(result)
+            applyLive(result)
         })
         return () => {
             ignore = true
         }
     }, [code])
 
-    const changeQty = (skuId: number, delta: number) => {
-        setQtyMap((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(99, (prev[skuId] || 0) + delta)) }))
+    // max：剩卡加購時為剩餘張數，其餘為 99
+    const changeQty = (skuId: number, delta: number, max = 99) => {
+        setQtyMap((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(max, (prev[skuId] || 0) + delta)) }))
     }
 
     const totalQty = Object.values(qtyMap).reduce((sum, q) => sum + q, 0)
 
+    // 狀態以即時資料為準（頁面快取中的狀態可能較舊）；即時資料載入前不判斷
+    const box = live ? { ...catalog, ...live.box } : null
+    const tickets = live?.tickets ?? []
     const isOpen = box ? isBoxOrderable(box) : false
-    // 卡盒在預購期間，且玩家是管理員核准過的會員，才能填張數與送出
+    // isAddon：加購或剩卡加購（畫面用土黃色）；isLeftover：剩卡加購
+    const isAddon = box ? isOpen && !isPreorderOpen(box) : false
+    const isLeftover = box ? getBoxPhase(box) === 'LEFTOVER' : false
+    const kind = isLeftover ? '剩卡加購' : isAddon ? '加購' : '預購'
+    const leftoverOf = (skuId: number) => live?.leftovers?.[skuId] ?? 0
+    const skuMax = (skuId: number) => (isLeftover ? leftoverOf(skuId) : 99)
+    // 剩卡加購只列出還有剩的品項
+    const visibleCards = isLeftover
+        ? catalog.cards
+              .map((card) => ({ ...card, skus: card.skus.filter((sku) => leftoverOf(sku.id) > 0) }))
+              .filter((card) => card.skus.length > 0)
+        : catalog.cards
+
+    // 稀有度 tag：依卡表中第一次出現的順序，張數 = 有這個稀有度的卡數（剩卡加購時只算有剩的）
+    const rarityTags: { rarity: string; count: number }[] = []
+    for (const card of visibleCards) {
+        for (const sku of card.skus) {
+            const tag = rarityTags.find((t) => t.rarity === sku.rarity)
+            if (tag) tag.count++
+            else rarityTags.push({ rarity: sku.rarity, count: 1 })
+        }
+    }
+    // 依常見稀有度由低到高排序（lib/rarity.ts）；不在清單裡的稀有度維持出現順序、排在最後
+    rarityTags.sort((a, b) => rarityRank(a.rarity) - rarityRank(b.rarity))
+    // 切到剩卡加購等情況時，已選但不存在的 tag 自動忽略
+    const activeFilter = rarityFilter.filter((r) => rarityTags.some((t) => t.rarity === r))
+    const filteredCards =
+        activeFilter.length === 0
+            ? visibleCards
+            : visibleCards
+                  .map((card) => ({ ...card, skus: card.skus.filter((sku) => activeFilter.includes(sku.rarity)) }))
+                  .filter((card) => card.skus.length > 0)
+    const toggleRarity = (rarity: string) =>
+        setRarityFilter((prev) => (prev.includes(rarity) ? prev.filter((r) => r !== rarity) : [...prev, rarity]))
+    // 卡盒在可下單期間，且玩家是管理員核准過的會員，才能填張數與送出
     const canOrder = isOpen && me?.status === 'APPROVED'
-    // 管理員公布配卡結果後，依號碼牌是否配到分成兩組
-    const isPublished = !!box?.allocatedAt
-    const gotTickets = tickets.filter((t) => t.isAllocated)
-    const missedTickets = tickets.filter((t) => !t.isAllocated)
-    // 截單後玩家可申請退卡（需管理員核准）
-    const canRequestReturn = !isOpen && me?.status === 'APPROVED'
-    const pendingReturnCount = tickets.filter((t) => t.returnRequestedAt).length
+    // 每個品項我已訂購的張數，顯示在卡表上
+    const orderedBySku = tickets.reduce<Record<number, number>>((acc, t) => {
+        acc[t.skuId] = (acc[t.skuId] ?? 0) + 1
+        return acc
+    }, {})
+    const orderUrl = `/orders/${encodeURIComponent(code)}`
+    const badge = box ? getBoxStatusBadge(box) : null
 
     const handleSubmit = async () => {
         if (totalQty === 0) return
@@ -85,7 +125,7 @@ export default function BoxOrder() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    boxId: box.id,
+                    boxId: catalog.id,
                     items: Object.entries(qtyMap)
                         .filter(([, qty]) => qty > 0)
                         .map(([skuId, qty]) => ({ skuId: Number(skuId), qty })),
@@ -93,129 +133,146 @@ export default function BoxOrder() {
             })
             const data = await res.json()
             if (data.success) {
-                alert(data.message)
+                alert(`${data.message}\n可在上方「我的訂單」查看與修改。`)
                 setQtyMap({})
-                applyResult(await loadBox(code))
             } else {
-                alert('預購失敗: ' + data.error)
+                alert(`${kind}失敗: ${data.error}`)
             }
+            // 成功或失敗（例如剩卡被搶走）都重新載入即時資料
+            applyLive(await loadLive(code))
         } catch (e) {
             console.error(e)
-            alert('預購請求失敗，請確認網路狀態')
+            alert(`${kind}請求失敗，請確認網路狀態`)
         } finally {
             setSubmitting(false)
         }
     }
 
-    const handleCancel = async (ticket: any) => {
-        if (!confirm(`確定取消號碼牌 #${ticket.ticketNo} 的「${ticket.sku.card.name} (${ticket.sku.rarity})」？\n取消後重新登記會排到最後面。`)) return
-        try {
-            const res = await fetch(`/api/tickets/${ticket.id}/cancel`, { method: 'POST' })
-            const data = await res.json()
-            if (!data.success) {
-                alert('取消失敗: ' + data.error)
-                return
-            }
-            applyResult(await loadBox(code))
-        } catch (e) {
-            console.error(e)
-            alert('取消請求失敗，請確認網路狀態')
-        }
-    }
-
-    // 申請退卡（POST）或撤回申請（DELETE）
-    const handleReturn = async (ticket: any, withdraw: boolean) => {
-        const label = `「${ticket.sku.card.name} (${ticket.sku.rarity})」`
-        const question = withdraw
-            ? `確定撤回${label}的退卡申請？`
-            : `確定申請退回${label}？\n管理員核准後才會生效${ticket.isAllocated ? '，這張卡會遞補給下一位' : ''}。`
-        if (!confirm(question)) return
-        try {
-            const res = await fetch(`/api/tickets/${ticket.id}/return`, { method: withdraw ? 'DELETE' : 'POST' })
-            const data = await res.json()
-            if (!data.success) {
-                alert((withdraw ? '撤回失敗: ' : '申請失敗: ') + data.error)
-                return
-            }
-            applyResult(await loadBox(code))
-        } catch (e) {
-            console.error(e)
-            alert('請求失敗，請確認網路狀態')
-        }
-    }
-
-    // 退卡按鈕：尚未申請 → 申請退卡；已申請 → 顯示審核中與撤回
-    const returnAction = (t: any) => {
-        if (!canRequestReturn) return null
-        if (t.returnRequestedAt) {
-            return (
-                <span className="flex items-center gap-1 shrink-0">
-                    <span className="text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">退卡審核中</span>
-                    <button onClick={() => handleReturn(t, true)} className="underline text-gray-500">撤回</button>
-                </span>
-            )
-        }
-        return (
-            <button
-                onClick={() => handleReturn(t, false)}
-                className="shrink-0 text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
-            >
-                申請退卡
-            </button>
-        )
-    }
-
-    if (loading) return <div className="p-8 text-center text-gray-500">載入卡盒中...</div>
-
-    if (error || !box) {
-        return (
-            <div className="p-8 text-center space-y-4">
-                <p className="text-gray-500">{error || '找不到此卡盒'}</p>
-                <Link href="/" className="text-emerald-600 underline text-sm">回到大廳</Link>
-            </div>
-        )
-    }
-
     return (
         <main className="min-h-screen bg-gray-50 pb-28 text-gray-800">
-            <header className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10 flex justify-between items-center">
+            <header
+                className={`${isAddon ? 'bg-yellow-600' : 'bg-emerald-600'} text-white shadow-md sticky top-0 z-10`}
+            >
+                <div className="p-4 pb-2">
                 <div>
-                    <h1 className="text-lg font-bold">{box.name}</h1>
-                    <p className="text-xs text-emerald-100">
-                        盒號 {box.code}・截單 {new Date(box.closeAt).toLocaleString()}
+                    <h1 className="text-lg font-bold scroll-line">{isAddon && !isLeftover && `［${kind}］`}{catalog.name}</h1>
+                    <p className="text-xs text-white/80 scroll-line">
+                        盒號 {catalog.code}
+                        {box && `・截單 ${new Date(box.closeAt).toLocaleString()}`}
                     </p>
                 </div>
-                <Link href="/" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
-                    ← 大廳
-                </Link>
+                <div className="flex flex-wrap gap-2 mt-3">
+                    {me && (
+                        <Link href="/orders" className="text-xs bg-black/15 px-3 py-1.5 rounded font-medium hover:bg-black/25">
+                            🛒 我的訂單
+                        </Link>
+                    )}
+                    <Link href="/" className="text-xs bg-black/15 px-3 py-1.5 rounded font-medium hover:bg-black/25">
+                        ← 大廳
+                    </Link>
+                </div>
+                </div>
+                {/* 稀有度 tag：可複選，橫向滑動 */}
+                {rarityTags.length > 1 && (
+                    <div className="flex gap-1.5 overflow-x-auto px-4 pb-3 text-xs" role="group" aria-label="依稀有度篩選">
+                        <button
+                            onClick={() => setRarityFilter([])}
+                            aria-pressed={activeFilter.length === 0}
+                            className={`shrink-0 font-bold px-3 py-1 rounded-full ${
+                                activeFilter.length === 0 ? 'bg-white text-gray-800' : 'bg-black/15 text-white'
+                            }`}
+                        >
+                            全部
+                        </button>
+                        {rarityTags.map((t) => {
+                            const on = activeFilter.includes(t.rarity)
+                            return (
+                                <button
+                                    key={t.rarity}
+                                    onClick={() => toggleRarity(t.rarity)}
+                                    aria-pressed={on}
+                                    className={`shrink-0 font-bold px-3 py-1 rounded-full ${on ? 'bg-white text-gray-800' : 'bg-black/15 text-white'}`}
+                                >
+                                    {t.rarity}
+                                    <span className="font-normal opacity-70"> {t.count}</span>
+                                </button>
+                            )
+                        })}
+                    </div>
+                )}
             </header>
 
             <div className="max-w-md mx-auto p-4 space-y-6">
-                <div className="flex items-center gap-2 text-sm">
-                    <span className={`${getBoxStatusBadge(box).className} text-xs font-semibold px-2.5 py-0.5 rounded`}>
-                        {getBoxStatusBadge(box).label}
-                    </span>
-                    <span className="text-xs text-gray-500">
-                        {new Date(box.openAt).toLocaleString()} ~ {new Date(box.closeAt).toLocaleString()}
-                    </span>
-                </div>
-                {!isOpen && (
+                {box && badge ? (
+                    <div className="flex items-center gap-2 text-sm">
+                        <span className={`${badge.className} text-xs font-semibold px-2.5 py-0.5 rounded`}>{badge.label}</span>
+                        <span className="text-xs text-gray-500">
+                            {new Date(box.openAt).toLocaleString()} ~ {new Date(box.closeAt).toLocaleString()}
+                        </span>
+                    </div>
+                ) : (
+                    <p className="text-xs text-gray-400">{liveError || '載入卡盒狀態中...'}</p>
+                )}
+                {box && !isOpen && (
                     <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 rounded-lg">
-                        此卡盒目前不在預購期間，僅能檢視。
+                        {box.status === 'ARCHIVED'
+                            ? '此卡盒已結團，僅能檢視；已訂購的卡請到「我的訂單」結帳。'
+                            : '此卡盒目前不在預購或加購期間，僅能檢視。'}
                     </div>
                 )}
-                {me?.status !== 'APPROVED' && <MemberNotice me={me} />}
+                {isAddon && !isLeftover && (
+                    <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm p-3 rounded-lg">
+                        預購已截單，現在送出的是<strong>加購</strong>：號碼牌接續預購往後排，配卡時排在所有預購之後。
+                    </div>
+                )}
+                {isLeftover && (
+                    // 一行就好，版面留給下單；太長時左右滑動
+                    <div className="bg-orange-50 border border-orange-300 text-orange-800 text-sm px-3 py-2 rounded-lg scroll-line">
+                        配卡已公布・以下是<strong>剩卡</strong>，先搶先得，買到即配到
+                    </div>
+                )}
+                {live && me?.status !== 'APPROVED' && <MemberNotice me={me} />}
+
+                {/* 我的訂單入口 */}
+                {tickets.length > 0 && (
+                    <Link
+                        href={orderUrl}
+                        className="flex items-center justify-between gap-2 bg-blue-50 border border-blue-200 text-blue-800 p-3 rounded-xl"
+                    >
+                        <span className="text-sm">
+                            🛒 這盒你已訂購 <strong>{tickets.length}</strong> 張
+                            <span className="text-xs text-blue-600">
+                                （號碼牌 {[...new Set(tickets.map((t) => t.ticketNo))].map((n) => `#${n}`).join('、')}）
+                            </span>
+                        </span>
+                        <span className="shrink-0 text-xs font-bold">查看 / 修改 →</span>
+                    </Link>
+                )}
 
                 {/* 卡表與下單區 */}
                 <div className="space-y-4">
-                    <h3 className="font-bold text-gray-700">📦 開放預購卡表</h3>
-                    {box.cards.length === 0 ? (
-                        <p className="text-xs text-gray-400 text-center py-6">此卡盒尚未建立卡片。</p>
+                    <h3 className="font-bold text-gray-700">
+                        📦 {box ? `開放${kind}卡表` : '卡表'}
+                        {activeFilter.length > 0 && (
+                            <span className="ml-2 text-xs font-normal text-gray-500">
+                                {activeFilter.join('、')}・{filteredCards.length} 張卡
+                            </span>
+                        )}
+                    </h3>
+                    {filteredCards.length === 0 ? (
+                        <p className="text-xs text-gray-400 text-center py-6">
+                            {isLeftover ? '目前沒有剩卡。' : '此卡盒尚未建立卡片。'}
+                        </p>
                     ) : (
-                        box.cards.map((card: any) => (
+                        filteredCards.map((card) => (
                             <div key={card.id} className="bg-white p-4 rounded-xl shadow-sm flex gap-4">
                                 {card.imageUrl ? (
-                                    <img src={card.imageUrl} alt={card.name} className="w-16 h-22 object-cover rounded bg-gray-100" />
+                                    <img
+                                        src={card.imageUrl}
+                                        alt={card.name}
+                                        loading="lazy"
+                                        className="w-16 h-22 object-cover rounded bg-gray-100"
+                                    />
                                 ) : (
                                     <div className="w-16 h-22 rounded bg-gray-100 shrink-0" />
                                 )}
@@ -224,12 +281,24 @@ export default function BoxOrder() {
                                         <div className="text-xs text-gray-400">{card.cardNumber}</div>
                                         <div className="font-bold">{card.name}</div>
                                     </div>
-                                    {card.skus.map((sku: any) => (
+                                    {card.skus.map((sku) => (
                                         <div key={sku.id} className="flex justify-between items-center text-sm">
-                                            <span className="text-xs bg-gray-100 border border-gray-200 px-2 py-0.5 rounded">{sku.rarity}</span>
+                                            <span className="flex items-center gap-1.5">
+                                                <span className="text-xs bg-gray-100 border border-gray-200 px-2 py-0.5 rounded">{sku.rarity}</span>
+                                                {isLeftover && (
+                                                    <span className="text-[10px] text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded font-bold">
+                                                        剩 {leftoverOf(sku.id)} 張
+                                                    </span>
+                                                )}
+                                                {orderedBySku[sku.id] > 0 && (
+                                                    <span className="text-[10px] text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                                                        已訂購 {orderedBySku[sku.id]} 張
+                                                    </span>
+                                                )}
+                                            </span>
                                             <div className="flex items-center gap-2">
                                                 <button
-                                                    onClick={() => changeQty(sku.id, -1)}
+                                                    onClick={() => changeQty(sku.id, -1, skuMax(sku.id))}
                                                     disabled={!canOrder || !qtyMap[sku.id]}
                                                     className="w-7 h-7 rounded bg-gray-200 font-bold disabled:opacity-40"
                                                     aria-label={`減少 ${card.name} ${sku.rarity}`}
@@ -238,8 +307,8 @@ export default function BoxOrder() {
                                                 </button>
                                                 <span className="w-6 text-center">{qtyMap[sku.id] || 0}</span>
                                                 <button
-                                                    onClick={() => changeQty(sku.id, 1)}
-                                                    disabled={!canOrder}
+                                                    onClick={() => changeQty(sku.id, 1, skuMax(sku.id))}
+                                                    disabled={!canOrder || (qtyMap[sku.id] || 0) >= skuMax(sku.id)}
                                                     className="w-7 h-7 rounded bg-emerald-600 text-white font-bold disabled:opacity-40"
                                                     aria-label={`增加 ${card.name} ${sku.rarity}`}
                                                 >
@@ -253,86 +322,6 @@ export default function BoxOrder() {
                         ))
                     )}
                 </div>
-
-                {/* 我的號碼牌 */}
-                <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 space-y-3">
-                    <h3 className="font-bold text-gray-700">🎟️ 我的預購與號碼牌</h3>
-                    {isPublished && tickets.length > 0 ? (
-                        <div className="space-y-3 text-xs">
-                            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-sm">
-                                配卡結果已公布：預購 {tickets.length} 張，配到{' '}
-                                <strong className="text-emerald-700">{gotTickets.length}</strong> 張
-                                {missedTickets.length > 0 && (
-                                    <>
-                                        ，<strong className="text-red-600">{missedTickets.length}</strong> 張開出數量不足、沒有配到
-                                    </>
-                                )}
-                            </div>
-                            {gotTickets.length > 0 && (
-                                <div className="space-y-1.5">
-                                    <div className="font-bold text-emerald-700">✅ 可以拿到的卡</div>
-                                    {gotTickets.map((t) => (
-                                        <div key={t.id} className="flex items-center justify-between gap-2 bg-emerald-50 p-2 rounded">
-                                            <span className="flex-1">{t.sku.card.name} ({t.sku.rarity})</span>
-                                            <span className="text-gray-500">#{t.ticketNo}</span>
-                                            {returnAction(t)}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            {gotTickets.length > 0 && (
-                                <p className="text-[10px] text-gray-400">
-                                    不想要配到的卡可按「申請退卡」，管理員核准後會遞補給下一位。
-                                    {pendingReturnCount > 0 && `目前有 ${pendingReturnCount} 張審核中。`}
-                                </p>
-                            )}
-                            {missedTickets.length > 0 && (
-                                <div className="space-y-1.5">
-                                    <div className="font-bold text-red-600">❌ 已經沒有的卡</div>
-                                    {missedTickets.map((t) => (
-                                        <div key={t.id} className="flex justify-between bg-red-50 p-2 rounded text-gray-500">
-                                            <span>{t.sku.card.name} ({t.sku.rarity})</span>
-                                            <span>#{t.ticketNo}・開出 {t.sku.pulledQty ?? 0} 張</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    ) : tickets.length === 0 ? (
-                        <p className="text-xs text-gray-400">目前尚無預購明細。</p>
-                    ) : (
-                        <div className="text-xs space-y-3">
-                            {groupByTicketNo(tickets).map((g) => (
-                                <div key={g.ticketNo} className="border border-gray-100 rounded-lg overflow-hidden">
-                                    <div className="bg-blue-50 px-2 py-1 font-bold text-blue-700">
-                                        號碼牌 #{g.ticketNo}・{g.items.length} 張
-                                    </div>
-                                    <div className="divide-y divide-gray-100">
-                                        {g.items.map((t) => (
-                                            <div key={t.id} className="flex items-center justify-between gap-2 p-2">
-                                                <span className="flex-1">{t.sku.card.name} ({t.sku.rarity})</span>
-                                                {canOrder && !t.isAllocated && (
-                                                    <button
-                                                        onClick={() => handleCancel(t)}
-                                                        className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
-                                                    >
-                                                        取消
-                                                    </button>
-                                                )}
-                                                {returnAction(t)}
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            ))}
-                            {canOrder ? (
-                                <p className="text-[10px] text-gray-400">截單前可直接取消；截單後需申請退卡，由管理員核准。</p>
-                            ) : (
-                                <p className="text-[10px] text-gray-400">已截單，如需退卡請按「申請退卡」，管理員核准後生效。</p>
-                            )}
-                        </div>
-                    )}
-                </div>
             </div>
 
             {/* 底部送出列 */}
@@ -343,9 +332,9 @@ export default function BoxOrder() {
                         <button
                             onClick={handleSubmit}
                             disabled={submitting || totalQty === 0}
-                            className="bg-emerald-600 text-white px-6 py-2 rounded-lg font-bold text-sm hover:bg-emerald-700 disabled:opacity-50"
+                            className={`${isAddon ? 'bg-yellow-600 hover:bg-yellow-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white px-6 py-2 rounded-lg font-bold text-sm disabled:opacity-50`}
                         >
-                            {submitting ? '送出中...' : '送出預購'}
+                            {submitting ? '送出中...' : `送出${kind}`}
                         </button>
                     </div>
                 </div>

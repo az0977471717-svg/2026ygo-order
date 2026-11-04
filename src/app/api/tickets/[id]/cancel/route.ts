@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
-import { isBoxOrderable } from '@/lib/box-status'
+import { canPlayerCancelTicket } from '@/lib/box-status'
 
 // 取消一張號碼牌（改為 CANCELLED，不刪資料，分配時只計算 ACTIVE 的號碼牌）
-// - 玩家：只能取消自己的，且限卡盒預購期間內（截單前）
+// - 玩家：只能取消自己的，限預購期間；加購期間只能取消加購的明細（截單前的預購明細要申請退卡）
 // - 管理員：可取消任何人的，不受截單限制
 // - 已分配的號碼牌一律不能取消
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -38,7 +38,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             if (user.status !== 'APPROVED') {
                 return NextResponse.json({ success: false, error: '帳號未通過審核，無法操作' }, { status: 403 })
             }
-            if (!isBoxOrderable(ticket.order.box)) {
+            if (!canPlayerCancelTicket(ticket, ticket.order.box)) {
                 return NextResponse.json({ success: false, error: '已截單，如需取消請聯絡管理員' }, { status: 409 })
             }
         }

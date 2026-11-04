@@ -1,42 +1,79 @@
 // 卡盒的「顯示狀態」：資料庫的 status 搭配預購時間計算而來
 // 前台（大廳、預購頁）與後端下單 API 共用，確保判斷一致
 // 此檔不可 import prisma，因為瀏覽器端也會使用
+//
+// 階段：
+// - NOT_YET：尚未開放
+// - OPEN：預購中（openAt ~ closeAt）
+// - ADDON：加購中（截單後、配卡公布前）；下單方式與預購相同，號碼牌接續該盒預購往後排
+// - LEFTOVER：剩卡加購（配卡公布後）；只能買開出有剩的卡，先搶先得，買到即算配到
+// - OTHER：其他資料庫狀態（準備中、已結算…），不能下單
 
 type BoxTiming = {
     status: string
     openAt: string | Date
     closeAt: string | Date
+    allocatedAt?: string | Date | null
 }
 
-export type BoxPhase = 'NOT_YET' | 'OPEN' | 'CLOSED' | 'OTHER'
+export type BoxPhase = 'NOT_YET' | 'OPEN' | 'ADDON' | 'LEFTOVER' | 'OTHER'
 
 export function getBoxPhase(box: BoxTiming, now: Date = new Date()): BoxPhase {
+    if (box.status === 'ALLOCATING' && box.allocatedAt) return 'LEFTOVER'
     if (box.status !== 'OPEN') return 'OTHER'
     if (now < new Date(box.openAt)) return 'NOT_YET'
-    if (now > new Date(box.closeAt)) return 'CLOSED'
+    if (now > new Date(box.closeAt)) return 'ADDON'
     return 'OPEN'
 }
 
-export function isBoxOrderable(box: BoxTiming, now: Date = new Date()) {
+// 預購期間（截單前）
+export function isPreorderOpen(box: BoxTiming, now: Date = new Date()) {
     return getBoxPhase(box, now) === 'OPEN'
+}
+
+// 可以下單：預購、加購或剩卡加購期間（剩卡加購另外受剩餘張數限制）
+export function isBoxOrderable(box: BoxTiming, now: Date = new Date()) {
+    const phase = getBoxPhase(box, now)
+    return phase === 'OPEN' || phase === 'ADDON' || phase === 'LEFTOVER'
+}
+
+// 截單後才送出的明細就是加購
+export function isAddonTicket(ticket: { createdAt: string | Date }, box: BoxTiming) {
+    return new Date(ticket.createdAt) > new Date(box.closeAt)
+}
+
+// 玩家可以自己直接取消的明細（未配到為前提，由呼叫端另外檢查）：
+// - 預購期間：全部都可以
+// - 加購期間：只有加購的明細可以；截單前的預購明細要申請退卡
+export function canPlayerCancelTicket(
+    ticket: { createdAt: string | Date },
+    box: BoxTiming,
+    now: Date = new Date()
+) {
+    const phase = getBoxPhase(box, now)
+    if (phase === 'OPEN') return true
+    if (phase === 'ADDON') return isAddonTicket(ticket, box)
+    return false
 }
 
 const STATUS_LABELS: Record<string, string> = {
     DRAFT: '準備中',
     ALLOCATING: '配卡中',
     SETTLED: '已結算',
-    ARCHIVED: '已封存',
+    ARCHIVED: '已結團',
 }
 
 // 回傳標籤文字與 Tailwind 顏色樣式
 export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date()) {
     switch (getBoxPhase(box, now)) {
         case 'OPEN':
-            return { label: '預購開放中', className: 'bg-emerald-100 text-emerald-800' }
-        case 'CLOSED':
-            return { label: '已截止', className: 'bg-red-100 text-red-700' }
+            return { label: '預購中', className: 'bg-emerald-100 text-emerald-800' }
+        case 'ADDON':
+            return { label: '加購中', className: 'bg-yellow-100 text-yellow-800' }
+        case 'LEFTOVER':
+            return { label: '剩卡加購', className: 'bg-orange-100 text-orange-800' }
         case 'NOT_YET':
-            return { label: '尚未開放', className: 'bg-amber-100 text-amber-800' }
+            return { label: '尚未開放', className: 'bg-sky-100 text-sky-700' }
         default:
             return { label: STATUS_LABELS[box.status] ?? box.status, className: 'bg-gray-100 text-gray-700' }
     }

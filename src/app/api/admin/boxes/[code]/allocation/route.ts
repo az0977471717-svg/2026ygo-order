@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { revalidateBox } from '@/lib/catalog'
 
 const MAX_PULLED = 999
 
@@ -36,6 +37,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         const box = await prisma.box.findUnique({ where: { code } })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        }
+        if (box.status === 'ARCHIVED') {
+            return NextResponse.json({ success: false, error: '此卡盒已封存，無法修改配卡，請先重新開團' }, { status: 409 })
         }
 
         const skuIds = [...new Set(items.map((i) => i.skuId))]
@@ -86,8 +90,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
+        // 公布會把狀態改成配卡中，封存的卡盒不能公布（否則等於偷偷重新開團）
+        if (box.status === 'ARCHIVED') {
+            return NextResponse.json({ success: false, error: '此卡盒已封存，無法修改配卡，請先重新開團' }, { status: 409 })
+        }
         if (new Date() <= box.closeAt) {
             return NextResponse.json({ success: false, error: '尚未截單，無法公布配卡結果' }, { status: 409 })
+        }
+        // 已有玩家結帳時，重新計算可能改到已結帳的卡，因此不允許重新公布
+        const checkedOut = await prisma.order.count({ where: { boxId: box.id, checkedOutAt: { not: null } } })
+        if (checkedOut > 0) {
+            return NextResponse.json(
+                { success: false, error: `已有 ${checkedOut} 位玩家結帳，無法重新公布配卡結果` },
+                { status: 409 }
+            )
         }
 
         const winnerIds: number[] = []
@@ -132,6 +148,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             }),
         ])
 
+        // 卡盒狀態變成配卡中（剩卡加購），清除大廳與卡盒頁快取
+        revalidateBox(box.code)
         return NextResponse.json({
             success: true,
             message: `配卡結果已公布：預購 ${demand} 張，配到 ${winnerIds.length} 張，未配到 ${demand - winnerIds.length} 張`,

@@ -1,0 +1,374 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { formatPrice } from '@/lib/bill'
+import AdminHeader from '../admin-header'
+
+// 財務：各卡盒結帳金額、待結帳人數、退款 / 補收
+// - 未結清：依玩家列出「我們欠玩家」（退款）與「玩家欠我們」（補收），處理完按「結清」
+// - 退款也可以由玩家在「我的訂單」按「已收到」自己結清
+// - 新增調整：對某位玩家手動退款或補收（例如寄送問題、特殊折扣）
+
+type BoxSummary = {
+    code: string
+    name: string
+    status: string
+    allocatedAt: string | null
+    pricesLockedAt: string | null
+    checkedOutCount: number
+    checkedOutTotal: number
+    pendingCheckoutCount: number
+    openRefund: number
+    openCharge: number
+    openCount: number
+    net: number
+}
+type Adjustment = {
+    id: number
+    amount: number
+    reason: string
+    source: string
+    status: string
+    createdAt: string
+    closedAt: string | null
+    closeNote: string | null
+    userId: string
+    userName: string
+    boxCode: string
+    boxName: string
+}
+
+async function getJson(url: string) {
+    try {
+        const res = await fetch(url)
+        const data = await res.json()
+        return data.success ? data : null
+    } catch (e) {
+        console.error(e)
+        return null
+    }
+}
+
+export default function FinancePage() {
+    const [boxes, setBoxes] = useState<BoxSummary[] | null>(null)
+    const [open, setOpen] = useState<Adjustment[] | null>(null)
+    const [closed, setClosed] = useState<Adjustment[] | null>(null)
+    const [showClosed, setShowClosed] = useState(false)
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [closeNotes, setCloseNotes] = useState<Record<number, string>>({})
+    // 新增調整表單
+    const [form, setForm] = useState({ boxCode: '', userId: '', direction: 'REFUND', amount: '', reason: '' })
+    const [players, setPlayers] = useState<{ userId: string; name: string }[]>([])
+
+    const load = async () => {
+        const [f, a] = await Promise.all([getJson('/api/admin/finance'), getJson('/api/admin/adjustments?status=OPEN')])
+        if (!f || !a) setError('載入失敗，請確認是管理員帳號並稍後再試')
+        setBoxes(f?.boxes ?? [])
+        setOpen(a?.adjustments ?? [])
+        if (showClosed) setClosed((await getJson('/api/admin/adjustments?status=CLOSED'))?.adjustments ?? [])
+    }
+
+    useEffect(() => {
+        let ignore = false
+        Promise.all([getJson('/api/admin/finance'), getJson('/api/admin/adjustments?status=OPEN')]).then(([f, a]) => {
+            if (ignore) return
+            if (!f || !a) setError('載入失敗，請確認是管理員帳號並稍後再試')
+            setBoxes(f?.boxes ?? [])
+            setOpen(a?.adjustments ?? [])
+        })
+        return () => {
+            ignore = true
+        }
+    }, [])
+
+    const toggleClosed = async () => {
+        const next = !showClosed
+        setShowClosed(next)
+        if (next && closed === null) setClosed((await getJson('/api/admin/adjustments?status=CLOSED'))?.adjustments ?? [])
+    }
+
+    // 選卡盒後載入這盒有訂單的玩家（新增調整用）
+    const chooseBox = async (boxCode: string) => {
+        setForm((f) => ({ ...f, boxCode, userId: '' }))
+        setPlayers([])
+        if (!boxCode) return
+        const data = await getJson(`/api/admin/boxes/${encodeURIComponent(boxCode)}/player-bills`)
+        setPlayers(data?.players ?? [])
+    }
+
+    const post = async (url: string, body: object, failLabel: string) => {
+        setBusy(true)
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            })
+            const data = await res.json()
+            if (!data.success) {
+                alert(`${failLabel}: ${data.error}`)
+                return false
+            }
+            await load()
+            return true
+        } catch (e) {
+            console.error(e)
+            alert(`${failLabel}，請確認網路狀態`)
+            return false
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const handleClose = async (a: Adjustment) => {
+        const what = a.amount < 0 ? `已退款 ${formatPrice(-a.amount)} 給 ${a.userName}` : `已收到 ${a.userName} 補繳 ${formatPrice(a.amount)}`
+        if (!confirm(`確定${what}？`)) return
+        await post(`/api/admin/adjustments/${a.id}`, { note: closeNotes[a.id] ?? '' }, '結清失敗')
+    }
+
+    const handleCreate = async () => {
+        const ok = await post(
+            '/api/admin/adjustments',
+            { ...form, amount: Number(form.amount) },
+            '新增失敗'
+        )
+        if (ok) setForm((f) => ({ ...f, amount: '', reason: '' }))
+    }
+
+    if (!boxes || !open) return <div className="p-8 text-center text-gray-500">載入財務資料中...</div>
+
+    // 未結清依玩家分組
+    const byPlayer = new Map<string, { name: string; items: Adjustment[]; refund: number; charge: number }>()
+    for (const a of open) {
+        const p = byPlayer.get(a.userId) ?? { name: a.userName, items: [], refund: 0, charge: 0 }
+        p.items.push(a)
+        if (a.amount < 0) p.refund += -a.amount
+        else p.charge += a.amount
+        byPlayer.set(a.userId, p)
+    }
+    const totalRefund = open.filter((a) => a.amount < 0).reduce((s, a) => s - a.amount, 0)
+    const totalCharge = open.filter((a) => a.amount > 0).reduce((s, a) => s + a.amount, 0)
+    const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
+    const formValid =
+        form.boxCode && form.userId && Number.isInteger(Number(form.amount)) && Number(form.amount) > 0 && form.reason.trim()
+
+    return (
+        <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
+            <AdminHeader title="💵 財務" subtitle="結帳金額、退款與補收" backHref="/admin" />
+
+            <div className="max-w-2xl mx-auto p-4 space-y-4">
+                {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
+
+                {/* 未結清總覽 */}
+                <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-white rounded-xl shadow-sm p-3 border border-emerald-200">
+                        <div className="text-[11px] text-gray-500">待退給玩家（我們欠）</div>
+                        <div className="text-xl font-black text-emerald-700">{formatPrice(totalRefund)}</div>
+                    </div>
+                    <div className="bg-white rounded-xl shadow-sm p-3 border border-red-200">
+                        <div className="text-[11px] text-gray-500">待玩家補繳（玩家欠）</div>
+                        <div className="text-xl font-black text-red-600">{formatPrice(totalCharge)}</div>
+                    </div>
+                </div>
+
+                {/* 未結清：依玩家 */}
+                <section className="bg-white rounded-xl shadow-sm border border-slate-200">
+                    <h2 className="font-bold text-sm text-slate-700 px-4 pt-4 pb-2">🧾 未結清（{open.length} 筆）</h2>
+                    {byPlayer.size === 0 ? (
+                        <p className="text-xs text-gray-400 text-center py-6">目前沒有未結清的退款或補收。</p>
+                    ) : (
+                        <div className="divide-y">
+                            {[...byPlayer.entries()].map(([userId, p]) => (
+                                <div key={userId} className="px-4 py-3 space-y-2">
+                                    <div className="flex items-baseline justify-between gap-2">
+                                        <span className="font-bold">{p.name}</span>
+                                        <span className="text-xs">
+                                            {p.refund > 0 && <span className="text-emerald-700 font-bold">欠他 {formatPrice(p.refund)}</span>}
+                                            {p.refund > 0 && p.charge > 0 && '・'}
+                                            {p.charge > 0 && <span className="text-red-600 font-bold">他欠 {formatPrice(p.charge)}</span>}
+                                        </span>
+                                    </div>
+                                    {p.items.map((a) => (
+                                        <div key={a.id} className="bg-gray-50 rounded-lg p-2 text-xs space-y-1.5">
+                                            <div className="flex items-start gap-2">
+                                                <span
+                                                    className={`shrink-0 px-1.5 rounded font-bold ${
+                                                        a.amount < 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'
+                                                    }`}
+                                                >
+                                                    {a.amount < 0 ? '退款' : '補收'}
+                                                </span>
+                                                <span className="flex-1 min-w-0 text-gray-600">
+                                                    <span className="text-gray-400">{a.boxCode}・</span>
+                                                    {a.reason}
+                                                    <span className="text-gray-400">・{new Date(a.createdAt).toLocaleDateString()}</span>
+                                                </span>
+                                                <span className="shrink-0 font-bold">{formatPrice(Math.abs(a.amount))}</span>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    value={closeNotes[a.id] ?? ''}
+                                                    onChange={(e) => setCloseNotes((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                                                    placeholder="備註（選填，例：轉帳末五碼）"
+                                                    aria-label="結清備註"
+                                                    className="flex-1 min-w-0 border rounded px-2 py-1 bg-white"
+                                                />
+                                                <button
+                                                    onClick={() => handleClose(a)}
+                                                    disabled={busy}
+                                                    className="shrink-0 bg-slate-800 text-white px-3 py-1 rounded font-bold disabled:opacity-40"
+                                                >
+                                                    {a.amount < 0 ? '已退款' : '已收到'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </section>
+
+                {/* 各卡盒 */}
+                <section className="bg-white rounded-xl shadow-sm border border-slate-200">
+                    <h2 className="font-bold text-sm text-slate-700 px-4 pt-4 pb-2">📦 各卡盒</h2>
+                    {boxes.length === 0 ? (
+                        <p className="text-xs text-gray-400 text-center py-6">還沒有任何訂單。</p>
+                    ) : (
+                        <div className="divide-y text-xs">
+                            {boxes.map((b) => (
+                                <div key={b.code} className="px-4 py-3 space-y-1">
+                                    <div className="flex items-baseline justify-between gap-2">
+                                        <span className="font-bold text-sm truncate">
+                                            {b.code} {b.name}
+                                        </span>
+                                        <span className="shrink-0 text-sm font-black text-slate-800">淨額 {formatPrice(b.net)}</span>
+                                    </div>
+                                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-gray-500">
+                                        <span>
+                                            已結帳 {b.checkedOutCount} 人・{formatPrice(b.checkedOutTotal)}
+                                        </span>
+                                        {b.allocatedAt ? (
+                                            <span className={b.pendingCheckoutCount > 0 ? 'text-amber-700' : ''}>
+                                                待結帳 {b.pendingCheckoutCount} 人{!b.pricesLockedAt && '（尚未定版）'}
+                                            </span>
+                                        ) : (
+                                            <span>尚未公布配卡</span>
+                                        )}
+                                        {b.openRefund > 0 && <span className="text-emerald-700">待退款 {formatPrice(b.openRefund)}</span>}
+                                        {b.openCharge > 0 && <span className="text-red-600">待補收 {formatPrice(b.openCharge)}</span>}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    <p className="px-4 pb-3 text-[10px] text-gray-400">
+                        淨額 = 已結帳金額 + 所有退款與補收（含未結清）；全部結清後就是這盒實際收到的金額。
+                    </p>
+                </section>
+
+                {/* 新增調整 */}
+                <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+                    <h2 className="font-bold text-sm text-slate-700">✍️ 新增退款 / 補收</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
+                        <label className="space-y-1">
+                            <span>卡盒</span>
+                            <select value={form.boxCode} onChange={(e) => chooseBox(e.target.value)} className={field}>
+                                <option value="">請選擇</option>
+                                {boxes.map((b) => (
+                                    <option key={b.code} value={b.code}>
+                                        {b.code} {b.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <label className="space-y-1">
+                            <span>玩家</span>
+                            <select
+                                value={form.userId}
+                                onChange={(e) => setForm((f) => ({ ...f, userId: e.target.value }))}
+                                disabled={!form.boxCode}
+                                className={field}
+                            >
+                                <option value="">{form.boxCode ? '請選擇' : '先選卡盒'}</option>
+                                {players.map((p) => (
+                                    <option key={p.userId} value={p.userId}>
+                                        {p.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <label className="space-y-1">
+                            <span>類型</span>
+                            <select
+                                value={form.direction}
+                                onChange={(e) => setForm((f) => ({ ...f, direction: e.target.value }))}
+                                className={field}
+                            >
+                                <option value="REFUND">退款給玩家（我們欠）</option>
+                                <option value="CHARGE">玩家補繳（玩家欠）</option>
+                            </select>
+                        </label>
+                        <label className="space-y-1">
+                            <span>金額（元）</span>
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                value={form.amount}
+                                onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+                                className={field}
+                            />
+                        </label>
+                    </div>
+                    <label className="block space-y-1 text-xs text-gray-600">
+                        <span>原因（會顯示給玩家）</span>
+                        <input
+                            value={form.reason}
+                            onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
+                            className={field}
+                        />
+                    </label>
+                    <button
+                        onClick={handleCreate}
+                        disabled={busy || !formValid}
+                        className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-40"
+                    >
+                        新增
+                    </button>
+                </section>
+
+                {/* 已結清紀錄 */}
+                <section className="bg-white rounded-xl shadow-sm border border-slate-200">
+                    <button onClick={toggleClosed} className="w-full flex justify-between px-4 py-3 text-sm text-gray-500">
+                        <span>✅ 已結清紀錄</span>
+                        <span>{showClosed ? '收合 ▲' : '展開 ▼'}</span>
+                    </button>
+                    {showClosed && (
+                        <div className="divide-y border-t text-xs">
+                            {closed === null ? (
+                                <p className="px-4 py-2 text-gray-400">載入中...</p>
+                            ) : closed.length === 0 ? (
+                                <p className="px-4 py-2 text-gray-400">沒有紀錄。</p>
+                            ) : (
+                                closed.map((a) => (
+                                    <div key={a.id} className="px-4 py-2 flex items-start gap-2 text-gray-500">
+                                        <span className="shrink-0">{a.amount < 0 ? '退款' : '補收'}</span>
+                                        <span className="flex-1 min-w-0">
+                                            {a.userName}・{a.boxCode}・{a.reason}
+                                            <span className="block text-[10px]">
+                                                {a.closedAt && new Date(a.closedAt).toLocaleString()}・{a.closeNote}
+                                            </span>
+                                        </span>
+                                        <span className="shrink-0">{formatPrice(Math.abs(a.amount))}</span>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    )}
+                </section>
+            </div>
+        </main>
+    )
+}

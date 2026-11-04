@@ -1,0 +1,43 @@
+// 後台新增 / 編輯單張卡的欄位驗證：去除頭尾空白、稀有度保留大小寫
+// 稀有度至少要選一種（N 是普卡，是實際的稀有度，不拿來當「沒選」的預設值）
+const MAX_CARD_NUMBER = 50
+const MAX_NAME = 100
+const MAX_RARITY = 20
+const MAX_RARITIES = 20
+
+export type CardInput = { cardNumber: string; name: string; imageUrl: string | null; rarities: string[] }
+
+// 回傳 { input } 或 { error }；partial = 編輯時只驗證有傳的欄位
+export function parseCardInput(body: any, partial = false): { input: Partial<CardInput> } | { error: string } {
+    const input: Partial<CardInput> = {}
+
+    if (!partial || body?.cardNumber !== undefined) {
+        const cardNumber = typeof body?.cardNumber === 'string' ? body.cardNumber.trim() : ''
+        if (!cardNumber) return { error: '請填寫卡號' }
+        if (cardNumber.length > MAX_CARD_NUMBER) return { error: `卡號限 ${MAX_CARD_NUMBER} 字` }
+        input.cardNumber = cardNumber
+    }
+    if (!partial || body?.name !== undefined) {
+        const name = typeof body?.name === 'string' ? body.name.trim() : ''
+        if (!name) return { error: '請填寫卡名' }
+        if (name.length > MAX_NAME) return { error: `卡名限 ${MAX_NAME} 字` }
+        input.name = name
+    }
+    if (!partial || body?.imageUrl !== undefined) {
+        const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl.trim() : ''
+        if (imageUrl && !/^https?:\/\/\S+$/.test(imageUrl)) return { error: '卡圖需為 http(s) 網址' }
+        input.imageUrl = imageUrl || null
+    }
+    if (!partial || body?.rarities !== undefined) {
+        if (body?.rarities !== undefined && !Array.isArray(body.rarities)) return { error: '稀有度格式錯誤' }
+        const list: string[] = (body?.rarities ?? [])
+            .filter((r: unknown) => typeof r === 'string' && r.trim())
+            .map((r: string) => r.trim())
+        const rarities = [...new Set(list)]
+        if (rarities.some((r) => r.length > MAX_RARITY)) return { error: `稀有度限 ${MAX_RARITY} 字` }
+        if (rarities.length > MAX_RARITIES) return { error: `稀有度最多 ${MAX_RARITIES} 種` }
+        if (rarities.length === 0) return { error: '請選擇稀有度（至少一種）' }
+        input.rarities = rarities
+    }
+    return { input }
+}

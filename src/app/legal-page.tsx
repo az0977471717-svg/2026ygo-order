@@ -13,7 +13,7 @@ export default function LegalPage({
     return (
         <main className="min-h-screen bg-gray-50 pb-12 text-gray-800">
             <header className="bg-emerald-600 text-white p-4 shadow-md">
-                <Link href="/" className="text-xs text-emerald-100 hover:underline">← 回到預購大廳</Link>
+                <Link href="/" className="text-xs text-emerald-100 hover:underline">← 回到團購大廳</Link>
                 <h1 className="text-lg font-bold mt-1">{title}</h1>
             </header>
             <article className="max-w-md mx-auto p-4">

@@ -1,0 +1,76 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
+import { revalidateBox } from '@/lib/catalog'
+
+// 封存 / 重新開團  body: { archive: boolean }
+// - 封存：狀態改為 ARCHIVED，記住原本的狀態；玩家只能結帳，不能下單、取消或退卡；大廳不再顯示
+//         有退卡申請待審核時不能封存（玩家封存後無法撤回申請，會卡住結帳）
+// - 重新開團：恢復封存前的狀態（預購 / 加購依時間判斷、或剩卡加購）
+export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
+        const body = await request.json().catch(() => ({}))
+        if (typeof body?.archive !== 'boolean') {
+            return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
+        }
+
+        const { code } = await params
+        const box = await prisma.box.findUnique({
+            where: { code },
+            select: { id: true, status: true, statusBeforeArchive: true, allocatedAt: true },
+        })
+        if (!box) {
+            return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        }
+
+        let after: { status: string; statusBeforeArchive: string | null }
+        if (body.archive) {
+            if (box.status === 'ARCHIVED') {
+                return NextResponse.json({ success: false, error: '此卡盒已經封存' }, { status: 409 })
+            }
+            const pending = await prisma.orderCardTicket.count({
+                where: { status: 'ACTIVE', returnRequestedAt: { not: null }, order: { boxId: box.id } },
+            })
+            if (pending > 0) {
+                return NextResponse.json(
+                    { success: false, error: `還有 ${pending} 筆退卡申請待審核，請先審核完再封存` },
+                    { status: 409 }
+                )
+            }
+            after = { status: 'ARCHIVED', statusBeforeArchive: box.status }
+        } else {
+            if (box.status !== 'ARCHIVED') {
+                return NextResponse.json({ success: false, error: '此卡盒沒有封存' }, { status: 409 })
+            }
+            // 舊資料沒有記錄封存前狀態時：已公布配卡 → 剩卡加購，否則 → 依時間判斷的預購 / 加購
+            const restored = box.statusBeforeArchive ?? (box.allocatedAt ? 'ALLOCATING' : 'OPEN')
+            after = { status: restored, statusBeforeArchive: null }
+        }
+
+        // 條件更新：同時按兩次時只有一次會成功
+        const updated = await prisma.box.updateMany({ where: { id: box.id, status: box.status }, data: after })
+        if (updated.count === 0) {
+            return NextResponse.json({ success: false, error: '卡盒狀態剛剛有變動，請重新整理' }, { status: 409 })
+        }
+        await prisma.auditLog.create({
+            data: {
+                boxId: box.id,
+                actorUserId: auth.user.id,
+                actionType: body.archive ? 'BOX_ARCHIVE' : 'BOX_UNARCHIVE',
+                beforeVal: { status: box.status, statusBeforeArchive: box.statusBeforeArchive },
+                afterVal: after,
+            },
+        })
+
+        revalidateBox(code)
+        return NextResponse.json({
+            success: true,
+            message: body.archive ? '已封存，玩家只能結帳，大廳不再顯示此卡盒' : '已重新開團',
+        })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}

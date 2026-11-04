@@ -1,0 +1,39 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
+
+// 後台首頁的卡盒統計：訂購張數、人數、品項數、卡表張數（只回數字）
+export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
+        const { code } = await params
+        const box = await prisma.box.findUnique({
+            where: { code },
+            select: { id: true, _count: { select: { cards: true } } },
+        })
+        if (!box) {
+            return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        }
+
+        const where = { status: 'ACTIVE', order: { boxId: box.id } }
+        const [demandQty, bySku, byOrder] = await Promise.all([
+            prisma.orderCardTicket.count({ where }),
+            prisma.orderCardTicket.groupBy({ by: ['skuId'], where }),
+            prisma.orderCardTicket.groupBy({ by: ['orderId'], where }),
+        ])
+
+        return NextResponse.json({
+            success: true,
+            stats: {
+                cardCount: box._count.cards,
+                orderedSkuCount: bySku.length,
+                demandQty,
+                userCount: byOrder.length, // 一位玩家在一個卡盒只有一張訂單
+            },
+        })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}

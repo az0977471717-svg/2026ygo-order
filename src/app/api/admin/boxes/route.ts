@@ -1,0 +1,56 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { requireAdmin } from '@/lib/current-user'
+import { isValidBoxCode, revalidateBox } from '@/lib/catalog'
+
+// 新增卡盒  body: { code, name, releaseDate, openAt, closeAt }（日期為含時區的 ISO 字串）
+// 建立後狀態為 DRAFT（準備中）：玩家看不到；匯入卡表後在卡盒設定頁按「公開給玩家」才變成 OPEN
+export async function POST(request: Request) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
+        const body = await request.json().catch(() => ({}))
+        const code = typeof body?.code === 'string' ? body.code.trim() : ''
+        const name = typeof body?.name === 'string' ? body.name.trim() : ''
+        if (!isValidBoxCode(code)) {
+            return NextResponse.json({ success: false, error: '卡盒代號限英數字、- 與 _，最多 32 字' }, { status: 400 })
+        }
+        if (!name || name.length > 100) {
+            return NextResponse.json({ success: false, error: '請填寫卡盒名稱（限 100 字）' }, { status: 400 })
+        }
+        const releaseDate = new Date(body?.releaseDate)
+        const openAt = new Date(body?.openAt)
+        const closeAt = new Date(body?.closeAt)
+        if ([releaseDate, openAt, closeAt].some((d) => Number.isNaN(d.getTime()))) {
+            return NextResponse.json({ success: false, error: '日期格式錯誤' }, { status: 400 })
+        }
+        if (openAt >= closeAt) {
+            return NextResponse.json({ success: false, error: '截止時間必須晚於開放時間' }, { status: 400 })
+        }
+
+        const exists = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        if (exists) {
+            return NextResponse.json({ success: false, error: `卡盒代號 ${code} 已經存在` }, { status: 409 })
+        }
+
+        const box = await prisma.box.create({
+            data: { code, name, releaseDate, openAt, closeAt, status: 'DRAFT' },
+            select: { id: true, code: true },
+        })
+        await prisma.auditLog.create({
+            data: {
+                boxId: box.id,
+                actorUserId: auth.user.id,
+                actionType: 'BOX_CREATE',
+                afterVal: { code, name, releaseDate, openAt, closeAt },
+            },
+        })
+
+        // 大廳列表要出現新卡盒；同代號先前若被查過（快取了「不存在」）也一併清除
+        revalidateBox(code)
+        return NextResponse.json({ success: true, box })
+    } catch (error: any) {
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    }
+}

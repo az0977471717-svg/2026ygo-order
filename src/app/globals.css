@@ -24,3 +24,35 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* 走馬燈：文字太長時來回平移顯示完整內容；位移量 --marquee-shift 由元件量測後設定 */
+@keyframes marquee-slide {
+  0%, 15% { transform: translateX(0); }
+  85%, 100% { transform: translateX(var(--marquee-shift, 0px)); }
+}
+@utility marquee-run {
+  animation: marquee-slide var(--marquee-duration, 6s) ease-in-out infinite alternate;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* 單行文字：不換行，太長時左右滑動（隱藏捲軸），用在頁首標題等次要文字，避免撐高版面 */
+@utility scroll-line {
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 手機輸入框字體至少 16px：iOS Safari 遇到小於 16px 的輸入框，聚焦時會自動放大畫面、打亂版面
+   需要 !important 才能蓋過元件上的 text-xs / text-sm */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

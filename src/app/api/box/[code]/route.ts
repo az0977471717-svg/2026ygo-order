@@ -1,50 +1,50 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
+import { getBoxPhase } from '@/lib/box-status'
+import { getLeftovers } from '@/lib/leftover'
+import { isValidBoxCode } from '@/lib/catalog'
 
-export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
+// 卡盒頁的即時資料（卡表已預先渲染在頁面裡，這裡不再回傳）：
+// - 卡盒目前狀態（覆蓋頁面快取中可能較舊的狀態，例如剛公布配卡）
+// - 自己在這盒的明細（只帶品項與號碼牌）
+// - 剩卡加購期間每個品項的剩餘張數
+export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const { code } = await params
+        if (!isValidBoxCode(code)) {
+            return NextResponse.json({ success: false, error: '找不到此盒' }, { status: 404 })
+        }
 
         const box = await prisma.box.findUnique({
             where: { code },
-            include: {
-                cards: {
-                    include: { skus: { orderBy: { id: 'asc' } } },
-                    orderBy: { cardNumber: 'asc' },
-                },
-            },
+            select: { id: true, status: true, openAt: true, closeAt: true, allocatedAt: true },
         })
-
-        if (!box) {
+        // 準備中（未公開）的卡盒對玩家來說不存在
+        if (!box || box.status === 'DRAFT') {
             return NextResponse.json({ success: false, error: '找不到此盒' }, { status: 404 })
         }
 
         const user = await getCurrentUser()
+        const [tickets, leftovers] = await Promise.all([
+            user
+                ? prisma.orderCardTicket.findMany({
+                      where: { status: 'ACTIVE', order: { boxId: box.id, userId: user.id } },
+                      orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
+                      select: { skuId: true, ticketNo: true },
+                  })
+                : [],
+            getBoxPhase(box) === 'LEFTOVER' ? getLeftovers(prisma, box.id) : null,
+        ])
 
-        let tickets: any[] = []
-        if (user) {
-            const order = await prisma.order.findUnique({
-                where: {
-                    boxId_userId: {
-                        boxId: box.id,
-                        userId: user.id,
-                    },
-                },
-                include: {
-                    tickets: {
-                        where: { status: 'ACTIVE' },
-                        include: { sku: { include: { card: true } } },
-                        orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
-                    },
-                },
-            })
-            if (order) {
-                tickets = order.tickets
-            }
-        }
-
-        return NextResponse.json({ success: true, box, tickets })
+        const { id: _id, ...status } = box
+        void _id
+        return NextResponse.json({
+            success: true,
+            box: status,
+            tickets,
+            leftovers: leftovers ? Object.fromEntries(leftovers) : null,
+        })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }

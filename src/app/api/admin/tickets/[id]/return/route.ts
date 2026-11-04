@@ -4,7 +4,8 @@ import { requireAdmin } from '@/lib/current-user'
 
 // 管理員審核退卡申請  body: { approve: boolean }
 // - 核准：該卡改為 CANCELLED；若這張卡已配到，自動遞補給同品項下一位還沒配到的號碼牌（依號碼牌順序）
-//         沒有人排隊時這張卡就成為剩卡
+//         退卡的本人不參與遞補（避免退了又補回給自己）；已結帳的玩家也不參與遞補
+//         沒有其他人排隊時這張卡就成為剩卡
 // - 駁回：清除申請，維持原狀
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -26,6 +27,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
 
         const boxId = ticket.order.boxId
+
+        // 已結帳的帳單不能被退卡改動（正常流程不會發生：退卡審核中不能結帳、結帳後不能申請）
+        if (body.approve && ticket.order.checkedOutAt) {
+            return NextResponse.json({ success: false, error: '此玩家已結帳，無法核准退卡，請改為駁回' }, { status: 409 })
+        }
 
         if (!body.approve) {
             await prisma.$transaction(async (tx) => {
@@ -57,11 +63,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             })
             if (updated.count === 0) throw new Error('此申請已被處理，請重新整理')
 
-            // 已配到的卡退回 → 遞補給同品項排最前面、還沒配到的號碼牌
+            // 已配到的卡退回 → 遞補給同品項排最前面、還沒配到、還沒結帳、且不是退卡本人的號碼牌
             let next: { id: number; ticketNo: number; order: { userId: string } } | null = null
             if (ticket.isAllocated) {
                 next = await tx.orderCardTicket.findFirst({
-                    where: { skuId: ticket.skuId, status: 'ACTIVE', isAllocated: false, order: { boxId } },
+                    where: {
+                        skuId: ticket.skuId,
+                        status: 'ACTIVE',
+                        isAllocated: false,
+                        order: { boxId, checkedOutAt: null, userId: { not: ticket.order.userId } },
+                    },
                     orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
                     select: { id: true, ticketNo: true, order: { select: { userId: true } } },
                 })
@@ -91,7 +102,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
         let message = '已核准退卡'
         if (ticket.isAllocated) {
-            message += promoted ? `，已遞補給號碼牌 #${promoted.ticketNo}` : '，沒有人排隊，這張成為剩卡'
+            message += promoted ? `，已遞補給號碼牌 #${promoted.ticketNo}` : '，沒有其他人排隊，這張成為剩卡'
         }
         return NextResponse.json({ success: true, message })
     } catch (error: any) {

@@ -22,6 +22,7 @@ type Player = {
     userId: string
     name: string
     checkedOutAt: string | null
+    supplementQty: number
     totalQty: number
     total: number
     unpricedQty: number
@@ -154,6 +155,8 @@ export default function Bills() {
     const unpricedDemandRows = demandRows.filter((r) => r.price === null).length
 
     const inputValue = (r: SkuRow) => drafts[r.skuId] ?? (r.price === null ? '' : String(r.price))
+    // 定版後：已有價格的品項要用「改價」（填原因、自動退款）；還沒定價的品項沒有人付過錢，可以直接定價
+    const priceLocked = (r: SkuRow) => isLocked && r.price !== null
     const dirty = Object.keys(drafts).length > 0
 
     // 批量定價要套用的品項（「全部品項」時包含無人訂購的，需先載入）
@@ -378,19 +381,19 @@ export default function Bills() {
                 max={MAX_PRICE}
                 value={inputValue(r)}
                 onChange={(e) => setDrafts((prev) => ({ ...prev, [r.skuId]: e.target.value }))}
-                readOnly={isLocked}
+                readOnly={priceLocked(r)}
                 placeholder="未定價"
                 id={`sku-price-${r.skuId}`}
                 aria-label={`${r.cardNumber} ${r.name} ${r.rarity} 單價`}
                 className={`w-24 text-right text-sm border rounded-lg px-2 py-1.5 ${
-                    isLocked
+                    priceLocked(r)
                         ? 'bg-gray-100 text-gray-500'
                         : drafts[r.skuId] !== undefined
                           ? 'bg-amber-50 border-amber-300'
                           : 'bg-gray-50'
                 }`}
             />
-            {isLocked && (
+            {priceLocked(r) && (
                 <button
                     onClick={() =>
                         setRepricing(
@@ -482,6 +485,11 @@ export default function Bills() {
                                 <span className="ml-2 text-xs bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">未結帳</span>
                             )
                         )}
+                        {p.supplementQty > 0 && (
+                            <span className="ml-2 text-xs bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                                剩卡待補結帳 {p.supplementQty} 張
+                            </span>
+                        )}
                         {p.unpricedQty > 0 && (
                             <span className="ml-2 text-[10px] text-amber-700">{p.unpricedQty} 張未定價</span>
                         )}
@@ -542,7 +550,7 @@ export default function Bills() {
                                 <span className="text-emerald-800">
                                     🔒 已於 {new Date(box.pricesLockedAt!).toLocaleString()} 定版
                                     <span className="block text-[11px] text-emerald-700">
-                                        玩家可以結帳；要改價請按各品項的「改價」並填寫原因。
+                                        玩家可以結帳；要改價請按各品項的「改價」並填寫原因。還沒定價的品項（例如剩卡）可以直接填價格儲存。
                                     </span>
                                 </span>
                                 {box.checkedOutCount === 0 ? (
@@ -695,9 +703,9 @@ export default function Bills() {
                                             <span className="font-bold">{panelRow.name}</span>
                                             <span className="ml-1 bg-slate-100 px-1 rounded">{panelRow.rarity}</span>
                                         </span>
-                                        {isLocked ? (
+                                        {priceLocked(panelRow) ? (
                                             <span className="shrink-0 text-xs text-gray-500">
-                                                {inputValue(panelRow) === '' ? '未定價' : `$${inputValue(panelRow)}`}・已定版，請按該列「改價」
+                                                ${inputValue(panelRow)}・已定版，請按該列「改價」
                                             </span>
                                         ) : (
                                             <>

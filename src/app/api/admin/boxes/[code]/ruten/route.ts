@@ -3,6 +3,7 @@ import iconv from 'iconv-lite'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { getLeftovers } from '@/lib/leftover'
+import { groupIdsBy } from '@/lib/group-ids'
 import {
     DEFAULT_RUTEN_SETTINGS,
     MAX_RUTEN_PRICE,
@@ -179,8 +180,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         }
 
         // 同價格的合併成一次 updateMany
-        const byPrice = new Map<number | null, number[]>()
-        for (const { skuId, rutenPrice } of items) byPrice.set(rutenPrice, [...(byPrice.get(rutenPrice) ?? []), skuId])
+        const byPrice = groupIdsBy(items, (i) => i.rutenPrice, (i) => i.skuId)
         await prisma.$transaction([
             ...[...byPrice].map(([rutenPrice, ids]) =>
                 prisma.cardSku.updateMany({ where: { id: { in: ids } }, data: { rutenPrice } })

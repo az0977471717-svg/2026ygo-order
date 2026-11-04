@@ -63,11 +63,34 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             },
         })
 
+        // 我訂的品項中，公布配卡後被調低開出張數的紀錄與原因
+        const mySkuIds = [...new Set((order?.tickets ?? []).map((t) => t.skuId))]
+        const qtyLogs =
+            mySkuIds.length > 0
+                ? await prisma.auditLog.findMany({
+                      where: { boxId: box.id, actionType: 'PULLED_QTY_DECREASE', skuId: { in: mySkuIds } },
+                      orderBy: { createdAt: 'asc' },
+                      select: { skuId: true, beforeVal: true, afterVal: true, createdAt: true },
+                  })
+                : []
+        const qtyChanges = qtyLogs.map((l) => {
+            const before = (l.beforeVal ?? {}) as { pulledQty?: number | null }
+            const after = (l.afterVal ?? {}) as { pulledQty?: number | null; reason?: string }
+            return {
+                skuId: l.skuId,
+                before: before.pulledQty ?? null,
+                after: after.pulledQty ?? null,
+                reason: after.reason ?? '',
+                createdAt: l.createdAt,
+            }
+        })
+
         const { id: _boxId, ...boxInfo } = box
         void _boxId
         return NextResponse.json({
             success: true,
             box: boxInfo,
+            qtyChanges,
             tickets: order?.tickets ?? [],
             adjustments: order?.adjustments ?? [],
             checkout: order?.checkedOutAt

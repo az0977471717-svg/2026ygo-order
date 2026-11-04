@@ -12,28 +12,60 @@ import MemberNotice from '../../member-notice'
 // - 截單前：可直接取消
 // - 截單後（加購期間）：加購的卡可直接取消；預購的卡申請退卡，管理員核准後生效
 // - 配卡公布後：配到的卡申請退卡；可結帳，結帳後金額鎖定，不能再退卡
+//   結帳後又買剩卡：原本的結帳不變，新買的剩卡按「確認補結帳」另外記一筆補繳
 // - 已結團（封存）：只能結帳，不能取消、申請或撤回退卡
 // - 價格定版前顯示「預估」且不能結帳；結帳後若管理員改價，會出現退款，收到後按「已收到」
 // 取消 / 退卡一次選張數；同一張卡有多個號碼牌時，先處理排在最後面的號碼牌
 
 type Checkout = { checkedOutAt: string; checkoutTotal: number | null } | null
 type Adjustment = { id: number; amount: number; reason: string; status: string; createdAt: string; closeNote: string | null }
+// 公布配卡後管理員調低開出張數的紀錄（含原因）
+type QtyChange = { skuId: number; before: number | null; after: number | null; reason: string; createdAt: string }
 
-async function loadOrder(
-    code: string
-): Promise<{ box: any; tickets: any[]; checkout: Checkout; adjustments: Adjustment[]; error: string }> {
+type LoadResult = {
+    box: any
+    tickets: any[]
+    checkout: Checkout
+    adjustments: Adjustment[]
+    qtyChanges: QtyChange[]
+    error: string
+}
+
+async function loadOrder(code: string): Promise<LoadResult> {
+    const empty = { box: null, tickets: [], checkout: null, adjustments: [], qtyChanges: [] }
     try {
         // 只載入卡盒基本資料與自己的明細，不需要整份卡表
         const res = await fetch(`/api/my/orders/${encodeURIComponent(code)}`)
         const data = await res.json()
         if (data.success) {
-            return { box: data.box, tickets: data.tickets, checkout: data.checkout, adjustments: data.adjustments, error: '' }
+            return {
+                box: data.box,
+                tickets: data.tickets,
+                checkout: data.checkout,
+                adjustments: data.adjustments,
+                qtyChanges: data.qtyChanges ?? [],
+                error: '',
+            }
         }
-        return { box: null, tickets: [], checkout: null, adjustments: [], error: data.error }
+        return { ...empty, error: data.error }
     } catch (e) {
         console.error(e)
-        return { box: null, tickets: [], checkout: null, adjustments: [], error: '載入失敗，請稍後再試' }
+        return { ...empty, error: '載入失敗，請稍後再試' }
     }
+}
+
+// 調低開出張數的說明，例如「開出張數 5 → 3：原因」
+function QtyChangeNotes({ changes }: { changes: QtyChange[] }) {
+    if (changes.length === 0) return null
+    return (
+        <div className="space-y-0.5">
+            {changes.map((c, i) => (
+                <p key={i} className="text-[11px] text-amber-800 bg-amber-50 rounded px-1.5 py-0.5">
+                    ⚠️ 開出張數 {c.before ?? '—'} → {c.after ?? '未填'}（{new Date(c.createdAt).toLocaleDateString()}）：{c.reason}
+                </p>
+            ))}
+        </div>
+    )
 }
 
 type SkuGroup = { skuId: number; cardNumber: string; name: string; rarity: string; pulledQty: number | null; tickets: any[] }
@@ -67,6 +99,7 @@ export default function MyOrder() {
     const [tickets, setTickets] = useState<any[]>([])
     const [checkout, setCheckout] = useState<Checkout>(null)
     const [adjustments, setAdjustments] = useState<Adjustment[]>([])
+    const [qtyChanges, setQtyChanges] = useState<QtyChange[]>([])
     const [error, setError] = useState('')
     const [loading, setLoading] = useState(true)
     const [me, setMe] = useState<Me | null>(null)
@@ -75,11 +108,12 @@ export default function MyOrder() {
     const [busy, setBusy] = useState(false)
     const [showMissed, setShowMissed] = useState(false)
 
-    const apply = (result: Awaited<ReturnType<typeof loadOrder>>) => {
+    const apply = (result: LoadResult) => {
         setBox(result.box)
         setTickets(result.tickets)
         setCheckout(result.checkout)
         setAdjustments(result.adjustments)
+        setQtyChanges(result.qtyChanges)
         setError(result.error)
         setLoading(false)
     }
@@ -107,22 +141,28 @@ export default function MyOrder() {
     const canReturn = (t: any) =>
         approved && !isArchived && !isPreorder && !checkout && !canCancel(t) && !t.returnRequestedAt && (!isPublished || t.isAllocated)
 
+    // 配到的卡總額：已結帳的卡用鎖定單價，其餘用目前定價
     const bill = computeBill(tickets, isPublished)
-    const total = checkout?.checkoutTotal ?? bill.total
+    const total = bill.total
+    // 這次要結帳的卡：配到、還沒鎖定單價的（第一次結帳是全部；結帳後又買的剩卡要「補結帳」）
+    const payBill = computeBill(isPublished ? tickets.filter((t) => t.isAllocated && t.unitPriceSnapshot === null) : [], true)
+    const supplement = !!checkout && payBill.totalQty > 0
     const pendingReturnCount = tickets.filter((t) => t.returnRequestedAt).length
     // 價格定版後才是正式價格；定版前都是預估
     const isLocked = !!box?.pricesLockedAt
-    // 結帳條件：配卡已公布、價格已定版、配到的卡全部已定價、沒有審核中的退卡申請
+    // 結帳條件：配卡已公布、價格已定版、要結帳的卡全部已定價、沒有審核中的退卡申請
     const checkoutBlocker = !isPublished
         ? ''
         : !isLocked
           ? '管理員還在定價，定版後才能結帳（目前金額為預估）。'
-          : bill.unpricedQty > 0
-          ? `還有 ${bill.unpricedQty} 張卡尚未定價，管理員定價後才能結帳。`
+          : payBill.unpricedQty > 0
+          ? `還有 ${payBill.unpricedQty} 張卡尚未定價，管理員定價後才能結帳。`
           : pendingReturnCount > 0
             ? '有退卡申請審核中，審核完成或撤回後才能結帳。'
             : ''
-    const canCheckout = isPublished && !checkout && approved && bill.totalQty > 0 && !checkoutBlocker
+    // 顯示結帳按鈕：還沒結帳，或結帳後有待補結帳的剩卡
+    const showCheckout = isPublished && approved && (!checkout || supplement)
+    const canCheckout = showCheckout && payBill.totalQty > 0 && !checkoutBlocker
 
     // 結帳後的退款 / 補繳；實付 = 結帳金額 + 調整（退款為負）
     const openAdjustments = adjustments.filter((a) => a.status === 'OPEN')
@@ -194,13 +234,16 @@ export default function MyOrder() {
     }
 
     const handleCheckout = async () => {
-        if (!confirm(`確定結帳？\n${bill.totalQty} 張卡，共 ${formatPrice(bill.total)}\n結帳後金額不再變動，也不能再申請退卡。`)) return
+        const message = supplement
+            ? `確定補結帳剩卡？\n${payBill.totalQty} 張剩卡，共 ${formatPrice(payBill.total)}\n原本的結帳金額不變，這筆會另外記成一筆補繳，付款後由管理員確認。`
+            : `確定結帳？\n${payBill.totalQty} 張卡，共 ${formatPrice(payBill.total)}\n結帳後金額不再變動，也不能再申請退卡。`
+        if (!confirm(message)) return
         setCheckingOut(true)
         try {
             const res = await fetch(`/api/box/${encodeURIComponent(code)}/checkout`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ expectedTotal: bill.total }),
+                body: JSON.stringify({ expectedTotal: payBill.total }),
             })
             const data = await res.json()
             alert(data.success ? data.message : '結帳失敗: ' + data.error)
@@ -294,7 +337,8 @@ export default function MyOrder() {
 
                 {isArchived && (
                     <div className="bg-gray-100 border border-gray-300 text-gray-700 text-sm p-3 rounded-lg">
-                        此卡盒已結團。{checkout || bill.totalQty === 0 ? '' : '還沒結帳的話請按下方「確認結帳」，'}
+                        此卡盒已結團。
+                        {payBill.totalQty === 0 ? '' : `還沒結帳的話請按下方「${supplement ? '確認補結帳' : '確認結帳'}」，`}
                         除結帳外已無法修改，如有問題請聯絡管理員。
                     </div>
                 )}
@@ -349,6 +393,7 @@ export default function MyOrder() {
                                                     <span className="text-gray-400">{g.cardNumber}</span>
                                                     {ticketChips(g.billed)}
                                                 </div>
+                                                <QtyChangeNotes changes={qtyChanges.filter((c) => c.skuId === g.skuId)} />
                                             </div>
                                             <div className="text-right shrink-0">
                                                 <div className="text-sm font-bold">
@@ -445,7 +490,7 @@ export default function MyOrder() {
                         <div className="border-t px-4 py-3 space-y-1">
                             <div className="flex items-baseline justify-between">
                                 <span className="text-sm text-gray-600">合計 {bill.totalQty} 張</span>
-                                {!checkout && bill.total === 0 && bill.unpricedQty > 0 ? (
+                                {bill.total === 0 && bill.unpricedQty > 0 ? (
                                     <span className="text-sm font-bold text-gray-400">尚未定價</span>
                                 ) : (
                                     <span className="text-xl font-black text-emerald-700">{formatPrice(total)}</span>
@@ -453,13 +498,14 @@ export default function MyOrder() {
                             </div>
                             <p className="text-[10px] text-gray-400">
                                 {checkout
-                                    ? `已於 ${new Date(checkout.checkedOutAt).toLocaleString()} 結帳，金額已確定；之後若降價會另外退款。`
+                                    ? `已於 ${new Date(checkout.checkedOutAt).toLocaleString()} 結帳，金額已確定；之後若降價會另外退款。` +
+                                      (supplement ? `其中 ${payBill.totalQty} 張是結帳後買的剩卡，請按下方「確認補結帳」。` : '')
                                     : !isLocked
                                       ? `預估金額：價格尚未定版，可能還會調整${isPublished ? '' : '，實際以配到的卡為準'}。`
                                       : isPublished
                                         ? '依配到的卡與定版價格計算。'
                                         : '依目前訂購的卡計算，實際以配到的卡為準。'}
-                                {!checkout && bill.unpricedQty > 0 && ` 其中 ${bill.unpricedQty} 張尚未定價，未計入金額。`}
+                                {bill.unpricedQty > 0 && ` 其中 ${bill.unpricedQty} 張尚未定價，未計入金額。`}
                             </p>
                         </div>
                     )}
@@ -534,17 +580,25 @@ export default function MyOrder() {
                             aria-expanded={showMissed}
                             className="w-full flex justify-between px-4 py-3 text-sm text-gray-500"
                         >
-                            <span>❌ 沒配到的卡（{missedQty} 張，不計費）</span>
+                            <span>
+                                ❌ 沒配到的卡（{missedQty} 張，不計費）
+                                {missedGroups.some((g) => qtyChanges.some((c) => c.skuId === g.skuId)) && (
+                                    <span className="ml-1 text-amber-700">・有開出張數調整說明</span>
+                                )}
+                            </span>
                             <span>{showMissed ? '收合 ▲' : '展開 ▼'}</span>
                         </button>
                         {showMissed && (
                             <div className="divide-y border-t text-xs text-gray-500">
                                 {missedGroups.map((g) => (
-                                    <div key={g.skuId} className="flex justify-between gap-2 px-4 py-1.5">
-                                        <span className="min-w-0 truncate">
-                                            {g.name}（{g.rarity}）× {g.missed.length}
-                                        </span>
-                                        <span className="shrink-0">開出 {g.pulledQty ?? 0} 張</span>
+                                    <div key={g.skuId} className="px-4 py-1.5 space-y-1">
+                                        <div className="flex justify-between gap-2">
+                                            <span className="min-w-0 truncate">
+                                                {g.name}（{g.rarity}）× {g.missed.length}
+                                            </span>
+                                            <span className="shrink-0">開出 {g.pulledQty ?? 0} 張</span>
+                                        </div>
+                                        <QtyChangeNotes changes={qtyChanges.filter((c) => c.skuId === g.skuId)} />
                                     </div>
                                 ))}
                             </div>
@@ -569,24 +623,27 @@ export default function MyOrder() {
                 <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3">
                     <div className="max-w-md mx-auto flex items-center gap-3">
                         <div className="flex-1 min-w-0">
+                            {/* 補結帳時只顯示這次要付的剩卡金額 */}
                             <div className="text-[11px] text-gray-500">
-                                {checkout ? '已結帳' : isPublished && isLocked ? '應付金額' : '預估金額'}・{bill.totalQty} 張
-                                {!checkout && bill.unpricedQty > 0 && `（${bill.unpricedQty} 張未定價）`}
+                                {supplement
+                                    ? `剩卡待補結帳・${payBill.totalQty} 張`
+                                    : `${checkout ? '已結帳' : isPublished && isLocked ? '應付金額' : '預估金額'}・${bill.totalQty} 張`}
+                                {(supplement ? payBill : bill).unpricedQty > 0 && `（${(supplement ? payBill : bill).unpricedQty} 張未定價）`}
                             </div>
-                            <div className="text-xl font-black text-emerald-700">{formatPrice(total)}</div>
+                            <div className="text-xl font-black text-emerald-700">{formatPrice(supplement ? payBill.total : total)}</div>
                         </div>
-                        {isPublished && !checkout && approved && (
+                        {showCheckout && (
                             <button
                                 onClick={handleCheckout}
                                 disabled={!canCheckout || checkingOut}
                                 title={checkoutBlocker || undefined}
                                 className="bg-emerald-600 text-white px-5 py-2.5 rounded-lg font-bold text-sm hover:bg-emerald-700 disabled:opacity-40"
                             >
-                                {checkingOut ? '結帳中...' : '確認結帳'}
+                                {checkingOut ? '結帳中...' : supplement ? '確認補結帳' : '確認結帳'}
                             </button>
                         )}
                     </div>
-                    {isPublished && !checkout && approved && checkoutBlocker && (
+                    {showCheckout && checkoutBlocker && (
                         <p className="max-w-md mx-auto text-[10px] text-amber-700 mt-1">{checkoutBlocker}</p>
                     )}
                 </div>

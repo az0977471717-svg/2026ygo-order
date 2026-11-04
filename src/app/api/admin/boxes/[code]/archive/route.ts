@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
+import { pendingReturnWhere } from '@/lib/returns'
 
 // 封存 / 重新開團  body: { archive: boolean }
 // - 封存：狀態改為 ARCHIVED，記住原本的狀態；玩家只能結帳，不能下單、取消或退卡；大廳不再顯示
@@ -32,7 +33,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 return NextResponse.json({ success: false, error: '此卡盒已經封存' }, { status: 409 })
             }
             const pending = await prisma.orderCardTicket.count({
-                where: { status: 'ACTIVE', returnRequestedAt: { not: null }, order: { boxId: box.id } },
+                where: pendingReturnWhere(box.id),
             })
             if (pending > 0) {
                 return NextResponse.json(

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { computeBill } from '@/lib/bill'
+import { displayName } from '@/lib/display-name'
 
 // 定價與費用頁「依玩家」（伺服器端算好，切到這個分頁才載入）
 // - 預設：每位玩家一行摘要（張數、總額、未定價張數、結帳時間），不帶明細
@@ -60,8 +61,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                 const { totalQty, total, unpricedQty } = computeBill(o.tickets, published)
                 return {
                     userId: o.userId,
-                    name: o.user.groupNickname || o.user.lineDisplayName,
+                    name: displayName(o.user),
                     checkedOutAt: o.checkedOutAt,
+                    // 結帳後又買、還沒補結帳的剩卡張數
+                    supplementQty: o.checkedOutAt
+                        ? o.tickets.filter((t) => t.isAllocated && t.unitPriceSnapshot === null).length
+                        : 0,
                     totalQty,
                     total,
                     unpricedQty,

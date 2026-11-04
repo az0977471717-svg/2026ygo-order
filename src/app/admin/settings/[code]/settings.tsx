@@ -100,6 +100,9 @@ export default function Settings() {
             alert('截止時間必須晚於開放時間！')
             return
         }
+        // 時間只送有改的（輸入框只到分鐘，原樣送回會被當成修改，有人下單後會被擋下）
+        const openChanged = openAtInput !== toLocalInput(box.openAt)
+        const closeChanged = closeAtInput !== toLocalInput(box.closeAt)
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}`, {
@@ -108,8 +111,8 @@ export default function Settings() {
                     body: JSON.stringify({
                         name: nameInput.trim(),
                         releaseDate: new Date(`${releaseInput}T00:00`).toISOString(),
-                        openAt: openAt.toISOString(),
-                        closeAt: closeAt.toISOString(),
+                        ...(openChanged ? { openAt: openAt.toISOString() } : {}),
+                        ...(closeChanged ? { closeAt: closeAt.toISOString() } : {}),
                     }),
                 }),
             '更新失敗'
@@ -217,6 +220,10 @@ export default function Settings() {
     const isDraft = box.status === 'DRAFT'
     const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
     const closePassed = new Date() > new Date(box.closeAt)
+    // 有人下單後：開放時間不能改；截單後（或已公布配卡）截止時間也不能改
+    const hasOrders = box.orderCount > 0
+    const openLocked = hasOrders
+    const closeLocked = hasOrders && (closePassed || !!box.allocatedAt)
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
@@ -277,15 +284,31 @@ export default function Settings() {
                             <input type="date" value={releaseInput} onChange={(e) => setReleaseInput(e.target.value)} className={field} />
                         </label>
                         <label className="space-y-1">
-                            <span>預購開放時間</span>
-                            <input type="datetime-local" value={openAtInput} onChange={(e) => setOpenAtInput(e.target.value)} className={field} />
+                            <span>預購開放時間{openLocked && '（已有人下單，不能修改）'}</span>
+                            <input
+                                type="datetime-local"
+                                value={openAtInput}
+                                onChange={(e) => setOpenAtInput(e.target.value)}
+                                disabled={openLocked}
+                                className={`${field} disabled:opacity-50`}
+                            />
                         </label>
                         <label className="space-y-1">
-                            <span>預購截止時間</span>
-                            <input type="datetime-local" value={closeAtInput} onChange={(e) => setCloseAtInput(e.target.value)} className={field} />
+                            <span>預購截止時間{closeLocked && '（已截單，不能修改）'}</span>
+                            <input
+                                type="datetime-local"
+                                value={closeAtInput}
+                                onChange={(e) => setCloseAtInput(e.target.value)}
+                                disabled={closeLocked}
+                                className={`${field} disabled:opacity-50`}
+                            />
                         </label>
                     </div>
-                    <p className="text-[10px] text-gray-400">截止後到公布配卡前為加購期間；卡盒代號建立後不能修改。</p>
+                    <p className="text-[10px] text-gray-400">
+                        截止後到公布配卡前為加購期間；卡盒代號建立後不能修改。
+                        {hasOrders && !closeLocked && '有人下單後，截止時間只能延後或設為現在（立即截單），不能改到過去。'}
+                        {closeLocked && '截單後要重新開放，請用下方封存後「重新開團」。'}
+                    </p>
                     <button
                         onClick={handleSaveInfo}
                         disabled={busy}

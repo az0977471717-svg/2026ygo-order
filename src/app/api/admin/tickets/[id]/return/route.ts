@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { lockBox } from '@/lib/box-lock'
 
 // 管理員審核退卡申請  body: { approve: boolean }
 // - 核准：該卡改為 CANCELLED；若這張卡已配到，自動遞補給同品項下一位還沒配到的號碼牌（依號碼牌順序）
@@ -29,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         const boxId = ticket.order.boxId
 
         // 已結帳的帳單不能被退卡改動（正常流程不會發生：退卡審核中不能結帳、結帳後不能申請）
-        if (body.approve && ticket.order.checkedOutAt) {
+        if (body.approve && (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null)) {
             return NextResponse.json({ success: false, error: '此玩家已結帳，無法核准退卡，請改為駁回' }, { status: 409 })
         }
 
@@ -56,9 +57,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
 
         const promoted = await prisma.$transaction(async (tx) => {
-            // 條件更新：同時按兩次核准時，只有一次會成功
+            // 鎖住卡盒：與結帳、重新公布配卡依序執行
+            await lockBox(tx, boxId)
+            // 條件更新：同時按兩次核准時，只有一次會成功；同時也重新確認玩家還沒結帳
             const updated = await tx.orderCardTicket.updateMany({
-                where: { id: ticketId, status: 'ACTIVE', returnRequestedAt: { not: null } },
+                where: {
+                    id: ticketId,
+                    status: 'ACTIVE',
+                    returnRequestedAt: { not: null },
+                    unitPriceSnapshot: null,
+                    order: { checkedOutAt: null },
+                },
                 data: { status: 'CANCELLED', cancelledAt: new Date(), isAllocated: false, returnRequestedAt: null },
             })
             if (updated.count === 0) throw new Error('此申請已被處理，請重新整理')

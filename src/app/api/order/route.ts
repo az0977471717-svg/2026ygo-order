@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
 import { getBoxPhase, isBoxOrderable } from '@/lib/box-status'
 import { getLeftovers } from '@/lib/leftover'
+import { lockBox } from '@/lib/box-lock'
 
 const MAX_QTY_PER_SKU = 99
 
@@ -71,10 +72,20 @@ export async function POST(request: Request) {
         const isLeftover = phase === 'LEFTOVER'
 
         // 5. 在同一個交易中建立訂單與號碼牌，任何一步失敗就全部回滾
-        const { ticketNo, createdCount, reopened } = await prisma.$transaction(async (tx) => {
+        const { ticketNo, createdCount, afterCheckout } = await prisma.$transaction(async (tx) => {
+            // 鎖住卡盒：與公布配卡、結帳依序執行，並確認階段在送出期間沒有變（例如剛好重新公布配卡）
+            const current = await lockBox(tx, box.id)
+            if (!current || !isBoxOrderable(current) || getBoxPhase(current) !== phase) {
+                throw new OrderConflict('卡盒狀態剛剛有變動，請重新整理後再送出')
+            }
             if (isLeftover) {
                 // 鎖住這些品項，多人同時搶剩卡時依序處理，避免超賣
                 await tx.$queryRaw`SELECT id FROM card_skus WHERE id IN (${Prisma.join(skuIds)}) FOR UPDATE`
+                // 定版後還沒定價的剩卡不能買：買了會結不了帳，要等管理員定價
+                if (current.pricesLockedAt) {
+                    const unpriced = await tx.cardSku.count({ where: { id: { in: skuIds }, referencePrice: null } })
+                    if (unpriced > 0) throw new OrderConflict('有品項尚未定價，等管理員定價後才能購買，請重新整理')
+                }
                 const leftovers = await getLeftovers(tx, box.id, skuIds)
                 for (const { skuId, qty } of orderItems) {
                     const left = leftovers.get(skuId) ?? 0
@@ -111,25 +122,21 @@ export async function POST(request: Request) {
             )
             const result = await tx.orderCardTicket.createMany({ data: ticketsData })
 
-            // 已結帳的玩家買剩卡：重新開啟結帳；之前結帳的卡單價已鎖在明細上，不受影響
-            let reopened = false
+            // 已結帳的玩家買剩卡：原本的結帳維持不變（已付的卡仍鎖定、不能退），
+            // 新買的剩卡另外「補結帳」（/api/box/[code]/checkout），金額記成一筆補繳
+            const afterCheckout = isLeftover && !!order.checkedOutAt
             if (isLeftover) {
-                const r = await tx.order.updateMany({
-                    where: { id: order.id, checkedOutAt: { not: null } },
-                    data: { checkedOutAt: null, checkoutTotal: null },
-                })
-                reopened = r.count > 0
                 await tx.auditLog.create({
                     data: {
                         boxId: box.id,
                         actorUserId: user.id,
                         targetUserId: user.id,
                         actionType: 'LEFTOVER_PURCHASE',
-                        afterVal: { ticketNo: ticketSeq, items: orderItems, reopenedCheckout: reopened },
+                        afterVal: { ticketNo: ticketSeq, items: orderItems, afterCheckout },
                     },
                 })
             }
-            return { ticketNo: ticketSeq, createdCount: result.count, reopened }
+            return { ticketNo: ticketSeq, createdCount: result.count, afterCheckout }
         })
 
         const kind = phase === 'OPEN' ? '預購' : isLeftover ? '剩卡加購' : '加購'
@@ -137,7 +144,7 @@ export async function POST(request: Request) {
             success: true,
             message:
                 `${kind}提交成功！號碼牌 #${ticketNo}，共 ${createdCount} 張卡。` +
-                (reopened ? '\n先前已結帳，請到「我的訂單」重新結帳新增的卡。' : ''),
+                (afterCheckout ? '\n先前已結帳，新買的剩卡請到「我的訂單」按「補結帳」。' : ''),
         })
     } catch (error: any) {
         if (error instanceof OrderConflict) {

@@ -31,6 +31,10 @@ export async function GET() {
             orders: orders.map((o) => {
                 const published = !!o.box.allocatedAt
                 const bill = computeBill(o.tickets, published)
+                // 結帳後又買的剩卡（配到、還沒鎖定單價），要另外補結帳
+                const supplementQty = o.checkedOutAt
+                    ? o.tickets.filter((t) => t.isAllocated && t.unitPriceSnapshot === null).length
+                    : 0
                 return {
                     box: {
                         code: o.box.code,
@@ -48,9 +52,11 @@ export async function GET() {
                     allocatedQty: published ? o.tickets.filter((t) => t.isAllocated).length : null,
                     ticketNos: [...new Set(o.tickets.map((t) => t.ticketNo))],
                     pendingReturns: o.tickets.filter((t) => t.returnRequestedAt).length,
-                    total: o.checkoutTotal ?? bill.total,
-                    unpricedQty: o.checkedOutAt ? 0 : bill.unpricedQty,
+                    // 配到的卡總額（已結帳的卡用鎖定單價，含待補結帳的剩卡）
+                    total: bill.total,
+                    unpricedQty: bill.unpricedQty,
                     checkedOutAt: o.checkedOutAt,
+                    supplementQty,
                 }
             }),
         })

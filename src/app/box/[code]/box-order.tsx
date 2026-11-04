@@ -21,13 +21,25 @@ type Live = {
     box: { status: string; openAt: string; closeAt: string; allocatedAt: string | null }
     tickets: { skuId: number; ticketNo: number }[]
     leftovers: Record<string, number> | null
+    // 價格定版後還沒定價的剩卡：顯示但不能買
+    unpricedLeftovers: number[]
 }
 
 async function loadLive(code: string): Promise<{ live: Live | null; error: string }> {
     try {
         const res = await fetch(`/api/box/${encodeURIComponent(code)}`)
         const data = await res.json()
-        if (data.success) return { live: { box: data.box, tickets: data.tickets, leftovers: data.leftovers }, error: '' }
+        if (data.success) {
+            return {
+                live: {
+                    box: data.box,
+                    tickets: data.tickets,
+                    leftovers: data.leftovers,
+                    unpricedLeftovers: data.unpricedLeftovers ?? [],
+                },
+                error: '',
+            }
+        }
         return { live: null, error: data.error }
     } catch (e) {
         console.error(e)
@@ -78,7 +90,9 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const isLeftover = box ? getBoxPhase(box) === 'LEFTOVER' : false
     const kind = isLeftover ? '剩卡加購' : isAddon ? '加購' : '預購'
     const leftoverOf = (skuId: number) => live?.leftovers?.[skuId] ?? 0
-    const skuMax = (skuId: number) => (isLeftover ? leftoverOf(skuId) : 99)
+    const isUnpriced = (skuId: number) => isLeftover && (live?.unpricedLeftovers ?? []).includes(skuId)
+    // 剩卡加購：最多買剩餘張數；尚未定價的剩卡不能買
+    const skuMax = (skuId: number) => (isLeftover ? (isUnpriced(skuId) ? 0 : leftoverOf(skuId)) : 99)
     // 剩卡加購只列出還有剩的品項
     const visibleCards = isLeftover
         ? catalog.cards
@@ -288,6 +302,11 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                                 {isLeftover && (
                                                     <span className="text-[10px] text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded font-bold">
                                                         剩 {leftoverOf(sku.id)} 張
+                                                    </span>
+                                                )}
+                                                {isUnpriced(sku.id) && (
+                                                    <span className="text-[10px] text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">
+                                                        尚未定價
                                                     </span>
                                                 )}
                                                 {orderedBySku[sku.id] > 0 && (

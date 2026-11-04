@@ -2,11 +2,16 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
+import { BoxConflict, lockBox } from '@/lib/box-lock'
+import { groupIdsBy } from '@/lib/group-ids'
 
 const MAX_PULLED = 999
+const MAX_REASON = 200
 
-// 儲存開盒實際開出張數（可多次儲存，公布前都能修改）
-// body: { items: [{ skuId: number, pulledQty: number | null }] }
+// 儲存開盒實際開出張數（可多次儲存）
+// body: { items: [{ skuId: number, pulledQty: number | null }], reason?: string }
+// 公布配卡後調低開出張數（例如剩卡從其他管道賣出、或發現張數填錯）時必須填寫原因，
+// 每個調低的品項記一筆 PULLED_QTY_DECREASE 紀錄，玩家在「我的訂單」看得到原因
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -34,33 +39,67 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             items.push({ skuId, pulledQty })
         }
 
-        const box = await prisma.box.findUnique({ where: { code } })
-        if (!box) {
+        const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
+        if (reason.length > MAX_REASON) {
+            return NextResponse.json({ success: false, error: `原因限 ${MAX_REASON} 字` }, { status: 400 })
+        }
+
+        const found = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        if (!found) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
-        if (box.status === 'ARCHIVED') {
-            return NextResponse.json({ success: false, error: '此卡盒已封存，無法修改配卡，請先重新開團' }, { status: 409 })
-        }
 
-        const skuIds = [...new Set(items.map((i) => i.skuId))]
-        const validCount = await prisma.cardSku.count({ where: { id: { in: skuIds }, card: { boxId: box.id } } })
-        if (validCount !== skuIds.length) {
-            return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
-        }
+        const decreased = await prisma.$transaction(async (tx) => {
+            // 鎖住卡盒：與公布配卡、剩卡加購依序執行，「是否已公布」與原本的張數都以交易內讀到的為準
+            const current = await lockBox(tx, found.id)
+            if (!current) throw new BoxConflict('找不到此卡盒')
+            if (current.status === 'ARCHIVED') throw new BoxConflict('此卡盒已封存，無法修改配卡，請先重新開團')
 
-        // 同一個張數的品項合併成一次 updateMany，品項很多時也只需要少數幾次查詢
-        const byQty = new Map<number | null, number[]>()
-        for (const { skuId, pulledQty } of items) {
-            byQty.set(pulledQty, [...(byQty.get(pulledQty) ?? []), skuId])
-        }
-        await prisma.$transaction(
-            [...byQty].map(([pulledQty, ids]) =>
-                prisma.cardSku.updateMany({ where: { id: { in: ids } }, data: { pulledQty } })
-            )
-        )
+            const skuIds = [...new Set(items.map((i) => i.skuId))]
+            const skus = await tx.cardSku.findMany({
+                where: { id: { in: skuIds }, card: { boxId: found.id } },
+                select: { id: true, pulledQty: true },
+            })
+            if (skus.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項')
+            const before = new Map(skus.map((s) => [s.id, s.pulledQty]))
 
-        return NextResponse.json({ success: true })
+            // 公布後調低（含清空）開出張數：必須填寫原因
+            const decreased = current.allocatedAt
+                ? items.filter(({ skuId, pulledQty }) => {
+                      const old = before.get(skuId) ?? null
+                      return old !== null && (pulledQty === null || pulledQty < old)
+                  })
+                : []
+            if (decreased.length > 0 && !reason) {
+                throw new BoxConflict('已公布配卡，調低開出張數必須填寫原因（玩家看得到）')
+            }
+
+            // 同一個張數的品項合併成一次 updateMany，品項很多時也只需要少數幾次查詢
+            const byQty = groupIdsBy(items, (i) => i.pulledQty, (i) => i.skuId)
+            for (const [pulledQty, ids] of byQty) {
+                await tx.cardSku.updateMany({ where: { id: { in: ids } }, data: { pulledQty } })
+            }
+
+            if (decreased.length > 0) {
+                await tx.auditLog.createMany({
+                    data: decreased.map(({ skuId, pulledQty }) => ({
+                        boxId: found.id,
+                        actorUserId: auth.user.id,
+                        actionType: 'PULLED_QTY_DECREASE',
+                        skuId,
+                        beforeVal: { pulledQty: before.get(skuId) ?? null },
+                        afterVal: { pulledQty, reason },
+                    })),
+                })
+            }
+            return decreased.length
+        })
+
+        return NextResponse.json({ success: true, decreased })
     } catch (error: any) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: 409 })
+        }
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }
 }
@@ -73,88 +112,91 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const box = await prisma.box.findUnique({
-            where: { code },
-            include: {
-                cards: {
+        const found = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        if (!found) {
+            return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        }
+
+        // 鎖住卡盒後，在同一個交易裡檢查「沒人結帳」、讀取號碼牌並重新計算，
+        // 避免檢查完到寫入之間有人結帳（結帳也會先鎖卡盒，會等公布完成後才進行）
+        const { demand, allocated } = await prisma.$transaction(
+            async (tx) => {
+                const current = await lockBox(tx, found.id)
+                if (!current) throw new BoxConflict('找不到此卡盒')
+                // 公布會把狀態改成配卡中，封存的卡盒不能公布（否則等於偷偷重新開團）
+                if (current.status === 'ARCHIVED') throw new BoxConflict('此卡盒已封存，無法修改配卡，請先重新開團')
+                if (new Date() <= current.closeAt) throw new BoxConflict('尚未截單，無法公布配卡結果')
+                // 已有玩家結帳時，重新計算可能改到已結帳的卡，因此不允許重新公布
+                const checkedOut = await tx.order.count({ where: { boxId: found.id, checkedOutAt: { not: null } } })
+                if (checkedOut > 0) throw new BoxConflict(`已有 ${checkedOut} 位玩家結帳，無法重新公布配卡結果`)
+
+                const cards = await tx.card.findMany({
+                    where: { boxId: found.id },
                     include: {
                         skus: {
                             include: {
-                                tickets: { where: { status: 'ACTIVE' }, orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }], select: { id: true } },
+                                tickets: {
+                                    where: { status: 'ACTIVE' },
+                                    orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
+                                    select: { id: true },
+                                },
                             },
                         },
                     },
-                },
-            },
-        })
-        if (!box) {
-            return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
-        }
-        // 公布會把狀態改成配卡中，封存的卡盒不能公布（否則等於偷偷重新開團）
-        if (box.status === 'ARCHIVED') {
-            return NextResponse.json({ success: false, error: '此卡盒已封存，無法修改配卡，請先重新開團' }, { status: 409 })
-        }
-        if (new Date() <= box.closeAt) {
-            return NextResponse.json({ success: false, error: '尚未截單，無法公布配卡結果' }, { status: 409 })
-        }
-        // 已有玩家結帳時，重新計算可能改到已結帳的卡，因此不允許重新公布
-        const checkedOut = await prisma.order.count({ where: { boxId: box.id, checkedOutAt: { not: null } } })
-        if (checkedOut > 0) {
-            return NextResponse.json(
-                { success: false, error: `已有 ${checkedOut} 位玩家結帳，無法重新公布配卡結果` },
-                { status: 409 }
-            )
-        }
+                })
 
-        const winnerIds: number[] = []
-        const missing: string[] = []
-        let demand = 0
-        for (const card of box.cards) {
-            for (const sku of card.skus) {
-                if (sku.tickets.length === 0) continue
-                demand += sku.tickets.length
-                if (sku.pulledQty === null) {
-                    missing.push(`${card.cardNumber} ${sku.rarity}`)
-                    continue
+                const winnerIds: number[] = []
+                const missing: string[] = []
+                let demand = 0
+                for (const card of cards) {
+                    for (const sku of card.skus) {
+                        if (sku.tickets.length === 0) continue
+                        demand += sku.tickets.length
+                        if (sku.pulledQty === null) {
+                            missing.push(`${card.cardNumber} ${sku.rarity}`)
+                            continue
+                        }
+                        winnerIds.push(...sku.tickets.slice(0, sku.pulledQty).map((t) => t.id))
+                    }
                 }
-                winnerIds.push(...sku.tickets.slice(0, sku.pulledQty).map((t) => t.id))
-            }
-        }
-        if (missing.length > 0) {
-            return NextResponse.json(
-                { success: false, error: `以下有人預購的品項尚未填開出張數：${missing.join('、')}` },
-                { status: 400 }
-            )
-        }
+                if (missing.length > 0) {
+                    throw new BoxConflict(`以下有人預購的品項尚未填開出張數：${missing.join('、')}`, 400)
+                }
 
-        const now = new Date()
-        // 先把整盒的有效號碼牌設為未配到，再把配到的設為已配到；status 改為 ALLOCATING 後玩家無法再下單或取消
-        await prisma.$transaction([
-            prisma.orderCardTicket.updateMany({
-                where: { status: 'ACTIVE', order: { boxId: box.id } },
-                data: { isAllocated: false },
-            }),
-            prisma.orderCardTicket.updateMany({ where: { id: { in: winnerIds } }, data: { isAllocated: true } }),
-            prisma.box.update({ where: { id: box.id }, data: { status: 'ALLOCATING', allocatedAt: now } }),
-            prisma.auditLog.create({
-                data: {
-                    boxId: box.id,
-                    actorUserId: auth.user.id,
-                    actionType: 'ALLOCATION_PUBLISH',
-                    beforeVal: { status: box.status, allocatedAt: box.allocatedAt },
-                    afterVal: { status: 'ALLOCATING', allocatedAt: now, demand, allocated: winnerIds.length },
-                    ticketIds: winnerIds,
-                },
-            }),
-        ])
+                const now = new Date()
+                // 先把整盒的有效號碼牌設為未配到，再把配到的設為已配到；status 改為 ALLOCATING 後玩家無法再下單或取消
+                await tx.orderCardTicket.updateMany({
+                    where: { status: 'ACTIVE', order: { boxId: found.id } },
+                    data: { isAllocated: false },
+                })
+                await tx.orderCardTicket.updateMany({ where: { id: { in: winnerIds } }, data: { isAllocated: true } })
+                await tx.box.update({ where: { id: found.id }, data: { status: 'ALLOCATING', allocatedAt: now } })
+                await tx.auditLog.create({
+                    data: {
+                        boxId: found.id,
+                        actorUserId: auth.user.id,
+                        actionType: 'ALLOCATION_PUBLISH',
+                        beforeVal: { status: current.status, allocatedAt: current.allocatedAt },
+                        afterVal: { status: 'ALLOCATING', allocatedAt: now, demand, allocated: winnerIds.length },
+                        ticketIds: winnerIds,
+                    },
+                })
+                return { demand, allocated: winnerIds.length }
+            },
+            // 號碼牌很多時讀取與計算需要多一點時間
+            { timeout: 20000 }
+        )
 
         // 卡盒狀態變成配卡中（剩卡加購），清除大廳與卡盒頁快取
-        revalidateBox(box.code)
+        revalidateBox(code)
         return NextResponse.json({
             success: true,
-            message: `配卡結果已公布：預購 ${demand} 張，配到 ${winnerIds.length} 張，未配到 ${demand - winnerIds.length} 張`,
+            message: `配卡結果已公布：預購 ${demand} 張，配到 ${allocated} 張，未配到 ${demand - allocated} 張`,
         })
     } catch (error: any) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        }
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }
 }

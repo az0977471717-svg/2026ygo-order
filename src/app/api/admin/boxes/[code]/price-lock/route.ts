@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { BoxConflict, lockBox } from '@/lib/box-lock'
 
 // 價格定版 / 解除定版  body: { lock: boolean }
 // - 定版：有人訂購的品項都必須已定價；定版後玩家才能結帳，管理員不能直接改價（要用「定版後改價」）
@@ -17,58 +18,50 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const box = await prisma.box.findUnique({
             where: { code: (await params).code },
-            select: { id: true, pricesLockedAt: true },
+            select: { id: true },
         })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
-        if (body.lock) {
-            if (box.pricesLockedAt) return NextResponse.json({ success: false, error: '已經定版' }, { status: 409 })
-            const unpriced = await prisma.cardSku.findMany({
-                where: { card: { boxId: box.id }, referencePrice: null, tickets: { some: { status: 'ACTIVE' } } },
-                select: { rarity: true, card: { select: { cardNumber: true } } },
-                orderBy: { id: 'asc' },
-            })
-            if (unpriced.length > 0) {
-                const list = unpriced.slice(0, 10).map((s) => `${s.card.cardNumber} ${s.rarity}`)
-                return NextResponse.json(
-                    {
-                        success: false,
-                        error: `還有 ${unpriced.length} 個有人訂購的品項沒有定價：${list.join('、')}${unpriced.length > 10 ? '…' : ''}`,
-                    },
-                    { status: 409 }
-                )
-            }
-        } else {
-            if (!box.pricesLockedAt) return NextResponse.json({ success: false, error: '尚未定版' }, { status: 409 })
-            const checkedOut = await prisma.order.count({ where: { boxId: box.id, checkedOutAt: { not: null } } })
-            if (checkedOut > 0) {
-                return NextResponse.json(
-                    {
-                        success: false,
-                        error: `已有 ${checkedOut} 位玩家結帳，不能解除定版；需要改價請用「定版後改價」，會自動為已結帳的玩家記錄退款`,
-                    },
-                    { status: 409 }
-                )
-            }
-        }
+        await prisma.$transaction(async (tx) => {
+            // 鎖住卡盒：與結帳、改價依序執行，檢查與更新都以交易內的最新狀態為準
+            // （例如解除定版時，剛完成的結帳一定會被算到）
+            const current = await lockBox(tx, box.id)
+            if (!current) throw new BoxConflict('找不到此卡盒')
 
-        const now = new Date()
-        // 條件更新：同時按兩次只有一次會成功
-        const updated = await prisma.box.updateMany({
-            where: { id: box.id, pricesLockedAt: body.lock ? null : { not: null } },
-            data: { pricesLockedAt: body.lock ? now : null },
-        })
-        if (updated.count === 0) {
-            return NextResponse.json({ success: false, error: '定版狀態剛剛有變動，請重新整理' }, { status: 409 })
-        }
-        await prisma.auditLog.create({
-            data: {
-                boxId: box.id,
-                actorUserId: auth.user.id,
-                actionType: body.lock ? 'PRICE_LOCK' : 'PRICE_UNLOCK',
-                beforeVal: { pricesLockedAt: box.pricesLockedAt },
-                afterVal: { pricesLockedAt: body.lock ? now : null },
-            },
+            if (body.lock) {
+                if (current.pricesLockedAt) throw new BoxConflict('已經定版')
+                const unpriced = await tx.cardSku.findMany({
+                    where: { card: { boxId: box.id }, referencePrice: null, tickets: { some: { status: 'ACTIVE' } } },
+                    select: { rarity: true, card: { select: { cardNumber: true } } },
+                    orderBy: { id: 'asc' },
+                })
+                if (unpriced.length > 0) {
+                    const list = unpriced.slice(0, 10).map((s) => `${s.card.cardNumber} ${s.rarity}`)
+                    throw new BoxConflict(
+                        `還有 ${unpriced.length} 個有人訂購的品項沒有定價：${list.join('、')}${unpriced.length > 10 ? '…' : ''}`
+                    )
+                }
+            } else {
+                if (!current.pricesLockedAt) throw new BoxConflict('尚未定版')
+                const checkedOut = await tx.order.count({ where: { boxId: box.id, checkedOutAt: { not: null } } })
+                if (checkedOut > 0) {
+                    throw new BoxConflict(
+                        `已有 ${checkedOut} 位玩家結帳，不能解除定版；需要改價請用「定版後改價」，會自動為已結帳的玩家記錄退款`
+                    )
+                }
+            }
+
+            const now = new Date()
+            await tx.box.update({ where: { id: box.id }, data: { pricesLockedAt: body.lock ? now : null } })
+            await tx.auditLog.create({
+                data: {
+                    boxId: box.id,
+                    actorUserId: auth.user.id,
+                    actionType: body.lock ? 'PRICE_LOCK' : 'PRICE_UNLOCK',
+                    beforeVal: { pricesLockedAt: current.pricesLockedAt },
+                    afterVal: { pricesLockedAt: body.lock ? now : null },
+                },
+            })
         })
 
         return NextResponse.json({
@@ -76,6 +69,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             message: body.lock ? '價格已定版，玩家配卡公布後即可結帳' : '已解除定版，可以重新修改價格',
         })
     } catch (error: any) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: 409 })
+        }
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }
 }

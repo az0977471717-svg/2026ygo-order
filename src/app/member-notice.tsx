@@ -1,6 +1,7 @@
 'use client'
 
 import { logout, type Me } from '@/lib/me'
+import { displayName } from '@/lib/display-name'
 import LoginButton from '@/app/login-button'
 
 // 依登入與審核狀態顯示提示：未登入 → 登入按鈕；待審核 / 停用 → 說明；已核准 → 顯示名稱與登出
@@ -14,7 +15,7 @@ export default function MemberNotice({ me }: { me: Me | null }) {
         )
     }
 
-    const name = me.groupNickname || me.lineDisplayName
+    const name = displayName(me)
 
     if (me.status === 'PENDING') {
         return (

@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
+import { BoxConflict, lockBox } from '@/lib/box-lock'
+import { pendingReturnWhere } from '@/lib/returns'
 
 // 卡盒設定頁用的基本資料（不含卡片與明細），以及刪除 / 封存需要知道的數字
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -29,7 +31,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
         const pendingReturns = await prisma.orderCardTicket.count({
-            where: { status: 'ACTIVE', returnRequestedAt: { not: null }, order: { boxId: box.id } },
+            where: pendingReturnWhere(box.id),
         })
         const { _count, id: _id, ...rest } = box
         void _id
@@ -42,7 +44,16 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
     }
 }
 
+// 「立即截單」容許的誤差：datetime-local 只到分鐘，選「現在這一分鐘」可能比現在早幾十秒
+const CLOSE_NOW_TOLERANCE_MS = 60_000
+
 // 修改卡盒名稱、發售日、預購開放 / 截止時間（有傳的欄位才更新）
+// 預購 / 加購是用「號碼牌建立時間 vs 截單時間」判斷的，改時間會讓已下的單被重新分類，因此有人下單後：
+// - 名稱、發售日：隨時可改
+// - 開放時間：不能改
+// - 截單時間：只有截單前能改，且不能早於現在（延長截單、立即截單都可以）；截單後鎖定
+//   要在截單後重新開放，請用封存後「重新開團」
+// 還沒有人下單時（例如準備中）時間都可以自由調整
 export async function PATCH(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -73,28 +84,58 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
             }
             data[key] = d
         }
-        if ((data.openAt ?? box.openAt) >= (data.closeAt ?? box.closeAt)) {
-            return NextResponse.json({ success: false, error: '截止時間必須晚於開放時間' }, { status: 400 })
-        }
-        if (Object.keys(data).length === 0) {
-            return NextResponse.json({ success: false, error: '沒有要更新的欄位' }, { status: 400 })
-        }
 
-        const updated = await prisma.box.update({ where: { code }, data })
-        await prisma.auditLog.create({
-            data: {
-                boxId: box.id,
-                actorUserId: auth.user.id,
-                actionType: 'BOX_UPDATE',
-                beforeVal: Object.fromEntries(Object.keys(data).map((k) => [k, box[k as keyof typeof data]])),
-                afterVal: data,
-            },
+        const updated = await prisma.$transaction(async (tx) => {
+            // 鎖住卡盒：與下單依序執行，「有沒有人下單」「是否已截單」以交易內的最新狀態為準
+            const current = await lockBox(tx, box.id)
+            if (!current) throw new BoxConflict('找不到此卡盒')
+
+            // 跟目前一樣的時間不算修改（前端可能把沒改的欄位一起送來）
+            if (data.openAt && data.openAt.getTime() === current.openAt.getTime()) delete data.openAt
+            if (data.closeAt && data.closeAt.getTime() === current.closeAt.getTime()) delete data.closeAt
+
+            if (data.openAt || data.closeAt) {
+                const orderCount = await tx.order.count({ where: { boxId: box.id } })
+                if (orderCount > 0) {
+                    if (data.openAt) throw new BoxConflict('已經有人下單，不能修改開放時間')
+                    if (data.closeAt) {
+                        const now = Date.now()
+                        if (current.allocatedAt || now > current.closeAt.getTime()) {
+                            throw new BoxConflict('已經截單，不能修改截止時間；要重新開放請用封存後「重新開團」')
+                        }
+                        if (data.closeAt.getTime() < now - CLOSE_NOW_TOLERANCE_MS) {
+                            throw new BoxConflict('截止時間不能早於現在（已下的預購會被改成加購）；要立即截單請設為現在')
+                        }
+                        // 「立即截單」：設成剛過去的這一分鐘時，以現在為準，避免最後幾十秒下的預購被算成加購
+                        if (data.closeAt.getTime() < now) data.closeAt = new Date(now)
+                    }
+                }
+            }
+            if ((data.openAt ?? current.openAt) >= (data.closeAt ?? current.closeAt)) {
+                throw new BoxConflict('截止時間必須晚於開放時間', 400)
+            }
+            if (Object.keys(data).length === 0) throw new BoxConflict('沒有要更新的欄位', 400)
+
+            const updated = await tx.box.update({ where: { id: box.id }, data })
+            await tx.auditLog.create({
+                data: {
+                    boxId: box.id,
+                    actorUserId: auth.user.id,
+                    actionType: 'BOX_UPDATE',
+                    beforeVal: Object.fromEntries(Object.keys(data).map((k) => [k, box[k as keyof typeof data]])),
+                    afterVal: data,
+                },
+            })
+            return updated
         })
 
         // 大廳與卡盒頁快取的名稱 / 時間要更新
         revalidateBox(code)
         return NextResponse.json({ success: true, box: updated })
     } catch (error: any) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        }
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }
 }
@@ -145,7 +186,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             )
         }
 
-        revalidateBox(code)
+        // 立即過期：不能讓大廳在背景重新產生前繼續顯示已刪除的卡盒（點進去會 404）
+        revalidateBox(code, true)
         return NextResponse.json({ success: true, message: `已刪除卡盒 ${code}（${deleted.cards} 張卡）` })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })

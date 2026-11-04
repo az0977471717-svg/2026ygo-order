@@ -22,6 +22,7 @@ async function loadOrders(): Promise<any[]> {
 
 // 訂單目前的進度文字
 function progressLabel(o: any) {
+    if (o.checkedOutAt && o.supplementQty > 0) return { text: '剩卡待補結帳', className: 'bg-amber-100 text-amber-800' }
     if (o.checkedOutAt) return { text: '已結帳', className: 'bg-emerald-100 text-emerald-800' }
     if (o.box.allocatedAt) {
         if (o.allocatedQty === 0) return { text: '沒有配到卡', className: 'bg-gray-100 text-gray-500' }

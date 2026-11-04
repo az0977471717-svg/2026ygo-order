@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
 import { canPlayerCancelTicket } from '@/lib/box-status'
+import { lockBox } from '@/lib/box-lock'
 
 // 玩家截單後的退卡申請（需管理員核准才生效）
 // - POST：送出申請；DELETE：撤回尚未審核的申請
@@ -47,7 +48,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         if (!ticket.isAllocated && canPlayerCancelTicket(ticket, box)) {
             return NextResponse.json({ success: false, error: '這張卡可以直接取消，不用申請退卡' }, { status: 409 })
         }
-        if (ticket.order.checkedOutAt) {
+        // 已結帳的訂單（包含結帳後買的剩卡）、已鎖定單價的卡都不能申請退卡
+        if (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null) {
             return NextResponse.json({ success: false, error: '已結帳，無法退卡，如有問題請聯絡管理員' }, { status: 409 })
         }
         if (box.allocatedAt && !ticket.isAllocated) {
@@ -59,8 +61,17 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
         const now = new Date()
         await prisma.$transaction(async (tx) => {
+            // 鎖住卡盒：與結帳依序執行，避免結帳的同時送出退卡申請
+            await lockBox(tx, box.id)
+            // 條件更新：同時重新確認還沒結帳
             const updated = await tx.orderCardTicket.updateMany({
-                where: { id: ticket.id, status: 'ACTIVE', returnRequestedAt: null },
+                where: {
+                    id: ticket.id,
+                    status: 'ACTIVE',
+                    returnRequestedAt: null,
+                    unitPriceSnapshot: null,
+                    order: { checkedOutAt: null },
+                },
                 data: { returnRequestedAt: now },
             })
             if (updated.count === 0) throw new Error('此卡狀態已變更，請重新整理')

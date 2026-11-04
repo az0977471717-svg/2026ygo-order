@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { pendingReturnWhere } from '@/lib/returns'
+import { displayName } from '@/lib/display-name'
 
 // 卡盒待審核的退卡申請（依申請時間先後）
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -15,7 +17,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         }
 
         const tickets = await prisma.orderCardTicket.findMany({
-            where: { status: 'ACTIVE', returnRequestedAt: { not: null }, order: { boxId: box.id } },
+            where: pendingReturnWhere(box.id),
             orderBy: { returnRequestedAt: 'asc' },
             select: {
                 id: true,
@@ -35,7 +37,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 ticketNo: t.ticketNo,
                 isAllocated: t.isAllocated,
                 requestedAt: t.returnRequestedAt,
-                userName: t.order.user.groupNickname || t.order.user.lineDisplayName,
+                userName: displayName(t.order.user),
                 label: `${t.sku.card.cardNumber} ${t.sku.card.name}（${t.sku.rarity}）`,
             })),
         })

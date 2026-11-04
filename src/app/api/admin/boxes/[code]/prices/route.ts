@@ -2,9 +2,14 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE } from '@/lib/bill'
+import { BoxConflict, lockBox } from '@/lib/box-lock'
+import { groupIdsBy } from '@/lib/group-ids'
 
-// 設定品項（卡 × 稀有度）單價，可隨時修改；price 為 null 代表清除定價
+// 設定品項（卡 × 稀有度）單價；price 為 null 代表清除定價
 // body: { items: [{ skuId: number, price: number | null }] }
+// - 定版前：可隨時修改
+// - 定版後：只能幫「還沒定價」的品項定價（例如剩卡，沒有人為它付過錢）；
+//   已有價格的品項要用「定版後改價」（填原因、自動為已結帳的玩家記錄退款）
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -32,41 +37,42 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             items.push({ skuId, price })
         }
 
-        const box = await prisma.box.findUnique({ where: { code } })
+        const box = await prisma.box.findUnique({ where: { code }, select: { id: true } })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
-        // 定版後不能直接改價，要用「定版後改價」（會為已結帳的玩家記錄退款）
-        if (box.pricesLockedAt) {
-            return NextResponse.json(
-                { success: false, error: '價格已定版，請解除定版或使用「定版後改價」' },
-                { status: 409 }
-            )
-        }
 
         const skuIds = [...new Set(items.map((i) => i.skuId))]
-        const skus = await prisma.cardSku.findMany({
-            where: { id: { in: skuIds }, card: { boxId: box.id } },
-            select: { id: true, referencePrice: true },
-        })
-        if (skus.length !== skuIds.length) {
-            return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
-        }
-
         // 同價格的品項合併成一次 updateMany，品項很多時也只需要少數幾次查詢
         const now = new Date()
-        const byPrice = new Map<number | null, number[]>()
-        for (const { skuId, price } of items) byPrice.set(price, [...(byPrice.get(price) ?? []), skuId])
+        const byPrice = groupIdsBy(items, (i) => i.price, (i) => i.skuId)
 
-        const before = Object.fromEntries(skus.map((s) => [s.id, s.referencePrice]))
-        await prisma.$transaction([
-            ...[...byPrice].map(([price, ids]) =>
-                prisma.cardSku.updateMany({
+        await prisma.$transaction(async (tx) => {
+            // 鎖住卡盒，定版狀態與原本的價格都以交易內讀到的為準（避免剛好在定版的同時改價）
+            const current = await lockBox(tx, box.id)
+            if (!current) throw new BoxConflict('找不到此卡盒')
+            const skus = await tx.cardSku.findMany({
+                where: { id: { in: skuIds }, card: { boxId: box.id } },
+                select: { id: true, referencePrice: true },
+            })
+            if (skus.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項', 400)
+
+            if (current.pricesLockedAt) {
+                // 定版後：只能幫還沒定價的品項定價，不能清除或修改已有的價格
+                if (skus.some((s) => s.referencePrice !== null)) {
+                    throw new BoxConflict('價格已定版：已有價格的品項請用「改價」並填寫原因')
+                }
+                if (items.some((i) => i.price === null)) throw new BoxConflict('價格已定版，不能清除定價')
+            }
+
+            const before = Object.fromEntries(skus.map((s) => [s.id, s.referencePrice]))
+            for (const [price, ids] of byPrice) {
+                await tx.cardSku.updateMany({
                     where: { id: { in: ids } },
                     data: { referencePrice: price, priceUpdatedAt: now },
                 })
-            ),
-            prisma.auditLog.create({
+            }
+            await tx.auditLog.create({
                 data: {
                     boxId: box.id,
                     actorUserId: auth.user.id,
@@ -74,11 +80,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                     beforeVal: before,
                     afterVal: Object.fromEntries(items.map((i) => [i.skuId, i.price])),
                 },
-            }),
-        ])
+            })
+        })
 
         return NextResponse.json({ success: true, message: `已更新 ${items.length} 個品項的價格` })
     } catch (error: any) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        }
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }
 }

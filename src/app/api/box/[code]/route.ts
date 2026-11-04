@@ -8,7 +8,7 @@ import { isValidBoxCode } from '@/lib/catalog'
 // 卡盒頁的即時資料（卡表已預先渲染在頁面裡，這裡不再回傳）：
 // - 卡盒目前狀態（覆蓋頁面快取中可能較舊的狀態，例如剛公布配卡）
 // - 自己在這盒的明細（只帶品項與號碼牌）
-// - 剩卡加購期間每個品項的剩餘張數
+// - 剩卡加購期間每個品項的剩餘張數；價格定版後，還沒定價的剩卡列在 unpricedLeftovers（顯示但不能買）
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const { code } = await params
@@ -18,7 +18,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
         const box = await prisma.box.findUnique({
             where: { code },
-            select: { id: true, status: true, openAt: true, closeAt: true, allocatedAt: true },
+            select: { id: true, status: true, openAt: true, closeAt: true, allocatedAt: true, pricesLockedAt: true },
         })
         // 準備中（未公開）的卡盒對玩家來說不存在
         if (!box || box.status === 'DRAFT') {
@@ -37,13 +37,25 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             getBoxPhase(box) === 'LEFTOVER' ? getLeftovers(prisma, box.id) : null,
         ])
 
-        const { id: _id, ...status } = box
+        const unpricedLeftovers =
+            leftovers && leftovers.size > 0 && box.pricesLockedAt
+                ? (
+                      await prisma.cardSku.findMany({
+                          where: { id: { in: [...leftovers.keys()] }, referencePrice: null },
+                          select: { id: true },
+                      })
+                  ).map((s) => s.id)
+                : []
+
+        const { id: _id, pricesLockedAt: _locked, ...status } = box
         void _id
+        void _locked
         return NextResponse.json({
             success: true,
             box: status,
             tickets,
             leftovers: leftovers ? Object.fromEntries(leftovers) : null,
+            unpricedLeftovers,
         })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE, formatPrice } from '@/lib/bill'
+import { BoxConflict, lockBox } from '@/lib/box-lock'
 
 // 定版後改價  body: { skuId, price, reason }
 // - 更新品項單價：還沒結帳的玩家直接用新價格
@@ -44,16 +45,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const label = `${sku.card.cardNumber} ${sku.card.name}（${sku.rarity}）`
         const result = await prisma.$transaction(async (tx) => {
+            // 鎖住卡盒：與結帳依序執行，正在進行的結帳完成後才改價，退款才算得到剛結帳的玩家
+            const current = await lockBox(tx, box.id)
+            if (!current?.pricesLockedAt) throw new BoxConflict('定版狀態剛剛有變動（已解除定版），請重新整理')
+
             await tx.cardSku.update({ where: { id: sku.id }, data: { referencePrice: price, priceUpdatedAt: new Date() } })
 
             // 已結帳且配到這個品項的明細（依訂單分組）
+            // 以明細上鎖定的單價判斷是否已付，第一次結帳與剩卡補結帳的卡都算
             const tickets = await tx.orderCardTicket.findMany({
                 where: {
                     skuId: sku.id,
                     status: 'ACTIVE',
                     isAllocated: true,
                     unitPriceSnapshot: { not: null },
-                    order: { checkedOutAt: { not: null } },
                 },
                 select: { orderId: true, unitPriceSnapshot: true },
             })
@@ -115,6 +120,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     : '沒有需要退款的已結帳玩家。'),
         })
     } catch (error: any) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: 409 })
+        }
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
     }
 }

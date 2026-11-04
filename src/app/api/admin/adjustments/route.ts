@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE } from '@/lib/bill'
+import { displayName } from '@/lib/display-name'
 
 // 調整帳（退款 / 補收）
 // - GET ?status=OPEN|CLOSED&box=CODE：清單（預設 OPEN，最新在前，CLOSED 最多 200 筆）
@@ -45,7 +46,7 @@ export async function GET(request: Request) {
             adjustments: rows.map(({ order, ...a }) => ({
                 ...a,
                 userId: order.userId,
-                userName: order.user.groupNickname || order.user.lineDisplayName,
+                userName: displayName(order.user),
                 boxCode: order.box.code,
                 boxName: order.box.name,
             })),

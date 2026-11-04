@@ -10,7 +10,8 @@ import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-
 // 1. 開盒對照：依卡號 → 稀有度列出有人訂購的品項與需求張數，邊開邊喊
 // 2. 填開出張數：全部開完分類後，在每一行填實際開出張數
 // 3. 公布配卡：依號碼牌順序自動分配，玩家在卡盒頁看到自己配到 / 沒配到哪些卡
-// 只載入有人訂購的品項；無人訂購的品項展開才載入
+// 只載入有人訂購的品項；無人訂購的品項展開才載入，也可以填開出張數（開出的全部算剩卡）
+// 公布後調低開出張數必須填寫原因，玩家在「我的訂單」看得到
 // 公布後給管理員分卡用的「分卡清單」是獨立頁面（/admin/orders/[code]）
 
 export default function Opening() {
@@ -21,10 +22,28 @@ export default function Opening() {
     const [emptyRows, setEmptyRows] = useState<SkuRow[] | null>(null)
     const [showEmpty, setShowEmpty] = useState(false)
 
+    // 公布後調低開出張數時的原因（必填）
+    const [reason, setReason] = useState('')
+
     const apply = (r: SkuResult) => {
         setResult(r)
         setDrafts({})
+        setReason('')
+        // 無人訂購的清單也可能變動（剛填了張數、或有人買了剩卡），清掉後由下方 effect 重新載入
+        setEmptyRows(null)
     }
+
+    // 展開中且還沒有資料（第一次展開或剛儲存完）時載入無人訂購的品項
+    useEffect(() => {
+        if (!showEmpty || emptyRows !== null) return
+        let ignore = false
+        loadEmptySkus(code).then((rows) => {
+            if (!ignore) setEmptyRows(rows ?? [])
+        })
+        return () => {
+            ignore = true
+        }
+    }, [showEmpty, emptyRows, code])
 
     useEffect(() => {
         let ignore = false
@@ -36,11 +55,7 @@ export default function Opening() {
         }
     }, [code])
 
-    const toggleEmpty = async () => {
-        const next = !showEmpty
-        setShowEmpty(next)
-        if (next && emptyRows === null) setEmptyRows(await loadEmptySkus(code))
-    }
+    const toggleEmpty = () => setShowEmpty((v) => !v)
 
     const box = result?.box ?? null
     const demandRows = result?.rows ?? []
@@ -54,8 +69,29 @@ export default function Opening() {
         const v = inputValue(r)
         return v === '' ? null : Number(v)
     }
+    // 開出張數輸入框（有人訂購、無人訂購共用）；short = 開出比需求少，標成紅色
+    const pulledInput = (r: SkuRow, short = false) => (
+        <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={inputValue(r)}
+            onChange={(e) => setDrafts((prev) => ({ ...prev, [r.skuId]: e.target.value }))}
+            aria-label={`${r.cardNumber} ${r.rarity} 開出張數`}
+            className={`w-16 h-11 text-center text-lg font-bold border rounded-lg ${short ? 'border-red-300 bg-red-50' : 'bg-gray-50'}`}
+        />
+    )
     const filledCount = demandRows.filter((r) => pulledOf(r) !== null).length
     const dirty = Object.keys(drafts).length > 0
+    // 公布後調低（含清空）開出張數的品項：必須填寫原因，玩家在「我的訂單」看得到
+    const decreasedRows = isPublished
+        ? [...demandRows, ...(emptyRows ?? [])].filter((r) => {
+              const next = pulledOf(r)
+              return r.pulledQty !== null && (next === null || next < r.pulledQty)
+          })
+        : []
+    const needReason = decreasedRows.length > 0
+    const reasonMissing = needReason && !reason.trim()
 
     const save = async () => {
         const items = Object.entries(drafts).map(([skuId, v]) => ({
@@ -66,7 +102,7 @@ export default function Opening() {
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/allocation`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items }),
+            body: JSON.stringify({ items, reason: needReason ? reason.trim() : undefined }),
         })
         const data = await res.json()
         if (!data.success) {
@@ -120,7 +156,7 @@ export default function Opening() {
     }
 
     return (
-        <main className="min-h-screen bg-gray-100 pb-28 text-gray-800">
+        <main className={`min-h-screen bg-gray-100 text-gray-800 ${needReason ? 'pb-48' : 'pb-28'}`}>
             <AdminHeader
                 title={`🎴 ${box.code} 開盒配卡`}
                 subtitle={`有人訂購 ${demandRows.length} 項・共 ${totalDemand} 張・已填 ${filledCount}/${demandRows.length}`}
@@ -140,7 +176,11 @@ export default function Opening() {
                 )}
                 {isPublished && box.allocatedAt && (
                     <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm p-3 rounded-lg space-y-2">
-                        <p>已於 {new Date(box.allocatedAt).toLocaleString()} 公布配卡結果。修改開出張數後需再按一次公布。</p>
+                        <p>已於 {new Date(box.allocatedAt).toLocaleString()} 公布配卡結果。</p>
+                        <p className="text-xs">
+                            只調整剩卡張數（例如剩卡從其他管道賣出）按「儲存張數」即可；要重新分配配到的卡才需要「重新公布」。
+                            調低開出張數時必須填寫原因，群友會在「我的訂單」看到。
+                        </p>
                         <Link
                             href={`/admin/orders/${encodeURIComponent(box.code)}`}
                             className="block text-center bg-emerald-600 text-white py-2 rounded-lg font-bold"
@@ -179,23 +219,13 @@ export default function Opening() {
                                     )}
                                 </div>
                                 <span className="w-12 text-center text-2xl font-black text-emerald-600">{r.demand}</span>
-                                <input
-                                    type="number"
-                                    inputMode="numeric"
-                                    min={0}
-                                    value={inputValue(r)}
-                                    onChange={(e) => setDrafts((prev) => ({ ...prev, [r.skuId]: e.target.value }))}
-                                    aria-label={`${r.cardNumber} ${r.rarity} 開出張數`}
-                                    className={`w-16 h-11 text-center text-lg font-bold border rounded-lg ${
-                                        diff !== null && diff < 0 ? 'border-red-300 bg-red-50' : 'bg-gray-50'
-                                    }`}
-                                />
+                                {pulledInput(r, diff !== null && diff < 0)}
                             </div>
                         )
                     })}
                 </section>
 
-                {/* 無人訂購：展開才載入 */}
+                {/* 無人訂購：展開才載入；開出的張數全部算剩卡（可剩卡加購、導出露天） */}
                 {box.emptyCount > 0 && (
                     <section className="bg-white rounded-xl shadow-sm">
                         <button onClick={toggleEmpty} className="w-full flex justify-between px-3 py-3 text-sm text-gray-500">
@@ -203,13 +233,23 @@ export default function Opening() {
                             <span>{showEmpty ? '收合 ▲' : '展開 ▼'}</span>
                         </button>
                         {showEmpty && (
-                            <div className="divide-y border-t text-xs text-gray-500">
+                            <div className="divide-y border-t">
+                                <p className="px-3 py-2 text-[11px] text-gray-400">
+                                    有開出的話填上張數，公布配卡後全部算剩卡，可剩卡加購、導出露天。
+                                </p>
                                 {emptyRows === null ? (
-                                    <p className="px-3 py-2 text-gray-400">載入中...</p>
+                                    <p className="px-3 py-2 text-xs text-gray-400">載入中...</p>
                                 ) : (
                                     emptyRows.map((r) => (
-                                        <div key={r.skuId} className="px-3 py-1.5">
-                                            {r.cardNumber} <span className="font-bold">{r.rarity}</span> {r.name}
+                                        <div key={r.skuId} className="grid grid-cols-[1fr_auto] gap-2 items-center px-3 py-2">
+                                            <div className="min-w-0">
+                                                <div className="text-xs text-gray-500">
+                                                    {r.cardNumber}
+                                                    <span className="ml-1.5 font-bold bg-slate-200 text-slate-700 px-1.5 rounded">{r.rarity}</span>
+                                                </div>
+                                                <div className="text-sm truncate">{r.name}</div>
+                                            </div>
+                                            {pulledInput(r)}
                                         </div>
                                     ))
                                 )}
@@ -222,17 +262,33 @@ export default function Opening() {
 
             {/* 底部操作列 */}
             <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3">
+                {/* 公布後調低開出張數：一定要填原因才能儲存 */}
+                {needReason && (
+                    <div className="max-w-md mx-auto mb-2 space-y-1">
+                        <label className="block text-xs font-bold text-amber-800">
+                            調低開出張數的原因（必填，群友看得到）：
+                            {decreasedRows.map((r) => `${r.cardNumber} ${r.rarity}`).join('、')}
+                        </label>
+                        <input
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            maxLength={200}
+                            placeholder="例：剩卡已於面交售出、張數填錯更正"
+                            className={`w-full text-sm border rounded-lg px-3 py-2 ${reasonMissing ? 'border-amber-400 bg-amber-50' : 'bg-gray-50'}`}
+                        />
+                    </div>
+                )}
                 <div className="max-w-md mx-auto flex gap-2">
                     <button
                         onClick={handleSave}
-                        disabled={saving || !dirty}
+                        disabled={saving || !dirty || reasonMissing}
                         className="flex-1 bg-slate-200 text-slate-800 py-3 rounded-lg font-bold text-sm disabled:opacity-50"
                     >
                         {saving ? '處理中...' : '💾 儲存張數'}
                     </button>
                     <button
                         onClick={handlePublish}
-                        disabled={saving || !isClosed || demandRows.length === 0}
+                        disabled={saving || !isClosed || demandRows.length === 0 || reasonMissing}
                         className="flex-1 bg-emerald-600 text-white py-3 rounded-lg font-bold text-sm disabled:opacity-50"
                     >
                         {isPublished ? '🔄 重新公布' : '📢 公布配卡'}

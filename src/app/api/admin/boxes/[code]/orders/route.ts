@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { displayName } from '@/lib/display-name'
 
 // 後台訂購明細（配卡前）/ 分卡清單（公布配卡後）共用
 // 每位會員依號碼牌分區；同一個號碼牌底下，同一張卡（同稀有度、同配卡結果）合併成「× 張數」
@@ -69,7 +70,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             const { userId, user, checkedOutAt } = t.order
             const m: Member = members.get(userId) ?? {
                 id: userId,
-                name: user.groupNickname || user.lineDisplayName,
+                name: displayName(user),
                 qty: 0,
                 gotQty: 0,
                 missedQty: 0,

@@ -12,27 +12,28 @@ export async function POST() {
         if ('error' in auth) return auth.error
 
         const deleted = await prisma.$transaction(async (tx) => {
-            const targets = await tx.user.findMany({
-                where: { status: 'PENDING', createdAt: { lt: cleanupCutoff() }, orders: { none: {} } },
-                select: { id: true },
-            })
-            const ids = targets.map((t) => t.id)
+            // 一條 SQL 刪除並回傳實際刪掉的 id：刪除當下才判斷條件，剛好被核准或下單的帳號不會被刪，
+            // 也不會被清掉操作紀錄裡的暱稱、不會被記成已刪除
+            const removed = await tx.$queryRaw<{ id: string }[]>`
+                DELETE FROM users u
+                WHERE u.status = 'PENDING'
+                  AND u.role = 'PLAYER'
+                  AND u.created_at < ${cleanupCutoff()}
+                  AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)
+                RETURNING u.id`
+            const ids = removed.map((r) => r.id)
             if (ids.length === 0) return 0
 
             await scrubAuditPersonalData(tx, ids)
-            // 條件再寫一次：避免查詢後剛好被核准或下單
-            const result = await tx.user.deleteMany({
-                where: { id: { in: ids }, status: 'PENDING', orders: { none: {} } },
-            })
             // 紀錄不存名稱等個資，只記數量與 id
             await tx.auditLog.create({
                 data: {
                     actorUserId: auth.user.id,
                     actionType: 'USER_CLEANUP',
-                    afterVal: { days: CLEANUP_PENDING_DAYS, deleted: result.count, userIds: ids },
+                    afterVal: { days: CLEANUP_PENDING_DAYS, deleted: ids.length, userIds: ids },
                 },
             })
-            return result.count
+            return ids.length
         })
 
         return NextResponse.json({

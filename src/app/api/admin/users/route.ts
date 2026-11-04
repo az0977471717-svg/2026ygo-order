@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { CLEANUP_PENDING_DAYS, cleanupCutoff, isAnonymized } from '@/lib/member-cleanup'
+import { isConfiguredAdmin, requireAdmin } from '@/lib/current-user'
+import { CLEANUP_PENDING_DAYS, cleanupCutoff, isAnonymized, staffRecordUserIds } from '@/lib/member-cleanup'
 
 // 會員清單：待審核的排最前面
 // orderCount：下過單的卡盒數（0 = 可以直接刪除；> 0 = 只能清除個資）
 // anonymized：已清除個資
+// hasStaffRecords：有後台操作紀錄（不能整筆刪除，請改用停用）
+// configuredAdmin：寫在環境變數 ADMIN_LINE_USER_IDS 的管理員（每次登入自動恢復管理員，不能在這裡取消）
 export async function GET() {
     try {
         const auth = await requireAdmin()
@@ -17,6 +19,7 @@ export async function GET() {
         })
         const order: Record<string, number> = { PENDING: 0, APPROVED: 1, DISABLED: 2 }
         users.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9))
+        const staff = await staffRecordUserIds(prisma)
 
         // 批次清除的對象數量（條件與 /api/admin/users/cleanup 相同）
         const cutoff = cleanupCutoff()
@@ -28,7 +31,13 @@ export async function GET() {
             success: true,
             cleanupDays: CLEANUP_PENDING_DAYS,
             cleanupCount,
-            users: users.map(({ _count, ...u }) => ({ ...u, orderCount: _count.orders, anonymized: isAnonymized(u) })),
+            users: users.map(({ _count, ...u }) => ({
+                ...u,
+                orderCount: _count.orders,
+                anonymized: isAnonymized(u),
+                hasStaffRecords: staff.has(u.id),
+                configuredAdmin: isConfiguredAdmin(u.lineUserId),
+            })),
         })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })

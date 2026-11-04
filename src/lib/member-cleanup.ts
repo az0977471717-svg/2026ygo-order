@@ -29,3 +29,24 @@ export async function scrubAuditPersonalData(tx: Prisma.TransactionClient, userI
         WHERE action_type = 'USER_UPDATE'
           AND target_user_id = ANY(${userIds})`
 }
+
+// 有後台操作紀錄的帳號（做過審核、改價、財務等管理員操作）不能整筆刪除：
+// 操作紀錄與帳務調整只存操作者的 id，刪掉帳號就查不到是誰做的，請改用「停用」
+// - 操作紀錄：操作者是本人、但對象不是自己的（玩家自己下單、退卡、確認退款會記成對象 = 自己，不算）
+// - 帳務調整：建立或結清的人（玩家確認收到退款也會記成結清的人，但這種玩家一定下過單，本來就不能刪）
+type Db = Pick<Prisma.TransactionClient, '$queryRaw'>
+
+export async function staffRecordUserIds(db: Db, userIds?: string[]): Promise<Set<string>> {
+    const ids = userIds ?? null
+    const rows = await db.$queryRaw<{ id: string }[]>`
+        SELECT actor_user_id AS id FROM audit_logs
+        WHERE target_user_id IS DISTINCT FROM actor_user_id
+          AND (${ids}::text[] IS NULL OR actor_user_id = ANY(${ids}::text[]))
+        UNION
+        SELECT created_by FROM order_adjustments
+        WHERE ${ids}::text[] IS NULL OR created_by = ANY(${ids}::text[])
+        UNION
+        SELECT closed_by FROM order_adjustments
+        WHERE closed_by IS NOT NULL AND (${ids}::text[] IS NULL OR closed_by = ANY(${ids}::text[]))`
+    return new Set(rows.map((r) => r.id))
+}

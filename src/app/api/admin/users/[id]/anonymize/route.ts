@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { anonymizedLineUserId, anonymizedName, isAnonymized, scrubAuditPersonalData } from '@/lib/member-cleanup'
@@ -6,7 +7,9 @@ import { anonymizedLineUserId, anonymizedName, isAnonymized, scrubAuditPersonalD
 // 清除個資（給下過單、且本人要求刪除資料的會員；一般退群請用「停用」，帳務上才看得到是誰）
 // - 名稱改為「已刪除會員 #編號」，清掉群組暱稱與 LINE 帳號，帳號改為停用
 // - 訂單、號碼牌、帳務紀錄全部保留，金額才對得起來
-// - 條件：參加過的卡盒都已封存（結團）、沒有待處理的退款 / 補繳；之後有新條件再加在這裡
+// - 條件：不是管理員、參加過的卡盒都已封存（結團）、沒有待處理的退款 / 補繳；之後有新條件再加在這裡
+// - 先鎖會員（下單也會先鎖會員，清除期間不會剛好下單），再對參加過的卡盒加共享鎖並讀最新狀態
+//   （重新開團要改卡盒狀態，會等清除完成；已經重新開團的，這裡讀得到而擋下）
 // - 本人之後再用 LINE 登入，會建立全新的帳號（看不到以前的訂單）
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -19,23 +22,31 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         }
 
         const result = await prisma.$transaction(async (tx) => {
-            const target = await tx.user.findUnique({
+            const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE id = ${id} FOR UPDATE`
+            if (!locked) return { status: 404, error: '找不到此會員' }
+            const target = await tx.user.findUniqueOrThrow({
                 where: { id },
                 select: {
                     lineUserId: true,
+                    role: true,
                     orders: {
                         select: {
-                            box: { select: { code: true, status: true } },
+                            boxId: true,
                             _count: { select: { adjustments: { where: { status: 'OPEN' } } } },
                         },
                     },
                 },
             })
-            if (!target) return { status: 404, error: '找不到此會員' }
             if (isAnonymized(target)) return { status: 409, error: '此會員已經清除過個資' }
+            if (target.role === 'ADMIN') return { status: 409, error: '這位是管理員，請先「取消管理員」' }
             if (target.orders.length === 0) return { status: 409, error: '這位會員沒有下過單，請直接刪除' }
 
-            const activeBoxes = target.orders.filter((o) => o.box.status !== 'ARCHIVED').map((o) => o.box.code)
+            const boxes = await tx.$queryRaw<{ code: string; status: string }[]>`
+                SELECT code, status FROM boxes
+                WHERE id IN (${Prisma.join(target.orders.map((o) => o.boxId))})
+                ORDER BY id
+                FOR SHARE`
+            const activeBoxes = boxes.filter((b) => b.status !== 'ARCHIVED').map((b) => b.code)
             if (activeBoxes.length > 0) {
                 return { status: 409, error: `還有卡盒沒有結團（封存）：${activeBoxes.join('、')}，封存後才能清除個資` }
             }

@@ -59,24 +59,29 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: '此卡盒目前不開放下單' }, { status: 409 })
         }
 
-        // 4. 所有 SKU 必須屬於這個卡盒
         const skuIds = [...new Set(orderItems.map((i) => i.skuId))]
-        const validSkuCount = await prisma.cardSku.count({
-            where: { id: { in: skuIds }, card: { boxId: box.id } },
-        })
-        if (validSkuCount !== skuIds.length) {
-            return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
-        }
-
         const phase = getBoxPhase(box)
         const isLeftover = phase === 'LEFTOVER'
 
-        // 5. 在同一個交易中建立訂單與號碼牌，任何一步失敗就全部回滾
+        // 4. 在同一個交易中建立訂單與號碼牌，任何一步失敗就全部回滾
         const { ticketNo, createdCount, afterCheckout } = await prisma.$transaction(async (tx) => {
-            // 鎖住卡盒：與公布配卡、結帳依序執行，並確認階段在送出期間沒有變（例如剛好重新公布配卡）
+            // 先鎖住玩家（共享鎖，同一玩家可以同時下多盒）再鎖卡盒，順序與清除個資相同（先玩家、後卡盒），不會互相卡住
+            // 確認送出期間沒有被停用或清除個資
+            const [player] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM users WHERE id = ${user.id} FOR SHARE`
+            if (player?.status !== 'APPROVED') throw new OrderConflict('帳號目前無法預購，請重新整理')
+
+            // 鎖住卡盒：與公布配卡、結帳、刪除卡片依序執行，並確認階段在送出期間沒有變（例如剛好重新公布配卡）
             const current = await lockBox(tx, box.id)
             if (!current || !isBoxOrderable(current) || getBoxPhase(current) !== phase) {
                 throw new OrderConflict('卡盒狀態剛剛有變動，請重新整理後再送出')
+            }
+
+            // 所有品項必須屬於這個卡盒；鎖住卡盒後才檢查，避免檢查後品項剛好被刪除
+            const validSkuCount = await tx.cardSku.count({
+                where: { id: { in: skuIds }, card: { boxId: box.id } },
+            })
+            if (validSkuCount !== skuIds.length) {
+                throw new OrderConflict('有品項已經不在這個卡盒（可能剛被移除），請重新整理後再選')
             }
             if (isLeftover) {
                 // 鎖住這些品項，多人同時搶剩卡時依序處理，避免超賣

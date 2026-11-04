@@ -7,11 +7,13 @@ import AdminHeader from '../admin-header'
 // 會員審核：玩家用 LINE 登入後出現在這裡，確認是群組成員再核准；只有已核准的會員能下單
 // 預設只顯示待審核，其他狀態用分頁切換
 // 刪除與清除個資：
-// - 沒下過單：「刪除」整筆刪除
+// - 沒下過單：「刪除」整筆刪除（有後台操作紀錄的帳號不能刪除，只能停用：紀錄只存 id，刪了就查不到是誰做的）
 // - 下過單：「清除個資」，名稱改為已刪除會員 #編號、保留訂單與帳務（卡盒都結團、帳都結清後才能清除）
 //   只給本人要求刪除資料時用；一般退群用「停用」，帳務上才看得到是誰
 // - 搜尋：依 LINE 名稱或群組暱稱篩選；已停用分頁裡，已清除個資的帳號預設收合
 // - 批次清除：一次刪除待審核超過一段時間、沒下過單的帳號
+// 管理員：可「取消管理員」改回一般會員（控制管理員人數），取消後再照一般會員停用；不能刪除或清除管理員
+// 寫在環境變數 ADMIN_LINE_USER_IDS 的管理員每次登入會自動恢復，要先從環境變數移除
 
 const MEMBER_STATUS: Record<string, { label: string; className: string }> = {
     PENDING: { label: '待審核', className: 'bg-amber-100 text-amber-800' },
@@ -112,7 +114,12 @@ export default function MembersPage() {
             '清除個資失敗'
         )
 
-    const updateMember = async (id: string, patch: { status?: string; groupNickname?: string }) => {
+    const demoteAdmin = async (u: { id: string; lineDisplayName: string; groupNickname: string | null }) => {
+        if (!confirm(`確定取消「${u.groupNickname || u.lineDisplayName}」的管理員身分？\n取消後會變成一般會員，不能再進後台。`)) return
+        await updateMember(u.id, { role: 'PLAYER' })
+    }
+
+    const updateMember = async (id: string, patch: { status?: string; groupNickname?: string; role?: 'PLAYER' }) => {
         try {
             const res = await fetch(`/api/admin/users/${id}`, {
                 method: 'PATCH',
@@ -221,7 +228,11 @@ export default function MembersPage() {
                                     <div className="flex items-center justify-between gap-2">
                                         <div className="min-w-0">
                                             <span className="font-bold text-sm">{u.lineDisplayName}</span>
-                                            {u.role === 'ADMIN' && <span className="ml-1 text-xs text-slate-500">（管理員）</span>}
+                                            {u.role === 'ADMIN' && (
+                                                <span className="ml-1 text-xs text-slate-500">
+                                                    （管理員{u.configuredAdmin ? '・環境變數設定' : ''}）
+                                                </span>
+                                            )}
                                             <div className="text-[10px] text-gray-400">
                                                 登入於 {new Date(u.createdAt).toLocaleString()}・
                                                 {u.orderCount > 0 ? `下過 ${u.orderCount} 盒的單` : '沒下過單'}
@@ -244,12 +255,28 @@ export default function MembersPage() {
                                                     停用
                                                 </button>
                                             )}
-                                            {/* 沒下過單 → 刪除；下過單 → 清除個資（保留訂單與帳務） */}
+                                            {/* 管理員 → 取消管理員；一般會員：沒下過單 → 刪除（有後台操作紀錄的除外）、下過單 → 清除個資 */}
+                                            {!isMe && u.role === 'ADMIN' && (
+                                                <button
+                                                    onClick={() => demoteAdmin(u)}
+                                                    disabled={busy || u.configuredAdmin}
+                                                    title={
+                                                        u.configuredAdmin
+                                                            ? '寫在環境變數 ADMIN_LINE_USER_IDS，登入時會自動恢復管理員，請先從環境變數移除'
+                                                            : undefined
+                                                    }
+                                                    className="text-xs text-gray-500 border border-gray-300 px-3 py-1 rounded disabled:opacity-40"
+                                                >
+                                                    取消管理員
+                                                </button>
+                                            )}
                                             {!isMe &&
+                                                u.role !== 'ADMIN' &&
                                                 (u.orderCount === 0 ? (
                                                     <button
                                                         onClick={() => deleteMember(u)}
-                                                        disabled={busy}
+                                                        disabled={busy || u.hasStaffRecords}
+                                                        title={u.hasStaffRecords ? '有後台操作紀錄，刪除後會查不到是誰做的，請改用停用' : undefined}
                                                         className="text-xs text-gray-500 border border-gray-300 px-3 py-1 rounded disabled:opacity-40"
                                                     >
                                                         刪除

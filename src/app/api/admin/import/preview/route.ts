@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
-import { parseCardText } from '@/lib/card-import'
+import { parseCardText, type PreviewRow } from '@/lib/card-import'
 import { WikiFetchError, fetchWikiText } from '@/lib/wiki-fetch'
 import { lookupZhNames } from '@/lib/zh-names'
 
 // 匯入卡表的預覽（不寫入資料庫）
-// body: { url } 讀取遊戯王カードWiki 的卡盒頁面；或 { text } 貼上的卡表文字 / JSON
-// 回傳解析出的卡片，並用日文卡名向百鴿查詢中文卡名（已有中文名的不覆蓋）
+// body: { boxCode, url } 讀取遊戯王カードWiki 的卡盒頁面；或 { boxCode, text } 貼上的卡表文字 / JSON
+// 回傳解析出的卡片，並用日文卡名向百鴿查詢中文卡名
+// 每一列帶上卡盒裡同卡號的現況（existing）：已有中文名的預設保留原本的，由管理員在預覽決定要不要改用這次讀到的
 // 管理員在預覽確認、修改中文名後，再呼叫 /api/admin/import 寫入
 
 const MAX_TEXT = 500_000
@@ -17,6 +19,7 @@ export async function POST(request: Request) {
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))
+        const boxCode = typeof body?.boxCode === 'string' ? body.boxCode : ''
         const url = typeof body?.url === 'string' ? body.url.trim() : ''
         const text = typeof body?.text === 'string' ? body.text : ''
         if (!url && !text.trim()) {
@@ -25,10 +28,12 @@ export async function POST(request: Request) {
         if (text.length > MAX_TEXT) {
             return NextResponse.json({ success: false, error: '貼上的內容太長' }, { status: 400 })
         }
+        const box = boxCode ? await prisma.box.findUnique({ where: { code: boxCode }, select: { id: true } }) : null
+        if (!box) return NextResponse.json({ success: false, error: '找不到指定的卡盒代號' }, { status: 404 })
 
         const source = url ? await fetchWikiText(url) : text
-        const rows = parseCardText(source)
-        if (rows.length === 0) {
+        const parsed = parseCardText(source)
+        if (parsed.length === 0) {
             return NextResponse.json(
                 {
                     success: false,
@@ -40,8 +45,20 @@ export async function POST(request: Request) {
             )
         }
 
-        const { names, failed } = await lookupZhNames(rows.filter((r) => !r.nameZh).map((r) => r.name))
-        for (const r of rows) if (!r.nameZh) r.nameZh = names.get(r.name) ?? null
+        // 貼上的資料沒寫中文名的，向百鴿查
+        const { names, failed } = await lookupZhNames(parsed.filter((r) => !r.nameZh).map((r) => r.name))
+
+        const existingCards = await prisma.card.findMany({
+            where: { boxId: box.id, cardNumber: { in: parsed.map((r) => r.cardNumber) } },
+            select: { cardNumber: true, nameZh: true },
+        })
+        const existingByNumber = new Map(existingCards.map((c) => [c.cardNumber, c.nameZh]))
+
+        const rows: PreviewRow[] = parsed.map((r) => {
+            const incomingZh = r.nameZh ?? names.get(r.name) ?? null
+            const existing = existingByNumber.has(r.cardNumber) ? { zh: existingByNumber.get(r.cardNumber) ?? null } : null
+            return { ...r, incomingZh, existing, nameZh: existing?.zh ?? incomingZh }
+        })
 
         return NextResponse.json({
             success: true,

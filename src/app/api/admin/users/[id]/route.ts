@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { isAnonymized, scrubAuditPersonalData } from '@/lib/member-cleanup'
+import { isConfiguredAdmin, requireAdmin } from '@/lib/current-user'
+import { isAnonymized, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/member-cleanup'
 
 const STATUSES = ['PENDING', 'APPROVED', 'DISABLED']
 
-// 審核會員（核准 / 停用）與設定群組暱稱
+// 審核會員（核准 / 停用）、設定群組暱稱、取消管理員（role: 'PLAYER'）
+// 取消管理員：控制管理員人數用；不能取消自己；寫在環境變數 ADMIN_LINE_USER_IDS 的帳號每次登入會自動恢復，
+// 要先從環境變數移除。取消後就是一般會員，可以照一般規則停用（有後台操作紀錄的不能刪除）
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -13,7 +15,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
         const { id } = await params
         const body = await request.json()
-        const data: { status?: string; groupNickname?: string | null } = {}
+        const data: { status?: string; groupNickname?: string | null; role?: string } = {}
 
         if (body?.status !== undefined) {
             if (!STATUSES.includes(body.status)) {
@@ -24,6 +26,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 return NextResponse.json({ success: false, error: '不能停用自己的帳號' }, { status: 400 })
             }
             data.status = body.status
+        }
+        if (body?.role !== undefined) {
+            if (body.role !== 'PLAYER') {
+                return NextResponse.json({ success: false, error: '只能取消管理員（改為一般會員）' }, { status: 400 })
+            }
+            if (id === auth.user.id) {
+                return NextResponse.json({ success: false, error: '不能取消自己的管理員身分' }, { status: 400 })
+            }
+            data.role = 'PLAYER'
         }
         if (body?.groupNickname !== undefined) {
             const nickname = typeof body.groupNickname === 'string' ? body.groupNickname.trim() : ''
@@ -39,6 +50,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             return NextResponse.json({ success: false, error: '此會員已清除個資，無法修改' }, { status: 409 })
         }
 
+        if (data.role && isConfiguredAdmin(target.lineUserId)) {
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: '這個帳號寫在環境變數 ADMIN_LINE_USER_IDS，下次登入會自動恢復管理員。請先從 Vercel 的環境變數移除，再回來取消',
+                },
+                { status: 409 }
+            )
+        }
+
         const user = await prisma.user.update({ where: { id }, data })
 
         // 審核紀錄寫入操作紀錄表，之後可追查是誰核准的
@@ -47,8 +68,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 actorUserId: auth.user.id,
                 targetUserId: id,
                 actionType: 'USER_UPDATE',
-                beforeVal: { status: target.status, groupNickname: target.groupNickname },
-                afterVal: { status: user.status, groupNickname: user.groupNickname },
+                beforeVal: { status: target.status, groupNickname: target.groupNickname, role: target.role },
+                afterVal: { status: user.status, groupNickname: user.groupNickname, role: user.role },
             },
         })
 
@@ -58,8 +79,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 }
 
-// 刪除會員：只限從來沒下過單的會員（例如待審核的陌生人、測試帳號），整筆刪除
-// 下過單的會員請改用「清除個資」（/api/admin/users/[id]/anonymize），保留訂單與帳務紀錄
+// 刪除會員：只限從來沒下過單的一般會員（例如待審核的陌生人、測試帳號），整筆刪除
+// - 下過單的會員請改用「清除個資」（/api/admin/users/[id]/anonymize），保留訂單與帳務紀錄
+// - 管理員要先取消管理員；有後台操作紀錄的帳號不能刪除（紀錄只存 id，刪了就查不到是誰做的），請改用停用
 // 對方之後再用 LINE 登入，會重新建立帳號並從待審核開始
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -72,14 +94,21 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
         }
 
         const result = await prisma.$transaction(async (tx) => {
-            const target = await tx.user.findUnique({
+            // 鎖住會員再檢查：下單會先鎖會員，檢查後不會剛好下單
+            const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE id = ${id} FOR UPDATE`
+            if (!locked) return { status: 404, error: '找不到此會員' }
+            const target = await tx.user.findUniqueOrThrow({
                 where: { id },
-                select: { id: true, _count: { select: { orders: true } } },
+                select: { role: true, _count: { select: { orders: true } } },
             })
-            if (!target) return { status: 404, error: '找不到此會員' }
-            // 在交易中檢查，避免檢查後剛好下單
+            if (target.role === 'ADMIN') {
+                return { status: 409, error: '這位是管理員，請先「取消管理員」再刪除' }
+            }
             if (target._count.orders > 0) {
                 return { status: 409, error: '這位會員下過單，不能刪除，請改用「清除個資」（會保留訂單與帳務紀錄）' }
+            }
+            if ((await staffRecordUserIds(tx, [id])).size > 0) {
+                return { status: 409, error: '這個帳號有後台操作紀錄（審核、改價、財務等），刪除後會查不到是誰做的，請改用「停用」' }
             }
             await scrubAuditPersonalData(tx, [id])
             await tx.user.delete({ where: { id } })

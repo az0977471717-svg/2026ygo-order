@@ -272,7 +272,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                             )}
                             <div className="divide-y divide-gray-100 border-y border-gray-100 text-xs">
                                 {list.map((c) => {
-                                    const used = c.skus.some((s) => s.ticketCount > 0)
+                                    const used = isUsed(c)
                                     const isEditing = editing?.id === c.id
                                     return (
                                         <div key={c.id} className="py-2 space-y-2">

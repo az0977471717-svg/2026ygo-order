@@ -19,6 +19,15 @@ export type ImportRow = {
     unknownRarities: string[] // 不認得的稀有度（預覽時以黃色提醒）
 }
 
+// 匯入預覽回傳的一列：多帶資料庫裡同卡號的現況，讓管理員決定中文名要不要覆蓋
+// - existing：null = 新卡；有值 = 卡盒裡已有這張卡（zh = 目前的中文名）
+// - incomingZh：這次讀到的中文名（貼上的資料有寫就用，否則是百鴿查到的）；null = 沒有
+// - nameZh：預設值 = 已有中文名就保留原本的，沒有才填 incomingZh；管理員可在預覽修改
+export type PreviewRow = ImportRow & {
+    existing: { zh: string | null } | null
+    incomingZh: string | null
+}
+
 // 稀有度寫法 → 系統縮寫（比對時忽略大小寫、空白、連字號、底線、撇號）
 const RARITY_ALIASES: Record<string, string> = {
     normal: 'N',
@@ -84,6 +93,21 @@ export function normalizeRarity(raw: string): { rarity: string; known: boolean }
     const alias = RARITY_ALIASES[aliasKey(text)]
     if (alias) return { rarity: alias, known: true }
     return { rarity: text, known: false }
+}
+
+// 比對用的稀有度鍵：同一種稀有度的不同寫法（Secret / SER / ser）視為同一個
+// 稀有度是自由輸入、輸入什麼就建立什麼，所以匯入、編輯時要先用這個鍵找既有的品項，避免同一種稀有度建出兩個品項
+export const rarityKey = (raw: string) => normalizeRarity(raw).rarity.toUpperCase()
+
+// 把要新增的稀有度對應到既有品項的寫法：已有同一種稀有度時沿用既有的寫法（不另建品項）
+export function matchExistingRarities(wanted: string[], existing: string[]): string[] {
+    const byKey = new Map(existing.map((r) => [rarityKey(r), r]))
+    const result: string[] = []
+    for (const r of wanted) {
+        const mapped = byKey.get(rarityKey(r)) ?? r
+        if (!result.includes(mapped)) result.push(mapped)
+    }
+    return result
 }
 
 // 稀有度字串 / 陣列 → 縮寫清單；括號裡的（例如 (Overframe)）也當成稀有度

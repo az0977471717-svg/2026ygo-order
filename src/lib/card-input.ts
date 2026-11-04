@@ -1,9 +1,10 @@
 // 後台新增 / 編輯單張卡的欄位驗證：去除頭尾空白、稀有度保留大小寫
 // 稀有度至少要選一種（N 是普卡，是實際的稀有度，不拿來當「沒選」的預設值）
-const MAX_CARD_NUMBER = 50
-const MAX_NAME = 100
-const MAX_RARITY = 20
-const MAX_RARITIES = 20
+// 匯入卡表（/api/admin/import）也用同一組上限，兩邊存得進去的資料一致
+export const MAX_CARD_NUMBER = 50
+export const MAX_NAME = 100
+export const MAX_RARITY = 20
+export const MAX_RARITIES = 20
 
 // name：日文官方卡名（必填）；nameZh：中文卡名（選填，空白存成 null）
 export type CardInput = { cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; rarities: string[] }

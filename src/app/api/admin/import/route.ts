@@ -2,16 +2,20 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
-import { normalizeRarity } from '@/lib/card-import'
+import { matchExistingRarities, normalizeRarity } from '@/lib/card-import'
+import { MAX_CARD_NUMBER, MAX_NAME, MAX_RARITIES, MAX_RARITY } from '@/lib/card-input'
 
 // 沒有列出 rarities 的卡會略過不匯入（N 是普卡，是實際的稀有度，不拿來當「沒寫」的預設值），並在結果列出
 const SKIPPED_LIST_MAX = 20
 
-const MAX_NAME = 100
-
 // name：日文卡名；nameZh：中文卡名（選填）
 type ImportCard = { cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; rarities: Set<string> }
 
+// body: { boxCode, cardsData, zhMode? }
+// - zhMode = 'exact'（匯入預覽送出）：中文名照送來的值寫入，空白 = 清除中文名
+//   預覽已經帶出原本的中文名、讓管理員決定保留或覆蓋，所以送來的就是最後要的值
+// - 沒有 zhMode（直接呼叫 API）：中文名空白時保留原本的
+// - 稀有度：卡上已有同一種稀有度（寫法不同，例如 Secret 與 SER）時沿用既有品項，不另建
 export async function POST(request: Request) {
     try {
         const auth = await requireAdmin()
@@ -19,6 +23,7 @@ export async function POST(request: Request) {
 
         const body = await request.json()
         const { boxCode, cardsData } = body // cardsData 是包含 cardNumber, name, nameZh?, imageUrl, rarities 的陣列
+        const exactZh = body?.zhMode === 'exact'
 
         if (!boxCode || !cardsData || !Array.isArray(cardsData)) {
             return NextResponse.json({ success: false, error: '資料格式錯誤或缺少盒代號' }, { status: 400 })
@@ -34,7 +39,9 @@ export async function POST(request: Request) {
         }
 
         // 2. 先在記憶體整理資料：驗證、去除空白、合併重複卡號（同一條 SQL 不能更新同一列兩次）
+        //    長度上限與後台單張編輯相同（lib/card-input），超過的列出來請管理員修改，不默默截斷
         const cardMap = new Map<string, ImportCard>()
+        const tooLong: string[] = []
         let skippedCount = 0
         for (const item of cardsData) {
             const cardNumber = typeof item?.cardNumber === 'string' ? item.cardNumber.trim() : ''
@@ -44,14 +51,22 @@ export async function POST(request: Request) {
                 continue
             }
             const imageUrl = typeof item.imageUrl === 'string' && item.imageUrl.trim() ? item.imageUrl.trim() : null
-            const nameZhRaw = typeof item.nameZh === 'string' ? item.nameZh.trim() : ''
-            const nameZh = nameZhRaw ? nameZhRaw.slice(0, MAX_NAME) : null
+            const nameZh = (typeof item.nameZh === 'string' ? item.nameZh.trim() : '') || null
             // 稀有度統一成系統縮寫（例：Ultra → UR）；不認得的保留原文
             const rarities: string[] = Array.isArray(item.rarities)
                 ? item.rarities
                       .filter((r: unknown) => typeof r === 'string' && r.trim())
                       .map((r: string) => normalizeRarity(r).rarity)
                 : []
+            if (
+                cardNumber.length > MAX_CARD_NUMBER ||
+                name.length > MAX_NAME ||
+                (nameZh?.length ?? 0) > MAX_NAME ||
+                rarities.some((r) => r.length > MAX_RARITY)
+            ) {
+                tooLong.push(cardNumber.slice(0, MAX_CARD_NUMBER))
+                continue
+            }
 
             const existing = cardMap.get(cardNumber)
             if (existing) {
@@ -62,6 +77,23 @@ export async function POST(request: Request) {
             } else {
                 cardMap.set(cardNumber, { cardNumber, name, nameZh, imageUrl, rarities: new Set(rarities) })
             }
+        }
+        const tooMany = [...cardMap.values()].filter((c) => c.rarities.size > MAX_RARITIES).map((c) => c.cardNumber)
+        if (tooLong.length > 0 || tooMany.length > 0) {
+            const list = (ids: string[]) => ids.slice(0, SKIPPED_LIST_MAX).join('、') + (ids.length > SKIPPED_LIST_MAX ? '…' : '')
+            return NextResponse.json(
+                {
+                    success: false,
+                    error: [
+                        tooLong.length > 0 &&
+                            `有 ${tooLong.length} 張卡的資料太長（卡號限 ${MAX_CARD_NUMBER} 字、卡名限 ${MAX_NAME} 字、稀有度限 ${MAX_RARITY} 字）：${list(tooLong)}`,
+                        tooMany.length > 0 && `有 ${tooMany.length} 張卡的稀有度超過 ${MAX_RARITIES} 種：${list(tooMany)}`,
+                    ]
+                        .filter(Boolean)
+                        .join('\n'),
+                },
+                { status: 400 }
+            )
         }
 
         // 同卡號合併後仍沒有任何稀有度的卡：略過，結果裡列出來
@@ -89,9 +121,10 @@ export async function POST(request: Request) {
             )
         }
 
-        // 3. 批次寫入：不論幾張卡都只有 2 次資料庫查詢，避免逐筆查詢在遠端資料庫上逾時
+        // 3. 批次寫入：不論幾張卡都只有 3 次資料庫查詢，避免逐筆查詢在遠端資料庫上逾時
         await prisma.$transaction(async (tx) => {
-            // 一條 SQL 新增或更新所有卡片；中文名、卡圖沒提供時保留既有的（例如之前手動補的中文名）
+            // 一條 SQL 新增或更新所有卡片；卡圖沒提供時保留既有的
+            // 中文名：exactZh 時照送來的值寫入（可清除），否則沒提供時保留既有的（例如之前手動補的中文名）
             const upserted = await tx.$queryRaw<{ id: number; card_number: string }[]>`
                 INSERT INTO cards (box_id, card_number, name, name_zh, image_url)
                 SELECT ${box.id}, t.card_number, t.name, t.name_zh, t.image_url
@@ -103,19 +136,28 @@ export async function POST(request: Request) {
                 ) AS t(card_number, name, name_zh, image_url)
                 ON CONFLICT (box_id, card_number) DO UPDATE
                 SET name = EXCLUDED.name,
-                    name_zh = COALESCE(EXCLUDED.name_zh, cards.name_zh),
+                    name_zh = CASE WHEN ${exactZh}::boolean THEN EXCLUDED.name_zh ELSE COALESCE(EXCLUDED.name_zh, cards.name_zh) END,
                     image_url = COALESCE(EXCLUDED.image_url, cards.image_url)
                 RETURNING id, card_number
             `
 
-            // 依 (cardId, rarity) 唯一鍵略過已存在的 SKU（沒有稀有度的卡前面已經略過）
+            // 既有品項：同一種稀有度換了寫法（例：之前匯入的 Secret，這次是 SER）時沿用既有的，不另建品項
             const cardIdByNumber = new Map(upserted.map((r) => [r.card_number, r.id]))
-            const skuData = cards.flatMap((c) =>
-                [...c.rarities].map((rarity) => ({
-                    cardId: cardIdByNumber.get(c.cardNumber)!,
-                    rarity,
-                }))
-            )
+            const existingSkus = await tx.cardSku.findMany({
+                where: { cardId: { in: upserted.map((r) => r.id) } },
+                select: { cardId: true, rarity: true },
+            })
+            const raritiesByCard = new Map<number, string[]>()
+            for (const s of existingSkus) raritiesByCard.set(s.cardId, [...(raritiesByCard.get(s.cardId) ?? []), s.rarity])
+
+            // 依 (cardId, rarity) 唯一鍵略過已存在的 SKU（沒有稀有度的卡前面已經略過）
+            const skuData = cards.flatMap((c) => {
+                const cardId = cardIdByNumber.get(c.cardNumber)!
+                const existing = raritiesByCard.get(cardId) ?? []
+                return matchExistingRarities([...c.rarities], existing)
+                    .filter((rarity) => !existing.includes(rarity))
+                    .map((rarity) => ({ cardId, rarity }))
+            })
             if (skuData.length > 0) {
                 await tx.cardSku.createMany({ data: skuData, skipDuplicates: true })
             }

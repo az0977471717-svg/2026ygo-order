@@ -24,6 +24,9 @@ export function checkWikiUrl(input: string): URL {
     return url
 }
 
+// 數字字元參照 → 字元；超出 Unicode 範圍的（例：&#99999999;）保留原文，不讓整頁解析失敗
+const fromCode = (code: number, raw: string) => (Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : raw)
+
 // HTML → 純文字：區塊結尾換行、移除標籤、還原常見的 HTML 字元
 function htmlToText(html: string) {
     return html
@@ -35,9 +38,30 @@ function htmlToText(html: string) {
         .replace(/&lt;/g, '<')
         .replace(/&gt;/g, '>')
         .replace(/&quot;/g, '"')
-        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-        .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+        .replace(/&#(\d+);/g, (raw, n) => fromCode(Number(n), raw))
+        .replace(/&#x([0-9a-f]+);/gi, (raw, n) => fromCode(parseInt(n, 16), raw))
         .replace(/&amp;/g, '&')
+}
+
+// 邊讀邊算大小，超過上限就停止（不先把整個回應讀進記憶體）
+async function readLimited(res: Response): Promise<Buffer> {
+    const tooLarge = () => new WikiFetchError('頁面太大，無法讀取')
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_BYTES) throw tooLarge()
+    if (!res.body) return Buffer.alloc(0)
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let size = 0
+    while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        size += value.byteLength
+        if (size > MAX_BYTES) {
+            await reader.cancel().catch(() => {})
+            throw tooLarge()
+        }
+        chunks.push(value)
+    }
+    return Buffer.concat(chunks)
 }
 
 export async function fetchWikiText(input: string): Promise<string> {
@@ -55,8 +79,7 @@ export async function fetchWikiText(input: string): Promise<string> {
     }
     if (!res.ok) throw new WikiFetchError(`讀取 wiki 失敗（HTTP ${res.status}），可以改用「貼上卡表文字」`)
 
-    const buffer = Buffer.from(await res.arrayBuffer())
-    if (buffer.length > MAX_BYTES) throw new WikiFetchError('頁面太大，無法讀取')
+    const buffer = await readLimited(res)
 
     // 編碼：先看回應標頭，再看 HTML 的 meta，都沒有時用 wiki 的 EUC-JP
     const head = buffer.subarray(0, 2048).toString('latin1')

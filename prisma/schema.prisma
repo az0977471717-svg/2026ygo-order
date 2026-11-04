@@ -163,3 +163,21 @@ model SiteSetting {
 
   @@map("site_settings")
 }
+
+// 10. 分卡分組連結：公布配卡後，管理員把有配到卡的群友切成幾組，每組一個免登入的唯讀連結給幫忙分卡的人
+//     群友依分卡清單的順序編號（#1、#2…），每組是連續的範圍；重新產生時舊連結全部刪除；當天 23:59（台灣時間）失效
+model PickLink {
+  id         Int      @id @default(autoincrement())
+  token      String   @unique // 連結裡的隨機代碼
+  boxId      Int      @map("box_id")
+  groupNo    Int      @map("group_no") // 第幾組（1 起算）
+  groupCount Int      @map("group_count") // 共切成幾組
+  memberIds  String[] @map("member_ids") // 這組的群友 id，依編號順序
+  firstNo    Int      @map("first_no") // 這組第一位群友的編號
+  expiresAt  DateTime @map("expires_at")
+  createdBy  String   @map("created_by")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([boxId])
+  @@map("pick_links")
+}

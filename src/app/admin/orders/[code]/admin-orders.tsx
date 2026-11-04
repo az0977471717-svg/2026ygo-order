@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { cardNameMatches } from '@/lib/display-name'
 import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '../../admin-header'
+import PickLinks from './pick-links'
 
 // 後台訂購明細 / 分卡清單（同一頁）
 // - 配卡前：每位會員依號碼牌列出訂了哪些卡，可取消號碼牌（×）
@@ -132,6 +133,10 @@ export default function AdminOrders() {
         .filter((m) => m.tickets.length > 0)
     const totalQty = result.members.reduce((sum, m) => sum + (published ? m.gotQty : m.qty), 0)
     const memberCount = result.members.filter((m) => (published ? m.gotQty : m.qty) > 0).length
+    // 公布後：配到卡的會員依清單順序編號（#1、#2…），與分卡分組連結上的編號相同
+    const pickNo = new Map(
+        published ? result.members.filter((m) => m.gotQty > 0).map((m, i) => [m.id, i + 1] as const) : []
+    )
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
@@ -142,6 +147,9 @@ export default function AdminOrders() {
             />
 
             <div className="max-w-2xl mx-auto p-4 space-y-3">
+                {/* 開盒當天：切成幾組免登入的分卡連結給幫忙的人 */}
+                {published && <PickLinks code={result.box.code} memberCount={memberCount} />}
+
                 <div className="flex items-center gap-2">
                     <input
                         value={keyword}
@@ -173,6 +181,7 @@ export default function AdminOrders() {
                     <section key={m.id} className="bg-white rounded-xl shadow-sm border border-slate-200">
                         <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b">
                             <span className="font-bold min-w-0 truncate">
+                                {pickNo.has(m.id) && <span className="text-blue-700 font-black mr-2">#{pickNo.get(m.id)}</span>}
                                 {m.name}
                                 {m.checkedOut && (
                                     <span className="ml-2 text-[11px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">已結帳</span>

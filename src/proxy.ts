@@ -6,6 +6,7 @@ import { canBypassMaintenance, getMaintenance } from '@/lib/maintenance'
 // - 頁面：網址不變，畫面換成「系統維護中」（/maintenance）
 // - API：回 503「系統維護中」，下單、結帳、退卡等都送不出去
 // - 不擋：登入（/api/auth/*、/test-login，管理員才登入得了）、維護狀態查詢、維護畫面本身、靜態檔案（見 config.matcher）
+//   以及分卡分組連結（/pick/*、/api/pick/*）：開盒分卡時可能正開著維護，幫忙分卡的人要看得到
 // - 已開著頁面的人：頁面每 30 秒檢查一次狀態（app/maintenance-watcher.tsx），進入維護就重新整理
 // - 讀不到維護狀態（例如資料庫暫時連不上）時放行，不因為這裡的錯誤讓整個網站打不開
 
@@ -40,6 +41,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
     matcher: [
-        '/((?!_next/static|_next/image|favicon\\.ico|maintenance|api/maintenance|api/auth|test-login|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|txt|xml)$).*)',
+        '/((?!_next/static|_next/image|favicon\\.ico|maintenance|api/maintenance|api/auth|test-login|pick/|api/pick/|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|txt|xml)$).*)',
     ],
 }

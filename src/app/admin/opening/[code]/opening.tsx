@@ -15,6 +15,28 @@ import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-
 // 公布後給管理員分卡用的「分卡清單」是獨立頁面（/admin/orders/[code]）
 // 準備中（沒有公開給群友）的卡盒：不開團、只上露天，只填開出張數，不能公布配卡（公布會讓卡盒出現在大廳），
 // 填好後到「露天批量上架」導出，數量 = 開出張數
+// 加速：「未填的帶入需求張數」先把有人訂購、還沒填的品項填成需求張數，再逐項改不符合的
+// - 預填的列標黃色、寫「預填」，手動改過或按「✓」確認後才消失；公布配卡前還有沒確認的會提醒
+// - 預填等於「剛好夠分、沒有剩卡」：開出比較多要拿去賣的，記得再補上實際張數
+// - 預填標記存在這台裝置的瀏覽器（sessionStorage），儲存張數、重新整理後仍保留到確認為止
+
+const prefillKey = (code: string) => `opening-prefilled-${code}`
+function readPrefilled(code: string): number[] {
+    try {
+        const raw = sessionStorage.getItem(prefillKey(code))
+        return raw ? JSON.parse(raw) : []
+    } catch {
+        return []
+    }
+}
+function writePrefilled(code: string, ids: number[]) {
+    try {
+        if (ids.length === 0) sessionStorage.removeItem(prefillKey(code))
+        else sessionStorage.setItem(prefillKey(code), JSON.stringify(ids))
+    } catch {
+        // 無痕模式等無法儲存時，只是重新整理後黃色標記會消失
+    }
+}
 
 export default function Opening() {
     const { code } = useParams<{ code: string }>()
@@ -26,6 +48,14 @@ export default function Opening() {
 
     // 公布後調低開出張數時的原因（必填）
     const [reason, setReason] = useState('')
+    // 預填（帶入需求張數）還沒確認的品項
+    const [prefilled, setPrefilledState] = useState<number[]>([])
+    const setPrefilled = (update: (prev: number[]) => number[]) =>
+        setPrefilledState((prev) => {
+            const next = update(prev)
+            writePrefilled(code, next)
+            return next
+        })
 
     const apply = (r: SkuResult) => {
         setResult(r)
@@ -52,6 +82,7 @@ export default function Opening() {
         loadSkus(code).then((r) => {
             if (ignore) return
             setResult(r)
+            setPrefilledState(readPrefilled(code))
             // 準備中的卡盒沒有人訂購，品項都在「無人訂購」，直接展開
             if (r.box?.status === 'DRAFT') setShowEmpty(true)
         })
@@ -76,17 +107,34 @@ export default function Opening() {
         return v === '' ? null : Number(v)
     }
     // 開出張數輸入框（有人訂購、無人訂購共用）；short = 開出比需求少，標成紅色
+    const isPrefilled = (r: SkuRow) => prefilled.includes(r.skuId)
+    const confirmPrefill = (r: SkuRow) => setPrefilled((prev) => prev.filter((id) => id !== r.skuId))
     const pulledInput = (r: SkuRow, short = false) => (
         <input
             type="number"
             inputMode="numeric"
             min={0}
             value={inputValue(r)}
-            onChange={(e) => setDrafts((prev) => ({ ...prev, [r.skuId]: e.target.value }))}
+            onChange={(e) => {
+                setDrafts((prev) => ({ ...prev, [r.skuId]: e.target.value }))
+                // 手動改過就算確認了
+                if (isPrefilled(r)) confirmPrefill(r)
+            }}
             aria-label={`${r.cardNumber} ${r.rarity} 開出張數`}
-            className={`w-16 h-11 text-center text-lg font-bold border rounded-lg ${short ? 'border-red-300 bg-red-50' : 'bg-gray-50'}`}
+            className={`w-16 h-11 text-center text-lg font-bold border rounded-lg ${
+                short ? 'border-red-300 bg-red-50' : isPrefilled(r) ? 'border-amber-300 bg-amber-50' : 'bg-gray-50'
+            }`}
         />
     )
+    // 有人訂購、還沒填開出張數的品項 → 填成需求張數（只填進輸入框，按「儲存張數」才生效）
+    const unfilledDemand = demandRows.filter((r) => inputValue(r) === '')
+    const prefillDemand = () => {
+        if (unfilledDemand.length === 0) return
+        setDrafts((prev) => ({ ...prev, ...Object.fromEntries(unfilledDemand.map((r) => [r.skuId, String(r.demand)])) }))
+        setPrefilled((prev) => [...new Set([...prev, ...unfilledDemand.map((r) => r.skuId)])])
+    }
+    // 還沒確認的預填（只算目前清單上、值仍是需求張數的）
+    const pendingPrefill = demandRows.filter((r) => isPrefilled(r) && pulledOf(r) === r.demand)
     const filledCount = demandRows.filter((r) => pulledOf(r) !== null).length
     const dirty = Object.keys(drafts).length > 0
     // 公布後調低（含清空）開出張數的品項：必須填寫原因，玩家在「我的訂單」看得到
@@ -131,9 +179,21 @@ export default function Opening() {
     }
 
     const handlePublish = async () => {
-        const msg = isPublished
-            ? '已經公布過配卡結果，確定要依目前的開出張數重新計算並公布？玩家看到的結果會跟著改變。'
-            : '確定公布配卡結果？公布後玩家就能在卡盒頁看到自己配到哪些卡。'
+        const prefillWarn =
+            pendingPrefill.length > 0
+                ? `⚠️ 還有 ${pendingPrefill.length} 項是預填的需求張數、沒有確認過（黃色）：\n` +
+                  pendingPrefill
+                      .slice(0, 10)
+                      .map((r) => `${r.cardNumber} ${r.rarity} × ${r.demand}`)
+                      .join('\n') +
+                  (pendingPrefill.length > 10 ? '\n…' : '') +
+                  '\n確定實際開出這麼多？\n\n'
+                : ''
+        const msg =
+            prefillWarn +
+            (isPublished
+                ? '已經公布過配卡結果，確定要依目前的開出張數重新計算並公布？玩家看到的結果會跟著改變。'
+                : '確定公布配卡結果？公布後玩家就能在卡盒頁看到自己配到哪些卡。')
         if (!confirm(msg)) return
         setSaving(true)
         try {
@@ -211,6 +271,26 @@ export default function Opening() {
                     </div>
                 )}
 
+                {/* 加速：未填的先帶入需求張數，再逐項改不符合的 */}
+                {!isDraft && demandRows.length > 0 && (
+                    <div className="bg-white rounded-xl shadow-sm p-3 space-y-2">
+                        <button
+                            onClick={prefillDemand}
+                            disabled={saving || unfilledDemand.length === 0}
+                            className="w-full bg-amber-500 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-40"
+                        >
+                            {unfilledDemand.length > 0 ? `⚡ 未填的 ${unfilledDemand.length} 項帶入需求張數` : '⚡ 有人訂購的都填好了'}
+                        </button>
+                        <p className="text-[11px] text-gray-500">
+                            先填成需求張數（黃色＝預填），再改開出不一樣的：<strong className="text-red-600">開出比較少的一定要改</strong>，
+                            否則會分出不存在的卡；開出比較多、要拿去賣的，記得補上實際張數。張數正確就按「✓」確認。
+                        </p>
+                        {pendingPrefill.length > 0 && (
+                            <p className="text-[11px] font-bold text-amber-800">還有 {pendingPrefill.length} 項預填沒確認</p>
+                        )}
+                    </div>
+                )}
+
                 {/* 開盒對照 + 開出張數 */}
                 <section className="bg-white rounded-xl shadow-sm divide-y">
                     <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-3 py-2 text-[11px] text-gray-400 font-bold">
@@ -227,13 +307,28 @@ export default function Opening() {
                         const pulled = pulledOf(r)
                         const diff = pulled === null ? null : pulled - r.demand
                         return (
-                            <div key={r.skuId} className="grid grid-cols-[1fr_auto_auto] gap-2 items-center px-3 py-2.5">
+                            <div
+                                key={r.skuId}
+                                className={`grid grid-cols-[1fr_auto_auto] gap-2 items-center px-3 py-2.5 ${isPrefilled(r) ? 'bg-amber-50' : ''}`}
+                            >
                                 <div className="min-w-0">
                                     <div className="text-xs text-gray-500">
                                         {r.cardNumber}
                                         <span className="ml-1.5 font-bold bg-slate-200 text-slate-700 px-1.5 rounded">{r.rarity}</span>
                                     </div>
                                     <div className="font-bold text-sm truncate">{r.name}</div>
+                                    {isPrefilled(r) && (
+                                        <div className="flex items-center gap-2 text-[11px] text-amber-800">
+                                            <span>預填（需求張數）</span>
+                                            <button
+                                                onClick={() => confirmPrefill(r)}
+                                                aria-label={`${r.cardNumber} ${r.rarity} 確認開出張數正確`}
+                                                className="font-bold border border-amber-300 bg-white px-1.5 rounded"
+                                            >
+                                                ✓ 正確
+                                            </button>
+                                        </div>
+                                    )}
                                     {diff !== null && diff < 0 && (
                                         <div className="text-[11px] text-red-600 font-bold">缺 {-diff} 張</div>
                                     )}

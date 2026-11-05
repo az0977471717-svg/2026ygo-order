@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '../../admin-header'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-rows'
+import { sortRarities } from '@/lib/rarity'
 
 // 開盒配卡頁（給老闆在開盒現場用手機看）
 // 1. 開盒對照：依卡號 → 稀有度列出有人訂購的品項與需求張數，邊開邊喊
@@ -15,28 +16,11 @@ import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-
 // 公布後給管理員分卡用的「分卡清單」是獨立頁面（/admin/orders/[code]）
 // 準備中（沒有公開給群友）的卡盒：不開團、只上露天，只填開出張數，不能公布配卡（公布會讓卡盒出現在大廳），
 // 填好後到「露天批量上架」導出，數量 = 開出張數
-// 加速：「未填的帶入需求張數」先把有人訂購、還沒填的品項填成需求張數，再逐項改不符合的
-// - 預填的列標黃色、寫「預填」，手動改過或按「✓」確認後才消失；公布配卡前還有沒確認的會提醒
-// - 預填等於「剛好夠分、沒有剩卡」：開出比較多要拿去賣的，記得再補上實際張數
-// - 預填標記存在這台裝置的瀏覽器（sessionStorage），儲存張數、重新整理後仍保留到確認為止
-
-const prefillKey = (code: string) => `opening-prefilled-${code}`
-function readPrefilled(code: string): number[] {
-    try {
-        const raw = sessionStorage.getItem(prefillKey(code))
-        return raw ? JSON.parse(raw) : []
-    } catch {
-        return []
-    }
-}
-function writePrefilled(code: string, ids: number[]) {
-    try {
-        if (ids.length === 0) sessionStorage.removeItem(prefillKey(code))
-        else sessionStorage.setItem(prefillKey(code), JSON.stringify(ids))
-    } catch {
-        // 無痕模式等無法儲存時，只是重新整理後黃色標記會消失
-    }
-}
+// 加速（一鍵預填，之後逐項改不符合的）：
+// - 有人訂購的：「未填的帶入需求張數」（預填等於剛好夠分、沒有剩卡，開出比較多要賣的記得補上實際張數）
+// - 無人訂購的（含不開團的卡盒）：「依稀有度批次填」選稀有度與張數一次填入
+// - 預填的列標黃色、寫「預填」，手動改過或按「✓ 正確」後才消失；標記存在資料庫（card_skus.pulled_qty_prefilled），
+//   換裝置、換管理員都看得到；公布配卡前、露天導出前還有沒確認的會提醒
 
 export default function Opening() {
     const { code } = useParams<{ code: string }>()
@@ -48,18 +32,17 @@ export default function Opening() {
 
     // 公布後調低開出張數時的原因（必填）
     const [reason, setReason] = useState('')
-    // 預填（帶入需求張數）還沒確認的品項
-    const [prefilled, setPrefilledState] = useState<number[]>([])
-    const setPrefilled = (update: (prev: number[]) => number[]) =>
-        setPrefilledState((prev) => {
-            const next = update(prev)
-            writePrefilled(code, next)
-            return next
-        })
+    // 預填標記的草稿（有改張數的品項一定有一筆）：true = 一鍵預填、還沒確認
+    const [prefillDrafts, setPrefillDrafts] = useState<Record<number, boolean>>({})
+    // 依稀有度批次填（無人訂購）
+    const [batchRarities, setBatchRarities] = useState<string[]>([])
+    const [batchQty, setBatchQty] = useState('')
+    const [batchOnlyEmpty, setBatchOnlyEmpty] = useState(true)
 
     const apply = (r: SkuResult) => {
         setResult(r)
         setDrafts({})
+        setPrefillDrafts({})
         setReason('')
         // 無人訂購的清單也可能變動（剛填了張數、或有人買了剩卡），清掉後由下方 effect 重新載入
         setEmptyRows(null)
@@ -82,7 +65,6 @@ export default function Opening() {
         loadSkus(code).then((r) => {
             if (ignore) return
             setResult(r)
-            setPrefilledState(readPrefilled(code))
             // 準備中的卡盒沒有人訂購，品項都在「無人訂購」，直接展開
             if (r.box?.status === 'DRAFT') setShowEmpty(true)
         })
@@ -107,8 +89,18 @@ export default function Opening() {
         return v === '' ? null : Number(v)
     }
     // 開出張數輸入框（有人訂購、無人訂購共用）；short = 開出比需求少，標成紅色
-    const isPrefilled = (r: SkuRow) => prefilled.includes(r.skuId)
-    const confirmPrefill = (r: SkuRow) => setPrefilled((prev) => prev.filter((id) => id !== r.skuId))
+    const isPrefilled = (r: SkuRow) => prefillDrafts[r.skuId] ?? r.prefilled
+    // 確認張數正確：張數不變、取消預填標記（要儲存）
+    const confirmPrefill = (r: SkuRow) => {
+        setDrafts((prev) => ({ ...prev, [r.skuId]: inputValue(r) }))
+        setPrefillDrafts((prev) => ({ ...prev, [r.skuId]: false }))
+    }
+    // 一鍵預填：填進輸入框並標成預填（要儲存）
+    const prefillRows = (rows: SkuRow[], qtyOf: (r: SkuRow) => number) => {
+        if (rows.length === 0) return
+        setDrafts((prev) => ({ ...prev, ...Object.fromEntries(rows.map((r) => [r.skuId, String(qtyOf(r))])) }))
+        setPrefillDrafts((prev) => ({ ...prev, ...Object.fromEntries(rows.map((r) => [r.skuId, true])) }))
+    }
     const pulledInput = (r: SkuRow, short = false) => (
         <input
             type="number"
@@ -118,7 +110,7 @@ export default function Opening() {
             onChange={(e) => {
                 setDrafts((prev) => ({ ...prev, [r.skuId]: e.target.value }))
                 // 手動改過就算確認了
-                if (isPrefilled(r)) confirmPrefill(r)
+                setPrefillDrafts((prev) => ({ ...prev, [r.skuId]: false }))
             }}
             aria-label={`${r.cardNumber} ${r.rarity} 開出張數`}
             className={`w-16 h-11 text-center text-lg font-bold border rounded-lg ${
@@ -128,13 +120,20 @@ export default function Opening() {
     )
     // 有人訂購、還沒填開出張數的品項 → 填成需求張數（只填進輸入框，按「儲存張數」才生效）
     const unfilledDemand = demandRows.filter((r) => inputValue(r) === '')
-    const prefillDemand = () => {
-        if (unfilledDemand.length === 0) return
-        setDrafts((prev) => ({ ...prev, ...Object.fromEntries(unfilledDemand.map((r) => [r.skuId, String(r.demand)])) }))
-        setPrefilled((prev) => [...new Set([...prev, ...unfilledDemand.map((r) => r.skuId)])])
+    const prefillDemand = () => prefillRows(unfilledDemand, (r) => r.demand)
+    // 依稀有度批次填（無人訂購的品項）
+    const emptyRarities = sortRarities([...new Set((emptyRows ?? []).map((r) => r.rarity))], (r) => r)
+    const batchTargets = (emptyRows ?? []).filter((r) => batchRarities.includes(r.rarity) && (!batchOnlyEmpty || inputValue(r) === ''))
+    const batchQtyNum = Number(batchQty)
+    const batchQtyValid = batchQty.trim() !== '' && Number.isInteger(batchQtyNum) && batchQtyNum >= 0 && batchQtyNum <= 999
+    const toggleBatchRarity = (rarity: string) =>
+        setBatchRarities((prev) => (prev.includes(rarity) ? prev.filter((r) => r !== rarity) : [...prev, rarity]))
+    const applyBatch = () => {
+        if (batchQtyValid) prefillRows(batchTargets, () => batchQtyNum)
     }
-    // 還沒確認的預填（只算目前清單上、值仍是需求張數的）
-    const pendingPrefill = demandRows.filter((r) => isPrefilled(r) && pulledOf(r) === r.demand)
+    // 還沒確認的預填（有人訂購的影響配卡；無人訂購的影響剩卡與露天張數）
+    const pendingPrefill = demandRows.filter((r) => isPrefilled(r) && pulledOf(r) !== null)
+    const pendingEmptyPrefill = (emptyRows ?? []).filter((r) => isPrefilled(r) && pulledOf(r) !== null)
     const filledCount = demandRows.filter((r) => pulledOf(r) !== null).length
     const dirty = Object.keys(drafts).length > 0
     // 公布後調低（含清空）開出張數的品項：必須填寫原因，玩家在「我的訂單」看得到
@@ -151,6 +150,7 @@ export default function Opening() {
         const items = Object.entries(drafts).map(([skuId, v]) => ({
             skuId: Number(skuId),
             pulledQty: v === '' ? null : Number(v),
+            prefilled: prefillDrafts[Number(skuId)] ?? false,
         }))
         if (items.length === 0) return true
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/allocation`, {
@@ -180,15 +180,18 @@ export default function Opening() {
 
     const handlePublish = async () => {
         const prefillWarn =
-            pendingPrefill.length > 0
-                ? `⚠️ 還有 ${pendingPrefill.length} 項是預填的需求張數、沒有確認過（黃色）：\n` +
+            (pendingPrefill.length > 0
+                ? `⚠️ 還有 ${pendingPrefill.length} 項有人訂購的開出張數是預填的、沒有確認過（黃色）：\n` +
                   pendingPrefill
                       .slice(0, 10)
-                      .map((r) => `${r.cardNumber} ${r.rarity} × ${r.demand}`)
+                      .map((r) => `${r.cardNumber} ${r.rarity} × ${pulledOf(r)}`)
                       .join('\n') +
                   (pendingPrefill.length > 10 ? '\n…' : '') +
                   '\n確定實際開出這麼多？\n\n'
-                : ''
+                : '') +
+            (pendingEmptyPrefill.length > 0
+                ? `⚠️ 無人訂購的還有 ${pendingEmptyPrefill.length} 項是預填的，剩卡張數可能不對。\n\n`
+                : '')
         const msg =
             prefillWarn +
             (isPublished
@@ -209,6 +212,20 @@ export default function Opening() {
             setSaving(false)
         }
     }
+
+    // 預填標記與「✓ 正確」按鈕（有人訂購、無人訂購共用）
+    const prefillTag = (r: SkuRow) => (
+        <div className="flex items-center gap-2 text-[11px] text-amber-800">
+            <span>預填</span>
+            <button
+                onClick={() => confirmPrefill(r)}
+                aria-label={`${r.cardNumber} ${r.rarity} 確認開出張數正確`}
+                className="font-bold border border-amber-300 bg-white px-1.5 rounded"
+            >
+                ✓ 正確
+            </button>
+        </div>
+    )
 
     if (!result) return <div className="p-8 text-center text-gray-500">載入開盒資料中...</div>
 
@@ -317,18 +334,7 @@ export default function Opening() {
                                         <span className="ml-1.5 font-bold bg-slate-200 text-slate-700 px-1.5 rounded">{r.rarity}</span>
                                     </div>
                                     <div className="font-bold text-sm truncate">{r.name}</div>
-                                    {isPrefilled(r) && (
-                                        <div className="flex items-center gap-2 text-[11px] text-amber-800">
-                                            <span>預填（需求張數）</span>
-                                            <button
-                                                onClick={() => confirmPrefill(r)}
-                                                aria-label={`${r.cardNumber} ${r.rarity} 確認開出張數正確`}
-                                                className="font-bold border border-amber-300 bg-white px-1.5 rounded"
-                                            >
-                                                ✓ 正確
-                                            </button>
-                                        </div>
-                                    )}
+                                    {isPrefilled(r) && prefillTag(r)}
                                     {diff !== null && diff < 0 && (
                                         <div className="text-[11px] text-red-600 font-bold">缺 {-diff} 張</div>
                                     )}
@@ -357,17 +363,80 @@ export default function Opening() {
                                         ? '有開出的話填上張數，儲存後可到露天批量上架導出（數量 = 開出張數）。'
                                         : '有開出的話填上張數，公布配卡後全部算剩卡，可剩卡加購、導出露天。'}
                                 </p>
+                                {/* 依稀有度批次填：選稀有度與張數一次填入（黃色＝預填），再逐項改 */}
+                                {emptyRows !== null && emptyRarities.length > 0 && (
+                                    <div className="px-3 py-3 space-y-2 bg-amber-50/40">
+                                        <div className="text-xs font-bold text-slate-700">⚡ 依稀有度批次填開出張數</div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {emptyRarities.map((rarity) => {
+                                                const on = batchRarities.includes(rarity)
+                                                return (
+                                                    <button
+                                                        key={rarity}
+                                                        onClick={() => toggleBatchRarity(rarity)}
+                                                        aria-pressed={on}
+                                                        className={`text-xs font-bold px-2.5 py-1 rounded-full border ${
+                                                            on ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'
+                                                        }`}
+                                                    >
+                                                        {rarity}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
+                                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
+                                            <label className="flex items-center gap-1">
+                                                <input type="radio" checked={batchOnlyEmpty} onChange={() => setBatchOnlyEmpty(true)} />
+                                                只填還沒填的
+                                            </label>
+                                            <label className="flex items-center gap-1">
+                                                <input type="radio" checked={!batchOnlyEmpty} onChange={() => setBatchOnlyEmpty(false)} />
+                                                覆蓋已填的
+                                            </label>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <input
+                                                type="number"
+                                                inputMode="numeric"
+                                                min={0}
+                                                max={999}
+                                                value={batchQty}
+                                                onChange={(e) => setBatchQty(e.target.value)}
+                                                placeholder="張數"
+                                                aria-label="批次填的開出張數"
+                                                className="w-20 text-center text-sm border rounded-lg px-2 py-1.5 bg-white"
+                                            />
+                                            <button
+                                                onClick={applyBatch}
+                                                disabled={!batchQtyValid || batchTargets.length === 0}
+                                                className="flex-1 bg-amber-500 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-40"
+                                            >
+                                                {batchRarities.length === 0 ? '請先選稀有度' : `套用到 ${batchTargets.length} 個品項`}
+                                            </button>
+                                        </div>
+                                        <p className="text-[10px] text-gray-500">
+                                            套用後標黃色（預填），開盒對照時逐項改或按「✓ 正確」，按「儲存張數」才生效。
+                                            {pendingEmptyPrefill.length > 0 && (
+                                                <strong className="text-amber-800">　還有 {pendingEmptyPrefill.length} 項預填沒確認</strong>
+                                            )}
+                                        </p>
+                                    </div>
+                                )}
                                 {emptyRows === null ? (
                                     <p className="px-3 py-2 text-xs text-gray-400">載入中...</p>
                                 ) : (
                                     emptyRows.map((r) => (
-                                        <div key={r.skuId} className="grid grid-cols-[1fr_auto] gap-2 items-center px-3 py-2">
+                                        <div
+                                            key={r.skuId}
+                                            className={`grid grid-cols-[1fr_auto] gap-2 items-center px-3 py-2 ${isPrefilled(r) ? 'bg-amber-50' : ''}`}
+                                        >
                                             <div className="min-w-0">
                                                 <div className="text-xs text-gray-500">
                                                     {r.cardNumber}
                                                     <span className="ml-1.5 font-bold bg-slate-200 text-slate-700 px-1.5 rounded">{r.rarity}</span>
                                                 </div>
                                                 <div className="text-sm truncate">{r.name}</div>
+                                                {isPrefilled(r) && prefillTag(r)}
                                             </div>
                                             {pulledInput(r)}
                                         </div>

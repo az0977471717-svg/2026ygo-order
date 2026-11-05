@@ -65,6 +65,7 @@ model CardSku {
   priceUpdatedAt DateTime?         @map("price_updated_at")
   stockQty       Int               @default(0) @map("stock_qty")
   pulledQty      Int?              @map("pulled_qty") // 開盒實際開出張數；null = 尚未填寫
+  pulledQtyPrefilled Boolean       @default(false) @map("pulled_qty_prefilled") // 開出張數是一鍵預填（需求張數 / 依稀有度批次）、還沒確認；露天導出前會提醒
   rutenPrice     Int?              @map("ruten_price") // 露天上架價個別指定；null = 依匯出設定的公式從群友價計算
   card           Card              @relation(fields: [cardId], references: [id])
   tickets        OrderCardTicket[]

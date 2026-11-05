@@ -7,6 +7,7 @@ export type SkuRow = {
     nameJp: string // 日文官方卡名
     rarity: string
     pulledQty: number | null
+    prefilled: boolean // 開出張數是一鍵預填、還沒確認
     price: number | null
     demand: number
     allocated: number

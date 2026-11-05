@@ -28,6 +28,7 @@ import { sortRarities } from '@/lib/rarity'
 // - 開團後：公布配卡後還有剩的卡，數量 = 剩餘張數
 // - 不開團、只上露天（卡盒維持準備中）：數量 = 開盒配卡頁填的開出張數；沒有群友價，露天價要個別指定或批次設定
 // - 批次設定露天價：依稀有度一次填入露天價（只填進輸入框，按「儲存露天價」才生效）
+// - 開出張數還有一鍵預填、沒確認的品項時提醒（張數可能比手上的卡多，上架後會超賣），導出前再確認一次
 // - 露天價 = 個別指定的露天價（存在資料庫），否則用公式從群友價計算
 // - 上架設定與公式記在這台裝置的瀏覽器，下次匯出不用重填
 // - 匯出預覽上方有固定的搜尋列：輸入卡號後幾碼或卡名，跳到該卡並選取露天價欄
@@ -36,18 +37,23 @@ import { sortRarities } from '@/lib/rarity'
 const SETTINGS_KEY = 'ruten-export-settings'
 
 // direct：不開團、只上露天（準備中的卡盒），數量 = 開出張數
-type Preview = { box: { code: string; name: string; direct: boolean } | null; items: RutenItem[]; error: string }
+type Preview = {
+    box: { code: string; name: string; direct: boolean } | null
+    items: RutenItem[]
+    prefilledCount: number // 開出張數還是預填、沒確認的品項數
+    error: string
+}
 
 async function loadPreview(code: string): Promise<Preview> {
     try {
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/ruten`)
         const data = await res.json()
         return data.success
-            ? { box: data.box, items: data.items, error: '' }
-            : { box: null, items: [], error: data.error }
+            ? { box: data.box, items: data.items, prefilledCount: data.prefilledCount ?? 0, error: '' }
+            : { box: null, items: [], prefilledCount: 0, error: data.error }
     } catch (e) {
         console.error(e)
-        return { box: null, items: [], error: '載入失敗，請稍後再試' }
+        return { box: null, items: [], prefilledCount: 0, error: '載入失敗，請稍後再試' }
     }
 }
 
@@ -220,6 +226,15 @@ export default function RutenExport() {
             alert('有露天價格式錯誤，請修正後再匯出')
             return
         }
+        if (
+            preview &&
+            preview.prefilledCount > 0 &&
+            !confirm(
+                `⚠️ 還有 ${preview.prefilledCount} 項的開出張數是預填的、沒有確認過，上架張數可能比手上的卡多（買家下單後會沒貨）。\n\n確定照目前的張數導出？`
+            )
+        ) {
+            return
+        }
         saveSettings(settings)
         setBusy(true)
         try {
@@ -325,6 +340,17 @@ export default function RutenExport() {
                     <p className="text-xs text-gray-500">
                         匯出公布配卡後還有剩的卡，數量為剩餘張數。露天價和群友價分開：可在下方個別指定，沒指定的依「露天價公式」從群友價計算。
                     </p>
+                )}
+                {preview.prefilledCount > 0 && (
+                    <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs p-3 rounded-lg space-y-1">
+                        <p>
+                            ⚠️ 還有 <strong>{preview.prefilledCount}</strong> 項的開出張數是<strong>預填的、沒有確認過</strong>，
+                            張數可能比手上的卡多，上架後買家下單會沒貨。
+                        </p>
+                        <Link href={`/admin/opening/${encodeURIComponent(preview.box.code)}`} className="inline-block underline font-bold">
+                            🎴 到開盒配卡核對（黃色的列）→
+                        </Link>
+                    </div>
                 )}
                 <p className="text-xs text-gray-500">
                     下載的 <code>ruten_auction_new.csv</code> 可直接在露天「Excel 大量上架」上傳。

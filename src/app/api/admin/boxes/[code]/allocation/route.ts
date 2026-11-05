@@ -9,7 +9,8 @@ const MAX_PULLED = 999
 const MAX_REASON = 200
 
 // 儲存開盒實際開出張數（可多次儲存）
-// body: { items: [{ skuId: number, pulledQty: number | null }], reason?: string }
+// body: { items: [{ skuId: number, pulledQty: number | null, prefilled?: boolean }], reason?: string }
+// prefilled：這個張數是一鍵預填的、還沒確認（開盒配卡頁標黃色，露天導出前提醒）；手動填或確認後送 false
 // 公布配卡後調低開出張數（例如剩卡從其他管道賣出、或發現張數填錯）時必須填寫原因，
 // 每個調低的品項記一筆 PULLED_QTY_DECREASE 紀錄，玩家在「我的訂單」看得到原因
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -23,7 +24,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: false, error: '缺少 items' }, { status: 400 })
         }
 
-        const items: { skuId: number; pulledQty: number | null }[] = []
+        const items: { skuId: number; pulledQty: number | null; prefilled: boolean }[] = []
         for (const item of body.items) {
             const skuId = Number(item?.skuId)
             const pulledQty = item?.pulledQty === null ? null : Number(item?.pulledQty)
@@ -36,7 +37,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                     { status: 400 }
                 )
             }
-            items.push({ skuId, pulledQty })
+            // 沒填張數就沒有「預填」可言
+            items.push({ skuId, pulledQty, prefilled: pulledQty !== null && item?.prefilled === true })
         }
 
         const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
@@ -78,6 +80,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             const byQty = groupIdsBy(items, (i) => i.pulledQty, (i) => i.skuId)
             for (const [pulledQty, ids] of byQty) {
                 await tx.cardSku.updateMany({ where: { id: { in: ids } }, data: { pulledQty } })
+            }
+            for (const prefilled of [true, false]) {
+                const ids = items.filter((i) => i.prefilled === prefilled).map((i) => i.skuId)
+                if (ids.length > 0) await tx.cardSku.updateMany({ where: { id: { in: ids } }, data: { pulledQtyPrefilled: prefilled } })
             }
 
             if (decreased.length > 0) {

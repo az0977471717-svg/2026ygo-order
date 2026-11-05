@@ -86,6 +86,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             success: true,
             // direct：不開團、只上露天（準備中），數量 = 開出張數
             box: { code: found.box.code, name: found.box.name, direct: found.box.direct },
+            // 開出張數還是一鍵預填、沒確認的品項數：張數可能比手上的卡多，導出前提醒，避免露天超賣
+            prefilledCount: await prisma.cardSku.count({
+                where: { card: { boxId: found.box.id }, pulledQty: { not: null }, pulledQtyPrefilled: true },
+            }),
             items: await loadItems(found.box),
         })
     } catch (error: any) {

@@ -70,8 +70,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
 
         if (empty) return NextResponse.json({ success: true, rows })
 
-        const [emptyCount, checkedOutCount, rarityRows, rarityGroups] = await Promise.all([
+        const [emptyCount, prefilledEmptyCount, checkedOutCount, rarityRows, rarityGroups] = await Promise.all([
             prisma.cardSku.count({ where: { card: { boxId: box.id }, id: { notIn: orderedIds } } }),
+            // 無人訂購、開出張數還是預填沒確認的（區塊收合、沒載入時也要能在公布前提醒）
+            prisma.cardSku.count({
+                where: { card: { boxId: box.id }, id: { notIn: orderedIds }, pulledQty: { not: null }, pulledQtyPrefilled: true },
+            }),
             prisma.order.count({ where: { boxId: box.id, checkedOutAt: { not: null } } }),
             // 這盒有哪些稀有度（批量定價的選項，不用先載入全部品項）
             prisma.cardSku.findMany({
@@ -93,6 +97,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                 allocatedAt: box.allocatedAt,
                 pricesLockedAt: box.pricesLockedAt,
                 emptyCount,
+                prefilledEmptyCount,
                 checkedOutCount,
                 rarities: rarityRows.map((r) => r.rarity),
                 rarityCounts: Object.fromEntries(rarityGroups.map((g) => [g.rarity, g._count._all])),

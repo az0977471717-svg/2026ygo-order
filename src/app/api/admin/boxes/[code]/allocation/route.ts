@@ -125,7 +125,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         // 鎖住卡盒後，在同一個交易裡檢查「沒人結帳」、讀取號碼牌並重新計算，
         // 避免檢查完到寫入之間有人結帳（結帳也會先鎖卡盒，會等公布完成後才進行）
-        const { demand, allocated } = await prisma.$transaction(
+        const { demand, allocated, revokedLinks } = await prisma.$transaction(
             async (tx) => {
                 const current = await lockBox(tx, found.id)
                 if (!current) throw new BoxConflict('找不到此卡盒')
@@ -178,9 +178,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 // 先把整盒的有效號碼牌設為未配到，再把配到的設為已配到；status 改為 ALLOCATING 後玩家無法再下單或取消
                 await tx.orderCardTicket.updateMany({
                     where: { status: 'ACTIVE', order: { boxId: found.id } },
-                    data: { isAllocated: false },
+                    data: { isAllocated: false, allocatedAt: null },
                 })
-                await tx.orderCardTicket.updateMany({ where: { id: { in: winnerIds } }, data: { isAllocated: true } })
+                await tx.orderCardTicket.updateMany({ where: { id: { in: winnerIds } }, data: { isAllocated: true, allocatedAt: now } })
+                // 配到的人和張數重新計算了，舊的分卡分組連結（名單與編號）對不上 → 全部停用，要重新產生
+                const revokedLinks = await tx.pickLink.deleteMany({ where: { boxId: found.id } })
                 await tx.box.update({ where: { id: found.id }, data: { status: 'ALLOCATING', allocatedAt: now } })
                 await tx.auditLog.create({
                     data: {
@@ -192,7 +194,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                         ticketIds: winnerIds,
                     },
                 })
-                return { demand, allocated: winnerIds.length }
+                return { demand, allocated: winnerIds.length, revokedLinks: revokedLinks.count }
             },
             // 號碼牌很多時讀取與計算需要多一點時間
             { timeout: 20000 }
@@ -202,7 +204,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         revalidateBox(code)
         return NextResponse.json({
             success: true,
-            message: `配卡結果已公布：預購 ${demand} 張，配到 ${allocated} 張，未配到 ${demand - allocated} 張`,
+            message:
+                `配卡結果已公布：預購 ${demand} 張，配到 ${allocated} 張，未配到 ${demand - allocated} 張` +
+                (revokedLinks > 0 ? '\n原本的分卡分組連結已失效，請到分卡清單重新產生。' : ''),
         })
     } catch (error: any) {
         if (error instanceof BoxConflict) {

@@ -34,11 +34,29 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const pendingReturns = await prisma.orderCardTicket.count({
             where: pendingReturnWhere(box.id),
         })
+        // 準備中（不開團）時曾導出露天：公開給玩家前要提醒確認開出張數（露天賣掉的卡要先扣掉）
+        const lastRutenExport =
+            box.status === 'DRAFT'
+                ? await prisma.auditLog.findFirst({
+                      where: { boxId: box.id, actionType: 'RUTEN_EXPORT' },
+                      orderBy: { createdAt: 'desc' },
+                      select: { createdAt: true, afterVal: true },
+                  })
+                : null
+        const exportInfo = lastRutenExport?.afterVal as { rows?: number; qty?: number } | null | undefined
         const { _count, id: _id, ...rest } = box
         void _id
         return NextResponse.json({
             success: true,
-            box: { ...rest, cardCount: _count.cards, orderCount: _count.orders, pendingReturns },
+            box: {
+                ...rest,
+                cardCount: _count.cards,
+                orderCount: _count.orders,
+                pendingReturns,
+                rutenExport: lastRutenExport
+                    ? { at: lastRutenExport.createdAt, rows: exportInfo?.rows ?? 0, qty: exportInfo?.qty ?? 0 }
+                    : null,
+            },
         })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })

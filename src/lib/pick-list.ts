@@ -6,7 +6,7 @@ import { rarityRank } from '@/lib/rarity'
 // 分卡分組連結共用（只在伺服器端使用）
 // - 開盒當天 4~5 個人一起分卡：管理員把有配到卡的群友切成幾組，每組一個免登入的唯讀連結
 // - 產生連結時把群友依名稱編號 #1、#2…（與後台分卡清單相同），依人數平均切成連續範圍；之後編號固定不變
-// - 每組連結只列「產生連結時就已經配到」的卡；之後才有的卡（買剩卡、管理員代加、退卡遞補給組外的人）
+// - 每組連結只列「產生連結時就已經配到」的卡（依配到的時間 allocated_at）；之後才配到的卡（買剩卡、管理員代加、退卡遞補）
 //   一律列在「後來加的」，等各組分完最後再拿：
 //   · 原本就在某組的人：沿用原本的編號
 //   · 新的人：接在最後一號之後，依購買順序編號
@@ -20,7 +20,7 @@ export type PickMember = { id: string; no: number; name: string; qty: number; it
 type Ticket = {
     userId: string
     name: string
-    createdAt: Date
+    allocatedAt: Date // 配到的時間（舊資料沒有記錄時用下單時間）
     skuId: number
     cardNumber: string
     cardName: string
@@ -35,6 +35,7 @@ async function loadAllocated(boxId: number): Promise<Ticket[]> {
         orderBy: { id: 'asc' },
         select: {
             createdAt: true,
+            allocatedAt: true,
             returnRequestedAt: true,
             sku: { select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true } } } },
             order: { select: { userId: true, user: { select: { groupNickname: true, lineDisplayName: true } } } },
@@ -43,7 +44,7 @@ async function loadAllocated(boxId: number): Promise<Ticket[]> {
     return rows.map((t) => ({
         userId: t.order.userId,
         name: displayName(t.order.user),
-        createdAt: t.createdAt,
+        allocatedAt: t.allocatedAt ?? t.createdAt,
         skuId: t.sku.id,
         cardNumber: t.sku.card.cardNumber,
         cardName: cardName(t.sku.card),
@@ -108,7 +109,7 @@ export async function loadPickState(boxId: number, links: LinkRow[]) {
     for (const l of links) l.memberIds.forEach((id, i) => numberOf.set(id, l.firstNo + i))
 
     // 產生連結時就已經配到、且在某一組的卡 → 該組；其餘 → 後來加的
-    const inGroup = (t: Ticket) => numberOf.has(t.userId) && t.createdAt <= generatedAt
+    const inGroup = (t: Ticket) => numberOf.has(t.userId) && t.allocatedAt <= generatedAt
     const grouped = byMember(tickets.filter(inGroup))
     const groupedById = new Map(grouped.map((m) => [m.id, m]))
 

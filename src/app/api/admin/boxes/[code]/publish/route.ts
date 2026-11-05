@@ -6,6 +6,8 @@ import { revalidateBox } from '@/lib/catalog'
 // 公開給玩家 / 取消公開  body: { publish: boolean }
 // - 公開：準備中（DRAFT）→ 開放（OPEN），之後能否下單依開放 / 截止時間判斷；至少要有一張卡
 // - 取消公開：開放（OPEN）→ 準備中，只限還沒有人下過單的卡盒（有人下單就不能藏起來，要停止請用封存）
+// - 準備中時曾直接導出露天的卡盒：公開前必須確認開出張數（body.confirmRutenExported = true），
+//   否則群友可能預購到已在露天賣掉的卡
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -32,6 +34,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
         if (body.publish && box._count.cards === 0) {
             return NextResponse.json({ success: false, error: '還沒有任何卡片，請先匯入或新增卡片再公開' }, { status: 409 })
+        }
+        if (body.publish && body.confirmRutenExported !== true) {
+            const exported = await prisma.auditLog.count({ where: { boxId: box.id, actionType: 'RUTEN_EXPORT' } })
+            if (exported > 0) {
+                return NextResponse.json(
+                    {
+                        success: false,
+                        error: '這盒曾直接導出露天上架，公開前請先確認開出張數（露天賣掉的卡要先扣掉），再重新按公開',
+                        needsRutenConfirm: true,
+                    },
+                    { status: 409 }
+                )
+            }
         }
 
         const updated = await prisma.$transaction(async (tx) => {

@@ -86,7 +86,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
                     select: { id: true, ticketNo: true, order: { select: { userId: true } } },
                 })
                 if (next) {
-                    await tx.orderCardTicket.update({ where: { id: next.id }, data: { isAllocated: true } })
+                    // 記下配到的時間：分卡分組連結產生後才遞補的卡，列在「後來加的」
+                    await tx.orderCardTicket.update({ where: { id: next.id }, data: { isAllocated: true, allocatedAt: new Date() } })
                 }
             }
 

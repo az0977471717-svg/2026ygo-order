@@ -124,6 +124,18 @@ export default function Settings() {
 
     const handlePublish = async (publish: boolean) => {
         const opens = new Date(box.openAt).toLocaleString()
+        // 準備中時曾直接導出露天：公開後群友預購、配卡都用目前的開出張數，露天賣掉的卡要先扣掉
+        const exported = publish ? box.rutenExport : null
+        if (
+            exported &&
+            !confirm(
+                `⚠️ 這盒在 ${new Date(exported.at).toLocaleString()} 曾直接導出露天上架（${exported.rows} 項、${exported.qty} 張）。\n\n` +
+                    `公開後群友就能預購，開盒配卡會用目前的「開出張數」分配，露天已經賣掉的卡可能被配給群友。\n\n` +
+                    `請先到「開盒配卡」確認開出張數，把露天賣掉的張數扣掉。\n\n已經確認過張數了嗎？`
+            )
+        ) {
+            return
+        }
         const msg = publish
             ? `確定公開 ${code} 給玩家？\n玩家會在大廳看到此卡盒，${new Date() < new Date(box.openAt) ? `${opens} 開放後` : '現在就'}可以下單。`
             : `確定取消公開 ${code}？\n玩家會看不到此卡盒（目前還沒有人下單）。`
@@ -133,7 +145,7 @@ export default function Settings() {
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}/publish`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ publish }),
+                    body: JSON.stringify({ publish, confirmRutenExported: !!exported }),
                 }),
             publish ? '公開失敗' : '取消公開失敗'
         )

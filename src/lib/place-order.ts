@@ -47,8 +47,9 @@ export async function placeOrder(input: {
     items: OrderItem[]
     actorUserId: string // 操作的人：群友自己，或代加的管理員
     leftoverOnly?: boolean
+    byAdmin?: boolean // 管理員代加（不看操作的人是不是本人：管理員也可能替自己代加）
 }): Promise<{ phase: BoxPhase; ticketNo: number; createdCount: number; afterCheckout: boolean }> {
-    const { userId, boxId, items, actorUserId, leftoverOnly } = input
+    const { userId, boxId, items, actorUserId, leftoverOnly, byAdmin = false } = input
 
     const box = await prisma.box.findUnique({ where: { id: boxId } })
     if (!box) throw new OrderConflict('找不到此卡盒', 404)
@@ -64,7 +65,7 @@ export async function placeOrder(input: {
         const [player] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM users WHERE id = ${userId} FOR SHARE`
         if (!player) throw new OrderConflict('找不到此會員', 404)
         if (player.status !== 'APPROVED') {
-            throw new OrderConflict(actorUserId === userId ? '帳號目前無法預購，請重新整理' : '這位會員不是已核准的狀態，無法代加')
+            throw new OrderConflict(byAdmin ? '這位會員不是已核准的狀態，無法代加' : '帳號目前無法預購，請重新整理')
         }
 
         // 鎖住卡盒：與公布配卡、結帳、刪除卡片依序執行，並確認階段在送出期間沒有變（例如剛好重新公布配卡）
@@ -81,7 +82,7 @@ export async function placeOrder(input: {
             throw new OrderConflict('有品項已經不在這個卡盒（可能剛被移除），請重新整理後再選')
         }
 
-        if (isLeftover && current.leftoverClosedAt && actorUserId === userId) {
+        if (isLeftover && current.leftoverClosedAt && !byAdmin) {
             throw new OrderConflict('群內剩卡加購已停止，請重新整理')
         }
         if (isLeftover) {
@@ -115,7 +116,8 @@ export async function placeOrder(input: {
             select: { ticketSeq: true },
         })
 
-        // 每一張卡一筆明細，同一次送出的卡共用同一個號碼牌；剩卡加購的卡直接算配到
+        // 每一張卡一筆明細，同一次送出的卡共用同一個號碼牌；剩卡加購的卡直接算配到（記下配到的時間）
+        const allocatedAt = isLeftover ? new Date() : null
         const ticketsData = items.flatMap(({ skuId, qty }) =>
             Array.from({ length: qty }, () => ({
                 orderId: order.id,
@@ -123,6 +125,7 @@ export async function placeOrder(input: {
                 ticketNo: ticketSeq,
                 status: 'ACTIVE',
                 isAllocated: isLeftover,
+                allocatedAt,
             }))
         )
         const result = await tx.orderCardTicket.createMany({ data: ticketsData })
@@ -137,7 +140,7 @@ export async function placeOrder(input: {
                     actorUserId,
                     targetUserId: userId,
                     actionType: 'LEFTOVER_PURCHASE',
-                    afterVal: { ticketNo: ticketSeq, items, afterCheckout, byAdmin: actorUserId !== userId },
+                    afterVal: { ticketNo: ticketSeq, items, afterCheckout, byAdmin },
                 },
             })
         }

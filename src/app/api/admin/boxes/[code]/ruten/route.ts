@@ -82,6 +82,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const found = await findBox((await params).code)
         if ('error' in found) return found.error
 
+        const items = await loadItems(found.box)
         return NextResponse.json({
             success: true,
             // direct：不開團、只上露天（準備中），數量 = 開出張數
@@ -92,11 +93,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 // 群內剩卡加購關閉的時間（開團的卡盒才有意義）
                 leftoverClosedAt: found.box.leftoverClosedAt,
             },
-            // 開出張數還是一鍵預填、沒確認的品項數：張數可能比手上的卡多，導出前提醒，避免露天超賣
+            // 會匯出的品項中，開出張數還是一鍵預填、沒確認的品項數：張數可能比手上的卡多，導出前提醒，避免露天超賣
+            // （帶入需求張數的品項剩卡為 0、不會匯出，不算）
             prefilledCount: await prisma.cardSku.count({
-                where: { card: { boxId: found.box.id }, pulledQty: { not: null }, pulledQtyPrefilled: true },
+                where: { id: { in: items.map((i) => i.skuId) }, pulledQtyPrefilled: true },
             }),
-            items: await loadItems(found.box),
+            items,
         })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })

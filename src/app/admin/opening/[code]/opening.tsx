@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '../../admin-header'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-rows'
 import { sortRarities } from '@/lib/rarity'
@@ -24,6 +24,7 @@ import { sortRarities } from '@/lib/rarity'
 
 export default function Opening() {
     const { code } = useParams<{ code: string }>()
+    const router = useRouter()
     const [result, setResult] = useState<SkuResult | null>(null)
     const [drafts, setDrafts] = useState<Record<number, string>>({})
     const [saving, setSaving] = useState(false)
@@ -74,6 +75,15 @@ export default function Opening() {
     }, [code])
 
     const toggleEmpty = () => setShowEmpty((v) => !v)
+
+    // 有沒儲存的開出張數時，重新整理或關閉分頁前由瀏覽器提醒
+    const hasDrafts = Object.keys(drafts).length > 0
+    useEffect(() => {
+        if (!hasDrafts) return
+        const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+        window.addEventListener('beforeunload', warn)
+        return () => window.removeEventListener('beforeunload', warn)
+    }, [hasDrafts])
 
     const box = result?.box ?? null
     const demandRows = result?.rows ?? []
@@ -134,6 +144,8 @@ export default function Opening() {
     // 還沒確認的預填（有人訂購的影響配卡；無人訂購的影響剩卡與露天張數）
     const pendingPrefill = demandRows.filter((r) => isPrefilled(r) && pulledOf(r) !== null)
     const pendingEmptyPrefill = (emptyRows ?? []).filter((r) => isPrefilled(r) && pulledOf(r) !== null)
+    // 無人訂購區塊收合、沒載入時，用伺服器算的數量（公布前提醒才不會漏掉）
+    const pendingEmptyCount = emptyRows !== null ? pendingEmptyPrefill.length : (box?.prefilledEmptyCount ?? 0)
     const filledCount = demandRows.filter((r) => pulledOf(r) !== null).length
     const dirty = Object.keys(drafts).length > 0
     // 公布後調低（含清空）開出張數的品項：必須填寫原因，玩家在「我的訂單」看得到
@@ -166,6 +178,30 @@ export default function Opening() {
         return true
     }
 
+    // 前往露天上架：還有沒儲存的開出張數時，先問要不要儲存，避免導出時用到舊張數
+    const goRuten = async () => {
+        if (!box) return
+        const target = `/admin/ruten/${encodeURIComponent(box.code)}`
+        if (!dirty) {
+            router.push(target)
+            return
+        }
+        if (reasonMissing) {
+            alert('還有沒儲存的開出張數，而且調低張數要先填原因，請填好原因並儲存後再前往。')
+            return
+        }
+        if (!confirm('還有沒儲存的開出張數。要先儲存再前往露天上架嗎？\n（按「取消」留在這頁）')) return
+        setSaving(true)
+        try {
+            if (await save()) router.push(target)
+        } catch (e) {
+            console.error(e)
+            alert('儲存請求失敗，請確認網路狀態')
+        } finally {
+            setSaving(false)
+        }
+    }
+
     const handleSave = async () => {
         setSaving(true)
         try {
@@ -189,13 +225,13 @@ export default function Opening() {
                   (pendingPrefill.length > 10 ? '\n…' : '') +
                   '\n確定實際開出這麼多？\n\n'
                 : '') +
-            (pendingEmptyPrefill.length > 0
-                ? `⚠️ 無人訂購的還有 ${pendingEmptyPrefill.length} 項是預填的，剩卡張數可能不對。\n\n`
+            (pendingEmptyCount > 0
+                ? `⚠️ 無人訂購的還有 ${pendingEmptyCount} 項是預填的，剩卡張數可能不對。\n\n`
                 : '')
         const msg =
             prefillWarn +
             (isPublished
-                ? '已經公布過配卡結果，確定要依目前的開出張數重新計算並公布？玩家看到的結果會跟著改變。'
+                ? '已經公布過配卡結果，確定要依目前的開出張數重新計算並公布？玩家看到的結果會跟著改變。\n\n分卡分組連結會失效，需要重新產生。'
                 : '確定公布配卡結果？公布後玩家就能在卡盒頁看到自己配到哪些卡。')
         if (!confirm(msg)) return
         setSaving(true)
@@ -254,12 +290,13 @@ export default function Opening() {
                             再到露天批量上架導出，數量 = 開出張數。
                         </p>
                         <p className="text-xs">要開團的話請先到卡盒設定「公開給玩家」；準備中的卡盒不能公布配卡（公布後卡盒會出現在大廳）。</p>
-                        <Link
-                            href={`/admin/ruten/${encodeURIComponent(box.code)}`}
-                            className="block text-center bg-sky-600 text-white py-2 rounded-lg font-bold"
+                        <button
+                            onClick={goRuten}
+                            disabled={saving}
+                            className="block w-full text-center bg-sky-600 text-white py-2 rounded-lg font-bold disabled:opacity-50"
                         >
                             🛒 前往露天批量上架 →
-                        </Link>
+                        </button>
                     </div>
                 )}
                 {!isDraft && !isClosed && (
@@ -476,14 +513,13 @@ export default function Opening() {
                         {saving ? '處理中...' : '💾 儲存張數'}
                     </button>
                     {isDraft ? (
-                        <Link
-                            href={`/admin/ruten/${encodeURIComponent(box.code)}`}
-                            className={`flex-1 text-center bg-sky-600 text-white py-3 rounded-lg font-bold text-sm ${dirty ? 'pointer-events-none opacity-50' : ''}`}
-                            aria-disabled={dirty}
-                            title={dirty ? '請先儲存張數' : undefined}
+                        <button
+                            onClick={goRuten}
+                            disabled={saving}
+                            className="flex-1 text-center bg-sky-600 text-white py-3 rounded-lg font-bold text-sm disabled:opacity-50"
                         >
-                            🛒 露天上架
-                        </Link>
+                            {dirty ? '💾 儲存並前往露天' : '🛒 露天上架'}
+                        </button>
                     ) : (
                         <button
                             onClick={handlePublish}

@@ -106,6 +106,7 @@ model OrderCardTicket {
   ticketNo          Int       @default(0) @map("ticket_no")
   status            String    @default("ACTIVE") // ACTIVE, CANCELLED
   isAllocated       Boolean   @default(false) @map("is_allocated")
+  allocatedAt       DateTime? @map("allocated_at") // 配到的時間（公布配卡、買剩卡 / 代加、退卡遞補）；分卡分組判斷「後來加的」用；舊資料為 null
   unitPriceSnapshot Int?      @map("unit_price_snapshot") // 結帳時鎖定的單價；null = 尚未結帳
   createdAt         DateTime  @default(now()) @map("created_at")
   cancelledAt       DateTime? @map("cancelled_at")

@@ -34,6 +34,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             items: parsed.items,
             actorUserId: auth.user.id,
             leftoverOnly: true,
+            byAdmin: true,
         })
 
         return NextResponse.json({

@@ -20,6 +20,7 @@ export type SkuBox = {
     closeAt: string
     allocatedAt: string | null
     emptyCount: number
+    prefilledEmptyCount: number // 無人訂購、開出張數還是預填沒確認的品項數
     checkedOutCount: number
     rarities: string[] // 這盒有的稀有度（依匯入順序）
     rarityCounts: Record<string, number> // 每個稀有度的品項數

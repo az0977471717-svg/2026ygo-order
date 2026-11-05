@@ -19,7 +19,7 @@ import MemberNotice from '../../member-notice'
 // 依「現在時間」判斷的狀態與日期顯示也等即時資料載入後才算，避免伺服器與瀏覽器渲染結果不同
 
 type Live = {
-    box: { status: string; openAt: string; closeAt: string; allocatedAt: string | null }
+    box: { status: string; openAt: string; closeAt: string; allocatedAt: string | null; leftoverClosedAt: string | null }
     tickets: { skuId: number; ticketNo: number }[]
     leftovers: Record<string, number> | null
     // 價格定版後還沒定價的剩卡：顯示但不能買
@@ -240,10 +240,15 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         預購已截單，現在送出的是<strong>加購</strong>：號碼牌接續預購往後排，配卡時排在所有預購之後。
                     </div>
                 )}
-                {isLeftover && (
+                {isLeftover && !box?.leftoverClosedAt && (
                     // 一行就好，版面留給下單；太長時左右滑動
                     <div className="bg-orange-50 border border-orange-300 text-orange-800 text-sm px-3 py-2 rounded-lg scroll-line">
                         配卡已公布・以下是<strong>剩卡</strong>，先搶先得，買到即配到
+                    </div>
+                )}
+                {isLeftover && box?.leftoverClosedAt && (
+                    <div className="bg-gray-100 border border-gray-300 text-gray-700 text-sm px-3 py-2 rounded-lg">
+                        配卡已公布・<strong>剩卡已停止群內加購</strong>，想加買請私訊管理員。
                     </div>
                 )}
                 {live && me?.status !== 'APPROVED' && <MemberNotice me={me} />}
@@ -276,7 +281,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     </h3>
                     {filteredCards.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">
-                            {isLeftover ? '目前沒有剩卡。' : '此卡盒尚未建立卡片。'}
+                            {isLeftover ? (box?.leftoverClosedAt ? '剩卡已停止群內加購。' : '目前沒有剩卡。') : '此卡盒尚未建立卡片。'}
                         </p>
                     ) : (
                         filteredCards.map((card) => (

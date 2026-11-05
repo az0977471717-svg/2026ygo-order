@@ -9,6 +9,7 @@ import { isValidBoxCode } from '@/lib/catalog'
 // - 卡盒目前狀態（覆蓋頁面快取中可能較舊的狀態，例如剛公布配卡）
 // - 自己在這盒的明細（只帶品項與號碼牌）
 // - 剩卡加購期間每個品項的剩餘張數；價格定版後，還沒定價的剩卡列在 unpricedLeftovers（顯示但不能買）
+//   群內剩卡加購關閉（leftoverClosedAt）時不回傳剩卡，卡盒頁顯示「剩卡已停止加購」
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const { code } = await params
@@ -18,7 +19,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
         const box = await prisma.box.findUnique({
             where: { code },
-            select: { id: true, status: true, openAt: true, closeAt: true, allocatedAt: true, pricesLockedAt: true },
+            select: {
+                id: true,
+                status: true,
+                openAt: true,
+                closeAt: true,
+                allocatedAt: true,
+                pricesLockedAt: true,
+                leftoverClosedAt: true,
+            },
         })
         // 準備中（未公開）的卡盒對玩家來說不存在
         if (!box || box.status === 'DRAFT') {
@@ -34,7 +43,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                       select: { skuId: true, ticketNo: true },
                   })
                 : [],
-            getBoxPhase(box) === 'LEFTOVER' ? getLeftovers(prisma, box.id) : null,
+            getBoxPhase(box) === 'LEFTOVER' ? (box.leftoverClosedAt ? new Map<number, number>() : getLeftovers(prisma, box.id)) : null,
         ])
 
         const unpricedLeftovers =

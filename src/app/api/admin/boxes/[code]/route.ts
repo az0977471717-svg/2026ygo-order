@@ -24,6 +24,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 openAt: true,
                 closeAt: true,
                 allocatedAt: true,
+                leftoverClosedAt: true,
                 _count: { select: { cards: true, orders: true } },
             },
         })

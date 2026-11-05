@@ -6,6 +6,7 @@ import { getBoxStatusBadge } from '@/lib/box-status'
 import AdminHeader, { adminHome } from '../../admin-header'
 import CardManager from './card-manager'
 import CardImporter from './card-importer'
+import LeftoverSaleToggle from '../../leftover-sale-toggle'
 
 // 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、封存 / 重新開團、刪除卡盒
 // 新增的卡盒是「準備中」，玩家看不到，準備好後按「公開給玩家」
@@ -294,6 +295,17 @@ export default function Settings() {
 
                 {/* 卡片管理（展開才載入） */}
                 <CardManager key={cardsVersion} code={code} onChanged={reload} />
+
+                {/* 公布配卡後：群內剩卡加購開關（剩卡轉露天時關閉） */}
+                {box.status === 'ALLOCATING' && box.allocatedAt && (
+                    <section className="bg-white p-5 rounded-xl shadow-sm space-y-2 border border-slate-200">
+                        <h2 className="font-bold text-sm text-slate-700">🛍️ 群內剩卡加購</h2>
+                        <p className="text-xs text-gray-500">
+                            剩卡要轉上露天時可以先關閉，避免群內和露天重複賣出同一張卡；之後可以重新開放。管理員代加不受影響。
+                        </p>
+                        <LeftoverSaleToggle code={code} closedAt={box.leftoverClosedAt} onChange={reload} />
+                    </section>
+                )}
 
                 {/* 封存 / 重新開團 */}
                 <section className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">

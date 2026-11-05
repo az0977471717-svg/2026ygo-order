@@ -27,6 +27,7 @@ export type LobbyBox = {
     openAt: string
     closeAt: string
     allocatedAt: string | null
+    leftoverClosedAt: string | null // 群內剩卡加購關閉的時間
 }
 
 export type BoxCatalog = LobbyBox & {
@@ -41,7 +42,16 @@ export type BoxCatalog = LobbyBox & {
     }[]
 }
 
-const boxFields = { id: true, code: true, name: true, status: true, openAt: true, closeAt: true, allocatedAt: true } as const
+const boxFields = {
+    id: true,
+    code: true,
+    name: true,
+    status: true,
+    openAt: true,
+    closeAt: true,
+    allocatedAt: true,
+    leftoverClosedAt: true,
+} as const
 
 function toLobbyBox(b: {
     id: number
@@ -51,12 +61,14 @@ function toLobbyBox(b: {
     openAt: Date
     closeAt: Date
     allocatedAt: Date | null
+    leftoverClosedAt: Date | null
 }): LobbyBox {
     return {
         ...b,
         openAt: b.openAt.toISOString(),
         closeAt: b.closeAt.toISOString(),
         allocatedAt: b.allocatedAt?.toISOString() ?? null,
+        leftoverClosedAt: b.leftoverClosedAt?.toISOString() ?? null,
     }
 }
 

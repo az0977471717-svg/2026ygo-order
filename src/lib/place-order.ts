@@ -9,6 +9,7 @@ import { lockBox } from '@/lib/box-lock'
 // - 預購 / 加購（截單後到配卡公布前）：號碼牌接續往後排，配卡時依號碼牌分配
 // - 剩卡加購（配卡公布後）：只能買有剩的張數，買到即算配到
 // 管理員代加只限剩卡加購（leftoverOnly）：公布配卡前代下單等於替人搶號碼牌，不開放
+// 群內剩卡加購關閉（boxes.leftover_closed_at，例如剩卡轉上露天）時，群友不能自己買剩卡；管理員代加不受影響
 
 export const MAX_QTY_PER_SKU = 99
 
@@ -80,6 +81,9 @@ export async function placeOrder(input: {
             throw new OrderConflict('有品項已經不在這個卡盒（可能剛被移除），請重新整理後再選')
         }
 
+        if (isLeftover && current.leftoverClosedAt && actorUserId === userId) {
+            throw new OrderConflict('群內剩卡加購已停止，請重新整理')
+        }
         if (isLeftover) {
             // 鎖住這些品項，多人同時搶剩卡時依序處理，避免超賣
             await tx.$queryRaw`SELECT id FROM card_skus WHERE id IN (${Prisma.join(skuIds)}) FOR UPDATE`

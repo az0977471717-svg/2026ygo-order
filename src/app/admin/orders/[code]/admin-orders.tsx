@@ -35,7 +35,7 @@ type Member = {
     tickets: TicketGroup[]
 }
 type Result = {
-    box: { code: string; name: string; allocatedAt: string | null; pricesLockedAt: string | null } | null
+    box: { code: string; name: string; allocatedAt: string | null; pricesLockedAt: string | null; leftoverClosedAt: string | null } | null
     members: Member[]
     error: string
 }
@@ -172,7 +172,13 @@ export default function AdminOrders() {
                 )}
                 {/* 現場有人要多買剩卡：管理員代加（只限公布配卡後） */}
                 {published && (
-                    <ProxyOrder code={result.box.code} pricesLocked={!!result.box.pricesLockedAt} preset={proxyPreset} onDone={reload} />
+                    <ProxyOrder
+                        code={result.box.code}
+                        pricesLocked={!!result.box.pricesLockedAt}
+                        leftoverClosed={!!result.box.leftoverClosedAt}
+                        preset={proxyPreset}
+                        onDone={reload}
+                    />
                 )}
 
                 <div className="flex items-center gap-2">

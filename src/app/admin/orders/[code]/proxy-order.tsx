@@ -13,11 +13,13 @@ type User = { id: string; name: string }
 export default function ProxyOrder({
     code,
     pricesLocked,
+    leftoverClosed,
     preset,
     onDone,
 }: {
     code: string
     pricesLocked: boolean
+    leftoverClosed: boolean // 群內剩卡加購已關閉（剩卡可能已轉上露天）
     preset: { id: string; name: string; seq: number } | null // 從會員旁的「＋ 代加」帶入
     onDone: () => void
 }) {
@@ -91,7 +93,8 @@ export default function ProxyOrder({
                 return i ? `${i.cardNumber} ${i.name}（${i.rarity}）× ${qty}` : ''
             })
             .join('\n')
-        if (!confirm(`確定替「${user.name}」加入這些剩卡？\n\n${lines}\n\n會寫入操作紀錄，群友在「我的訂單」看得到。`)) return
+        const closedWarn = leftoverClosed ? '\n\n⚠️ 群內剩卡加購已關閉，剩卡可能已經上露天，請確認這些卡還在手上。' : ''
+        if (!confirm(`確定替「${user.name}」加入這些剩卡？\n\n${lines}\n\n會寫入操作紀錄，群友在「我的訂單」看得到。${closedWarn}`)) return
         setBusy(true)
         try {
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/proxy-order`, {
@@ -133,6 +136,11 @@ export default function ProxyOrder({
                     <p className="text-[11px] text-gray-500">
                         現場有人要多買剩卡時，替他加入；規則和群友自己買剩卡一樣。加入的卡列在「後來加的」，最後再拿。
                     </p>
+                    {leftoverClosed && (
+                        <p className="text-[11px] text-amber-800 bg-amber-50 rounded px-2 py-1.5">
+                            ⚠️ 群內剩卡加購已關閉（剩卡可能已轉上露天），代加前請確認卡還在手上。
+                        </p>
+                    )}
 
                     {/* 選群友 */}
                     {user ? (

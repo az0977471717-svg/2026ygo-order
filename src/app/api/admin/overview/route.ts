@@ -13,7 +13,16 @@ export async function GET() {
         const [boxes, pendingMembers, returnTickets, openAdjustments] = await Promise.all([
             prisma.box.findMany({
                 orderBy: { releaseDate: 'desc' },
-                select: { code: true, name: true, status: true, openAt: true, closeAt: true, allocatedAt: true, id: true },
+                select: {
+                    code: true,
+                    name: true,
+                    status: true,
+                    openAt: true,
+                    closeAt: true,
+                    allocatedAt: true,
+                    leftoverClosedAt: true,
+                    id: true,
+                },
             }),
             prisma.user.count({ where: { status: 'PENDING' } }),
             prisma.orderCardTicket.findMany({

@@ -132,7 +132,9 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                     {!ready
                                         ? ''
                                         : isLeftover
-                                          ? '已配卡，剩卡開放加購'
+                                          ? box.leftoverClosedAt
+                                              ? '已配卡，剩卡已停止加購'
+                                              : '已配卡，剩卡開放加購'
                                           : isAddon
                                             ? '已截單，開放加購'
                                             : `截單：${new Date(box.closeAt).toLocaleString()}`}
@@ -160,7 +162,9 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                 {!ready
                                     ? '進入卡盒 ➔'
                                     : isLeftover
-                                      ? '進入剩卡加購 ➔'
+                                      ? box.leftoverClosedAt
+                                          ? '進入卡盒 ➔'
+                                          : '進入剩卡加購 ➔'
                                       : isAddon
                                         ? '進入加購頁面 ➔'
                                         : '進入預購頁面 ➔'}

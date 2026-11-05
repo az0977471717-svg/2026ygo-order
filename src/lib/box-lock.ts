@@ -13,6 +13,7 @@ export type LockedBox = {
     closeAt: Date
     allocatedAt: Date | null
     pricesLockedAt: Date | null
+    leftoverClosedAt: Date | null
 }
 
 export async function lockBox(tx: Prisma.TransactionClient, boxId: number): Promise<LockedBox | null> {
@@ -22,7 +23,8 @@ export async function lockBox(tx: Prisma.TransactionClient, boxId: number): Prom
                open_at AS "openAt",
                close_at AS "closeAt",
                allocated_at AS "allocatedAt",
-               prices_locked_at AS "pricesLockedAt"
+               prices_locked_at AS "pricesLockedAt",
+               leftover_closed_at AS "leftoverClosedAt"
         FROM boxes
         WHERE id = ${boxId}
         FOR UPDATE`

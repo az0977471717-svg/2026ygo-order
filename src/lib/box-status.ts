@@ -14,6 +14,7 @@ type BoxTiming = {
     openAt: string | Date
     closeAt: string | Date
     allocatedAt?: string | Date | null
+    leftoverClosedAt?: string | Date | null // 群內剩卡加購關閉的時間
 }
 
 export type BoxPhase = 'NOT_YET' | 'OPEN' | 'ADDON' | 'LEFTOVER' | 'OTHER'
@@ -71,7 +72,9 @@ export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date()) {
         case 'ADDON':
             return { label: '加購中', className: 'bg-yellow-100 text-yellow-800' }
         case 'LEFTOVER':
-            return { label: '剩卡加購', className: 'bg-orange-100 text-orange-800' }
+            return box.leftoverClosedAt
+                ? { label: '剩卡停售', className: 'bg-gray-100 text-gray-700' }
+                : { label: '剩卡加購', className: 'bg-orange-100 text-orange-800' }
         case 'NOT_YET':
             return { label: '尚未開放', className: 'bg-sky-100 text-sky-700' }
         default:

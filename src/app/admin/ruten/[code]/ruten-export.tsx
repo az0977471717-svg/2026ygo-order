@@ -22,6 +22,7 @@ import {
 } from '@/lib/ruten'
 import AdminHeader, { adminHome } from '../../admin-header'
 import RutenLookup from '../../ruten-lookup'
+import LeftoverSaleToggle, { setLeftoverSale } from '../../leftover-sale-toggle'
 import { sortRarities } from '@/lib/rarity'
 
 // 導出露天批量上架：把剩卡匯出成 ruten_auction_new.csv
@@ -29,6 +30,7 @@ import { sortRarities } from '@/lib/rarity'
 // - 不開團、只上露天（卡盒維持準備中）：數量 = 開盒配卡頁填的開出張數；沒有群友價，露天價要個別指定或批次設定
 // - 批次設定露天價：依稀有度一次填入露天價（只填進輸入框，按「儲存露天價」才生效）
 // - 開出張數還有一鍵預填、沒確認的品項時提醒（張數可能比手上的卡多，上架後會超賣），導出前再確認一次
+// - 開團的卡盒：上方有「群內剩卡加購」開關；群內加購還開著時按導出，先選「關閉群內加購再導出」或「兩邊都賣」
 // - 露天價 = 個別指定的露天價（存在資料庫），否則用公式從群友價計算
 // - 上架設定與公式記在這台裝置的瀏覽器，下次匯出不用重填
 // - 匯出預覽上方有固定的搜尋列：輸入卡號後幾碼或卡名，跳到該卡並選取露天價欄
@@ -38,7 +40,7 @@ const SETTINGS_KEY = 'ruten-export-settings'
 
 // direct：不開團、只上露天（準備中的卡盒），數量 = 開出張數
 type Preview = {
-    box: { code: string; name: string; direct: boolean } | null
+    box: { code: string; name: string; direct: boolean; leftoverClosedAt: string | null } | null
     items: RutenItem[]
     prefilledCount: number // 開出張數還是預填、沒確認的品項數
     error: string
@@ -96,6 +98,8 @@ export default function RutenExport() {
     const [batchRarities, setBatchRarities] = useState<string[]>([])
     const [batchOnlyEmpty, setBatchOnlyEmpty] = useState(true)
     const [batchPrice, setBatchPrice] = useState('')
+    // 群內剩卡加購還開著時，導出前的選擇視窗
+    const [choiceOpen, setChoiceOpen] = useState(false)
 
     // 讓聚焦的輸入格出現在「固定搜尋列下方、鍵盤上方」：等鍵盤彈出、畫面縮小後再量
     const keepInputVisible = (el: HTMLElement) => {
@@ -217,7 +221,8 @@ export default function RutenExport() {
         }
     }
 
-    const handleExport = async () => {
+    // 按「導出」：檢查 → 預填提醒 → 開團且群內加購還開著時先選擇 → 導出
+    const handleExportClick = () => {
         if (invalid) {
             alert(invalid)
             return
@@ -235,6 +240,24 @@ export default function RutenExport() {
         ) {
             return
         }
+        if (preview?.box && !preview.box.direct && !preview.box.leftoverClosedAt) {
+            setChoiceOpen(true)
+            return
+        }
+        handleExport()
+    }
+
+    // 選擇視窗：關閉群內加購再導出（剩卡只在露天賣）
+    const closeAndExport = async () => {
+        setChoiceOpen(false)
+        setBusy(true)
+        const ok = await setLeftoverSale(code, false)
+        if (ok) setPreview(await loadPreview(code))
+        setBusy(false)
+        if (ok) await handleExport()
+    }
+
+    const handleExport = async () => {
         saveSettings(settings)
         setBusy(true)
         try {
@@ -340,6 +363,14 @@ export default function RutenExport() {
                     <p className="text-xs text-gray-500">
                         匯出公布配卡後還有剩的卡，數量為剩餘張數。露天價和群友價分開：可在下方個別指定，沒指定的依「露天價公式」從群友價計算。
                     </p>
+                )}
+                {/* 開團的卡盒：群內剩卡加購開關（剩卡轉露天時關閉，避免兩邊重複賣出） */}
+                {!preview.box.direct && (
+                    <LeftoverSaleToggle
+                        code={preview.box.code}
+                        closedAt={preview.box.leftoverClosedAt}
+                        onChange={async () => setPreview(await loadPreview(code))}
+                    />
                 )}
                 {preview.prefilledCount > 0 && (
                     <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs p-3 rounded-lg space-y-1">
@@ -686,7 +717,7 @@ export default function RutenExport() {
                 <div className="max-w-2xl mx-auto flex items-center gap-3">
                     <span className={`flex-1 text-xs ${invalid || draftError ? 'text-amber-700' : 'text-gray-500'}`}>{footerMessage}</span>
                     <button
-                        onClick={handleExport}
+                        onClick={handleExportClick}
                         disabled={busy || exportable.length === 0 || !!invalid || draftError}
                         className="bg-orange-600 text-white px-5 py-2.5 rounded-lg font-bold text-sm hover:bg-orange-700 disabled:opacity-40"
                     >
@@ -694,6 +725,36 @@ export default function RutenExport() {
                     </button>
                 </div>
             </div>
+
+            {/* 群內剩卡加購還開著時，導出前先選擇 */}
+            {choiceOpen && (
+                <div className="fixed inset-0 z-30 bg-black/40 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true">
+                    <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-3">
+                        <h2 className="font-bold text-slate-800">群內剩卡加購還開著</h2>
+                        <p className="text-xs text-gray-600">
+                            剩卡上露天後，群友也還能在群內買同一批剩卡，兩邊可能重複賣出同一張卡。要怎麼處理？
+                        </p>
+                        <button onClick={closeAndExport} className="w-full bg-orange-600 text-white py-2.5 rounded-lg font-bold text-sm">
+                            關閉群內加購，再導出（建議）
+                        </button>
+                        <button
+                            onClick={() => {
+                                setChoiceOpen(false)
+                                handleExport()
+                            }}
+                            className="w-full border border-slate-300 text-slate-700 py-2.5 rounded-lg font-bold text-sm"
+                        >
+                            兩邊都賣，直接導出
+                        </button>
+                        <p className="text-[11px] text-amber-800 bg-amber-50 rounded px-2 py-1.5">
+                            選「兩邊都賣」：群友在群內買走後，露天的數量不會自動減少，要到露天手動調整；露天賣出後，請到開盒配卡調低開出張數（原因填「已在露天售出」）。
+                        </p>
+                        <button onClick={() => setChoiceOpen(false)} className="w-full text-xs text-gray-500 underline">
+                            取消
+                        </button>
+                    </div>
+                </div>
+            )}
         </main>
     )
 }

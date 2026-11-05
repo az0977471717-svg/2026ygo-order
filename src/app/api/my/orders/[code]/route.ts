@@ -85,12 +85,31 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             }
         })
 
+        // 我訂的品項中，定版後「行情調整」的改價（降價、上調），給還沒結帳的群友看（修正價格另有退款紀錄）
+        const priceLogs =
+            mySkuIds.length > 0
+                ? await prisma.auditLog.findMany({
+                      where: { boxId: box.id, actionType: 'SKU_REPRICE_LOCKED', skuId: { in: mySkuIds } },
+                      orderBy: { createdAt: 'asc' },
+                      select: { skuId: true, beforeVal: true, afterVal: true, createdAt: true },
+                  })
+                : []
+        const priceChanges = priceLogs
+            .map((l) => {
+                const before = (l.beforeVal ?? {}) as { price?: number | null }
+                const after = (l.afterVal ?? {}) as { price?: number; reason?: string; kind?: string }
+                return { skuId: l.skuId, kind: after.kind, before: before.price ?? null, after: after.price ?? null, reason: after.reason ?? '', createdAt: l.createdAt }
+            })
+            .filter((c) => c.kind === 'MARKET')
+            .map(({ kind: _kind, ...c }) => c)
+
         const { id: _boxId, ...boxInfo } = box
         void _boxId
         return NextResponse.json({
             success: true,
             box: boxInfo,
             qtyChanges,
+            priceChanges,
             tickets: order?.tickets ?? [],
             adjustments: order?.adjustments ?? [],
             checkout: order?.checkedOutAt

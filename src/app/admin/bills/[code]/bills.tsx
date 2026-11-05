@@ -74,7 +74,8 @@ export default function Bills() {
     const [batchAll, setBatchAll] = useState(false)
     const [batchPrice, setBatchPrice] = useState('')
     // 定版後改價：正在改價的品項
-    const [repricing, setRepricing] = useState<{ skuId: number; price: string; reason: string } | null>(null)
+    // 定版後改價；kind：CORRECTION 修正價格（已結帳的退差價）/ MARKET 行情調整（已結帳的不退款），必選
+    const [repricing, setRepricing] = useState<{ skuId: number; price: string; reason: string; kind: '' | 'CORRECTION' | 'MARKET' } | null>(null)
     const [busy, setBusy] = useState(false)
     // 跳到卡號：輸入字、要捲過去的品項、暫時標亮的品項、頁首高度（固定搜尋列放在頁首下方）
     const [jumpQuery, setJumpQuery] = useState('')
@@ -294,7 +295,7 @@ export default function Bills() {
         if (!repricing) return
         const ok = await callApi(
             `/api/admin/boxes/${encodeURIComponent(code)}/reprice`,
-            { skuId: repricing.skuId, price: Number(repricing.price), reason: repricing.reason },
+            { skuId: repricing.skuId, price: Number(repricing.price), reason: repricing.reason, kind: repricing.kind },
             '改價失敗'
         )
         if (ok) setRepricing(null)
@@ -405,7 +406,7 @@ export default function Bills() {
                         setRepricing(
                             repricing?.skuId === r.skuId
                                 ? null
-                                : { skuId: r.skuId, price: r.price === null ? '' : String(r.price), reason: '' }
+                                : { skuId: r.skuId, price: r.price === null ? '' : String(r.price), reason: '', kind: '' }
                         )
                     }
                     disabled={busy}
@@ -437,15 +438,42 @@ export default function Bills() {
                         className="flex-1 min-w-0 border rounded px-2 py-1 bg-white"
                     />
                 </div>
+                {/* 改價類型（必選）：決定已結帳的玩家要不要退款 */}
+                <div className="space-y-1">
+                    <label className="flex items-start gap-1.5">
+                        <input
+                            type="radio"
+                            name={`reprice-kind-${r.skuId}`}
+                            checked={repricing.kind === 'CORRECTION'}
+                            onChange={() => setRepricing({ ...repricing, kind: 'CORRECTION' })}
+                            className="mt-0.5"
+                        />
+                        <span>
+                            <strong>修正價格</strong>（訂錯價）：已結帳的玩家降價時自動記一筆退款
+                        </span>
+                    </label>
+                    <label className="flex items-start gap-1.5">
+                        <input
+                            type="radio"
+                            name={`reprice-kind-${r.skuId}`}
+                            checked={repricing.kind === 'MARKET'}
+                            onChange={() => setRepricing({ ...repricing, kind: 'MARKET' })}
+                            className="mt-0.5"
+                        />
+                        <span>
+                            <strong>行情調整</strong>（折舊跌價、上調）：已結帳的不退款，還沒結帳的玩家會看到調整說明
+                        </span>
+                    </label>
+                </div>
                 <div className="flex items-center justify-between gap-2">
-                    <span className="text-amber-800">已結帳的玩家若因降價多付，會自動記一筆退款；漲價不向已結帳的玩家補收。</span>
+                    <span className="text-amber-800">不論哪一種，還沒結帳的玩家都用新價格；漲價不向已結帳的玩家補收。</span>
                     <span className="flex gap-2 shrink-0">
                         <button onClick={() => setRepricing(null)} disabled={busy} className="underline text-gray-500">
                             取消
                         </button>
                         <button
                             onClick={handleReprice}
-                            disabled={busy || repricing.price.trim() === '' || !repricing.reason.trim()}
+                            disabled={busy || repricing.price.trim() === '' || !repricing.reason.trim() || !repricing.kind}
                             className="bg-amber-600 text-white px-3 py-1 rounded font-bold disabled:opacity-40"
                         >
                             確定改價

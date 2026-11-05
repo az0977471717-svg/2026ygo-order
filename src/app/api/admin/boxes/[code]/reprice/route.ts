@@ -5,12 +5,15 @@ import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE, formatPrice } from '@/lib/bill'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
 
-// 定版後改價  body: { skuId, price, reason }
-// - 更新品項單價：還沒結帳的玩家直接用新價格
-// - 已結帳的玩家：降價時自動記一筆退款（OPEN，待玩家確認收到）；
-//   漲價不向已結帳的玩家補收（他們照定版價格結帳），需要時請用手動調整
-// - 退款以「訂單 × 品項」計算：已付金額（結帳鎖定單價加總）− 先前因改價已記錄的退款 − 新價格 × 張數，
-//   所以同一個品項改價多次也不會重複退款
+// 定版後改價  body: { skuId, price, reason, kind }
+// - kind（必填）：
+//   · CORRECTION 修正價格（訂錯價）：已結帳的玩家降價時自動記一筆退款（OPEN，待玩家確認收到）
+//   · MARKET 行情調整（折舊跌價、上調）：已結帳的玩家不退款，維持結帳時的價格；還沒結帳的玩家在「我的訂單」看到調整說明
+// - 不論哪一種，還沒結帳的玩家直接用新價格；漲價都不向已結帳的玩家補收（需要時請用手動調整）
+// - 修正價格的退款以「訂單 × 品項」計算，只退「改價前的價格 → 新價格」這一段：
+//   退款 = min(已付金額 − 先前因改價已記錄的退款, 改價前的價格 × 張數) − 新價格 × 張數
+//   例：結帳 100、行情調整降到 80（不退）、再修正成 70 → 只退 10（不會把折舊的 20 也退出去）；
+//   同一個品項修正多次也不會重複退款
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -20,6 +23,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const skuId = Number(body?.skuId)
         const price = Number(body?.price)
         const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
+        const kind = body?.kind
+        if (kind !== 'CORRECTION' && kind !== 'MARKET') {
+            return NextResponse.json({ success: false, error: '請選擇改價類型：修正價格或行情調整' }, { status: 400 })
+        }
         if (!Number.isInteger(skuId) || !Number.isInteger(price) || price < 0 || price > MAX_PRICE) {
             return NextResponse.json({ success: false, error: `價格需為 0 ~ ${MAX_PRICE.toLocaleString()} 的整數` }, { status: 400 })
         }
@@ -50,7 +57,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             const current = await lockBox(tx, box.id)
             if (!current?.pricesLockedAt) throw new BoxConflict('定版狀態剛剛有變動（已解除定版），請重新整理')
 
+            // 改價前的價格以交易內讀到的為準
+            const latest = await tx.cardSku.findUnique({ where: { id: sku.id }, select: { referencePrice: true } })
+            const priceBefore = latest?.referencePrice ?? null
             await tx.cardSku.update({ where: { id: sku.id }, data: { referencePrice: price, priceUpdatedAt: new Date() } })
+
+            // 行情調整：已結帳的不退款
+            if (kind === 'MARKET') return { refunds: [] as { orderId: number; amount: number }[], priceBefore }
 
             // 已結帳且配到這個品項的明細（依訂單分組）
             // 以明細上鎖定的單價判斷是否已付，第一次結帳與剩卡補結帳的卡都算
@@ -70,7 +83,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 p.total += t.unitPriceSnapshot ?? 0
                 paid.set(t.orderId, p)
             }
-            if (paid.size === 0) return { refunds: [] as { orderId: number; amount: number }[] }
+            if (paid.size === 0) return { refunds: [] as { orderId: number; amount: number }[], priceBefore }
 
             // 先前因改價已記錄的退款（不論是否已結清）
             const previous = await tx.orderAdjustment.groupBy({
@@ -82,7 +95,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
             const refunds: { orderId: number; amount: number }[] = []
             for (const [orderId, p] of paid) {
-                const refund = p.total - (refunded.get(orderId) ?? 0) - price * p.qty
+                // 已付（扣掉先前的改價退款），但不超過改價前的價格：行情調整降掉的那段不再補退
+                const basis = Math.min(p.total - (refunded.get(orderId) ?? 0), priceBefore === null ? Infinity : priceBefore * p.qty)
+                const refund = basis - price * p.qty
                 if (refund > 0) refunds.push({ orderId, amount: refund })
             }
             if (refunds.length > 0) {
@@ -97,7 +112,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     })),
                 })
             }
-            return { refunds }
+            return { refunds, priceBefore }
         })
 
         await prisma.auditLog.create({
@@ -106,8 +121,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 actorUserId: auth.user.id,
                 actionType: 'SKU_REPRICE_LOCKED',
                 skuId: sku.id,
-                beforeVal: { price: sku.referencePrice },
-                afterVal: { price, reason, refunds: result.refunds },
+                beforeVal: { price: result.priceBefore },
+                afterVal: { price, reason, kind, refunds: result.refunds },
             },
         })
 
@@ -116,7 +131,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             success: true,
             message:
                 `${label} 已改為 ${formatPrice(price)}。` +
-                (result.refunds.length > 0
+                (kind === 'MARKET'
+                    ? '行情調整：已結帳的玩家不退款，還沒結帳的玩家會看到調整說明。'
+                    : result.refunds.length > 0
                     ? `已為 ${result.refunds.length} 位已結帳的玩家記錄退款，共 ${formatPrice(total)}，可在「財務」查看。`
                     : '沒有需要退款的已結帳玩家。'),
         })

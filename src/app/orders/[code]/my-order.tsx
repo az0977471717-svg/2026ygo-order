@@ -22,6 +22,8 @@ type Checkout = { checkedOutAt: string; checkoutTotal: number | null } | null
 type Adjustment = { id: number; amount: number; reason: string; status: string; createdAt: string; closeNote: string | null }
 // 公布配卡後管理員調低開出張數的紀錄（含原因）
 type QtyChange = { skuId: number; before: number | null; after: number | null; reason: string; createdAt: string }
+// 定版後管理員「行情調整」的改價（降價或上調），還沒結帳的卡顯示說明
+type PriceChange = { skuId: number; before: number | null; after: number | null; reason: string; createdAt: string }
 
 type LoadResult = {
     box: any
@@ -29,11 +31,12 @@ type LoadResult = {
     checkout: Checkout
     adjustments: Adjustment[]
     qtyChanges: QtyChange[]
+    priceChanges: PriceChange[]
     error: string
 }
 
 async function loadOrder(code: string): Promise<LoadResult> {
-    const empty = { box: null, tickets: [], checkout: null, adjustments: [], qtyChanges: [] }
+    const empty = { box: null, tickets: [], checkout: null, adjustments: [], qtyChanges: [], priceChanges: [] }
     try {
         // 只載入卡盒基本資料與自己的明細，不需要整份卡表
         const res = await fetch(`/api/my/orders/${encodeURIComponent(code)}`)
@@ -45,6 +48,7 @@ async function loadOrder(code: string): Promise<LoadResult> {
                 checkout: data.checkout,
                 adjustments: data.adjustments,
                 qtyChanges: data.qtyChanges ?? [],
+                priceChanges: data.priceChanges ?? [],
                 error: '',
             }
         }
@@ -53,6 +57,27 @@ async function loadOrder(code: string): Promise<LoadResult> {
         console.error(e)
         return { ...empty, error: '載入失敗，請稍後再試' }
     }
+}
+
+// 行情調整的說明，例如「行情調整 ↓ $100 → $80：原因」
+function PriceChangeNotes({ changes }: { changes: PriceChange[] }) {
+    if (changes.length === 0) return null
+    return (
+        <div className="space-y-0.5">
+            {changes.map((c, i) => {
+                const down = c.before !== null && c.after !== null && c.after < c.before
+                return (
+                    <p
+                        key={i}
+                        className={`text-[11px] rounded px-1.5 py-0.5 ${down ? 'text-emerald-800 bg-emerald-50' : 'text-orange-800 bg-orange-50'}`}
+                    >
+                        {down ? '↓' : '↑'} 行情調整 {c.before === null ? '—' : formatPrice(c.before)} → {c.after === null ? '—' : formatPrice(c.after)}
+                        （{new Date(c.createdAt).toLocaleDateString()}）{c.reason && `：${c.reason}`}
+                    </p>
+                )
+            })}
+        </div>
+    )
 }
 
 // 調低開出張數的說明，例如「開出張數 5 → 3：原因」
@@ -101,6 +126,7 @@ export default function MyOrder() {
     const [checkout, setCheckout] = useState<Checkout>(null)
     const [adjustments, setAdjustments] = useState<Adjustment[]>([])
     const [qtyChanges, setQtyChanges] = useState<QtyChange[]>([])
+    const [priceChanges, setPriceChanges] = useState<PriceChange[]>([])
     const [error, setError] = useState('')
     const [loading, setLoading] = useState(true)
     const [me, setMe] = useState<Me | null>(null)
@@ -115,6 +141,7 @@ export default function MyOrder() {
         setCheckout(result.checkout)
         setAdjustments(result.adjustments)
         setQtyChanges(result.qtyChanges)
+        setPriceChanges(result.priceChanges)
         setError(result.error)
         setLoading(false)
     }
@@ -395,6 +422,10 @@ export default function MyOrder() {
                                                     {ticketChips(g.billed)}
                                                 </div>
                                                 <QtyChangeNotes changes={qtyChanges.filter((c) => c.skuId === g.skuId)} />
+                                                {/* 還沒結帳的卡才顯示行情調整（已結帳的維持結帳時的價格） */}
+                                                {g.billed.some((t: { unitPriceSnapshot: number | null }) => t.unitPriceSnapshot === null) && (
+                                                    <PriceChangeNotes changes={priceChanges.filter((c) => c.skuId === g.skuId)} />
+                                                )}
                                             </div>
                                             <div className="text-right shrink-0">
                                                 <div className="text-sm font-bold">

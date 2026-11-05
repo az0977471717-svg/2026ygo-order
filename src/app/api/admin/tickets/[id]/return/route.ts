@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { lockBox } from '@/lib/box-lock'
+import { returnedUsersBySku } from '@/lib/leftover'
 
 // 管理員審核退卡申請  body: { approve: boolean }
 // - 核准：該卡改為 CANCELLED；若這張卡已配到，自動遞補給同品項下一位還沒配到的號碼牌（依號碼牌順序）
-//         退卡的本人不參與遞補（避免退了又補回給自己）；已結帳的玩家也不參與遞補
-//         沒有其他人排隊時這張卡就成為剩卡
+//         退過這張卡（同品項）的玩家不參與遞補（含這次退卡的本人，避免退了又補回給自己）；已結帳的玩家也不參與遞補
+//         沒有其他人排隊時這張卡就成為剩卡（剩卡計算 lib/leftover 用同一套條件，退掉的卡不會卡在中間）
 // - 駁回：清除申請，維持原狀
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -72,15 +73,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             })
             if (updated.count === 0) throw new Error('此申請已被處理，請重新整理')
 
-            // 已配到的卡退回 → 遞補給同品項排最前面、還沒配到、還沒結帳、且不是退卡本人的號碼牌
+            // 已配到的卡退回 → 遞補給同品項排最前面、還沒配到、還沒結帳、且沒退過這張卡的號碼牌
             let next: { id: number; ticketNo: number; order: { userId: string } } | null = null
             if (ticket.isAllocated) {
+                const returned = (await returnedUsersBySku(tx, boxId, [ticket.skuId])).get(ticket.skuId) ?? new Set<string>()
+                returned.add(ticket.order.userId)
                 next = await tx.orderCardTicket.findFirst({
                     where: {
                         skuId: ticket.skuId,
                         status: 'ACTIVE',
                         isAllocated: false,
-                        order: { boxId, checkedOutAt: null, userId: { not: ticket.order.userId } },
+                        order: { boxId, checkedOutAt: null, userId: { notIn: [...returned] } },
                     },
                     orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
                     select: { id: true, ticketNo: true, order: { select: { userId: true } } },

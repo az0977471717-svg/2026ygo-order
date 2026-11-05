@@ -39,6 +39,8 @@ export default function Settings() {
     const [releaseInput, setReleaseInput] = useState('')
     const [openAtInput, setOpenAtInput] = useState('')
     const [closeAtInput, setCloseAtInput] = useState('')
+    // 「設為現在」：儲存當下才取時間（不用手動對分鐘），伺服器也會以收到時的現在為準
+    const [closeNow, setCloseNow] = useState(false)
     const [busy, setBusy] = useState(false)
     // 匯入後讓卡片管理重新載入
     const [cardsVersion, setCardsVersion] = useState(0)
@@ -52,6 +54,7 @@ export default function Settings() {
         setReleaseInput(b ? toLocalInput(b.releaseDate).slice(0, 10) : '')
         setOpenAtInput(b ? toLocalInput(b.openAt) : '')
         setCloseAtInput(b ? toLocalInput(b.closeAt) : '')
+        setCloseNow(false)
         setLoading(false)
     }
     const reload = async () => apply(await loadBox(code))
@@ -88,20 +91,21 @@ export default function Settings() {
     }
 
     const handleSaveInfo = async () => {
-        if (!nameInput.trim() || !releaseInput || !openAtInput || !closeAtInput) {
+        if (!nameInput.trim() || !releaseInput || !openAtInput || (!closeAtInput && !closeNow)) {
             alert('請填寫名稱、發售日、開放與截止時間！')
             return
         }
         // datetime-local 是瀏覽器本地時間，轉成含時區的 ISO 字串再送出
         const openAt = new Date(openAtInput)
-        const closeAt = new Date(closeAtInput)
+        const closeAt = closeNow ? new Date() : new Date(closeAtInput)
         if (openAt >= closeAt) {
-            alert('截止時間必須晚於開放時間！')
+            alert(closeNow ? '還沒到開放時間，不能設為現在截止！' : '截止時間必須晚於開放時間！')
             return
         }
+        if (closeNow && !confirm(`確定現在就截止預購？\n儲存後立即截單，之後送出的是加購（號碼牌排在預購之後）。`)) return
         // 時間只送有改的（輸入框只到分鐘，原樣送回會被當成修改，有人下單後會被擋下）
         const openChanged = openAtInput !== toLocalInput(box.openAt)
-        const closeChanged = closeAtInput !== toLocalInput(box.closeAt)
+        const closeChanged = closeNow || closeAtInput !== toLocalInput(box.closeAt)
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}`, {
@@ -273,13 +277,31 @@ export default function Settings() {
                         </label>
                         <label className="space-y-1">
                             <span>預購截止時間{closeLocked && '（已截單，不能修改）'}</span>
-                            <input
-                                type="datetime-local"
-                                value={closeAtInput}
-                                onChange={(e) => setCloseAtInput(e.target.value)}
-                                disabled={closeLocked}
-                                className={`${field} disabled:opacity-50`}
-                            />
+                            <div className="flex gap-2">
+                                {closeNow ? (
+                                    <span className="flex-1 min-w-0 text-sm border rounded-lg px-2 py-1.5 bg-amber-50 border-amber-300 text-amber-800 font-bold">
+                                        儲存時設為現在
+                                    </span>
+                                ) : (
+                                    <input
+                                        type="datetime-local"
+                                        value={closeAtInput}
+                                        onChange={(e) => setCloseAtInput(e.target.value)}
+                                        disabled={closeLocked}
+                                        className={`${field} flex-1 min-w-0 disabled:opacity-50`}
+                                    />
+                                )}
+                                {!closeLocked && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setCloseNow((v) => !v)}
+                                        aria-pressed={closeNow}
+                                        className="shrink-0 text-xs border border-slate-300 rounded-lg px-2 font-bold text-slate-700 bg-white"
+                                    >
+                                        {closeNow ? '取消' : '設為現在'}
+                                    </button>
+                                )}
+                            </div>
                         </label>
                     </div>
                     <p className="text-[10px] text-gray-400">

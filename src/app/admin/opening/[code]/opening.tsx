@@ -20,7 +20,9 @@ import { sortRarities } from '@/lib/rarity'
 // - 有人訂購的：「未填的帶入需求張數」（預填等於剛好夠分、沒有剩卡，開出比較多要賣的記得補上實際張數）
 // - 無人訂購的（含不開團的卡盒）：「依稀有度批次填」選稀有度與張數一次填入
 // - 預填的列標黃色、寫「預填」，手動改過或按「✓ 正確」後才消失；標記存在資料庫（card_skus.pulled_qty_prefilled），
-//   換裝置、換管理員都看得到；公布配卡前、露天導出前還有沒確認的會提醒
+//   換裝置、換管理員都看得到；公布配卡前、露天導出前還有沒確認的會提醒；「全部確認為正確」一次清掉標記（張數不變）
+// 追加開盒（同一個卡盒再開一盒）：「📦 追加開盒」只填這次新開出幾張（+N），伺服器加到原本的張數，原本的紀錄不動；
+//   可依稀有度批次追加；已公布配卡時存檔前選「先補給排隊的群友」或「全部變剩卡」（/api/admin/boxes/[code]/pulled-add）
 
 export default function Opening() {
     const { code } = useParams<{ code: string }>()
@@ -39,6 +41,12 @@ export default function Opening() {
     const [batchRarities, setBatchRarities] = useState<string[]>([])
     const [batchQty, setBatchQty] = useState('')
     const [batchOnlyEmpty, setBatchOnlyEmpty] = useState(true)
+    // 追加開盒
+    const [appendMode, setAppendMode] = useState(false)
+    const [addDrafts, setAddDrafts] = useState<Record<number, string>>({})
+    const [appendRarities, setAppendRarities] = useState<string[]>([])
+    const [appendBatchQty, setAppendBatchQty] = useState('')
+    const [appendChoiceOpen, setAppendChoiceOpen] = useState(false)
 
     const apply = (r: SkuResult) => {
         setResult(r)
@@ -76,8 +84,8 @@ export default function Opening() {
 
     const toggleEmpty = () => setShowEmpty((v) => !v)
 
-    // 有沒儲存的開出張數時，重新整理或關閉分頁前由瀏覽器提醒
-    const hasDrafts = Object.keys(drafts).length > 0
+    // 有沒儲存的開出張數（或追加張數）時，重新整理或關閉分頁前由瀏覽器提醒
+    const hasDrafts = Object.keys(drafts).length > 0 || Object.keys(addDrafts).length > 0
     useEffect(() => {
         if (!hasDrafts) return
         const warn = (e: BeforeUnloadEvent) => e.preventDefault()
@@ -197,6 +205,122 @@ export default function Opening() {
         } catch (e) {
             console.error(e)
             alert('儲存請求失敗，請確認網路狀態')
+        } finally {
+            setSaving(false)
+        }
+    }
+
+    // ---------- 追加開盒 ----------
+    const addOf = (r: SkuRow) => {
+        const v = addDrafts[r.skuId]
+        if (v === undefined || v.trim() === '') return 0
+        const n = Number(v)
+        return Number.isInteger(n) && n > 0 ? n : 0
+    }
+    const appendItems = Object.entries(addDrafts)
+        .map(([skuId, v]) => ({ skuId: Number(skuId), add: Number(v) }))
+        .filter((i) => Number.isInteger(i.add) && i.add > 0)
+    const appendInvalid = Object.values(addDrafts).some((v) => {
+        if (v.trim() === '') return false
+        const n = Number(v)
+        return !Number.isInteger(n) || n < 0 || n > 999
+    })
+    const appendTotal = appendItems.reduce((sum, i) => sum + i.add, 0)
+    const enterAppend = () => {
+        if (dirty) {
+            alert('還有沒儲存的開出張數，請先「儲存張數」再追加開盒。')
+            return
+        }
+        setAppendMode(true)
+        setShowEmpty(true) // 無人訂購的品項也要能追加
+    }
+    const exitAppend = () => {
+        if (appendItems.length > 0 && !confirm('放棄這次填的追加張數？')) return
+        setAppendMode(false)
+        setAddDrafts({})
+    }
+    const appendRows = [...demandRows, ...(emptyRows ?? [])]
+    const appendBatchTargets = appendRows.filter((r) => appendRarities.includes(r.rarity))
+    const appendBatchNum = Number(appendBatchQty)
+    const appendBatchValid = appendBatchQty.trim() !== '' && Number.isInteger(appendBatchNum) && appendBatchNum >= 1 && appendBatchNum <= 999
+    const applyAppendBatch = () => {
+        if (!appendBatchValid) return
+        setAddDrafts((prev) => ({ ...prev, ...Object.fromEntries(appendBatchTargets.map((r) => [r.skuId, String(appendBatchNum)])) }))
+    }
+    const submitAppend = async (backfill: boolean) => {
+        setAppendChoiceOpen(false)
+        setSaving(true)
+        try {
+            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/pulled-add`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ items: appendItems, backfill }),
+            })
+            const data = await res.json()
+            if (!data.success) {
+                alert('追加失敗: ' + data.error)
+                return
+            }
+            alert(data.message)
+            setAddDrafts({})
+            setAppendMode(false)
+            apply(await loadSkus(code))
+        } catch (e) {
+            console.error(e)
+            alert('追加請求失敗，請確認網路狀態')
+        } finally {
+            setSaving(false)
+        }
+    }
+    const handleAppendSave = () => {
+        if (appendInvalid || appendItems.length === 0) return
+        // 已公布配卡：先選新開出的卡要不要先補給排隊的群友
+        if (isPublished) setAppendChoiceOpen(true)
+        else if (confirm(`確定追加 ${appendItems.length} 項、共 ${appendTotal} 張到開出張數？`)) submitAppend(false)
+    }
+    // 追加模式的輸入框：只填這次新開出的張數
+    const appendInput = (r: SkuRow) => (
+        <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={addDrafts[r.skuId] ?? ''}
+            onChange={(e) => setAddDrafts((prev) => ({ ...prev, [r.skuId]: e.target.value }))}
+            placeholder="+0"
+            aria-label={`${r.cardNumber} ${r.rarity} 追加開出張數`}
+            className={`w-16 h-11 text-center text-lg font-bold border rounded-lg ${addOf(r) > 0 ? 'border-sky-400 bg-sky-50' : 'bg-gray-50'}`}
+        />
+    )
+    // 追加模式：原本 X + 追加 = 合計
+    const appendLine = (r: SkuRow) => {
+        const base = r.pulledQty ?? 0
+        const add = addOf(r)
+        return (
+            <div className={`text-[11px] ${add > 0 ? 'text-sky-700 font-bold' : 'text-gray-500'}`}>
+                原本 {base}
+                {add > 0 && ` + ${add} = ${base + add}`}
+            </div>
+        )
+    }
+    const cell = (r: SkuRow, short = false) => (appendMode ? appendInput(r) : pulledInput(r, short))
+
+    // ---------- 全部確認為正確 ----------
+    const pendingAll = pendingPrefill.length + pendingEmptyCount
+    const confirmAllPrefilled = async () => {
+        if (dirty) {
+            alert('還有沒儲存的開出張數，請先「儲存張數」。')
+            return
+        }
+        if (!confirm(`確定把 ${pendingAll} 項預填的開出張數全部確認為正確？\n張數不會改變，只是清掉黃色「預填」標記。適合張數其實早就核對過的情況。`)) return
+        setSaving(true)
+        try {
+            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/prefill-confirm`, { method: 'POST' })
+            const data = await res.json()
+            alert(data.success ? data.message : '確認失敗: ' + data.error)
+            apply(await loadSkus(code))
+        } catch (e) {
+            console.error(e)
+            alert('請求失敗，請確認網路狀態')
         } finally {
             setSaving(false)
         }
@@ -325,8 +449,90 @@ export default function Opening() {
                     </div>
                 )}
 
+                {/* 追加開盒：同一個卡盒再開一盒，只填新開出的張數 */}
+                {appendMode ? (
+                    <div className="bg-sky-50 border border-sky-300 rounded-xl p-3 space-y-2 text-sm">
+                        <p className="font-bold text-sky-900">📦 追加開盒中</p>
+                        <p className="text-[11px] text-sky-900">
+                            在每一行填<strong>這次新開出幾張</strong>（+N），存檔時加到原本的張數上，原本的紀錄不會被改動。有填的列會標藍色。
+                            {isPublished && ' 存檔前會問新開出的卡要先補給還在排隊的群友，還是全部變剩卡。'}
+                        </p>
+                        <div className="text-xs font-bold text-slate-700">⚡ 依稀有度批次追加</div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {box.rarities.map((rarity) => {
+                                const on = appendRarities.includes(rarity)
+                                return (
+                                    <button
+                                        key={rarity}
+                                        onClick={() =>
+                                            setAppendRarities((prev) => (prev.includes(rarity) ? prev.filter((x) => x !== rarity) : [...prev, rarity]))
+                                        }
+                                        aria-pressed={on}
+                                        className={`text-xs font-bold px-2.5 py-1 rounded-full border ${
+                                            on ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'
+                                        }`}
+                                    >
+                                        {rarity}
+                                    </button>
+                                )
+                            })}
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <span className="text-gray-500">+</span>
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                max={999}
+                                value={appendBatchQty}
+                                onChange={(e) => setAppendBatchQty(e.target.value)}
+                                placeholder="張數"
+                                aria-label="批次追加的張數"
+                                className="w-20 text-center text-sm border rounded-lg px-2 py-1.5 bg-white"
+                            />
+                            <button
+                                onClick={applyAppendBatch}
+                                disabled={!appendBatchValid || appendBatchTargets.length === 0 || emptyRows === null}
+                                className="flex-1 bg-sky-600 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-40"
+                            >
+                                {emptyRows === null
+                                    ? '載入品項中...'
+                                    : appendRarities.length === 0
+                                      ? '請先選稀有度'
+                                      : `每項 +${appendBatchValid ? appendBatchNum : 'N'}（${appendBatchTargets.length} 個品項）`}
+                            </button>
+                        </div>
+                        <p className="text-[10px] text-gray-500">批次追加會覆蓋這些品項目前填的追加張數，可再逐項改。</p>
+                    </div>
+                ) : (
+                    !isDraft &&
+                    filledCount + (box.emptyCount > 0 ? 1 : 0) > 0 && (
+                        <button
+                            onClick={enterAppend}
+                            disabled={saving}
+                            className="w-full bg-white border border-sky-300 text-sky-800 py-2 rounded-xl font-bold text-sm disabled:opacity-40"
+                        >
+                            📦 追加開盒（同一品項再開一盒，只填新開出的張數）
+                        </button>
+                    )
+                )}
+
+                {/* 預填沒確認：一次全部確認（張數不變） */}
+                {!appendMode && pendingAll > 0 && (
+                    <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs text-amber-900">
+                        <span className="flex-1 min-w-0">還有 {pendingAll} 項開出張數是預填、沒確認（黃色）</span>
+                        <button
+                            onClick={confirmAllPrefilled}
+                            disabled={saving}
+                            className="shrink-0 bg-white border border-amber-300 px-2 py-1 rounded font-bold disabled:opacity-40"
+                        >
+                            ✓ 全部確認為正確
+                        </button>
+                    </div>
+                )}
+
                 {/* 加速：未填的先帶入需求張數，再逐項改不符合的 */}
-                {!isDraft && demandRows.length > 0 && (
+                {!appendMode && !isDraft && demandRows.length > 0 && (
                     <div className="bg-white rounded-xl shadow-sm p-3 space-y-2">
                         <button
                             onClick={prefillDemand}
@@ -363,7 +569,9 @@ export default function Opening() {
                         return (
                             <div
                                 key={r.skuId}
-                                className={`grid grid-cols-[1fr_auto_auto] gap-2 items-center px-3 py-2.5 ${isPrefilled(r) ? 'bg-amber-50' : ''}`}
+                                className={`grid grid-cols-[1fr_auto_auto] gap-2 items-center px-3 py-2.5 ${
+                                    appendMode ? (addOf(r) > 0 ? 'bg-sky-50' : '') : isPrefilled(r) ? 'bg-amber-50' : ''
+                                }`}
                             >
                                 <div className="min-w-0">
                                     <div className="text-xs text-gray-500">
@@ -371,16 +579,17 @@ export default function Opening() {
                                         <span className="ml-1.5 font-bold bg-slate-200 text-slate-700 px-1.5 rounded">{r.rarity}</span>
                                     </div>
                                     <div className="font-bold text-sm truncate">{r.name}</div>
-                                    {isPrefilled(r) && prefillTag(r)}
-                                    {diff !== null && diff < 0 && (
+                                    {appendMode && appendLine(r)}
+                                    {!appendMode && isPrefilled(r) && prefillTag(r)}
+                                    {!appendMode && diff !== null && diff < 0 && (
                                         <div className="text-[11px] text-red-600 font-bold">缺 {-diff} 張</div>
                                     )}
-                                    {diff !== null && diff > 0 && (
+                                    {!appendMode && diff !== null && diff > 0 && (
                                         <div className="text-[11px] text-emerald-600">多 {diff} 張</div>
                                     )}
                                 </div>
                                 <span className="w-12 text-center text-2xl font-black text-emerald-600">{r.demand}</span>
-                                {pulledInput(r, diff !== null && diff < 0)}
+                                {cell(r, diff !== null && diff < 0)}
                             </div>
                         )
                     })}
@@ -401,7 +610,7 @@ export default function Opening() {
                                         : '有開出的話填上張數，公布配卡後全部算剩卡，可剩卡加購、導出露天。'}
                                 </p>
                                 {/* 依稀有度批次填：選稀有度與張數一次填入（黃色＝預填），再逐項改 */}
-                                {emptyRows !== null && emptyRarities.length > 0 && (
+                                {!appendMode && emptyRows !== null && emptyRarities.length > 0 && (
                                     <div className="px-3 py-3 space-y-2 bg-amber-50/40">
                                         <div className="text-xs font-bold text-slate-700">⚡ 依稀有度批次填開出張數</div>
                                         <div className="flex flex-wrap gap-1.5">
@@ -465,7 +674,9 @@ export default function Opening() {
                                     emptyRows.map((r) => (
                                         <div
                                             key={r.skuId}
-                                            className={`grid grid-cols-[1fr_auto] gap-2 items-center px-3 py-2 ${isPrefilled(r) ? 'bg-amber-50' : ''}`}
+                                            className={`grid grid-cols-[1fr_auto] gap-2 items-center px-3 py-2 ${
+                                                appendMode ? (addOf(r) > 0 ? 'bg-sky-50' : '') : isPrefilled(r) ? 'bg-amber-50' : ''
+                                            }`}
                                         >
                                             <div className="min-w-0">
                                                 <div className="text-xs text-gray-500">
@@ -473,9 +684,10 @@ export default function Opening() {
                                                     <span className="ml-1.5 font-bold bg-slate-200 text-slate-700 px-1.5 rounded">{r.rarity}</span>
                                                 </div>
                                                 <div className="text-sm truncate">{r.name}</div>
-                                                {isPrefilled(r) && prefillTag(r)}
+                                                {appendMode && appendLine(r)}
+                                                {!appendMode && isPrefilled(r) && prefillTag(r)}
                                             </div>
-                                            {pulledInput(r)}
+                                            {cell(r)}
                                         </div>
                                     ))
                                 )}
@@ -504,6 +716,24 @@ export default function Opening() {
                         />
                     </div>
                 )}
+                {appendMode ? (
+                <div className="max-w-md mx-auto flex gap-2">
+                    <button
+                        onClick={exitAppend}
+                        disabled={saving}
+                        className="flex-1 bg-slate-200 text-slate-800 py-3 rounded-lg font-bold text-sm disabled:opacity-50"
+                    >
+                        取消追加
+                    </button>
+                    <button
+                        onClick={handleAppendSave}
+                        disabled={saving || appendInvalid || appendItems.length === 0}
+                        className="flex-1 bg-sky-600 text-white py-3 rounded-lg font-bold text-sm disabled:opacity-50"
+                    >
+                        {saving ? '處理中...' : appendInvalid ? '追加張數格式錯誤' : `💾 儲存追加（${appendItems.length} 項 +${appendTotal}）`}
+                    </button>
+                </div>
+                ) : (
                 <div className="max-w-md mx-auto flex gap-2">
                     <button
                         onClick={handleSave}
@@ -530,7 +760,35 @@ export default function Opening() {
                         </button>
                     )}
                 </div>
+                )}
             </div>
+
+            {/* 追加開盒（已公布配卡）：新開出的卡要先補給排隊的群友，還是全部變剩卡 */}
+            {appendChoiceOpen && (
+                <div className="fixed inset-0 z-30 bg-black/40 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true">
+                    <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-3">
+                        <h2 className="font-bold text-slate-800">
+                            追加 {appendItems.length} 項、共 {appendTotal} 張
+                        </h2>
+                        <p className="text-xs text-gray-600">已經公布配卡了。新開出的卡要怎麼處理？</p>
+                        <button onClick={() => submitAppend(true)} className="w-full bg-sky-600 text-white py-2.5 rounded-lg font-bold text-sm">
+                            先補給還在排隊、沒配到的群友
+                        </button>
+                        <p className="text-[11px] text-gray-500 -mt-1">
+                            依號碼牌順序補；已結帳、退過這張卡的群友不補（和退卡遞補相同）。補完剩下的才變剩卡。
+                        </p>
+                        <button
+                            onClick={() => submitAppend(false)}
+                            className="w-full border border-slate-300 text-slate-700 py-2.5 rounded-lg font-bold text-sm"
+                        >
+                            全部變成剩卡
+                        </button>
+                        <button onClick={() => setAppendChoiceOpen(false)} className="w-full text-xs text-gray-500 underline">
+                            取消
+                        </button>
+                    </div>
+                </div>
+            )}
         </main>
     )
 }

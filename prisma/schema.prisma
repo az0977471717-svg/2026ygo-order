@@ -152,6 +152,8 @@ model AuditLog {
   ticketIds    Int[]    @map("ticket_ids")
   createdAt    DateTime @default(now()) @map("created_at")
 
+  // 剩卡計算、遞補（退過卡的玩家）、改價說明等都依卡盒 + 動作類型查詢
+  @@index([boxId, actionType])
   @@map("audit_logs")
 }
 // 9. 系統設定（只有一列，id = 1）

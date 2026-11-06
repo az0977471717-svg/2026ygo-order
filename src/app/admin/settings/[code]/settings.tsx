@@ -39,7 +39,7 @@ export default function Settings() {
     const [releaseInput, setReleaseInput] = useState('')
     const [openAtInput, setOpenAtInput] = useState('')
     const [closeAtInput, setCloseAtInput] = useState('')
-    // 「設為現在」：儲存當下才取時間（不用手動對分鐘），伺服器也會以收到時的現在為準
+    // 「設為現在」：不用手動對分鐘；儲存時送 closeNow，截止時間由伺服器用收到時自己的時間
     const [closeNow, setCloseNow] = useState(false)
     const [busy, setBusy] = useState(false)
     // 匯入後讓卡片管理重新載入
@@ -115,8 +115,8 @@ export default function Settings() {
                         name: nameInput.trim(),
                         releaseDate: new Date(`${releaseInput}T00:00`).toISOString(),
                         ...(openChanged ? { openAt: openAt.toISOString() } : {}),
-                        // 設為現在：用按下確定之後的時間（確認視窗可能開了一陣子）
-                        ...(closeChanged ? { closeAt: (closeNow ? new Date() : closeAt).toISOString() } : {}),
+                        // 設為現在：送 closeNow，由伺服器用收到時自己的時間（不受這台電腦的時鐘快慢影響）
+                        ...(closeNow ? { closeNow: true } : closeChanged ? { closeAt: closeAt.toISOString() } : {}),
                     }),
                 }),
             '更新失敗'

@@ -1,8 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { backfillCandidates, returnedUsersBySku } from '@/lib/leftover'
 
-// 管理員審核退卡申請（只在伺服器端、交易內使用）：單張審核（/api/admin/tickets/[id]/return）與
-// 依玩家批次審核（/api/admin/boxes/[code]/returns）共用，確保兩邊規則相同
+// 管理員審核退卡申請（只在伺服器端、交易內使用）：退卡申請頁依玩家 / 品項批次審核（/api/admin/boxes/[code]/returns）
 // - 核准：該卡改為 CANCELLED；若這張卡已配到，遞補給同品項下一位還能遞補的號碼牌（規則見 lib/leftover），
 //         退卡的本人也不參與遞補（避免退了又補回給自己）；沒有人能遞補時這張卡成為剩卡
 // - 駁回：清除申請，維持原狀

@@ -22,7 +22,8 @@ import { sortRarities } from '@/lib/rarity'
 // - 預填的列標黃色、寫「預填」，手動改過或按「✓ 正確」後才消失；標記存在資料庫（card_skus.pulled_qty_prefilled），
 //   換裝置、換管理員都看得到；公布配卡前、露天導出前還有沒確認的會提醒；「全部確認為正確」一次清掉標記（張數不變）
 // 追加開盒（同一個卡盒再開一盒）：「📦 追加開盒」只填這次新開出幾張（+N），伺服器加到原本的張數，原本的紀錄不動；
-//   可依稀有度批次追加；已公布配卡時存檔前選「先補給排隊的群友」或「全部變剩卡」（/api/admin/boxes/[code]/pulled-add）
+//   可依稀有度批次追加；已公布配卡時新開出的卡先補給排隊的群友，剩下的才變剩卡（/api/admin/boxes/[code]/pulled-add）
+// 公布配卡後直接調高張數儲存也一樣：增加的卡先補給排隊的群友（/api/admin/boxes/[code]/allocation PUT）
 
 export default function Opening() {
     const { code } = useParams<{ code: string }>()
@@ -182,6 +183,8 @@ export default function Opening() {
             alert('儲存失敗: ' + data.error)
             return false
         }
+        // 公布後調高張數：增加的卡先補給了排隊的群友
+        if (data.promoted > 0) alert(data.message)
         return true
     }
 
@@ -458,7 +461,7 @@ export default function Opening() {
                         <p className="font-bold text-sky-900">📦 追加開盒中</p>
                         <p className="text-[11px] text-sky-900">
                             在每一行填<strong>這次新開出幾張</strong>（+N），存檔時加到原本的張數上，原本的紀錄不會被改動。有填的列會標藍色。
-                            {isPublished && ' 存檔前會問新開出的卡要先補給還在排隊的群友，還是全部變剩卡。'}
+                            {isPublished && ' 已經公布配卡了：新開出的卡會先依號碼牌補給還在排隊、沒配到的群友，補完剩下的才變剩卡。'}
                         </p>
                         <div className="text-xs font-bold text-slate-700">⚡ 依稀有度批次追加</div>
                         <div className="flex flex-wrap gap-1.5">

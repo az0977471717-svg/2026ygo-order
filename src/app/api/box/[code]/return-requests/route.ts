@@ -61,11 +61,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const now = new Date()
         await prisma.$transaction(async (tx) => {
-            // 鎖住卡盒：與結帳依序執行，避免結帳的同時送出退卡申請
-            await lockBox(tx, box.id)
+            // 鎖住卡盒：與結帳、公布配卡依序執行；條件以鎖住後讀到的最新狀態為準（例如剛好公布配卡、封存）
+            const current = await lockBox(tx, box.id)
+            if (!current) throw new RequestConflict('找不到此卡盒')
+            if (current.status === 'ARCHIVED') throw new RequestConflict('此卡盒已結團封存，只能結帳；如需退卡請聯絡管理員')
             const tickets = await loadOwnTickets(tx, ids, user.id, box.id)
             for (const t of tickets) {
-                const blocker = returnRequestBlocker(t, box)
+                const blocker = returnRequestBlocker(t, current)
                 if (blocker) throw new RequestConflict(`${blocker}（請重新整理後再選）`)
             }
             // 條件更新：同時重新確認還沒結帳

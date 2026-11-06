@@ -109,6 +109,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
             // 鎖住卡盒：與下單依序執行，「有沒有人下單」「是否已截單」以交易內的最新狀態為準
             const current = await lockBox(tx, box.id)
             if (!current) throw new BoxConflict('找不到此卡盒')
+            // 「設為現在」（closeNow）：截止時間用伺服器鎖住卡盒時的時間，不用瀏覽器的時鐘
+            if (body?.closeNow === true) data.closeAt = new Date()
 
             // 跟目前一樣的時間不算修改（前端可能把沒改的欄位一起送來）
             if (data.openAt && data.openAt.getTime() === current.openAt.getTime()) delete data.openAt

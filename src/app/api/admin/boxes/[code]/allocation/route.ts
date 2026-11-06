@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
 import { groupIdsBy } from '@/lib/group-ids'
+import { fillAfterIncrease } from '@/lib/leftover'
 import { serverErrorMessage } from '@/lib/api-error'
 
 const MAX_PULLED = 999
@@ -14,6 +15,8 @@ const MAX_REASON = 200
 // prefilled：這個張數是一鍵預填的、還沒確認（開盒配卡頁標黃色，露天導出前提醒）；手動填或確認後送 false
 // 公布配卡後調低開出張數（例如剩卡從其他管道賣出、或發現張數填錯）時必須填寫原因，
 // 每個調低的品項記一筆 PULLED_QTY_DECREASE 紀錄，玩家在「我的訂單」看得到原因
+// 公布配卡後調高開出張數：增加的卡先依號碼牌補給還在排隊的群友（與追加開盒相同，lib/leftover fillAfterIncrease），
+// 剩下的才變剩卡；有補到人時記一筆 PULLED_QTY_INCREASE_FILL
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -52,7 +55,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
 
-        const decreased = await prisma.$transaction(async (tx) => {
+        const { decreased, promotedCount } = await prisma.$transaction(async (tx) => {
             // 鎖住卡盒：與公布配卡、剩卡加購依序執行，「是否已公布」與原本的張數都以交易內讀到的為準
             const current = await lockBox(tx, found.id)
             if (!current) throw new BoxConflict('找不到此卡盒')
@@ -99,10 +102,37 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                     })),
                 })
             }
-            return decreased.length
+            // 公布後調高：增加的卡先補給排隊的群友
+            const increased = current.allocatedAt
+                ? new Map(
+                      items
+                          .filter(({ skuId, pulledQty }) => pulledQty !== null && pulledQty > (before.get(skuId) ?? 0))
+                          .map(({ skuId, pulledQty }) => [skuId, (pulledQty ?? 0) - (before.get(skuId) ?? 0)])
+                  )
+                : new Map<number, number>()
+            const promoted = await fillAfterIncrease(tx, found.id, increased)
+            if (promoted.length > 0) {
+                await tx.auditLog.create({
+                    data: {
+                        boxId: found.id,
+                        actorUserId: auth.user.id,
+                        actionType: 'PULLED_QTY_INCREASE_FILL',
+                        beforeVal: { pulledQty: Object.fromEntries([...increased.keys()].map((id) => [id, before.get(id) ?? null])) },
+                        afterVal: { increased: Object.fromEntries(increased), promoted },
+                        ticketIds: promoted.flatMap((p) => p.ticketIds),
+                    },
+                })
+            }
+            return { decreased: decreased.length, promotedCount: promoted.reduce((sum, p) => sum + p.ticketIds.length, 0) }
         })
 
-        return NextResponse.json({ success: true, decreased })
+        if (promotedCount > 0) revalidateBox(code)
+        return NextResponse.json({
+            success: true,
+            decreased,
+            promoted: promotedCount,
+            message: promotedCount > 0 ? `已儲存。調高的張數先補給排隊的群友 ${promotedCount} 張，剩下的變成剩卡。` : '已儲存',
+        })
     } catch (error: any) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: 409 })

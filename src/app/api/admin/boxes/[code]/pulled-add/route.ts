@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
-import { backfillCandidates, returnedUsersBySku } from '@/lib/leftover'
+import { fillAfterIncrease } from '@/lib/leftover'
 import { serverErrorMessage } from '@/lib/api-error'
 
 // 追加開盒：同一個卡盒再開一盒（或多盒），只填「這次新開出幾張」，由伺服器加到原本的開出張數上
@@ -76,19 +76,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 FROM (VALUES ${values}) AS v(sku_id, add_qty)
                 WHERE c.id = v.sku_id`
 
-            // 已公布配卡：每個品項最多補「追加張數」位，依號碼牌順序
-            const promoted: { skuId: number; ticketIds: number[] }[] = []
-            if (current.allocatedAt) {
-                const returned = await returnedUsersBySku(tx, found.id, skuIds)
-                const now = new Date()
-                for (const { skuId, add } of items) {
-                    const waiting = await backfillCandidates(tx, found.id, skuId, add, returned.get(skuId) ?? [])
-                    if (waiting.length === 0) continue
-                    const ids = waiting.map((t) => t.id)
-                    await tx.orderCardTicket.updateMany({ where: { id: { in: ids } }, data: { isAllocated: true, allocatedAt: now } })
-                    promoted.push({ skuId, ticketIds: ids })
-                }
-            }
+            // 已公布配卡：先補給排隊的群友（每個品項最多補追加的張數，也不超過可配的張數），剩下的才變剩卡
+            const promoted = current.allocatedAt
+                ? await fillAfterIncrease(tx, found.id, new Map(items.map((i) => [i.skuId, i.add])))
+                : []
 
             await tx.auditLog.create({
                 data: {

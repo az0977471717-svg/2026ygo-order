@@ -46,7 +46,6 @@ export default function Opening() {
     const [addDrafts, setAddDrafts] = useState<Record<number, string>>({})
     const [appendRarities, setAppendRarities] = useState<string[]>([])
     const [appendBatchQty, setAppendBatchQty] = useState('')
-    const [appendChoiceOpen, setAppendChoiceOpen] = useState(false)
 
     const apply = (r: SkuResult) => {
         setResult(r)
@@ -247,14 +246,13 @@ export default function Opening() {
         if (!appendBatchValid) return
         setAddDrafts((prev) => ({ ...prev, ...Object.fromEntries(appendBatchTargets.map((r) => [r.skuId, String(appendBatchNum)])) }))
     }
-    const submitAppend = async (backfill: boolean) => {
-        setAppendChoiceOpen(false)
+    const submitAppend = async () => {
         setSaving(true)
         try {
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/pulled-add`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ items: appendItems, backfill }),
+                body: JSON.stringify({ items: appendItems }),
             })
             const data = await res.json()
             if (!data.success) {
@@ -274,9 +272,14 @@ export default function Opening() {
     }
     const handleAppendSave = () => {
         if (appendInvalid || appendItems.length === 0) return
-        // 已公布配卡：先選新開出的卡要不要先補給排隊的群友
-        if (isPublished) setAppendChoiceOpen(true)
-        else if (confirm(`確定追加 ${appendItems.length} 項、共 ${appendTotal} 張到開出張數？`)) submitAppend(false)
+        // 已公布配卡：新開出的卡先依號碼牌補給還在排隊的群友，剩下的才變剩卡
+        const text =
+            `確定追加 ${appendItems.length} 項、共 ${appendTotal} 張到開出張數？` +
+            (isPublished
+                ? '\n\n已經公布配卡了：新開出的卡會先依號碼牌補給還在排隊、沒配到的群友' +
+                  '（已結帳、退過這張卡的不補，和退卡遞補相同），補完剩下的才變剩卡。'
+                : '')
+        if (confirm(text)) submitAppend()
     }
     // 追加模式的輸入框：只填這次新開出的張數
     const appendInput = (r: SkuRow) => (
@@ -763,32 +766,6 @@ export default function Opening() {
                 )}
             </div>
 
-            {/* 追加開盒（已公布配卡）：新開出的卡要先補給排隊的群友，還是全部變剩卡 */}
-            {appendChoiceOpen && (
-                <div className="fixed inset-0 z-30 bg-black/40 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true">
-                    <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-3">
-                        <h2 className="font-bold text-slate-800">
-                            追加 {appendItems.length} 項、共 {appendTotal} 張
-                        </h2>
-                        <p className="text-xs text-gray-600">已經公布配卡了。新開出的卡要怎麼處理？</p>
-                        <button onClick={() => submitAppend(true)} className="w-full bg-sky-600 text-white py-2.5 rounded-lg font-bold text-sm">
-                            先補給還在排隊、沒配到的群友
-                        </button>
-                        <p className="text-[11px] text-gray-500 -mt-1">
-                            依號碼牌順序補；已結帳、退過這張卡的群友不補（和退卡遞補相同）。補完剩下的才變剩卡。
-                        </p>
-                        <button
-                            onClick={() => submitAppend(false)}
-                            className="w-full border border-slate-300 text-slate-700 py-2.5 rounded-lg font-bold text-sm"
-                        >
-                            全部變成剩卡
-                        </button>
-                        <button onClick={() => setAppendChoiceOpen(false)} className="w-full text-xs text-gray-500 underline">
-                            取消
-                        </button>
-                    </div>
-                </div>
-            )}
         </main>
     )
 }

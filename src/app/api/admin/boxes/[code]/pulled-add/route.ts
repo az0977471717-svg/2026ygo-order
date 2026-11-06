@@ -7,10 +7,11 @@ import { returnedUsersBySku } from '@/lib/leftover'
 import { serverErrorMessage } from '@/lib/api-error'
 
 // 追加開盒：同一個卡盒再開一盒（或多盒），只填「這次新開出幾張」，由伺服器加到原本的開出張數上
-// body: { items: [{ skuId, add }], backfill: boolean }
+// body: { items: [{ skuId, add }] }
 // - 原本的開出張數、配卡紀錄都不會被改動；操作紀錄記下每個品項追加的張數（PULLED_QTY_ADD）
-// - 已公布配卡時，backfill = true：新開出的卡先依號碼牌補給「還在排隊、沒配到」的群友
-//   （規則與退卡遞補相同：還沒結帳、沒退過這張卡），剩下的才變剩卡；false：全部變剩卡
+// - 已公布配卡時：新開出的卡一律先依號碼牌補給「還在排隊、沒配到」的群友
+//   （規則與退卡遞補相同：還沒結帳、沒退過這張卡），剩下的才變剩卡
+//   不提供「全部變剩卡」：剩卡計算本來就會先保留給還能遞補的排隊者，不補的話卡會卡住（既不配也不能賣）
 // - 還沒公布配卡：只加張數，公布時會依號碼牌分配
 
 const MAX_ADD = 999
@@ -21,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))
-        if (!Array.isArray(body?.items) || typeof body?.backfill !== 'boolean') {
+        if (!Array.isArray(body?.items)) {
             return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
         }
         const items: { skuId: number; add: number }[] = []
@@ -61,9 +62,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 await tx.$executeRaw`UPDATE card_skus SET pulled_qty = COALESCE(pulled_qty, 0) + ${add} WHERE id = ${skuId}`
             }
 
-            // 已公布配卡且選擇補給排隊：每個品項最多補「追加張數」位，依號碼牌順序
+            // 已公布配卡：每個品項最多補「追加張數」位，依號碼牌順序
             const promoted: { skuId: number; ticketIds: number[] }[] = []
-            if (body.backfill && current.allocatedAt) {
+            if (current.allocatedAt) {
                 const returned = await returnedUsersBySku(tx, found.id, skuIds)
                 const now = new Date()
                 for (const { skuId, add } of items) {
@@ -92,7 +93,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     actorUserId: auth.user.id,
                     actionType: 'PULLED_QTY_ADD',
                     beforeVal: { pulledQty: Object.fromEntries(before) },
-                    afterVal: { add: Object.fromEntries(items.map((i) => [i.skuId, i.add])), backfill: body.backfill, promoted },
+                    afterVal: { add: Object.fromEntries(items.map((i) => [i.skuId, i.add])), promoted },
                     ticketIds: promoted.flatMap((p) => p.ticketIds),
                 },
             })
@@ -106,9 +107,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             message:
                 `已追加 ${items.length} 項、共 ${added} 張。` +
                 (result.published
-                    ? body.backfill
-                        ? `\n補給排隊的群友 ${result.promotedCount} 張，剩卡增加 ${added - result.promotedCount} 張。`
-                        : `\n全部變成剩卡（${added} 張）。`
+                    ? `\n補給排隊的群友 ${result.promotedCount} 張，剩卡增加 ${added - result.promotedCount} 張。`
                     : ''),
         })
     } catch (error) {

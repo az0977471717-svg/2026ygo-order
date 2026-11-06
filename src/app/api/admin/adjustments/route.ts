@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE } from '@/lib/bill'
@@ -6,9 +7,27 @@ import { displayName } from '@/lib/display-name'
 import { serverErrorMessage } from '@/lib/api-error'
 
 // 調整帳（退款 / 補收）
-// - GET ?status=OPEN|CLOSED&box=CODE：清單（預設 OPEN，最新在前，CLOSED 最多 200 筆）
+// - GET ?status=OPEN|CLOSED&box=CODE：清單
+//   · OPEN：全部未結清（最新在前）
+//   · CLOSED：已結清紀錄，依結清時間新到舊，一次 PAGE_SIZE 筆；可再加篩選
+//     q=玩家名稱（群組暱稱或 LINE 名稱，部分符合）、dir=REFUND|CHARGE、month=YYYY-MM（結清月份，台灣時間）、
+//     cursor=上一頁最後一筆的 id（載入更多）；回傳 nextCursor（沒有更多時為 null）
 // - POST：新增手動調整  body: { boxCode, userId, direction: 'REFUND' | 'CHARGE', amount（正整數）, reason }
 //   REFUND = 退給玩家（我們欠玩家），CHARGE = 玩家要補繳（玩家欠我們）
+
+const PAGE_SIZE = 50
+
+// YYYY-MM（台灣時間）→ 該月的起訖時間
+function monthRange(month: string | null) {
+    const m = month?.match(/^(\d{4})-(\d{2})$/)
+    if (!m) return null
+    const y = Number(m[1])
+    const mo = Number(m[2])
+    if (mo < 1 || mo > 12) return null
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const next = mo === 12 ? `${y + 1}-01` : `${y}-${pad(mo + 1)}`
+    return { gte: new Date(`${y}-${pad(mo)}-01T00:00:00+08:00`), lt: new Date(`${next}-01T00:00:00+08:00`) }
+}
 
 export async function GET(request: Request) {
     try {
@@ -16,13 +35,38 @@ export async function GET(request: Request) {
         if ('error' in auth) return auth.error
 
         const url = new URL(request.url)
-        const status = url.searchParams.get('status') === 'CLOSED' ? 'CLOSED' : 'OPEN'
-        const boxCode = url.searchParams.get('box')
+        const sp = url.searchParams
+        const status = sp.get('status') === 'CLOSED' ? 'CLOSED' : 'OPEN'
+        const boxCode = sp.get('box')
+        const closed = status === 'CLOSED'
 
+        const where: Prisma.OrderAdjustmentWhereInput = { status }
+        const orderWhere: Prisma.OrderWhereInput = {}
+        if (boxCode) orderWhere.box = { code: boxCode }
+        if (closed) {
+            const q = sp.get('q')?.trim()
+            if (q) {
+                orderWhere.user = {
+                    OR: [
+                        { groupNickname: { contains: q, mode: 'insensitive' } },
+                        { lineDisplayName: { contains: q, mode: 'insensitive' } },
+                    ],
+                }
+            }
+            const dir = sp.get('dir')
+            if (dir === 'REFUND') where.amount = { lt: 0 }
+            if (dir === 'CHARGE') where.amount = { gt: 0 }
+            const range = monthRange(sp.get('month'))
+            if (range) where.closedAt = range
+        }
+        if (Object.keys(orderWhere).length > 0) where.order = orderWhere
+
+        const cursor = Number(sp.get('cursor'))
         const rows = await prisma.orderAdjustment.findMany({
-            where: { status, ...(boxCode ? { order: { box: { code: boxCode } } } : {}) },
-            orderBy: { createdAt: 'desc' },
-            take: status === 'CLOSED' ? 200 : undefined,
+            where,
+            orderBy: closed ? [{ closedAt: 'desc' }, { id: 'desc' }] : { createdAt: 'desc' },
+            ...(closed ? { take: PAGE_SIZE + 1 } : {}),
+            ...(closed && Number.isInteger(cursor) && cursor > 0 ? { cursor: { id: cursor }, skip: 1 } : {}),
             select: {
                 id: true,
                 amount: true,
@@ -31,6 +75,7 @@ export async function GET(request: Request) {
                 status: true,
                 createdAt: true,
                 closedAt: true,
+                closedBy: true,
                 closeNote: true,
                 order: {
                     select: {
@@ -42,15 +87,33 @@ export async function GET(request: Request) {
             },
         })
 
+        // 多抓一筆判斷還有沒有下一頁
+        const hasMore = closed && rows.length > PAGE_SIZE
+        const page = hasMore ? rows.slice(0, PAGE_SIZE) : rows
+
+        // 誰結清的：玩家自己按「已收到」（closedBy 是玩家本人），或哪位管理員
+        const closerIds = [...new Set(page.map((r) => r.closedBy).filter((id): id is string => !!id))]
+        const closers =
+            closerIds.length > 0
+                ? await prisma.user.findMany({
+                      where: { id: { in: closerIds } },
+                      select: { id: true, groupNickname: true, lineDisplayName: true },
+                  })
+                : []
+        const closerName = new Map(closers.map((u) => [u.id, displayName(u)]))
+
         return NextResponse.json({
             success: true,
-            adjustments: rows.map(({ order, ...a }) => ({
+            adjustments: page.map(({ order, closedBy, ...a }) => ({
                 ...a,
                 userId: order.userId,
                 userName: displayName(order.user),
                 boxCode: order.box.code,
                 boxName: order.box.name,
+                closedBySelf: !!closedBy && closedBy === order.userId,
+                closedByName: closedBy ? (closerName.get(closedBy) ?? null) : null,
             })),
+            nextCursor: hasMore ? page[page.length - 1].id : null,
         })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { formatPrice } from '@/lib/bill'
 import AdminHeader from '../admin-header'
+import ClosedRecords from './closed-records'
 
 // 財務：各卡盒結帳金額、待結帳人數、退款 / 補收
 // - 未結清：依玩家列出「我們欠玩家」（退款）與「玩家欠我們」（補收），處理完按「結清」
@@ -54,8 +55,8 @@ async function getJson(url: string) {
 export default function FinancePage() {
     const [boxes, setBoxes] = useState<BoxSummary[] | null>(null)
     const [open, setOpen] = useState<Adjustment[] | null>(null)
-    const [closed, setClosed] = useState<Adjustment[] | null>(null)
-    const [showClosed, setShowClosed] = useState(false)
+    // 未結清有變動（結清、新增）時遞增，讓已結清紀錄重新載入
+    const [refreshKey, setRefreshKey] = useState(0)
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
     const [closeNotes, setCloseNotes] = useState<Record<number, string>>({})
@@ -73,7 +74,7 @@ export default function FinancePage() {
         if (!f || !a) setError('載入失敗，請確認是管理員帳號並稍後再試')
         setBoxes(f?.boxes ?? [])
         setOpen(a?.adjustments ?? [])
-        if (showClosed) setClosed((await getJson('/api/admin/adjustments?status=CLOSED'))?.adjustments ?? [])
+        setRefreshKey((k) => k + 1)
     }
 
     useEffect(() => {
@@ -88,12 +89,6 @@ export default function FinancePage() {
             ignore = true
         }
     }, [])
-
-    const toggleClosed = async () => {
-        const next = !showClosed
-        setShowClosed(next)
-        if (next && closed === null) setClosed((await getJson('/api/admin/adjustments?status=CLOSED'))?.adjustments ?? [])
-    }
 
     // 選卡盒後載入這盒有訂單的玩家（新增調整用）
     const chooseBox = async (boxCode: string) => {
@@ -465,35 +460,8 @@ export default function FinancePage() {
                     </p>
                 </section>
 
-                {/* 已結清紀錄 */}
-                <section className="bg-white rounded-xl shadow-sm border border-slate-200">
-                    <button onClick={toggleClosed} className="w-full flex justify-between px-4 py-3 text-sm text-gray-500">
-                        <span>✅ 已結清紀錄</span>
-                        <span>{showClosed ? '收合 ▲' : '展開 ▼'}</span>
-                    </button>
-                    {showClosed && (
-                        <div className="divide-y border-t text-xs">
-                            {closed === null ? (
-                                <p className="px-4 py-2 text-gray-400">載入中...</p>
-                            ) : closed.length === 0 ? (
-                                <p className="px-4 py-2 text-gray-400">沒有紀錄。</p>
-                            ) : (
-                                closed.map((a) => (
-                                    <div key={a.id} className="px-4 py-2 flex items-start gap-2 text-gray-500">
-                                        <span className="shrink-0">{a.amount < 0 ? '退款' : '補收'}</span>
-                                        <span className="flex-1 min-w-0">
-                                            {a.userName}・{a.boxCode}・{a.reason}
-                                            <span className="block text-[10px]">
-                                                {a.closedAt && new Date(a.closedAt).toLocaleString()}・{a.closeNote}
-                                            </span>
-                                        </span>
-                                        <span className="shrink-0">{formatPrice(Math.abs(a.amount))}</span>
-                                    </div>
-                                ))
-                            )}
-                        </div>
-                    )}
-                </section>
+                {/* 已結清紀錄（篩選、載入更多） */}
+                <ClosedRecords boxes={boxes} refreshKey={refreshKey} />
             </div>
         </main>
     )

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { unstable_rethrow } from 'next/navigation'
 
 // API 發生非預期錯誤時給使用者看的訊息（只在伺服器端使用）
 // - 資料庫逾時、連不上、同時操作衝突：換成看得懂的說明，並附上代碼方便查 Vercel log
@@ -23,6 +24,8 @@ const CONNECT_CODES = new Set(['P1001', 'P1002', 'P1017'])
 const CONNECT_MESSAGE = `暫時連不上資料庫（可能正在喚醒或網路不穩），請稍等幾秒後${RETRY}`
 
 export function serverErrorMessage(error: unknown): string {
+    // Next.js 內部用的錯誤（例如預先產生頁面時讀 cookies 而中止）要交還給 Next.js 處理，不當成一般錯誤印出或回傳
+    unstable_rethrow(error)
     console.error(error)
 
     if (error instanceof Prisma.PrismaClientKnownRequestError) {

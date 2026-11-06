@@ -1,36 +1,137 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 遊戲王群組預購
 
-## Getting Started
+遊戲王卡片的群組預購與號碼牌系統：群友用 LINE 登入預購，管理員開盒後依號碼牌自動配卡，並處理剩卡加購、定價結帳、退卡、退款與補收。
 
-First, run the development server:
+操作方式請看網站內的「使用說明」頁（`/help`）。這份文件說明**如何自己架設一套**。
+
+## 技術棧
+
+| 項目 | 使用的服務 / 套件 |
+|---|---|
+| 網站框架 | Next.js 16（React、TypeScript）、Tailwind CSS |
+| 資料庫 | PostgreSQL（Neon），以 Prisma 6 存取 |
+| 部署 | Vercel |
+| 登入 | LINE Login |
+
+以上服務在一般群組的使用量下都在免費額度內。
+
+## 架設步驟
+
+需要準備四個帳號，**都用你自己的**：GitHub、Neon、Vercel、LINE Developers。資料庫和主機都在你的帳號底下，其他人看不到你的會員、訂單與金額。
+
+### 1. 取得程式碼
+
+把這個專案 fork 或複製到你自己的 GitHub 帳號。
+
+### 2. 建立資料庫（Neon）
+
+1. 到 [neon.tech](https://neon.tech) 建立專案。
+2. **Region 選 `AWS Asia Pacific (Singapore)`**（`ap-southeast-1`）。資料庫離網站主機太遠會造成操作逾時，見「常見問題」。
+3. 在專案的 Connection Details 複製連線字串：選 **Pooled connection**（主機名稱含 `-pooler`），這就是 `DATABASE_URL`。
+
+> 連線字串含資料庫密碼，不要貼給任何人或放進 git。
+
+### 3. 建立 LINE 登入（LINE Developers）
+
+1. 到 [LINE Developers](https://developers.line.biz/console/) 建立 Provider（名稱會顯示在群友的登入畫面，例如你的團名）。
+2. 在 Provider 底下建立 **LINE Login** channel，App types 勾選 **Web app**。
+3. 在 Basic settings 記下 **Channel ID** 和 **Channel secret**。
+4. 同一頁最下方的 **Your user ID** 是你自己的 LINE userId（`U` 開頭），步驟 5 會用到。
+5. Callback URL 等網站部署好、知道網址後再回來填（步驟 6）。
+
+### 4. 部署網站（Vercel）
+
+1. 到 [vercel.com](https://vercel.com) 選 Add New → Project，匯入步驟 1 的 GitHub 專案。
+2. 在 Environment Variables 填入：
+
+| 變數 | 說明 |
+|---|---|
+| `DATABASE_URL` | 步驟 2 的 Neon 連線字串 |
+| `SESSION_SECRET` | 登入 cookie 的簽章金鑰，**至少 32 字元的隨機字串**，例如執行 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` 產生 |
+| `LINE_CHANNEL_ID` | 步驟 3 的 Channel ID |
+| `LINE_CHANNEL_SECRET` | 步驟 3 的 Channel secret |
+| `ADMIN_LINE_USER_IDS` | 管理員的 LINE userId，多位用逗號分隔；這些帳號登入時自動成為管理員 |
+
+3. 部署前先完成步驟 5（建立資料表），否則第一次部署會失敗。
+4. 部署完成後，到 Project → Settings → Functions → **Function Region 改成 Singapore（sin1）**，再重新部署一次。預設的美國東岸離新加坡的資料庫太遠。
+
+### 5. 建立資料表
+
+本機需要安裝 [Node.js](https://nodejs.org)（20 版以上）。
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+# 建立 .env，填入 DATABASE_URL（格式見 .env.example）
+npx prisma db push
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`db push` 會依 `prisma/schema.prisma` 在資料庫建立所有資料表。這個專案**不使用 migration 檔**，之後有新增欄位也是用 `db push`（見「更新」）。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 6. 完成 LINE 設定
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. 回到 LINE Developers 的 channel → LINE Login 分頁，Callback URL 填：
+   `https://你的網址/api/auth/line/callback`
+   （網址是 Vercel 給的 `xxx.vercel.app`，或你自己綁定的網域）
+2. 把 channel 狀態從 **Developing 改成 Published**。還在 Developing 時，只有 channel 的管理員能登入，群友會登入失敗。
 
-## Learn More
+### 7. 第一次登入
 
-To learn more about Next.js, take a look at the following resources:
+用 `ADMIN_LINE_USER_IDS` 裡的 LINE 帳號登入，會自動成為管理員，就能進後台建立卡盒。之後群友登入會是「待核准」，由管理員在後台的「會員審核」核准。
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## 自訂網站名稱
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+目前網站名稱寫在程式裡，要改成你的團名請修改這些地方：
 
-## Deploy on Vercel
+| 檔案 | 內容 |
+|---|---|
+| `src/app/layout.tsx` | 瀏覽器分頁標題「遊戲王群組預購」 |
+| `src/app/lobby.tsx` | 大廳標題「🃏 遊戲王群組團購大廳」 |
+| `src/app/privacy/page.tsx` | 隱私權政策的標題與內文 |
+| `src/app/terms/page.tsx` | 使用條款的標題 |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+使用條款與隱私權政策是通用寫法（付款、取貨都寫「依群組公告」），可以視需要調整內容並更新頁面上的日期。
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 測試環境（選用）
+
+想先試功能、不影響正式資料時：
+
+1. 在 Neon 專案建立一個 branch（例如 `test`），取得它的連線字串。
+2. 在 Vercel 的 Environment Variables，針對 **Preview** 環境另外設定：
+   - `DATABASE_URL`：test branch 的連線字串
+   - `TEST_LOGIN`：`true`（停用 LINE 登入，改用測試登入頁，可以切換管理員 / 群友身分）
+   - `TEST_LOGIN_PASSCODE`：測試登入的通行碼，**建議一定要設**，否則拿到網址的人都能以管理員登入
+3. 推送到 `main` 以外的分支，Vercel 會部署成 Preview 網址，用的就是測試資料庫。
+
+> `TEST_LOGIN` 絕對不要設定在正式（Production）環境。
+
+## 更新
+
+從原專案取得新版本後：
+
+1. 看 `prisma/schema.prisma` 有沒有變動。有的話，**部署前**先對正式資料庫執行 `npx prisma db push`（`.env` 暫時填正式的 `DATABASE_URL`，做完改回來）。
+   - 順序很重要：程式用到資料庫還沒有的欄位時，Vercel 的部署會失敗。
+   - 有疑慮可以先用 `npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script` 看會執行哪些變更。
+2. 推送到 `main`，Vercel 自動部署。
+
+有風險的更新可以先在後台首頁最下方開啟「系統維護」，部署完自己測過再關閉。
+
+## 本機開發
+
+```bash
+npm install
+cp .env.example .env   # 填入測試資料庫的連線字串等設定
+npm run dev            # http://localhost:3000
+```
+
+本機請連測試資料庫，不要連正式的。`.env` 裡設 `TEST_LOGIN=true` 可以不經 LINE 直接用測試登入。
+
+## 常見問題
+
+**操作時出現「處理時間太久，被資料庫中斷（交易逾時）」**
+通常是網站主機和資料庫不在同一個地區，每次查詢都要跨洲。確認 Vercel 的 Function Region 是 Singapore（sin1），而 Neon 的資料庫也在新加坡。
+
+**Vercel 部署失敗，訊息提到某個欄位（column）不存在**
+程式更新新增了欄位，但資料庫還沒 `db push`。照「更新」的步驟 1 處理後重新部署。
+
+**群友按 LINE 登入後失敗**
+確認 LINE channel 已經是 Published，且 Callback URL 和網站網址完全一致（`https`、網域、路徑都要對）。

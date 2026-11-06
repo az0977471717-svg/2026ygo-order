@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
-import { returnedUsersBySku } from '@/lib/leftover'
+import { backfillCandidates, returnedUsersBySku } from '@/lib/leftover'
 import { serverErrorMessage } from '@/lib/api-error'
 
 // 追加開盒：同一個卡盒再開一盒（或多盒），只填「這次新開出幾張」，由伺服器加到原本的開出張數上
@@ -13,8 +14,12 @@ import { serverErrorMessage } from '@/lib/api-error'
 //   （規則與退卡遞補相同：還沒結帳、沒退過這張卡），剩下的才變剩卡
 //   不提供「全部變剩卡」：剩卡計算本來就會先保留給還能遞補的排隊者，不補的話卡會卡住（既不配也不能賣）
 // - 還沒公布配卡：只加張數，公布時會依號碼牌分配
+// - 追加後的張數不能超過開出張數的上限（與開盒配卡的 MAX_PULLED 相同）
+// - 一次最多 MAX_ITEMS 項；張數一次更新完，交易時間上限放寬（與公布配卡相同），品項多也不會逾時
 
 const MAX_ADD = 999
+const MAX_PULLED = 999
+const MAX_ITEMS = 300
 
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
@@ -35,6 +40,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             items.push({ skuId, add })
         }
         if (items.length === 0) return NextResponse.json({ success: false, error: '沒有要追加的張數' }, { status: 400 })
+        if (items.length > MAX_ITEMS) {
+            return NextResponse.json({ success: false, error: `一次最多追加 ${MAX_ITEMS} 項，請分批` }, { status: 400 })
+        }
         if (new Set(items.map((i) => i.skuId)).size !== items.length) {
             return NextResponse.json({ success: false, error: '品項重複' }, { status: 400 })
         }
@@ -56,11 +64,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             })
             if (skus.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項')
             const before = new Map(skus.map((s) => [s.id, s.pulledQty]))
-
-            // 原本的張數 + 追加（原本沒填當成 0）
-            for (const { skuId, add } of items) {
-                await tx.$executeRaw`UPDATE card_skus SET pulled_qty = COALESCE(pulled_qty, 0) + ${add} WHERE id = ${skuId}`
+            const over = items.filter((i) => (before.get(i.skuId) ?? 0) + i.add > MAX_PULLED)
+            if (over.length > 0) {
+                throw new BoxConflict(`追加後的開出張數不能超過 ${MAX_PULLED} 張（有 ${over.length} 項超過）`, 400)
             }
+
+            // 原本的張數 + 追加（原本沒填當成 0），一次更新完
+            const values = Prisma.join(items.map((i) => Prisma.sql`(${i.skuId}::int, ${i.add}::int)`))
+            await tx.$executeRaw`
+                UPDATE card_skus AS c SET pulled_qty = COALESCE(c.pulled_qty, 0) + v.add_qty
+                FROM (VALUES ${values}) AS v(sku_id, add_qty)
+                WHERE c.id = v.sku_id`
 
             // 已公布配卡：每個品項最多補「追加張數」位，依號碼牌順序
             const promoted: { skuId: number; ticketIds: number[] }[] = []
@@ -68,18 +82,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 const returned = await returnedUsersBySku(tx, found.id, skuIds)
                 const now = new Date()
                 for (const { skuId, add } of items) {
-                    const excluded = [...(returned.get(skuId) ?? [])]
-                    const waiting = await tx.orderCardTicket.findMany({
-                        where: {
-                            skuId,
-                            status: 'ACTIVE',
-                            isAllocated: false,
-                            order: { boxId: found.id, checkedOutAt: null, ...(excluded.length ? { userId: { notIn: excluded } } : {}) },
-                        },
-                        orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
-                        take: add,
-                        select: { id: true },
-                    })
+                    const waiting = await backfillCandidates(tx, found.id, skuId, add, returned.get(skuId) ?? [])
                     if (waiting.length === 0) continue
                     const ids = waiting.map((t) => t.id)
                     await tx.orderCardTicket.updateMany({ where: { id: { in: ids } }, data: { isAllocated: true, allocatedAt: now } })
@@ -98,7 +101,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 },
             })
             return { promotedCount: promoted.reduce((sum, p) => sum + p.ticketIds.length, 0), published: !!current.allocatedAt }
-        })
+        }, { timeout: 20000 })
 
         revalidateBox(code)
         const added = items.reduce((sum, i) => sum + i.add, 0)

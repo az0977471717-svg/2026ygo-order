@@ -86,7 +86,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             }
         })
 
-        // 我訂的品項中，定版後「行情調整」的改價（降價、上調），給還沒結帳的群友看（修正價格另有退款紀錄）
+        // 我訂的品項中，定版後的改價（修正價格、行情調整），給還沒結帳的群友看現在的價格怎麼來的
+        // （已結帳的卡維持結帳時的價格；修正價格的退款另有退款紀錄）
         const priceLogs =
             mySkuIds.length > 0
                 ? await prisma.auditLog.findMany({
@@ -101,8 +102,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 const after = (l.afterVal ?? {}) as { price?: number; reason?: string; kind?: string }
                 return { skuId: l.skuId, kind: after.kind, before: before.price ?? null, after: after.price ?? null, reason: after.reason ?? '', createdAt: l.createdAt }
             })
-            .filter((c) => c.kind === 'MARKET')
-            .map(({ kind: _kind, ...c }) => c)
+            // 早期沒有分類的改價都會退差價，等同修正價格
+            .map((c) => ({ ...c, kind: c.kind === 'MARKET' ? 'MARKET' : 'CORRECTION' }))
 
         const { id: _boxId, ...boxInfo } = box
         void _boxId

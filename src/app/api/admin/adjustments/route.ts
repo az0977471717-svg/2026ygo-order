@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE } from '@/lib/bill'
 import { displayName } from '@/lib/display-name'
 import { serverErrorMessage } from '@/lib/api-error'
+import { PLAYER_CONFIRM_NOTE } from '@/lib/adjustments'
 
 // 調整帳（退款 / 補收）
 // - GET ?status=OPEN|CLOSED&box=CODE：清單
@@ -91,7 +92,8 @@ export async function GET(request: Request) {
         const hasMore = closed && rows.length > PAGE_SIZE
         const page = hasMore ? rows.slice(0, PAGE_SIZE) : rows
 
-        // 誰結清的：玩家自己按「已收到」（closedBy 是玩家本人），或哪位管理員
+        // 誰結清的：玩家自己在「我的訂單」按「已收到」，或哪位管理員
+        // （管理員也可能在團裡訂卡，結清自己的退款時 closedBy 也是訂單本人，所以要再看結清備註）
         const closerIds = [...new Set(page.map((r) => r.closedBy).filter((id): id is string => !!id))]
         const closers =
             closerIds.length > 0
@@ -110,7 +112,7 @@ export async function GET(request: Request) {
                 userName: displayName(order.user),
                 boxCode: order.box.code,
                 boxName: order.box.name,
-                closedBySelf: !!closedBy && closedBy === order.userId,
+                closedBySelf: !!closedBy && closedBy === order.userId && a.closeNote === PLAYER_CONFIRM_NOTE,
                 closedByName: closedBy ? (closerName.get(closedBy) ?? null) : null,
             })),
             nextCursor: hasMore ? page[page.length - 1].id : null,

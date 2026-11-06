@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatPrice } from '@/lib/bill'
 
 // 財務頁的「已結清紀錄」：可依玩家、卡盒、類型、結清月份篩選，一次 50 筆、可載入更多
@@ -62,13 +62,16 @@ export default function ClosedRecords({ boxes, refreshKey }: { boxes: { code: st
     const [next, setNext] = useState<number | null>(null)
     const [loadingMore, setLoadingMore] = useState(false)
     const [error, setError] = useState('')
+    // 每次從第一頁重新載入就換一個編號；「載入更多」回來時編號不同（篩選換了）就丟掉，避免混進舊條件的資料
+    const loadId = useRef(0)
 
     // 展開、改篩選、外部有變動時從第一頁重新載入
     useEffect(() => {
         if (!shown) return
         let ignore = false
+        const id = ++loadId.current
         fetchPage(applied, null).then((r) => {
-            if (ignore) return
+            if (ignore || id !== loadId.current) return
             setError(r ? '' : '載入失敗，請稍後再試')
             setRows(r?.rows ?? [])
             setNext(r?.next ?? null)
@@ -81,8 +84,10 @@ export default function ClosedRecords({ boxes, refreshKey }: { boxes: { code: st
     const loadMore = async () => {
         if (!next) return
         setLoadingMore(true)
+        const id = loadId.current
         const r = await fetchPage(applied, next)
         setLoadingMore(false)
+        if (id !== loadId.current) return
         if (!r) {
             setError('載入失敗，請稍後再試')
             return
@@ -92,7 +97,9 @@ export default function ClosedRecords({ boxes, refreshKey }: { boxes: { code: st
     }
 
     const apply = (f: Filters) => {
+        loadId.current += 1 // 進行中的「載入更多」作廢
         setRows(null)
+        setNext(null)
         setApplied(f)
     }
     const filtered = applied.q.trim() || applied.box || applied.dir || applied.month

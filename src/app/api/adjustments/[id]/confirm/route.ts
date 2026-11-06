@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
 import { serverErrorMessage } from '@/lib/api-error'
+import { PLAYER_CONFIRM_NOTE } from '@/lib/adjustments'
 
 // 玩家確認已收到退款（只限自己的、退款、未結清）
 // 屬於帳務確認，封存（結團）後也可以操作
@@ -26,7 +27,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
         const updated = await prisma.orderAdjustment.updateMany({
             where: { id, status: 'OPEN' },
-            data: { status: 'CLOSED', closedAt: new Date(), closedBy: user.id, closeNote: '玩家確認已收到' },
+            data: { status: 'CLOSED', closedAt: new Date(), closedBy: user.id, closeNote: PLAYER_CONFIRM_NOTE },
         })
         if (updated.count === 0) return NextResponse.json({ success: false, error: '這筆已經結清了' }, { status: 409 })
 

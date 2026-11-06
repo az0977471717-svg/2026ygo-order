@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { lockBox } from '@/lib/box-lock'
-import { returnedUsersBySku } from '@/lib/leftover'
+import { backfillCandidates, returnedUsersBySku } from '@/lib/leftover'
 import { serverErrorMessage } from '@/lib/api-error'
 
 // 管理員審核退卡申請  body: { approve: boolean }
@@ -79,16 +79,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             if (ticket.isAllocated) {
                 const returned = (await returnedUsersBySku(tx, boxId, [ticket.skuId])).get(ticket.skuId) ?? new Set<string>()
                 returned.add(ticket.order.userId)
-                next = await tx.orderCardTicket.findFirst({
-                    where: {
-                        skuId: ticket.skuId,
-                        status: 'ACTIVE',
-                        isAllocated: false,
-                        order: { boxId, checkedOutAt: null, userId: { notIn: [...returned] } },
-                    },
-                    orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
-                    select: { id: true, ticketNo: true, order: { select: { userId: true } } },
-                })
+                next = (await backfillCandidates(tx, boxId, ticket.skuId, 1, returned))[0] ?? null
                 if (next) {
                     // 記下配到的時間：分卡分組連結產生後才遞補的卡，列在「後來加的」
                     await tx.orderCardTicket.update({ where: { id: next.id }, data: { isAllocated: true, allocatedAt: new Date() } })

@@ -22,8 +22,15 @@ type Checkout = { checkedOutAt: string; checkoutTotal: number | null } | null
 type Adjustment = { id: number; amount: number; reason: string; status: string; createdAt: string; closeNote: string | null }
 // 公布配卡後管理員調低開出張數的紀錄（含原因）
 type QtyChange = { skuId: number; before: number | null; after: number | null; reason: string; createdAt: string }
-// 定版後管理員「行情調整」的改價（降價或上調），還沒結帳的卡顯示說明
-type PriceChange = { skuId: number; before: number | null; after: number | null; reason: string; createdAt: string }
+// 定版後管理員的改價（修正價格 / 行情調整），還沒結帳的卡顯示說明
+type PriceChange = {
+    skuId: number
+    kind: 'CORRECTION' | 'MARKET'
+    before: number | null
+    after: number | null
+    reason: string
+    createdAt: string
+}
 
 type LoadResult = {
     box: any
@@ -59,7 +66,7 @@ async function loadOrder(code: string): Promise<LoadResult> {
     }
 }
 
-// 行情調整的說明，例如「行情調整 ↓ $100 → $80：原因」
+// 改價說明，依時間先後，例如「行情調整 ↓ $100 → $80：原因」「修正價格 ↓ $80 → $70：原因」
 function PriceChangeNotes({ changes }: { changes: PriceChange[] }) {
     if (changes.length === 0) return null
     return (
@@ -71,7 +78,7 @@ function PriceChangeNotes({ changes }: { changes: PriceChange[] }) {
                         key={i}
                         className={`text-[11px] rounded px-1.5 py-0.5 ${down ? 'text-emerald-800 bg-emerald-50' : 'text-orange-800 bg-orange-50'}`}
                     >
-                        {down ? '↓' : '↑'} 行情調整 {c.before === null ? '—' : formatPrice(c.before)} → {c.after === null ? '—' : formatPrice(c.after)}
+                        {down ? '↓' : '↑'} {c.kind === 'MARKET' ? '行情調整' : '修正價格'} {c.before === null ? '—' : formatPrice(c.before)} → {c.after === null ? '—' : formatPrice(c.after)}
                         （{new Date(c.createdAt).toLocaleDateString()}）{c.reason && `：${c.reason}`}
                     </p>
                 )
@@ -422,7 +429,7 @@ export default function MyOrder() {
                                                     {ticketChips(g.billed)}
                                                 </div>
                                                 <QtyChangeNotes changes={qtyChanges.filter((c) => c.skuId === g.skuId)} />
-                                                {/* 還沒結帳的卡才顯示行情調整（已結帳的維持結帳時的價格） */}
+                                                {/* 還沒結帳的卡才顯示改價說明（已結帳的維持結帳時的價格） */}
                                                 {g.billed.some((t: { unitPriceSnapshot: number | null }) => t.unitPriceSnapshot === null) && (
                                                     <PriceChangeNotes changes={priceChanges.filter((c) => c.skuId === g.skuId)} />
                                                 )}

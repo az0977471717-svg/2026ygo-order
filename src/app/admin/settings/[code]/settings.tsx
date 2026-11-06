@@ -115,7 +115,8 @@ export default function Settings() {
                         name: nameInput.trim(),
                         releaseDate: new Date(`${releaseInput}T00:00`).toISOString(),
                         ...(openChanged ? { openAt: openAt.toISOString() } : {}),
-                        ...(closeChanged ? { closeAt: closeAt.toISOString() } : {}),
+                        // 設為現在：用按下確定之後的時間（確認視窗可能開了一陣子）
+                        ...(closeChanged ? { closeAt: (closeNow ? new Date() : closeAt).toISOString() } : {}),
                     }),
                 }),
             '更新失敗'

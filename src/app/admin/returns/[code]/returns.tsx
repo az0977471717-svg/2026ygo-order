@@ -6,8 +6,23 @@ import AdminHeader, { adminHome } from '../../admin-header'
 
 // 退卡申請審核：玩家截單後申請退卡，核准後才生效
 // 已配到的卡核准退回後，會自動遞補給同品項下一位號碼牌（跳過退卡的本人）
+// 依玩家分組，玩家底下同一個品項合併成一列；可整位玩家一起、或單一品項核准 / 駁回（/api/admin/boxes/[code]/returns）
 
-async function loadReturns(code: string): Promise<{ boxName: string; requests: any[]; error: string }> {
+type Request = {
+    id: number
+    skuId: number
+    ticketNo: number
+    isAllocated: boolean
+    requestedAt: string
+    userId: string
+    userName: string
+    cardNumber: string
+    label: string
+}
+type SkuRow = { skuId: number; label: string; cardNumber: string; tickets: Request[] }
+type PlayerGroup = { userId: string; userName: string; firstAt: string; tickets: Request[]; rows: SkuRow[] }
+
+async function loadReturns(code: string): Promise<{ boxName: string; requests: Request[]; error: string }> {
     try {
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/returns`)
         const data = await res.json()
@@ -19,10 +34,25 @@ async function loadReturns(code: string): Promise<{ boxName: string; requests: a
     }
 }
 
+// 依玩家分組（最早申請的玩家在前），玩家底下依卡號合併同一品項
+function groupByPlayer(requests: Request[]): PlayerGroup[] {
+    const players = new Map<string, PlayerGroup>()
+    for (const r of requests) {
+        const p = players.get(r.userId) ?? { userId: r.userId, userName: r.userName, firstAt: r.requestedAt, tickets: [], rows: [] }
+        p.tickets.push(r)
+        const row = p.rows.find((x) => x.skuId === r.skuId)
+        if (row) row.tickets.push(r)
+        else p.rows.push({ skuId: r.skuId, label: r.label, cardNumber: r.cardNumber, tickets: [r] })
+        players.set(r.userId, p)
+    }
+    for (const p of players.values()) p.rows.sort((a, b) => a.label.localeCompare(b.label, 'ja', { numeric: true }))
+    return [...players.values()]
+}
+
 export default function Returns() {
     const { code } = useParams<{ code: string }>()
     const [result, setResult] = useState<Awaited<ReturnType<typeof loadReturns>> | null>(null)
-    const [busyId, setBusyId] = useState<number | null>(null)
+    const [busy, setBusy] = useState(false)
 
     useEffect(() => {
         let ignore = false
@@ -34,28 +64,32 @@ export default function Returns() {
         }
     }, [code])
 
-    const handleReview = async (r: any, approve: boolean) => {
+    // what：確認視窗裡的說明，例如「小明 全部 5 張」「小明 ROTD-JP003 …（R）× 2」
+    const review = async (tickets: Request[], approve: boolean, what: string) => {
         const action = approve ? '核准' : '駁回'
-        if (!confirm(`確定${action} ${r.userName} 號碼牌 #${r.ticketNo}「${r.label}」的退卡申請？`)) return
-        setBusyId(r.id)
+        const allocated = tickets.filter((t) => t.isAllocated).length
+        const note = approve && allocated > 0 ? `\n其中 ${allocated} 張已配到，核准後會遞補給下一位號碼牌，沒有人排隊則成為剩卡。` : ''
+        if (!confirm(`確定${action} ${what} 的退卡申請？${note}`)) return
+        setBusy(true)
         try {
-            const res = await fetch(`/api/admin/tickets/${r.id}/return`, {
+            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/returns`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ approve }),
+                body: JSON.stringify({ ticketIds: tickets.map((t) => t.id), approve }),
             })
             const data = await res.json()
             alert(data.success ? data.message : `${action}失敗: ${data.error}`)
             setResult(await loadReturns(code))
         } catch (e) {
             console.error(e)
-            alert('請求失敗，請確認伺服器狀態')
+            alert('請求失敗，請確認網路狀態')
         } finally {
-            setBusyId(null)
+            setBusy(false)
         }
     }
 
     if (!result) return <div className="p-8 text-center text-gray-500">載入退卡申請中...</div>
+    const groups = groupByPlayer(result.requests)
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
@@ -72,40 +106,78 @@ export default function Returns() {
                     <>
                         <p className="text-xs text-gray-500">
                             核准後才生效；已配到的卡核准退回後，會自動遞補給同品項下一位號碼牌（跳過退卡的本人），沒有其他人排隊則成為剩卡。
+                            可以整位玩家一起核准 / 駁回，也可以只處理其中一個品項。
                         </p>
-                        <div className="bg-white rounded-xl shadow-sm border border-slate-200 divide-y">
-                            {result.requests.length === 0 ? (
-                                <p className="text-xs text-gray-400 text-center py-6">目前沒有待審核的退卡申請。</p>
-                            ) : (
-                                result.requests.map((r) => (
-                                    <div key={r.id} className="p-3 flex flex-wrap items-center gap-2 text-xs">
+                        {groups.length === 0 ? (
+                            <p className="bg-white rounded-xl shadow-sm border border-slate-200 text-xs text-gray-400 text-center py-6">
+                                目前沒有待審核的退卡申請。
+                            </p>
+                        ) : (
+                            groups.map((p) => (
+                                <section key={p.userId} className="bg-white rounded-xl shadow-sm border border-slate-200">
+                                    {/* 玩家：名字、張數、最早申請時間、整位玩家一起處理 */}
+                                    <div className="px-4 pt-3 pb-2 flex flex-wrap items-center gap-2 border-b border-slate-100">
                                         <div className="flex-1 min-w-40">
-                                            <div>
-                                                <strong>{r.userName}</strong>
-                                                <span className="ml-1 text-blue-600 font-bold">#{r.ticketNo}</span>
-                                                {r.isAllocated && <span className="ml-1 bg-emerald-100 text-emerald-800 px-1.5 rounded">已配到</span>}
+                                            <div className="text-sm">
+                                                <strong>{p.userName}</strong>
+                                                <span className="ml-1.5 text-xs text-gray-500">{p.tickets.length} 張</span>
                                             </div>
-                                            <div className="text-gray-600">{r.label}</div>
-                                            <div className="text-[10px] text-gray-400">申請於 {new Date(r.requestedAt).toLocaleString()}</div>
+                                            <div className="text-[10px] text-gray-400">最早申請於 {new Date(p.firstAt).toLocaleString()}</div>
                                         </div>
                                         <button
-                                            onClick={() => handleReview(r, true)}
-                                            disabled={busyId !== null}
-                                            className="bg-emerald-600 text-white px-3 py-1 rounded font-bold disabled:opacity-50"
+                                            onClick={() => review(p.tickets, true, `${p.userName} 全部 ${p.tickets.length} 張`)}
+                                            disabled={busy}
+                                            className="bg-emerald-600 text-white px-3 py-1 rounded text-xs font-bold disabled:opacity-50"
                                         >
-                                            核准
+                                            全部核准（{p.tickets.length}）
                                         </button>
                                         <button
-                                            onClick={() => handleReview(r, false)}
-                                            disabled={busyId !== null}
-                                            className="bg-red-50 text-red-700 border border-red-200 px-3 py-1 rounded disabled:opacity-50"
+                                            onClick={() => review(p.tickets, false, `${p.userName} 全部 ${p.tickets.length} 張`)}
+                                            disabled={busy}
+                                            className="bg-red-50 text-red-700 border border-red-200 px-3 py-1 rounded text-xs disabled:opacity-50"
                                         >
-                                            駁回
+                                            全部駁回
                                         </button>
                                     </div>
-                                ))
-                            )}
-                        </div>
+                                    {/* 品項：同一品項多張合併，單獨核准 / 駁回 */}
+                                    <div className="divide-y divide-slate-100">
+                                        {p.rows.map((row) => {
+                                            const allocated = row.tickets.filter((t) => t.isAllocated).length
+                                            const what = `${p.userName} ${row.label} × ${row.tickets.length}`
+                                            return (
+                                                <div key={row.skuId} className="px-4 py-2 flex flex-wrap items-center gap-2 text-xs">
+                                                    <div className="flex-1 min-w-40">
+                                                        <div className="text-gray-700">
+                                                            {row.label} <strong>× {row.tickets.length}</strong>
+                                                            {allocated > 0 && (
+                                                                <span className="ml-1 bg-emerald-100 text-emerald-800 px-1.5 rounded">已配到 {allocated}</span>
+                                                            )}
+                                                        </div>
+                                                        <div className="text-[10px] text-blue-600">
+                                                            {row.tickets.map((t) => `#${t.ticketNo}`).join(' ')}
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        onClick={() => review(row.tickets, true, what)}
+                                                        disabled={busy}
+                                                        className="border border-emerald-600 text-emerald-700 px-2.5 py-0.5 rounded disabled:opacity-50"
+                                                    >
+                                                        核准
+                                                    </button>
+                                                    <button
+                                                        onClick={() => review(row.tickets, false, what)}
+                                                        disabled={busy}
+                                                        className="border border-red-200 text-red-700 px-2.5 py-0.5 rounded disabled:opacity-50"
+                                                    >
+                                                        駁回
+                                                    </button>
+                                                </div>
+                                            )
+                                        })}
+                                    </div>
+                                </section>
+                            ))
+                        )}
                     </>
                 )}
             </div>

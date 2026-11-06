@@ -57,6 +57,18 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const [me, setMe] = useState<Me | null>(null)
     // 選中的稀有度 tag；空陣列 = 全部
     const [rarityFilter, setRarityFilter] = useState<string[]>([])
+    // 點卡圖放大
+    const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null)
+
+    // 放大時按 Esc 關閉
+    useEffect(() => {
+        if (!zoom) return
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setZoom(null)
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [zoom])
 
     const applyLive = (result: Awaited<ReturnType<typeof loadLive>>) => {
         setLive(result.live)
@@ -286,17 +298,23 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     ) : (
                         filteredCards.map((card) => (
                             <div key={card.id} className="bg-white p-4 rounded-xl shadow-sm flex gap-4">
-                                {card.imageUrl ? (
-                                    <img
-                                        src={card.imageUrl}
-                                        alt={cardName(card)}
-                                        loading="lazy"
-                                        className="w-16 h-22 object-cover rounded bg-gray-100"
-                                    />
-                                ) : (
-                                    <div className="w-16 h-22 rounded bg-gray-100 shrink-0" />
+                                {/* 有圖才顯示（點縮圖放大）；沒圖不留空位，文字直接靠左 */}
+                                {card.imageUrl && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setZoom({ src: card.imageUrl!, alt: cardName(card) })}
+                                        className="shrink-0 self-start"
+                                        aria-label={`放大 ${cardName(card)} 卡圖`}
+                                    >
+                                        <img
+                                            src={card.imageUrl}
+                                            alt={cardName(card)}
+                                            loading="lazy"
+                                            className="w-16 h-22 object-cover rounded bg-gray-100"
+                                        />
+                                    </button>
                                 )}
-                                <div className="flex-1 space-y-2">
+                                <div className="flex-1 min-w-0 space-y-2">
                                     <div>
                                         <div className="text-xs text-gray-400">{card.cardNumber}</div>
                                         <div className="font-bold">{cardName(card)}</div>
@@ -364,6 +382,19 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                             {submitting ? '送出中...' : `送出${kind}`}
                         </button>
                     </div>
+                </div>
+            )}
+
+            {/* 卡圖放大：點任何地方或按 Esc 關閉 */}
+            {zoom && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={zoom.alt}
+                    onClick={() => setZoom(null)}
+                    className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-6 cursor-zoom-out"
+                >
+                    <img src={zoom.src} alt={zoom.alt} className="max-w-full max-h-[85vh] rounded-lg shadow-xl" />
                 </div>
             )}
         </main>

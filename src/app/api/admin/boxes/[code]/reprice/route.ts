@@ -4,6 +4,7 @@ import { cardName } from '@/lib/display-name'
 import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE, formatPrice } from '@/lib/bill'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 定版後改價  body: { skuId, price, reason, kind }
 // - kind（必填）：
@@ -141,6 +142,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: 409 })
         }
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

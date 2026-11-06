@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 財務總覽（各卡盒）
 // - 已結帳：人數與結帳金額合計
@@ -74,6 +75,6 @@ export async function GET() {
             }),
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

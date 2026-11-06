@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
+import { serverErrorMessage } from '@/lib/api-error'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -67,6 +68,6 @@ export async function POST() {
         revalidateBox(box.code, true)
         return NextResponse.json({ success: true, message: '測試資料塞入成功！', box })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

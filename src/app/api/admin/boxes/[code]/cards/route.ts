@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { parseCardInput, type CardInput } from '@/lib/card-input'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 卡盒設定頁的卡片管理
 // - GET：卡片清單，每個品項附上訂購過的張數（含已取消），有人訂過的品項不能移除
@@ -45,7 +46,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             })),
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -88,6 +89,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         revalidateBox(code)
         return NextResponse.json({ success: true, message: `已新增 ${input.cardNumber} ${input.name}` })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { CLEANUP_PENDING_DAYS, cleanupCutoff, scrubAuditPersonalData } from '@/lib/member-cleanup'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 批次清除：刪除「待審核超過 CLEANUP_PENDING_DAYS 天、且從來沒下過單」的帳號
 // （例如用 LINE 登入過但不是群友的人），不用一個一個刪
@@ -42,6 +43,6 @@ export async function POST() {
             message: deleted > 0 ? `已刪除 ${deleted} 個待審核超過 ${CLEANUP_PENDING_DAYS} 天的帳號` : '沒有需要清除的帳號',
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 玩家確認已收到退款（只限自己的、退款、未結清）
 // 屬於帳務確認，封存（結團）後也可以操作
@@ -40,6 +41,6 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         })
         return NextResponse.json({ success: true, message: '已確認收到退款' })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

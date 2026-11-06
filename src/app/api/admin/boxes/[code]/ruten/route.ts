@@ -14,6 +14,7 @@ import {
     type RutenItem,
     type RutenSettings,
 } from '@/lib/ruten'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 導出露天批量上架，兩種卡盒可以導出：
 // - 開團後的剩卡（已公布配卡）：數量 = 剩餘張數（開出張數 − 已配到與排隊中的張數）
@@ -101,7 +102,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             items,
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -169,7 +170,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             },
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -225,6 +226,6 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
 
         return NextResponse.json({ success: true })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

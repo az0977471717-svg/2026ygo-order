@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
 import { computeBill } from '@/lib/bill'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 我的訂單：目前玩家在各卡盒的訂單摘要（購物車列表用）
 // 只列出還有有效卡（未取消）的訂單，依卡盒發售日新到舊
@@ -61,6 +62,6 @@ export async function GET() {
             }),
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

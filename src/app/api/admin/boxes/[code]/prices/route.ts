@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE } from '@/lib/bill'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
 import { groupIdsBy } from '@/lib/group-ids'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 設定品項（卡 × 稀有度）單價；price 為 null 代表清除定價
 // body: { items: [{ skuId: number, price: number | null }] }
@@ -88,6 +89,6 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

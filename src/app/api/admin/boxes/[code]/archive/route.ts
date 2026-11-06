@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { pendingReturnWhere } from '@/lib/returns'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 封存 / 重新開團  body: { archive: boolean }
 // - 封存：狀態改為 ARCHIVED，記住原本的狀態；玩家只能結帳，不能下單、取消或退卡；大廳不再顯示
@@ -72,6 +73,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             message: body.archive ? '已封存，玩家只能結帳，大廳不再顯示此卡盒' : '已重新開團',
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 全部確認為正確：清掉這盒所有「預填、還沒確認」的標記，開出張數不變
 // 給「這些張數其實早就核對過了」的情況用（例如之前開盒時沒逐張按 ✓）；寫入操作紀錄
@@ -23,6 +24,6 @@ export async function POST(_request: Request, { params }: { params: Promise<{ co
         }
         return NextResponse.json({ success: true, message: `已確認 ${updated.count} 項預填的開出張數` })
     } catch (error) {
-        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

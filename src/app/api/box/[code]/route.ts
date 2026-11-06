@@ -4,6 +4,7 @@ import { getCurrentUser } from '@/lib/current-user'
 import { getBoxPhase } from '@/lib/box-status'
 import { getLeftovers } from '@/lib/leftover'
 import { isValidBoxCode } from '@/lib/catalog'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 卡盒頁的即時資料（卡表已預先渲染在頁面裡，這裡不再回傳）：
 // - 卡盒目前狀態（覆蓋頁面快取中可能較舊的狀態，例如剛公布配卡）
@@ -67,6 +68,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             unpricedLeftovers,
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

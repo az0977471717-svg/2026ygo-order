@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
 import { groupIdsBy } from '@/lib/group-ids'
+import { serverErrorMessage } from '@/lib/api-error'
 
 const MAX_PULLED = 999
 const MAX_REASON = 200
@@ -106,7 +107,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: 409 })
         }
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -212,6 +213,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

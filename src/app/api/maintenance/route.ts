@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getSessionUserId } from '@/lib/session'
 import { canBypassMaintenance, getMaintenance } from '@/lib/maintenance'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 維護狀態查詢（不需登入；proxy 不擋這支）
 // 維護畫面顯示說明、已開著的頁面定期檢查、後台顯示「維護中」橫幅都用這支
@@ -14,6 +15,6 @@ export async function GET() {
             { headers: { 'Cache-Control': 'no-store' } }
         )
     } catch (error) {
-        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

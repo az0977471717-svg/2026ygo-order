@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { cardName } from '@/lib/display-name'
 import { requireAdmin } from '@/lib/current-user'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 開盒配卡、定價共用的品項清單：一個品項一行，只帶張數統計，不帶卡圖與號碼牌明細
 // - 預設：有人訂購的品項（含卡盒基本資料）
@@ -105,6 +106,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             rows,
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

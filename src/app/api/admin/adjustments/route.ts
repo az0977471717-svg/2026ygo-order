@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE } from '@/lib/bill'
 import { displayName } from '@/lib/display-name'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 調整帳（退款 / 補收）
 // - GET ?status=OPEN|CLOSED&box=CODE：清單（預設 OPEN，最新在前，CLOSED 最多 200 筆）
@@ -52,7 +53,7 @@ export async function GET(request: Request) {
             })),
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -99,6 +100,6 @@ export async function POST(request: Request) {
 
         return NextResponse.json({ success: true, message: '已新增調整' })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

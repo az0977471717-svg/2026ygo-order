@@ -4,6 +4,7 @@ import { cardName } from '@/lib/display-name'
 import { getCurrentUser } from '@/lib/current-user'
 import { lockBox } from '@/lib/box-lock'
 import { groupIdsBy } from '@/lib/group-ids'
+import { serverErrorMessage } from '@/lib/api-error'
 
 type CheckoutResult = { error: string; status: number; code?: string } | { total: number; supplement: boolean; qty: number }
 
@@ -158,6 +159,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 : `結帳完成，金額 $${result.total.toLocaleString('zh-TW')}`,
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

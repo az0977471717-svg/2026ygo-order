@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
 import { canPlayerCancelTicket } from '@/lib/box-status'
 import { lockBox } from '@/lib/box-lock'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 玩家截單後的退卡申請（需管理員核准才生效）
 // - POST：送出申請；DELETE：撤回尚未審核的申請
@@ -91,7 +92,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
         return NextResponse.json({ success: true, message: '已送出退卡申請，等待管理員審核' })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -123,6 +124,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
         return NextResponse.json({ success: true, message: '已撤回退卡申請' })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

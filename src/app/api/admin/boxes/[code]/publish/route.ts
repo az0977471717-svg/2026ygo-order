@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 公開給玩家 / 取消公開  body: { publish: boolean }
 // - 公開：準備中（DRAFT）→ 開放（OPEN），之後能否下單依開放 / 截止時間判斷；至少要有一張卡
@@ -82,6 +83,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             message: body.publish ? '已公開，玩家可以在大廳看到此卡盒' : '已取消公開，玩家看不到此卡盒',
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

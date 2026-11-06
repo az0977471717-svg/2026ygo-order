@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { MAX_PICK_GROUPS, endOfTaipeiDay, loadPickMembers, loadPickState, newPickToken, splitIntoGroups } from '@/lib/pick-list'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 分卡分組連結（公布配卡後）
 // - GET：目前有效的連結（每組的編號範圍、人數、張數）、後來加的（產生連結後才有的卡，最後再拿）、
@@ -48,7 +49,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         return NextResponse.json({ success: true, ...(await currentState(box.id)) })
     } catch (error) {
-        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -103,7 +104,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             ...(await currentState(box.id)),
         })
     } catch (error) {
-        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -121,6 +122,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
         }
         return NextResponse.json({ success: true, message: '已停用分卡連結' })
     } catch (error) {
-        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

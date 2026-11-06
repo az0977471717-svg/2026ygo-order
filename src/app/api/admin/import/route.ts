@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { matchExistingRarities, normalizeRarity } from '@/lib/card-import'
 import { MAX_CARD_NUMBER, MAX_NAME, MAX_RARITIES, MAX_RARITY } from '@/lib/card-input'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 沒有列出 rarities 的卡會略過不匯入（N 是普卡，是實際的稀有度，不拿來當「沒寫」的預設值），並在結果列出
 const SKIPPED_LIST_MAX = 20
@@ -174,6 +175,6 @@ export async function POST(request: Request) {
             skippedNoRarity: noRarity.map((c) => c.cardNumber),
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

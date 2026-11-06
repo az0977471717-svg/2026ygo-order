@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
 import { returnedUsersBySku } from '@/lib/leftover'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 追加開盒：同一個卡盒再開一盒（或多盒），只填「這次新開出幾張」，由伺服器加到原本的開出張數上
 // body: { items: [{ skuId, add }], backfill: boolean }
@@ -114,6 +115,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
-        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

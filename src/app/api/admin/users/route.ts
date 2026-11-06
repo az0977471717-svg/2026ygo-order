@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { isConfiguredAdmin, requireAdmin } from '@/lib/current-user'
 import { CLEANUP_PENDING_DAYS, cleanupCutoff, isAnonymized, staffRecordUserIds } from '@/lib/member-cleanup'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 會員清單：待審核的排最前面
 // orderCount：下過單的卡盒數（0 = 可以直接刪除；> 0 = 只能清除個資）
@@ -40,6 +41,6 @@ export async function GET() {
             })),
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

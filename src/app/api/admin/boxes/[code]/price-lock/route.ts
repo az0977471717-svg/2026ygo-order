@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 價格定版 / 解除定版  body: { lock: boolean }
 // - 定版：有人訂購的品項都必須已定價；定版後玩家才能結帳，管理員不能直接改價（要用「定版後改價」）
@@ -72,6 +73,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: 409 })
         }
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

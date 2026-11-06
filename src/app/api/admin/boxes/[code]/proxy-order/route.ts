@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { displayName } from '@/lib/display-name'
 import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/place-order'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 管理員代加剩卡（開盒現場有人要多買剩卡，不用請他自己打開系統）
 // - 只限公布配卡後的剩卡加購：剩卡先搶先得、沒有號碼牌先後的問題；公布前代下單等於替人搶號碼牌，不開放
@@ -47,6 +48,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (error instanceof OrderConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
-        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { isConfiguredAdmin, requireAdmin } from '@/lib/current-user'
 import { isAnonymized, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/member-cleanup'
+import { serverErrorMessage } from '@/lib/api-error'
 
 const STATUSES = ['PENDING', 'APPROVED', 'DISABLED']
 
@@ -75,7 +76,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
         return NextResponse.json({ success: true, user })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -120,6 +121,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
         return NextResponse.json({ success: true, message: '已刪除會員' })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

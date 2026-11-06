@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from 'crypto'
 import { prisma } from '@/lib/prisma'
 import { SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/session'
 import { TEST_LOGIN_ENABLED, TEST_LOGIN_PASSCODE } from '@/lib/login-mode'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 測試登入（只在 TEST_LOGIN=true 的測試部署開放）
 // body: { nickname, role: 'ADMIN' | 'PLAYER', status?: 'APPROVED' | 'PENDING', passcode? }
@@ -54,6 +55,6 @@ export async function POST(request: Request) {
         response.cookies.set(SESSION_COOKIE, createSessionValue(user.id), sessionCookieOptions)
         return response
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

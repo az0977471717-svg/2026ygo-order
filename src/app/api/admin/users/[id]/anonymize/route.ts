@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { anonymizedLineUserId, anonymizedName, isAnonymized, scrubAuditPersonalData } from '@/lib/member-cleanup'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 清除個資（給下過單、且本人要求刪除資料的會員；一般退群請用「停用」，帳務上才看得到是誰）
 // - 名稱改為「已刪除會員 #編號」，清掉群組暱稱與 LINE 帳號，帳號改為停用
@@ -74,6 +75,6 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
         return NextResponse.json({ success: true, message: '已清除個資，訂單與帳務紀錄保留' })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

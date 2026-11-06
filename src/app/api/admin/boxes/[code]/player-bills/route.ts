@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { computeBill } from '@/lib/bill'
 import { displayName } from '@/lib/display-name'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 定價與費用頁「依玩家」（伺服器端算好，切到這個分頁才載入）
 // - 預設：每位玩家一行摘要（張數、總額、未定價張數、結帳時間），不帶明細
@@ -77,6 +78,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
 
         return NextResponse.json({ success: true, published, players })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

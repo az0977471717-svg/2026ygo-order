@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
 import { pendingReturnWhere } from '@/lib/returns'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 卡盒設定頁用的基本資料（不含卡片與明細），以及刪除 / 封存需要知道的數字
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -59,7 +60,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             },
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -155,7 +156,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -209,6 +210,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
         revalidateBox(code, true)
         return NextResponse.json({ success: true, message: `已刪除卡盒 ${code}（${deleted.cards} 張卡）` })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

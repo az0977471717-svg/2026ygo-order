@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { isValidBoxCode, revalidateBox } from '@/lib/catalog'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 新增卡盒  body: { code, name, releaseDate, openAt, closeAt }（日期為含時區的 ISO 字串）
 // 建立後狀態為 DRAFT（準備中）：玩家看不到；匯入卡表後在卡盒設定頁按「公開給玩家」才變成 OPEN
@@ -51,6 +52,6 @@ export async function POST(request: Request) {
         revalidateBox(code)
         return NextResponse.json({ success: true, box })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { loadPickState } from '@/lib/pick-list'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 分卡分組連結的內容（免登入、唯讀；proxy 的維護模式不擋，開盒時可能正開著維護）
 // 只回傳這組群友的顯示名稱與「產生連結時就已經配到」的卡（依卡號排序），編號固定
@@ -34,6 +35,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
             { headers: { 'Cache-Control': 'no-store' } }
         )
     } catch (error) {
-        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

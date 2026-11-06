@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { lockBox } from '@/lib/box-lock'
 import { returnedUsersBySku } from '@/lib/leftover'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 管理員審核退卡申請  body: { approve: boolean }
 // - 核准：該卡改為 CANCELLED；若這張卡已配到，自動遞補給同品項下一位還沒配到的號碼牌（依號碼牌順序）
@@ -119,6 +120,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
         return NextResponse.json({ success: true, message })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

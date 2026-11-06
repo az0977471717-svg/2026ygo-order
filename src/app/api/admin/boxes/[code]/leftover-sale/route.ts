@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 群內剩卡加購開關（公布配卡後）  body: { open: boolean }
 // - 關閉：群友不能再自己買剩卡（例如剩卡轉上露天，避免兩邊重複賣出）；管理員代加不受影響
@@ -45,6 +46,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             message: open ? '已重新開放群內剩卡加購' : '已關閉群內剩卡加購（管理員仍可代加）',
         })
     } catch (error) {
-        return NextResponse.json({ success: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

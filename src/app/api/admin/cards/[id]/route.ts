@@ -6,6 +6,7 @@ import { parseCardInput } from '@/lib/card-input'
 import { matchExistingRarities } from '@/lib/card-import'
 import { BoxConflict } from '@/lib/box-lock'
 import { deleteUnorderedCards } from '@/lib/card-delete'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 編輯 / 刪除單張卡
 // - PATCH：可改卡號、日文卡名、中文卡名、卡圖、稀有度（有傳的欄位才改）
@@ -113,7 +114,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
 
@@ -142,6 +143,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

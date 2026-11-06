@@ -1,0 +1,43 @@
+import { Prisma } from '@prisma/client'
+
+// API 發生非預期錯誤時給使用者看的訊息（只在伺服器端使用）
+// - 資料庫逾時、連不上、同時操作衝突：換成看得懂的說明，並附上代碼方便查 Vercel log
+// - 其他資料庫錯誤：不直接顯示 Prisma 的原始訊息（又長又看不懂），只顯示代碼
+// - 一般錯誤：照原本的訊息
+// 原始錯誤一律印到伺服器 log（Vercel → Logs）
+const RETRY = '請重新整理確認結果後再試一次'
+
+const PRISMA_MESSAGES: Record<string, string> = {
+    // 交易執行太久被關閉（預設 5 秒），或等候開始交易逾時
+    P2028: `處理時間太久，被資料庫中斷（交易逾時），這次操作沒有完成。${RETRY}`,
+    // 連線池滿了，等不到連線
+    P2024: `資料庫忙碌中，等候連線逾時，這次操作沒有完成。${RETRY}`,
+    // 查詢逾時
+    P1008: `資料庫回應逾時，這次操作沒有完成。${RETRY}`,
+    // 同時有其他操作改到同一筆資料（寫入衝突或死結）
+    P2034: `剛好有其他操作同時修改同一筆資料，這次操作沒有完成。${RETRY}`,
+}
+
+// 連不上資料庫（資料庫休眠喚醒中、網路問題、連線被中斷）
+const CONNECT_CODES = new Set(['P1001', 'P1002', 'P1017'])
+const CONNECT_MESSAGE = `暫時連不上資料庫（可能正在喚醒或網路不穩），請稍等幾秒後${RETRY}`
+
+export function serverErrorMessage(error: unknown): string {
+    console.error(error)
+
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (PRISMA_MESSAGES[error.code]) return `${PRISMA_MESSAGES[error.code]}（代碼 ${error.code}）`
+        if (CONNECT_CODES.has(error.code)) return `${CONNECT_MESSAGE}（代碼 ${error.code}）`
+        return `資料庫發生錯誤（代碼 ${error.code}）。${RETRY}，若持續發生請截圖給管理員`
+    }
+    if (error instanceof Prisma.PrismaClientInitializationError) {
+        return `${CONNECT_MESSAGE}（代碼 ${error.errorCode ?? '連線失敗'}）`
+    }
+    if (error instanceof Prisma.PrismaClientUnknownRequestError || error instanceof Prisma.PrismaClientRustPanicError) {
+        return `資料庫發生未預期的錯誤。${RETRY}，若持續發生請截圖給管理員`
+    }
+    if (error instanceof Prisma.PrismaClientValidationError) {
+        return '送出的資料格式有誤，請重新整理後再試，若持續發生請截圖給管理員'
+    }
+    return error instanceof Error ? error.message : String(error)
+}

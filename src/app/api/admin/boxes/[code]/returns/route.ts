@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { pendingReturnWhere } from '@/lib/returns'
 import { cardName, displayName } from '@/lib/display-name'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 卡盒待審核的退卡申請（依申請時間先後）
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -42,6 +43,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             })),
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

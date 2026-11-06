@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/current-user'
 import { revalidateBox } from '@/lib/catalog'
 import { BoxConflict } from '@/lib/box-lock'
 import { deleteUnorderedCards } from '@/lib/card-delete'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 批次刪除卡片（例如匯錯卡表）  body: { cardIds: number[] }
 // - 只刪除這個卡盒裡、所有稀有度都沒有訂購紀錄（含已取消）的卡；有訂購紀錄的略過並回報（規則在 lib/card-delete）
@@ -64,6 +65,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

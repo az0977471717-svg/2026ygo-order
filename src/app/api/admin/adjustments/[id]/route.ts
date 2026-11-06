@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 管理員結清一筆調整  body: { note }
 // 退款：已退給玩家（玩家沒有自己按「已收到」時由管理員標記）；補收：已收到玩家補繳
@@ -40,6 +41,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
         return NextResponse.json({ success: true })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

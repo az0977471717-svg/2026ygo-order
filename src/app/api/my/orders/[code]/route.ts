@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
+import { serverErrorMessage } from '@/lib/api-error'
 
 // 我的訂單（單一卡盒）：只回卡盒基本資料與自己的有效明細，不帶整份卡表
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -117,6 +118,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 : null,
         })
     } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

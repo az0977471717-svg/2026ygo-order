@@ -258,7 +258,7 @@ export default function AdminPage() {
                     </div>
                 )}
 
-                {/* 系統維護：大操作前讓玩家暫時無法使用 */}
+                {/* 系統維護：緊急煞車，發現異常、部署新版本、直接修資料時讓玩家暫時無法使用 */}
                 <MaintenanceToggle />
             </div>
         </main>

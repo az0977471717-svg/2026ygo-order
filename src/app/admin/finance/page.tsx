@@ -7,7 +7,8 @@ import AdminHeader from '../admin-header'
 // 財務：各卡盒結帳金額、待結帳人數、退款 / 補收
 // - 未結清：依玩家列出「我們欠玩家」（退款）與「玩家欠我們」（補收），處理完按「結清」
 // - 退款也可以由玩家在「我的訂單」按「已收到」自己結清
-// - 新增調整：對某位玩家手動退款或補收（例如寄送問題、特殊折扣）
+// - 新增調整：對某位玩家手動退款或補收（例如卡況折價、運費），在「未結清」標題旁的按鈕展開
+// - 各卡盒：預設只列還有事要處理的（未公布配卡、有人待結帳、有未結清），其他收在「顯示全部」
 
 type BoxSummary = {
     code: string
@@ -60,6 +61,8 @@ export default function FinancePage() {
     // 新增調整表單
     const [form, setForm] = useState({ boxCode: '', userId: '', direction: 'REFUND', amount: '', reason: '' })
     const [players, setPlayers] = useState<{ userId: string; name: string }[]>([])
+    const [showForm, setShowForm] = useState(false)
+    const [showAllBoxes, setShowAllBoxes] = useState(false)
 
     const load = async () => {
         const [f, a] = await Promise.all([getJson('/api/admin/finance'), getJson('/api/admin/adjustments?status=OPEN')])
@@ -133,7 +136,10 @@ export default function FinancePage() {
             { ...form, amount: Number(form.amount) },
             '新增失敗'
         )
-        if (ok) setForm((f) => ({ ...f, amount: '', reason: '' }))
+        if (ok) {
+            setForm((f) => ({ ...f, amount: '', reason: '' }))
+            setShowForm(false)
+        }
     }
 
     if (!boxes || !open) return <div className="p-8 text-center text-gray-500">載入財務資料中...</div>
@@ -152,6 +158,11 @@ export default function FinancePage() {
     const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
     const formValid =
         form.boxCode && form.userId && Number.isInteger(Number(form.amount)) && Number(form.amount) > 0 && form.reason.trim()
+    // 還有事要處理的卡盒：還沒公布配卡、有人待結帳、有未結清的退款 / 補收
+    const isActiveBox = (b: BoxSummary) => !b.allocatedAt || b.pendingCheckoutCount > 0 || b.openCount > 0
+    const activeBoxes = boxes.filter(isActiveBox)
+    const shownBoxes = showAllBoxes ? boxes : activeBoxes
+    const hiddenBoxCount = boxes.length - activeBoxes.length
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
@@ -174,7 +185,93 @@ export default function FinancePage() {
 
                 {/* 未結清：依玩家 */}
                 <section className="bg-white rounded-xl shadow-sm border border-slate-200">
-                    <h2 className="font-bold text-sm text-slate-700 px-4 pt-4 pb-2">🧾 未結清（{open.length} 筆）</h2>
+                    <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
+                        <h2 className="font-bold text-sm text-slate-700">🧾 未結清（{open.length} 筆）</h2>
+                        <button
+                            onClick={() => setShowForm((v) => !v)}
+                            className={`shrink-0 text-xs font-bold px-2.5 py-1 rounded-lg border ${
+                                showForm ? 'bg-slate-100 border-slate-300 text-slate-600' : 'bg-white border-slate-800 text-slate-800'
+                            }`}
+                        >
+                            {showForm ? '取消新增' : '＋ 新增退款 / 補收'}
+                        </button>
+                    </div>
+                    {/* 新增退款 / 補收（按標題旁的按鈕展開） */}
+                    {showForm && (
+                        <div className="mx-4 mb-3 p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-3">
+                            <p className="text-[11px] text-gray-600 leading-relaxed">
+                                針對<strong>個別玩家</strong>記一筆退款或補收，例如卡況折價、已付款的卡無法交付、運費、多收或少收。
+                                「修正價格」的退款與剩卡補結帳由系統自動記錄，不用在這裡新增。原因會顯示在玩家的「我的訂單」。
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
+                                <label className="space-y-1">
+                                    <span>卡盒</span>
+                                    <select value={form.boxCode} onChange={(e) => chooseBox(e.target.value)} className={field}>
+                                        <option value="">請選擇</option>
+                                        {boxes.map((b) => (
+                                            <option key={b.code} value={b.code}>
+                                                {b.code} {b.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <label className="space-y-1">
+                                    <span>玩家</span>
+                                    <select
+                                        value={form.userId}
+                                        onChange={(e) => setForm((f) => ({ ...f, userId: e.target.value }))}
+                                        disabled={!form.boxCode}
+                                        className={field}
+                                    >
+                                        <option value="">{form.boxCode ? '請選擇' : '先選卡盒'}</option>
+                                        {players.map((p) => (
+                                            <option key={p.userId} value={p.userId}>
+                                                {p.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <label className="space-y-1">
+                                    <span>類型</span>
+                                    <select
+                                        value={form.direction}
+                                        onChange={(e) => setForm((f) => ({ ...f, direction: e.target.value }))}
+                                        className={field}
+                                    >
+                                        <option value="REFUND">退款給玩家（我們欠）</option>
+                                        <option value="CHARGE">玩家補繳（玩家欠）</option>
+                                    </select>
+                                </label>
+                                <label className="space-y-1">
+                                    <span>金額（元）</span>
+                                    <input
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={1}
+                                        value={form.amount}
+                                        onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+                                        className={field}
+                                    />
+                                </label>
+                            </div>
+                            <label className="block space-y-1 text-xs text-gray-600">
+                                <span>原因（會顯示給玩家）</span>
+                                <input
+                                    value={form.reason}
+                                    onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
+                                    className={field}
+                                />
+                            </label>
+                            <button
+                                onClick={handleCreate}
+                                disabled={busy || !formValid}
+                                className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-40"
+                            >
+                                新增
+                            </button>
+                        </div>
+                    )}
+
                     {byPlayer.size === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">目前沒有未結清的退款或補收。</p>
                     ) : (
@@ -232,12 +329,18 @@ export default function FinancePage() {
 
                 {/* 各卡盒 */}
                 <section className="bg-white rounded-xl shadow-sm border border-slate-200">
-                    <h2 className="font-bold text-sm text-slate-700 px-4 pt-4 pb-2">📦 各卡盒</h2>
+                    <h2 className="font-bold text-sm text-slate-700 px-4 pt-4 pb-2">
+                        📦 各卡盒
+                        {!showAllBoxes && boxes.length > 0 && <span className="ml-1 font-normal text-[11px] text-gray-400">（只列還有事要處理的）</span>}
+                    </h2>
                     {boxes.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">還沒有任何訂單。</p>
                     ) : (
                         <div className="divide-y text-xs">
-                            {boxes.map((b) => (
+                            {shownBoxes.length === 0 && (
+                                <p className="px-4 py-3 text-gray-400">所有卡盒都已結帳、結清。</p>
+                            )}
+                            {shownBoxes.map((b) => (
                                 <div key={b.code} className="px-4 py-3 space-y-1">
                                     <div className="flex items-baseline justify-between gap-2">
                                         <span className="font-bold text-sm truncate">
@@ -263,80 +366,17 @@ export default function FinancePage() {
                             ))}
                         </div>
                     )}
-                    <p className="px-4 pb-3 text-[10px] text-gray-400">
+                    {hiddenBoxCount > 0 && (
+                        <button
+                            onClick={() => setShowAllBoxes((v) => !v)}
+                            className="w-full border-t px-4 py-2 text-xs text-gray-500 hover:bg-gray-50"
+                        >
+                            {showAllBoxes ? '只顯示還有事要處理的 ▲' : `顯示全部卡盒（另有 ${hiddenBoxCount} 盒已結帳、結清）▼`}
+                        </button>
+                    )}
+                    <p className="px-4 pb-3 pt-2 text-[10px] text-gray-400">
                         淨額 = 已結帳金額 + 所有退款與補收（含未結清）；全部結清後就是這盒實際收到的金額。
                     </p>
-                </section>
-
-                {/* 新增調整 */}
-                <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
-                    <h2 className="font-bold text-sm text-slate-700">✍️ 新增退款 / 補收</h2>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
-                        <label className="space-y-1">
-                            <span>卡盒</span>
-                            <select value={form.boxCode} onChange={(e) => chooseBox(e.target.value)} className={field}>
-                                <option value="">請選擇</option>
-                                {boxes.map((b) => (
-                                    <option key={b.code} value={b.code}>
-                                        {b.code} {b.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                        <label className="space-y-1">
-                            <span>玩家</span>
-                            <select
-                                value={form.userId}
-                                onChange={(e) => setForm((f) => ({ ...f, userId: e.target.value }))}
-                                disabled={!form.boxCode}
-                                className={field}
-                            >
-                                <option value="">{form.boxCode ? '請選擇' : '先選卡盒'}</option>
-                                {players.map((p) => (
-                                    <option key={p.userId} value={p.userId}>
-                                        {p.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                        <label className="space-y-1">
-                            <span>類型</span>
-                            <select
-                                value={form.direction}
-                                onChange={(e) => setForm((f) => ({ ...f, direction: e.target.value }))}
-                                className={field}
-                            >
-                                <option value="REFUND">退款給玩家（我們欠）</option>
-                                <option value="CHARGE">玩家補繳（玩家欠）</option>
-                            </select>
-                        </label>
-                        <label className="space-y-1">
-                            <span>金額（元）</span>
-                            <input
-                                type="number"
-                                inputMode="numeric"
-                                min={1}
-                                value={form.amount}
-                                onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
-                                className={field}
-                            />
-                        </label>
-                    </div>
-                    <label className="block space-y-1 text-xs text-gray-600">
-                        <span>原因（會顯示給玩家）</span>
-                        <input
-                            value={form.reason}
-                            onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
-                            className={field}
-                        />
-                    </label>
-                    <button
-                        onClick={handleCreate}
-                        disabled={busy || !formValid}
-                        className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-40"
-                    >
-                        新增
-                    </button>
                 </section>
 
                 {/* 已結清紀錄 */}

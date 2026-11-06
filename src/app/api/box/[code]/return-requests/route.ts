@@ -1,0 +1,129 @@
+import { NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
+import { getCurrentUser } from '@/lib/current-user'
+import { lockBox } from '@/lib/box-lock'
+import { returnRequestBlocker } from '@/lib/return-request'
+import { serverErrorMessage } from '@/lib/api-error'
+
+// 玩家一次申請 / 撤回多張退卡（可以跨品項）  body: { ticketIds: number[] }
+// - POST：送出申請，條件與單張申請相同（lib/return-request）
+// - DELETE：撤回尚未審核的申請
+// - 全部在同一筆交易：其中有一張不符合（例如剛好結帳了、管理員剛審核完）就整批不動，回傳原因
+// 封存後玩家只能結帳，不能申請或撤回
+
+const MAX_BATCH = 200
+
+class RequestConflict extends Error {}
+
+async function prepare(request: Request, params: Promise<{ code: string }>) {
+    const user = await getCurrentUser()
+    if (!user) return { error: NextResponse.json({ success: false, error: '請先登入' }, { status: 401 }) }
+    if (user.status !== 'APPROVED') {
+        return { error: NextResponse.json({ success: false, error: '帳號未通過審核，無法操作' }, { status: 403 }) }
+    }
+    const body = await request.json().catch(() => ({}))
+    const ids = Array.isArray(body?.ticketIds) ? [...new Set(body.ticketIds.map(Number))] : []
+    if (ids.length === 0 || ids.length > MAX_BATCH || !ids.every((id) => Number.isInteger(id))) {
+        return { error: NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 }) }
+    }
+    const { code } = await params
+    const box = await prisma.box.findUnique({ where: { code } })
+    if (!box) return { error: NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 }) }
+    if (box.status === 'ARCHIVED') {
+        return { error: NextResponse.json({ success: false, error: '此卡盒已結團封存，只能結帳；如需退卡請聯絡管理員' }, { status: 409 }) }
+    }
+    return { user, box, ids: ids as number[] }
+}
+
+// 這次的明細必須都是自己在這個卡盒、還有效的
+async function loadOwnTickets(tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], ids: number[], userId: string, boxId: number) {
+    const tickets = await tx.orderCardTicket.findMany({
+        where: { id: { in: ids }, status: 'ACTIVE', order: { userId, boxId } },
+        select: {
+            id: true,
+            skuId: true,
+            createdAt: true,
+            isAllocated: true,
+            returnRequestedAt: true,
+            unitPriceSnapshot: true,
+            order: { select: { checkedOutAt: true } },
+        },
+    })
+    if (tickets.length !== ids.length) throw new RequestConflict('有卡片狀態已變更（可能已取消或已退），請重新整理')
+    return tickets
+}
+
+export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const p = await prepare(request, params)
+        if ('error' in p) return p.error
+        const { user, box, ids } = p
+
+        const now = new Date()
+        await prisma.$transaction(async (tx) => {
+            // 鎖住卡盒：與結帳依序執行，避免結帳的同時送出退卡申請
+            await lockBox(tx, box.id)
+            const tickets = await loadOwnTickets(tx, ids, user.id, box.id)
+            for (const t of tickets) {
+                const blocker = returnRequestBlocker(t, box)
+                if (blocker) throw new RequestConflict(`${blocker}（請重新整理後再選）`)
+            }
+            // 條件更新：同時重新確認還沒結帳
+            const updated = await tx.orderCardTicket.updateMany({
+                where: { id: { in: ids }, status: 'ACTIVE', returnRequestedAt: null, unitPriceSnapshot: null, order: { checkedOutAt: null } },
+                data: { returnRequestedAt: now },
+            })
+            if (updated.count !== ids.length) throw new RequestConflict('有卡片狀態已變更，請重新整理')
+            await tx.auditLog.createMany({
+                data: tickets.map((t) => ({
+                    boxId: box.id,
+                    actorUserId: user.id,
+                    targetUserId: user.id,
+                    actionType: 'TICKET_RETURN_REQUEST',
+                    skuId: t.skuId,
+                    ticketIds: [t.id],
+                    afterVal: { returnRequestedAt: now, isAllocated: t.isAllocated, batch: true },
+                })),
+            })
+        })
+
+        return NextResponse.json({ success: true, message: `已送出 ${ids.length} 張退卡申請，等待管理員審核` })
+    } catch (error: unknown) {
+        if (error instanceof RequestConflict) return NextResponse.json({ success: false, error: error.message }, { status: 409 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
+    }
+}
+
+export async function DELETE(request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const p = await prepare(request, params)
+        if ('error' in p) return p.error
+        const { user, box, ids } = p
+
+        await prisma.$transaction(async (tx) => {
+            const tickets = await loadOwnTickets(tx, ids, user.id, box.id)
+            if (tickets.some((t) => !t.returnRequestedAt)) throw new RequestConflict('有申請已經審核完成或撤回了，請重新整理')
+            const updated = await tx.orderCardTicket.updateMany({
+                where: { id: { in: ids }, status: 'ACTIVE', returnRequestedAt: { not: null } },
+                data: { returnRequestedAt: null },
+            })
+            if (updated.count !== ids.length) throw new RequestConflict('有申請已經審核完成或撤回了，請重新整理')
+            await tx.auditLog.createMany({
+                data: tickets.map((t) => ({
+                    boxId: box.id,
+                    actorUserId: user.id,
+                    targetUserId: user.id,
+                    actionType: 'TICKET_RETURN_WITHDRAW',
+                    skuId: t.skuId,
+                    ticketIds: [t.id],
+                    beforeVal: { returnRequestedAt: t.returnRequestedAt, batch: true },
+                })),
+            })
+        })
+
+        return NextResponse.json({ success: true, message: `已撤回 ${ids.length} 張退卡申請` })
+    } catch (error: unknown) {
+        if (error instanceof RequestConflict) return NextResponse.json({ success: false, error: error.message }, { status: 409 })
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
+    }
+}

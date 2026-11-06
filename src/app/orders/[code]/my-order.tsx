@@ -139,6 +139,8 @@ export default function MyOrder() {
     const [me, setMe] = useState<Me | null>(null)
     const [checkingOut, setCheckingOut] = useState(false)
     const [panel, setPanel] = useState<Panel>(null)
+    // 多項一次申請退卡：品項 → 要退的張數（null = 沒有在選）
+    const [multi, setMulti] = useState<Record<number, number> | null>(null)
     const [busy, setBusy] = useState(false)
     const [showMissed, setShowMissed] = useState(false)
 
@@ -247,6 +249,54 @@ export default function MyOrder() {
         }
     }
 
+    // 一次送出 / 撤回多張退卡申請（可跨品項，伺服器同一筆交易處理：全部成功或全部不動）
+    const sendReturnRequests = async (ticketIds: number[], withdraw: boolean) => {
+        const verb = withdraw ? '撤回' : '申請退卡'
+        setBusy(true)
+        try {
+            const res = await fetch(`/api/box/${encodeURIComponent(code)}/return-requests`, {
+                method: withdraw ? 'DELETE' : 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ticketIds }),
+            })
+            const data = await res.json()
+            if (!data.success) alert(`${verb}失敗: ${data.error}`)
+            else setMulti(null)
+        } catch (e) {
+            console.error(e)
+            alert(`${verb}請求失敗，請確認網路狀態`)
+        } finally {
+            setPanel(null)
+            await reload()
+            setBusy(false)
+        }
+    }
+
+    // 某個品項要退的號碼牌：先退排在最後面的
+    const returnTicketsOf = (g: SkuGroup, qty: number) => g.tickets.filter(canReturn).sort(latestFirst).slice(0, qty)
+
+    const submitMulti = async () => {
+        if (!multi) return
+        const picked = groupBySku(tickets)
+            .map((g) => ({ g, qty: multi[g.skuId] ?? 0 }))
+            .filter((x) => x.qty > 0)
+        const ids = picked.flatMap((x) => returnTicketsOf(x.g, x.qty).map((t) => t.id))
+        if (ids.length === 0) return
+        const lines = picked.map((x) => `・${x.g.name} (${x.g.rarity}) × ${x.qty}`).join('\n')
+        const promote = isPublished ? '\n退回的卡會遞補給排在後面的其他玩家。' : ''
+        if (!confirm(`確定申請退回以下 ${ids.length} 張？\n${lines}\n\n管理員核准後才會生效。${promote}`)) return
+        await sendReturnRequests(ids, false)
+    }
+
+    const withdrawAll = async () => {
+        const list = tickets.filter((t) => t.returnRequestedAt)
+        if (!confirm(`確定撤回全部 ${list.length} 張的退卡申請？`)) return
+        await sendReturnRequests(
+            list.map((t) => t.id),
+            true
+        )
+    }
+
     const submitPanel = async (g: SkuGroup) => {
         if (!panel) return
         const label = `「${g.name} (${g.rarity})」${panel.qty} 張`
@@ -255,17 +305,23 @@ export default function MyOrder() {
             if (!confirm(`確定取消${label}？\n會先取消排在最後面的號碼牌；取消後重新登記會排到最後面。`)) return
             await runBatch(list, (t) => fetch(`/api/tickets/${t.id}/cancel`, { method: 'POST' }), '取消')
         } else {
-            const list = g.tickets.filter(canReturn).sort(latestFirst).slice(0, panel.qty)
+            const list = returnTicketsOf(g, panel.qty)
             const promote = isPublished ? '，退回的卡會遞補給排在後面的其他玩家' : ''
             if (!confirm(`確定申請退回${label}？\n管理員核准後才會生效${promote}。`)) return
-            await runBatch(list, (t) => fetch(`/api/tickets/${t.id}/return`, { method: 'POST' }), '申請退卡')
+            await sendReturnRequests(
+                list.map((t) => t.id),
+                false
+            )
         }
     }
 
     const withdrawReturns = async (g: SkuGroup) => {
         const list = g.tickets.filter((t) => t.returnRequestedAt)
         if (!confirm(`確定撤回「${g.name} (${g.rarity})」${list.length} 張的退卡申請？`)) return
-        await runBatch(list, (t) => fetch(`/api/tickets/${t.id}/return`, { method: 'DELETE' }), '撤回')
+        await sendReturnRequests(
+            list.map((t) => t.id),
+            true
+        )
     }
 
     const handleCheckout = async () => {
@@ -315,6 +371,10 @@ export default function MyOrder() {
               .filter((g) => g.missed.length > 0)
         : []
     const missedQty = missedGroups.reduce((sum, g) => sum + g.missed.length, 0)
+    // 可以申請退卡的品項數；多項一次申請時選了幾張、幾項
+    const returnableGroupCount = billedGroups.filter((g) => g.tickets.some(canReturn)).length
+    const multiQty = multi ? Object.values(multi).reduce((sum, n) => sum + n, 0) : 0
+    const multiItems = multi ? Object.values(multi).filter((n) => n > 0).length : 0
 
     // 一行的價格：單價一致時顯示「單價 × 張數」，有不同的鎖定單價時只顯示小計
     const priceInfo = (billed: any[]) => {
@@ -403,6 +463,33 @@ export default function MyOrder() {
                             <span className="bg-yellow-100 text-yellow-800 px-1 rounded">#加購</span>
                         </span>
                     </div>
+                    {/* 多項一次申請退卡、全部撤回 */}
+                    {!multi && (returnableGroupCount >= 2 || (pendingReturnCount > 0 && !isArchived)) && (
+                        <div className="px-4 pb-2 flex flex-wrap justify-end gap-2 text-xs">
+                            {pendingReturnCount > 0 && !isArchived && (
+                                <button onClick={withdrawAll} disabled={busy} className="text-gray-600 border border-gray-300 bg-white px-2 py-0.5 rounded">
+                                    全部撤回（{pendingReturnCount} 張）
+                                </button>
+                            )}
+                            {returnableGroupCount >= 2 && (
+                                <button
+                                    onClick={() => {
+                                        setPanel(null)
+                                        setMulti({})
+                                    }}
+                                    disabled={busy}
+                                    className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded font-bold"
+                                >
+                                    申請退卡（多項）
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    {multi && (
+                        <p className="mx-4 mb-2 text-[11px] text-red-700 bg-red-50 rounded-lg px-2 py-1.5">
+                            選擇每一項要退的張數，選好後按下方「申請退卡」一次送出。同一張卡有多個號碼牌時，會先退排在最後面的號碼牌。
+                        </p>
+                    )}
 
                     {billedGroups.length === 0 ? (
                         <div className="px-4 pb-4 text-xs text-gray-400 space-y-2">
@@ -450,7 +537,31 @@ export default function MyOrder() {
                                             </div>
                                         </div>
 
-                                        {(cancellable > 0 || returnable > 0 || pending > 0) && !open && (
+                                        {/* 多項一次申請退卡：每一項選張數 */}
+                                        {multi && returnable > 0 && (
+                                            <div className="flex items-center justify-end gap-2 text-xs bg-red-50 rounded-lg p-2">
+                                                <span className="flex-1 text-red-700">退幾張（最多 {returnable} 張）</span>
+                                                <button
+                                                    onClick={() => setMulti({ ...multi, [g.skuId]: Math.max(0, (multi[g.skuId] ?? 0) - 1) })}
+                                                    disabled={busy || !(multi[g.skuId] ?? 0)}
+                                                    className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
+                                                    aria-label={`減少 ${g.name} 退卡張數`}
+                                                >
+                                                    −
+                                                </button>
+                                                <span className="w-5 text-center font-bold">{multi[g.skuId] ?? 0}</span>
+                                                <button
+                                                    onClick={() => setMulti({ ...multi, [g.skuId]: Math.min(returnable, (multi[g.skuId] ?? 0) + 1) })}
+                                                    disabled={busy || (multi[g.skuId] ?? 0) >= returnable}
+                                                    className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
+                                                    aria-label={`增加 ${g.name} 退卡張數`}
+                                                >
+                                                    +
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        {(cancellable > 0 || returnable > 0 || pending > 0) && !open && !multi && (
                                             <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
                                                 {pending > 0 && (
                                                     <span className="flex items-center gap-1">
@@ -657,8 +768,29 @@ export default function MyOrder() {
                 </p>
             </div>
 
+            {/* 底部（多項申請退卡中）：已選張數與送出 */}
+            {multi && (
+                <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3">
+                    <div className="max-w-md mx-auto flex items-center gap-3">
+                        <span className="flex-1 text-sm text-gray-600">
+                            已選 {multiQty} 張{multiItems > 0 && `（${multiItems} 項）`}
+                        </span>
+                        <button onClick={() => setMulti(null)} disabled={busy} className="text-xs text-gray-500 underline">
+                            取消
+                        </button>
+                        <button
+                            onClick={submitMulti}
+                            disabled={busy || multiQty === 0}
+                            className="bg-red-600 text-white px-5 py-2.5 rounded-lg font-bold text-sm disabled:opacity-40"
+                        >
+                            {busy ? '送出中...' : '申請退卡'}
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* 底部：應付金額與結帳，隨時看得到 */}
-            {bill.totalQty > 0 && (
+            {bill.totalQty > 0 && !multi && (
                 <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3">
                     <div className="max-w-md mx-auto flex items-center gap-3">
                         <div className="flex-1 min-w-0">

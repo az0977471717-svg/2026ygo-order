@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
-import { canPlayerCancelTicket } from '@/lib/box-status'
+import { returnRequestBlocker } from '@/lib/return-request'
 import { lockBox } from '@/lib/box-lock'
 import { serverErrorMessage } from '@/lib/api-error'
 
@@ -46,19 +46,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         const { user, ticket } = result
         const box = ticket.order.box
 
-        if (!ticket.isAllocated && canPlayerCancelTicket(ticket, box)) {
-            return NextResponse.json({ success: false, error: '這張卡可以直接取消，不用申請退卡' }, { status: 409 })
-        }
-        // 已結帳的訂單（包含結帳後買的剩卡）、已鎖定單價的卡都不能申請退卡
-        if (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null) {
-            return NextResponse.json({ success: false, error: '已結帳，無法退卡，如有問題請聯絡管理員' }, { status: 409 })
-        }
-        if (box.allocatedAt && !ticket.isAllocated) {
-            return NextResponse.json({ success: false, error: '這張卡沒有配到，不需要退' }, { status: 409 })
-        }
-        if (ticket.returnRequestedAt) {
-            return NextResponse.json({ success: false, error: '已申請退卡，等待管理員審核中' }, { status: 409 })
-        }
+        // 申請條件與多項一次申請共用（lib/return-request）
+        const blocker = returnRequestBlocker(ticket, box)
+        if (blocker) return NextResponse.json({ success: false, error: blocker }, { status: 409 })
 
         const now = new Date()
         await prisma.$transaction(async (tx) => {

@@ -1,3 +1,4 @@
+import { shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { cardName } from '@/lib/display-name'
@@ -16,7 +17,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         const empty = new URL(request.url).searchParams.get('empty') === '1'
 
         const box = await prisma.box.findUnique({
-            where: { code },
+            where: await shopBoxWhere(code),
             select: { id: true, code: true, name: true, status: true, closeAt: true, allocatedAt: true, pricesLockedAt: true },
         })
         if (!box) {

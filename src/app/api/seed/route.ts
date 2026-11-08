@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -39,9 +40,10 @@ export async function POST() {
 
         // 1. 建立或重設測試盒 1307
         const box = await prisma.box.upsert({
-            where: { code: '1307' },
+            where: await shopBoxWhere('1307'),
             update: period,
             create: {
+                shopId: await getCurrentShopId(),
                 code: '1307',
                 name: '第 1307 彈補充包',
                 ...period,

@@ -1,3 +1,4 @@
+import { getCurrentShopId } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -14,11 +15,12 @@ import { serverErrorMessage } from '@/lib/api-error'
 //   同一種稀有度換了寫法（例：既有 SER，這次送 Secret）視為同一個品項，不會移除再新增
 // - DELETE：只限所有品項都沒有人訂過的卡（規則與批次刪除共用 lib/card-delete）
 
-async function loadCard(idParam: string) {
+// 只找得到這家店的卡
+async function loadCard(idParam: string, shopId: string) {
     const id = Number(idParam)
     if (!Number.isInteger(id)) return null
     return prisma.card.findUnique({
-        where: { id },
+        where: { id, box: { shopId } },
         select: {
             id: true,
             boxId: true,
@@ -37,7 +39,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
-        const card = await loadCard((await params).id)
+        const card = await loadCard((await params).id, auth.user.shopId)
         if (!card) return NextResponse.json({ success: false, error: '找不到此卡' }, { status: 404 })
 
         const parsed = parseCardInput(await request.json().catch(() => ({})), true)
@@ -96,6 +98,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             }
             await tx.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: card.boxId,
                     actorUserId: auth.user.id,
                     actionType: 'CARD_UPDATE',
@@ -123,7 +126,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
-        const card = await loadCard((await params).id)
+        const card = await loadCard((await params).id, auth.user.shopId)
         if (!card) return NextResponse.json({ success: false, error: '找不到此卡' }, { status: 404 })
 
         await prisma.$transaction(async (tx) => {
@@ -133,7 +136,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
             const deleted = result.deleted[0]
             if (!deleted) throw new BoxConflict('找不到此卡，請重新整理', 409)
             await tx.auditLog.create({
-                data: { boxId: card.boxId, actorUserId: auth.user.id, actionType: 'CARD_DELETE', beforeVal: deleted },
+                data: { shopId: await getCurrentShopId(), boxId: card.boxId, actorUserId: auth.user.id, actionType: 'CARD_DELETE', beforeVal: deleted },
             })
         })
 

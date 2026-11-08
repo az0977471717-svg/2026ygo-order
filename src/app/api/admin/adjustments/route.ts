@@ -1,9 +1,10 @@
+import { getCurrentShopId, userNameSelect } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { MAX_PRICE } from '@/lib/bill'
-import { displayName } from '@/lib/display-name'
+import { memberDisplayName } from '@/lib/display-name'
 import { serverErrorMessage } from '@/lib/api-error'
 import { PLAYER_CONFIRM_NOTE } from '@/lib/adjustments'
 
@@ -41,15 +42,15 @@ export async function GET(request: Request) {
         const boxCode = sp.get('box')
         const closed = status === 'CLOSED'
 
+        const shopId = await getCurrentShopId()
         const where: Prisma.OrderAdjustmentWhereInput = { status }
-        const orderWhere: Prisma.OrderWhereInput = {}
-        if (boxCode) orderWhere.box = { code: boxCode }
+        const orderWhere: Prisma.OrderWhereInput = { box: boxCode ? { shopId, code: boxCode } : { shopId } }
         if (closed) {
             const q = sp.get('q')?.trim()
             if (q) {
                 orderWhere.user = {
                     OR: [
-                        { groupNickname: { contains: q, mode: 'insensitive' } },
+                        { memberships: { some: { shopId, groupNickname: { contains: q, mode: 'insensitive' } } } },
                         { lineDisplayName: { contains: q, mode: 'insensitive' } },
                     ],
                 }
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
             const range = monthRange(sp.get('month'))
             if (range) where.closedAt = range
         }
-        if (Object.keys(orderWhere).length > 0) where.order = orderWhere
+        where.order = orderWhere
 
         const cursor = Number(sp.get('cursor'))
         const rows = await prisma.orderAdjustment.findMany({
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
                     select: {
                         userId: true,
                         box: { select: { code: true, name: true } },
-                        user: { select: { groupNickname: true, lineDisplayName: true } },
+                        user: { select: userNameSelect(shopId) },
                     },
                 },
             },
@@ -99,17 +100,17 @@ export async function GET(request: Request) {
             closerIds.length > 0
                 ? await prisma.user.findMany({
                       where: { id: { in: closerIds } },
-                      select: { id: true, groupNickname: true, lineDisplayName: true },
+                      select: { id: true, ...userNameSelect(shopId) },
                   })
                 : []
-        const closerName = new Map(closers.map((u) => [u.id, displayName(u)]))
+        const closerName = new Map(closers.map((u) => [u.id, memberDisplayName(u)]))
 
         return NextResponse.json({
             success: true,
             adjustments: page.map(({ order, closedBy, ...a }) => ({
                 ...a,
                 userId: order.userId,
-                userName: displayName(order.user),
+                userName: memberDisplayName(order.user),
                 boxCode: order.box.code,
                 boxName: order.box.name,
                 closedBySelf: !!closedBy && closedBy === order.userId && a.closeNote === PLAYER_CONFIRM_NOTE,
@@ -141,7 +142,7 @@ export async function POST(request: Request) {
         }
 
         const order = await prisma.order.findFirst({
-            where: { box: { code: String(body?.boxCode ?? '') }, userId: String(body?.userId ?? '') },
+            where: { box: { shopId: auth.user.shopId, code: String(body?.boxCode ?? '') }, userId: String(body?.userId ?? '') },
             select: { id: true, boxId: true, userId: true },
         })
         if (!order) {
@@ -155,6 +156,7 @@ export async function POST(request: Request) {
         })
         await prisma.auditLog.create({
             data: {
+                shopId: await getCurrentShopId(),
                 boxId: order.boxId,
                 actorUserId: auth.user.id,
                 targetUserId: order.userId,

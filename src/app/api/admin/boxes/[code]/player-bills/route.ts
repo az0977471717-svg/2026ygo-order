@@ -1,8 +1,9 @@
+import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { computeBill } from '@/lib/bill'
-import { displayName } from '@/lib/display-name'
+import { memberDisplayName } from '@/lib/display-name'
 import { serverErrorMessage } from '@/lib/api-error'
 
 // 定價與費用頁「依玩家」（伺服器端算好，切到這個分頁才載入）
@@ -15,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: { code }, select: { id: true, allocatedAt: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, allocatedAt: true } })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -31,7 +32,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             select: {
                 userId: true,
                 checkedOutAt: true,
-                user: { select: { groupNickname: true, lineDisplayName: true } },
+                user: { select: userNameSelect(await getCurrentShopId()) },
                 tickets: {
                     where: { status: 'ACTIVE' },
                     select: {
@@ -62,7 +63,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                 const { totalQty, total, unpricedQty } = computeBill(o.tickets, published)
                 return {
                     userId: o.userId,
-                    name: displayName(o.user),
+                    name: memberDisplayName(o.user),
                     checkedOutAt: o.checkedOutAt,
                     // 結帳後又買、還沒補結帳的剩卡張數
                     supplementQty: o.checkedOutAt

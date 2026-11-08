@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -21,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const { code } = await params
         const box = await prisma.box.findUnique({
-            where: { code },
+            where: await shopBoxWhere(code),
             select: { id: true, status: true, statusBeforeArchive: true, allocatedAt: true },
         })
         if (!box) {
@@ -59,6 +60,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
         await prisma.auditLog.create({
             data: {
+                shopId: await getCurrentShopId(),
                 boxId: box.id,
                 actorUserId: auth.user.id,
                 actionType: body.archive ? 'BOX_ARCHIVE' : 'BOX_UNARCHIVE',

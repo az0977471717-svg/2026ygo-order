@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -12,7 +13,7 @@ import { serverErrorMessage } from '@/lib/api-error'
 // 連結本身免登入、唯讀（/pick/[token]），當天 23:59（台灣時間）失效
 
 async function findBox(code: string) {
-    return prisma.box.findUnique({ where: { code }, select: { id: true, code: true, allocatedAt: true } })
+    return prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, code: true, allocatedAt: true } })
 }
 
 async function currentState(boxId: number) {
@@ -90,6 +91,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             })
             await tx.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'PICK_LINKS_CREATE',
@@ -117,7 +119,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
         const removed = await prisma.pickLink.deleteMany({ where: { boxId: box.id } })
         if (removed.count > 0) {
             await prisma.auditLog.create({
-                data: { boxId: box.id, actorUserId: auth.user.id, actionType: 'PICK_LINKS_REVOKE', afterVal: { removed: removed.count } },
+                data: { shopId: await getCurrentShopId(), boxId: box.id, actorUserId: auth.user.id, actionType: 'PICK_LINKS_REVOKE', afterVal: { removed: removed.count } },
             })
         }
         return NextResponse.json({ success: true, message: '已停用分卡連結' })

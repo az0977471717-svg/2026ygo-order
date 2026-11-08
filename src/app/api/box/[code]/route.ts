@@ -1,3 +1,4 @@
+import { shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
@@ -19,7 +20,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         }
 
         const box = await prisma.box.findUnique({
-            where: { code },
+            where: await shopBoxWhere(code),
             select: {
                 id: true,
                 status: true,

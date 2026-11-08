@@ -13,6 +13,7 @@ export const BOXES_TAG = 'boxes'
 // 瀏覽器端只沿用 30 秒（Next 允許的最小值），因為後台 API 清除快取清不到玩家瀏覽器裡的頁面，
 // 預設 5 分鐘會讓剛公開或修改的卡盒在已開過大廳的瀏覽器裡晚好幾分鐘才出現
 const CATALOG_CACHE_LIFE = { stale: 30, revalidate: 60 * 60 * 24 * 30, expire: 60 * 60 * 24 * 365 }
+// 快取標籤目前只用卡盒代號：每套部署只有一家店；整合成多店平台時要改成含店家 id
 export const boxTag = (code: string) => `box:${code}`
 
 // 卡盒代號格式：不符合的直接當作不存在，不查資料庫也不寫快取（避免快取穿透）
@@ -73,13 +74,14 @@ function toLobbyBox(b: {
 }
 
 // 大廳卡盒列表（依發售日新到舊）；準備中、已封存的卡盒不顯示
-export async function getLobbyBoxes(): Promise<LobbyBox[]> {
+// shopId 用參數傳入：'use cache' 依參數區分快取，不同店家的卡盒不會混在一起
+export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
     'use cache'
     cacheLife(CATALOG_CACHE_LIFE)
     cacheTag(BOXES_TAG)
 
     const boxes = await prisma.box.findMany({
-        where: { status: { notIn: ['DRAFT', 'ARCHIVED'] } },
+        where: { shopId, status: { notIn: ['DRAFT', 'ARCHIVED'] } },
         orderBy: { releaseDate: 'desc' },
         select: boxFields,
     })
@@ -88,13 +90,13 @@ export async function getLobbyBoxes(): Promise<LobbyBox[]> {
 
 // 卡盒頁的卡表；找不到或還在準備中（未公開）回傳 null，頁面顯示 404
 // null 也會快取，建立同代號的卡盒、公開時一併清除
-export async function getBoxCatalog(code: string): Promise<BoxCatalog | null> {
+export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCatalog | null> {
     'use cache'
     cacheLife(CATALOG_CACHE_LIFE)
     cacheTag(boxTag(code))
 
     const box = await prisma.box.findUnique({
-        where: { code },
+        where: { shopId_code: { shopId, code } },
         select: {
             ...boxFields,
             cards: {
@@ -116,9 +118,9 @@ export async function getBoxCatalog(code: string): Promise<BoxCatalog | null> {
 }
 
 // 預先渲染的卡盒：還能下單的（預購 / 加購 / 剩卡加購）
-export async function getActiveBoxCodes(): Promise<string[]> {
+export async function getActiveBoxCodes(shopId: string): Promise<string[]> {
     const boxes = await prisma.box.findMany({
-        where: { status: { in: ['OPEN', 'ALLOCATING'] } },
+        where: { shopId, status: { in: ['OPEN', 'ALLOCATING'] } },
         select: { code: true },
     })
     return boxes.map((b) => b.code)

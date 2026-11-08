@@ -1,3 +1,4 @@
+import { getCurrentShopId } from '@/lib/shop'
 import type { Prisma } from '@prisma/client'
 import { backfillCandidates, returnedUsersBySku } from '@/lib/leftover'
 
@@ -36,6 +37,7 @@ export async function reviewReturn(
         if (updated.count === 0) throw new ReturnConflict('有申請剛剛已被處理（可能玩家撤回了），請重新整理')
         await tx.auditLog.create({
             data: {
+                shopId: await getCurrentShopId(),
                 boxId,
                 actorUserId,
                 targetUserId: ticket.order.userId,
@@ -78,6 +80,7 @@ export async function reviewReturn(
 
     await tx.auditLog.create({
         data: {
+            shopId: await getCurrentShopId(),
             boxId,
             actorUserId,
             targetUserId: ticket.order.userId,

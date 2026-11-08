@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -18,7 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
         }
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: { code }, select: { id: true, allocatedAt: true, leftoverClosedAt: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, allocatedAt: true, leftoverClosedAt: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         if (!box.allocatedAt) {
             return NextResponse.json({ success: false, error: '公布配卡後才有群內剩卡加購' }, { status: 409 })
@@ -33,6 +34,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (updated.count > 0) {
             await prisma.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: box.id,
                     actorUserId: auth.user.id,
                     actionType: open ? 'LEFTOVER_SALE_OPEN' : 'LEFTOVER_SALE_CLOSE',

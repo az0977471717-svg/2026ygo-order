@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -30,17 +31,18 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: '截止時間必須晚於開放時間' }, { status: 400 })
         }
 
-        const exists = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        const exists = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
         if (exists) {
             return NextResponse.json({ success: false, error: `卡盒代號 ${code} 已經存在` }, { status: 409 })
         }
 
         const box = await prisma.box.create({
-            data: { code, name, releaseDate, openAt, closeAt, status: 'DRAFT' },
+            data: { shopId: auth.user.shopId, code, name, releaseDate, openAt, closeAt, status: 'DRAFT' },
             select: { id: true, code: true },
         })
         await prisma.auditLog.create({
             data: {
+                shopId: await getCurrentShopId(),
                 boxId: box.id,
                 actorUserId: auth.user.id,
                 actionType: 'BOX_CREATE',

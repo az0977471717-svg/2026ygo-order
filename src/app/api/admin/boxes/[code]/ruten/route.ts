@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import iconv from 'iconv-lite'
 import { prisma } from '@/lib/prisma'
@@ -28,7 +29,7 @@ import { serverErrorMessage } from '@/lib/api-error'
 
 async function findBox(code: string) {
     const box = await prisma.box.findUnique({
-        where: { code },
+        where: await shopBoxWhere(code),
         select: { id: true, code: true, name: true, status: true, allocatedAt: true, leftoverClosedAt: true },
     })
     if (!box) return { error: NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 }) }
@@ -147,6 +148,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         await prisma.auditLog.create({
             data: {
+                shopId: await getCurrentShopId(),
                 boxId: box.id,
                 actorUserId: auth.user.id,
                 actionType: 'RUTEN_EXPORT',
@@ -199,7 +201,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             items.push({ skuId, rutenPrice })
         }
 
-        const box = await prisma.box.findUnique({ where: { code: (await params).code }, select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const skuIds = [...new Set(items.map((i) => i.skuId))]
@@ -216,6 +218,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             ),
             prisma.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'RUTEN_PRICE_UPDATE',

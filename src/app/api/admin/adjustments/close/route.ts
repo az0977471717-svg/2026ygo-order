@@ -1,3 +1,4 @@
+import { getCurrentShopId } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
         }
 
         const rows = await prisma.orderAdjustment.findMany({
-            where: { id: { in: ids as number[] } },
+            where: { id: { in: ids as number[] }, order: { box: { shopId: auth.user.shopId } } },
             select: { id: true, amount: true, orderId: true, order: { select: { boxId: true, userId: true } } },
         })
         if (rows.length !== ids.length) return NextResponse.json({ success: false, error: '有幾筆找不到，請重新整理' }, { status: 404 })
@@ -41,8 +42,10 @@ export async function POST(request: Request) {
                 data: { status: 'CLOSED', closedAt: new Date(), closedBy: auth.user.id, closeNote },
             })
             if (updated.count !== ids.length) throw new CloseConflict('有幾筆剛剛已經結清了，請重新整理後再試')
+            const shopId = await getCurrentShopId()
             await tx.auditLog.createMany({
                 data: rows.map((r) => ({
+                    shopId,
                     boxId,
                     actorUserId: auth.user.id,
                     targetUserId: userId,

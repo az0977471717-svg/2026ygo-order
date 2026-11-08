@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
@@ -27,7 +28,7 @@ async function prepare(request: Request, params: Promise<{ code: string }>) {
         return { error: NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 }) }
     }
     const { code } = await params
-    const box = await prisma.box.findUnique({ where: { code } })
+    const box = await prisma.box.findUnique({ where: await shopBoxWhere(code) })
     if (!box) return { error: NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 }) }
     if (box.status === 'ARCHIVED') {
         return { error: NextResponse.json({ success: false, error: '此卡盒已結團封存，只能結帳；如需退卡請聯絡管理員' }, { status: 409 }) }
@@ -76,8 +77,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 data: { returnRequestedAt: now },
             })
             if (updated.count !== ids.length) throw new RequestConflict('有卡片狀態已變更，請重新整理')
+            const shopId = await getCurrentShopId()
             await tx.auditLog.createMany({
                 data: tickets.map((t) => ({
+                    shopId,
                     boxId: box.id,
                     actorUserId: user.id,
                     targetUserId: user.id,
@@ -110,8 +113,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                 data: { returnRequestedAt: null },
             })
             if (updated.count !== ids.length) throw new RequestConflict('有申請已經審核完成或撤回了，請重新整理')
+            const shopId = await getCurrentShopId()
             await tx.auditLog.createMany({
                 data: tickets.map((t) => ({
+                    shopId,
                     boxId: box.id,
                     actorUserId: user.id,
                     targetUserId: user.id,

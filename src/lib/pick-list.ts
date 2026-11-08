@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto'
 import { prisma } from '@/lib/prisma'
-import { cardName, displayName } from '@/lib/display-name'
+import { cardName, memberDisplayName } from '@/lib/display-name'
+import { getCurrentShopId, userNameSelect } from '@/lib/shop'
 import { rarityRank } from '@/lib/rarity'
 
 // 分卡分組連結共用（只在伺服器端使用）
@@ -30,6 +31,7 @@ type Ticket = {
 
 // 這盒目前配到的卡（一張一筆）
 async function loadAllocated(boxId: number): Promise<Ticket[]> {
+    const shopId = await getCurrentShopId()
     const rows = await prisma.orderCardTicket.findMany({
         where: { status: 'ACTIVE', isAllocated: true, order: { boxId } },
         orderBy: { id: 'asc' },
@@ -38,12 +40,12 @@ async function loadAllocated(boxId: number): Promise<Ticket[]> {
             allocatedAt: true,
             returnRequestedAt: true,
             sku: { select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true } } } },
-            order: { select: { userId: true, user: { select: { groupNickname: true, lineDisplayName: true } } } },
+            order: { select: { userId: true, user: { select: userNameSelect(shopId) } } },
         },
     })
     return rows.map((t) => ({
         userId: t.order.userId,
-        name: displayName(t.order.user),
+        name: memberDisplayName(t.order.user),
         allocatedAt: t.allocatedAt ?? t.createdAt,
         skuId: t.sku.id,
         cardNumber: t.sku.card.cardNumber,

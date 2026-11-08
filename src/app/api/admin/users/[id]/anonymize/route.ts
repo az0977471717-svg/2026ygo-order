@@ -6,7 +6,7 @@ import { anonymizedLineUserId, anonymizedName, isAnonymized, scrubAuditPersonalD
 import { serverErrorMessage } from '@/lib/api-error'
 
 // 清除個資（給下過單、且本人要求刪除資料的會員；一般退群請用「停用」，帳務上才看得到是誰）
-// - 名稱改為「已刪除會員 #編號」，清掉群組暱稱與 LINE 帳號，帳號改為停用
+// - 名稱改為「已刪除會員 #編號」，清掉 LINE 帳號；所有店家的成員資料清掉群組暱稱、改為停用
 // - 訂單、號碼牌、帳務紀錄全部保留，金額才對得起來
 // - 條件：不是管理員、參加過的卡盒都已封存（結團）、沒有待處理的退款 / 補繳；之後有新條件再加在這裡
 // - 先鎖會員（下單也會先鎖會員，清除期間不會剛好下單），再對參加過的卡盒加共享鎖並讀最新狀態
@@ -17,6 +17,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
+        const shopId = auth.user.shopId
         const { id } = await params
         if (id === auth.user.id) {
             return NextResponse.json({ success: false, error: '不能清除自己的帳號' }, { status: 400 })
@@ -25,11 +26,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         const result = await prisma.$transaction(async (tx) => {
             const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE id = ${id} FOR UPDATE`
             if (!locked) return { status: 404, error: '找不到此會員' }
+            const member = await tx.shopMember.findUnique({
+                where: { shopId_userId: { shopId, userId: id } },
+                select: { role: true },
+            })
+            if (!member) return { status: 404, error: '找不到此會員' }
+            // 個資是整個帳號的，所以檢查這個人在所有店家的訂單
             const target = await tx.user.findUniqueOrThrow({
                 where: { id },
                 select: {
                     lineUserId: true,
-                    role: true,
                     orders: {
                         select: {
                             boxId: true,
@@ -39,7 +45,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
                 },
             })
             if (isAnonymized(target)) return { status: 409, error: '此會員已經清除過個資' }
-            if (target.role === 'ADMIN') return { status: 409, error: '這位是管理員，請先「取消管理員」' }
+            if (member.role === 'ADMIN') return { status: 409, error: '這位是管理員，請先「取消管理員」' }
             if (target.orders.length === 0) return { status: 409, error: '這位會員沒有下過單，請直接刪除' }
 
             const boxes = await tx.$queryRaw<{ code: string; status: string }[]>`
@@ -61,14 +67,15 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
                 data: {
                     lineUserId: anonymizedLineUserId(id),
                     lineDisplayName: anonymizedName(id),
-                    groupNickname: null,
-                    role: 'PLAYER',
-                    status: 'DISABLED',
                 },
+            })
+            await tx.shopMember.updateMany({
+                where: { userId: id },
+                data: { groupNickname: null, role: 'PLAYER', status: 'DISABLED' },
             })
             await scrubAuditPersonalData(tx, [id])
             // 紀錄不存名稱等個資，只記 id
-            await tx.auditLog.create({ data: { actorUserId: auth.user.id, targetUserId: id, actionType: 'USER_ANONYMIZE' } })
+            await tx.auditLog.create({ data: { shopId, actorUserId: auth.user.id, targetUserId: id, actionType: 'USER_ANONYMIZE' } })
             return null
         })
         if (result) return NextResponse.json({ success: false, error: result.error }, { status: result.status })

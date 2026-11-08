@@ -1,3 +1,4 @@
+import { getCurrentShopId } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
@@ -22,7 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
 
         const ticket = await prisma.orderCardTicket.findUnique({
-            where: { id: ticketId },
+            where: { id: ticketId, order: { box: { shopId: user.shopId } } },
             include: { order: { include: { box: true } } },
         })
         if (!ticket) {
@@ -61,6 +62,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
             await tx.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: ticket.order.boxId,
                     actorUserId: user.id,
                     targetUserId: ticket.order.userId,

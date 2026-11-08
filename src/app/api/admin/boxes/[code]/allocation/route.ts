@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -50,7 +51,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: false, error: `原因限 ${MAX_REASON} 字` }, { status: 400 })
         }
 
-        const found = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        const found = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
         if (!found) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -91,8 +92,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             }
 
             if (decreased.length > 0) {
+                const shopId = await getCurrentShopId()
                 await tx.auditLog.createMany({
                     data: decreased.map(({ skuId, pulledQty }) => ({
+                        shopId,
                         boxId: found.id,
                         actorUserId: auth.user.id,
                         actionType: 'PULLED_QTY_DECREASE',
@@ -114,6 +117,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             if (promoted.length > 0) {
                 await tx.auditLog.create({
                     data: {
+                        shopId: await getCurrentShopId(),
                         boxId: found.id,
                         actorUserId: auth.user.id,
                         actionType: 'PULLED_QTY_INCREASE_FILL',
@@ -149,7 +153,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const found = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        const found = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
         if (!found) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -217,6 +221,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 await tx.box.update({ where: { id: found.id }, data: { status: 'ALLOCATING', allocatedAt: now } })
                 await tx.auditLog.create({
                     data: {
+                        shopId: await getCurrentShopId(),
                         boxId: found.id,
                         actorUserId: auth.user.id,
                         actionType: 'ALLOCATION_PUBLISH',

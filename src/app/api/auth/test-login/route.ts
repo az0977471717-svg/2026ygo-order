@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createHash, timingSafeEqual } from 'crypto'
-import { prisma } from '@/lib/prisma'
+import { upsertMemberOnLogin } from '@/lib/current-user'
 import { SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/session'
 import { TEST_LOGIN_ENABLED, TEST_LOGIN_PASSCODE } from '@/lib/login-mode'
 import { serverErrorMessage } from '@/lib/api-error'
@@ -37,19 +37,11 @@ export async function POST(request: Request) {
         const role = body?.role === 'ADMIN' ? 'ADMIN' : 'PLAYER'
         const initialStatus = role === 'PLAYER' && body?.status === 'PENDING' ? 'PENDING' : 'APPROVED'
 
-        const user = await prisma.user.upsert({
-            where: { lineUserId: `test_${role.toLowerCase()}_${nickname}` },
-            // 已存在：只確保身分正確，狀態保留（例如管理員已核准或停用）
-            update: { role },
-            create: {
-                lineUserId: `test_${role.toLowerCase()}_${nickname}`,
-                lineDisplayName: `${nickname}（測試）`,
-                groupNickname: nickname,
-                role,
-                status: initialStatus,
-            },
-            select: { id: true, role: true, status: true },
-        })
+        // 已存在：只確保身分正確，狀態保留（例如管理員已核准或停用）
+        const user = await upsertMemberOnLogin(
+            { lineUserId: `test_${role.toLowerCase()}_${nickname}`, lineDisplayName: `${nickname}（測試）`, updateDisplayName: false },
+            { create: { groupNickname: nickname, status: initialStatus }, update: { role } },
+        )
 
         const response = NextResponse.json({ success: true, user })
         response.cookies.set(SESSION_COOKIE, createSessionValue(user.id), sessionCookieOptions)

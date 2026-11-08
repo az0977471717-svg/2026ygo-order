@@ -1,10 +1,11 @@
+import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
 import { lockBox } from '@/lib/box-lock'
 import { pendingReturnWhere } from '@/lib/returns'
 import { ReturnConflict, returnTicketSelect, reviewReturn } from '@/lib/return-review'
-import { cardName, displayName } from '@/lib/display-name'
+import { cardName, memberDisplayName } from '@/lib/display-name'
 import { serverErrorMessage } from '@/lib/api-error'
 
 // 卡盒的退卡申請
@@ -21,7 +22,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: { code }, select: { id: true, name: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, name: true } })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -36,7 +37,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 isAllocated: true,
                 returnRequestedAt: true,
                 sku: { select: { rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true } } } },
-                order: { select: { userId: true, user: { select: { groupNickname: true, lineDisplayName: true } } } },
+                order: { select: { userId: true, user: { select: userNameSelect(await getCurrentShopId()) } } },
             },
         })
 
@@ -50,7 +51,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 isAllocated: t.isAllocated,
                 requestedAt: t.returnRequestedAt,
                 userId: t.order.userId,
-                userName: displayName(t.order.user),
+                userName: memberDisplayName(t.order.user),
                 cardNumber: t.sku.card.cardNumber,
                 label: `${t.sku.card.cardNumber} ${cardName(t.sku.card)}（${t.sku.rarity}）`,
             })),
@@ -73,7 +74,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const approve: boolean = body.approve
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const result = await prisma.$transaction(

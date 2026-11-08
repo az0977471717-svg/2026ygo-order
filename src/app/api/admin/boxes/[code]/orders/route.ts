@@ -1,7 +1,8 @@
+import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
-import { cardName, displayName } from '@/lib/display-name'
+import { cardName, memberDisplayName } from '@/lib/display-name'
 import { serverErrorMessage } from '@/lib/api-error'
 
 // 後台訂購明細（配卡前）/ 分卡清單（公布配卡後）共用
@@ -39,7 +40,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
         const { code } = await params
         const box = await prisma.box.findUnique({
-            where: { code },
+            where: await shopBoxWhere(code),
             select: { id: true, code: true, name: true, closeAt: true, allocatedAt: true, pricesLockedAt: true, leftoverClosedAt: true },
         })
         if (!box) {
@@ -61,7 +62,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                     select: {
                         userId: true,
                         checkedOutAt: true,
-                        user: { select: { groupNickname: true, lineDisplayName: true } },
+                        user: { select: userNameSelect(await getCurrentShopId()) },
                     },
                 },
             },
@@ -72,7 +73,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             const { userId, user, checkedOutAt } = t.order
             const m: Member = members.get(userId) ?? {
                 id: userId,
-                name: displayName(user),
+                name: memberDisplayName(user),
                 qty: 0,
                 gotQty: 0,
                 missedQty: 0,

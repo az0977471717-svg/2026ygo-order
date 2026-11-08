@@ -4,6 +4,11 @@ export function displayName(user: { groupNickname: string | null; lineDisplayNam
     return user.groupNickname || user.lineDisplayName
 }
 
+// 伺服器端查詢出來的使用者：暱稱記在這家店的成員資料（memberships 已依店家篩選，見 lib/shop 的 userNameSelect）
+export function memberDisplayName(user: { lineDisplayName: string; memberships: { groupNickname: string | null }[] }) {
+    return user.memberships[0]?.groupNickname || user.lineDisplayName
+}
+
 // 卡片顯示名稱：有中文名用中文名，沒有用日文名（name 是日文官方名稱）
 export function cardName(card: { name: string; nameZh?: string | null }) {
     return card.nameZh || card.name

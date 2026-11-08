@@ -13,15 +13,16 @@ export async function GET() {
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
+        const shopId = auth.user.shopId
         const [boxes, checkout, pending, adjustments] = await Promise.all([
             prisma.box.findMany({
-                where: { orders: { some: {} } },
+                where: { shopId, orders: { some: {} } },
                 orderBy: { releaseDate: 'desc' },
                 select: { id: true, code: true, name: true, status: true, allocatedAt: true, pricesLockedAt: true },
             }),
             prisma.order.groupBy({
                 by: ['boxId'],
-                where: { checkedOutAt: { not: null } },
+                where: { checkedOutAt: { not: null }, box: { shopId } },
                 _count: { _all: true },
                 _sum: { checkoutTotal: true },
             }),
@@ -29,12 +30,13 @@ export async function GET() {
                 by: ['boxId'],
                 where: {
                     checkedOutAt: null,
-                    box: { allocatedAt: { not: null } },
+                    box: { shopId, allocatedAt: { not: null } },
                     tickets: { some: { status: 'ACTIVE', isAllocated: true } },
                 },
                 _count: { _all: true },
             }),
             prisma.orderAdjustment.findMany({
+                where: { order: { box: { shopId } } },
                 select: { amount: true, status: true, order: { select: { boxId: true } } },
             }),
         ])

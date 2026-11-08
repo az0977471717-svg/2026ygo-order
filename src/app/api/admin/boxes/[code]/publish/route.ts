@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -21,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const { code } = await params
         const box = await prisma.box.findUnique({
-            where: { code },
+            where: await shopBoxWhere(code),
             select: { id: true, status: true, _count: { select: { cards: true, orders: true } } },
         })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
@@ -57,6 +58,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             if (r.count === 0) return 'CHANGED'
             await tx.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: box.id,
                     actorUserId: auth.user.id,
                     actionType: body.publish ? 'BOX_PUBLISH' : 'BOX_UNPUBLISH',

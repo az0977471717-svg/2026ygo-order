@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -29,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const result = await prisma.$transaction(async (tx) => {
@@ -38,6 +39,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             if (result.deleted.length > 0) {
                 await tx.auditLog.create({
                     data: {
+                        shopId: await getCurrentShopId(),
                         boxId: box.id,
                         actorUserId: auth.user.id,
                         actionType: 'CARD_BATCH_DELETE',

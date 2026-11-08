@@ -1,3 +1,4 @@
+import { getCurrentShopId } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -16,7 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         if (!Number.isInteger(id)) return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
 
         const adj = await prisma.orderAdjustment.findUnique({
-            where: { id },
+            where: { id, order: { box: { shopId: auth.user.shopId } } },
             select: { id: true, amount: true, status: true, order: { select: { boxId: true, userId: true } } },
         })
         if (!adj) return NextResponse.json({ success: false, error: '找不到此筆調整' }, { status: 404 })
@@ -31,6 +32,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
         await prisma.auditLog.create({
             data: {
+                shopId: await getCurrentShopId(),
                 boxId: adj.order.boxId,
                 actorUserId: auth.user.id,
                 targetUserId: adj.order.userId,

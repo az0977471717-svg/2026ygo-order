@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -14,7 +15,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
         const { code } = await params
         const box = await prisma.box.findUnique({
-            where: { code },
+            where: await shopBoxWhere(code),
             select: {
                 id: true,
                 code: true,
@@ -82,7 +83,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const { code } = await params
         const body = await request.json().catch(() => ({}))
 
-        const box = await prisma.box.findUnique({ where: { code } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code) })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -141,6 +142,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
             const updated = await tx.box.update({ where: { id: box.id }, data })
             await tx.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'BOX_UPDATE',
@@ -177,7 +179,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
         }
 
         const box = await prisma.box.findUnique({
-            where: { code },
+            where: await shopBoxWhere(code),
             select: { id: true, code: true, name: true, releaseDate: true, openAt: true, closeAt: true, status: true },
         })
         if (!box) {
@@ -193,6 +195,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             await tx.box.delete({ where: { id: box.id } })
             await tx.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'BOX_DELETE',

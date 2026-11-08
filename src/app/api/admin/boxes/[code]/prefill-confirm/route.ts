@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -10,7 +11,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ co
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
-        const box = await prisma.box.findUnique({ where: { code: (await params).code }, select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const updated = await prisma.cardSku.updateMany({
@@ -19,7 +20,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ co
         })
         if (updated.count > 0) {
             await prisma.auditLog.create({
-                data: { boxId: box.id, actorUserId: auth.user.id, actionType: 'PULLED_QTY_PREFILL_CONFIRM_ALL', afterVal: { confirmed: updated.count } },
+                data: { shopId: await getCurrentShopId(), boxId: box.id, actorUserId: auth.user.id, actionType: 'PULLED_QTY_PREFILL_CONFIRM_ALL', afterVal: { confirmed: updated.count } },
             })
         }
         return NextResponse.json({ success: true, message: `已確認 ${updated.count} 項預填的開出張數` })

@@ -1,3 +1,4 @@
+import { shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
         if (text.length > MAX_TEXT) {
             return NextResponse.json({ success: false, error: '貼上的內容太長' }, { status: 400 })
         }
-        const box = boxCode ? await prisma.box.findUnique({ where: { code: boxCode }, select: { id: true } }) : null
+        const box = boxCode ? await prisma.box.findUnique({ where: await shopBoxWhere(boxCode), select: { id: true } }) : null
         if (!box) return NextResponse.json({ success: false, error: '找不到指定的卡盒代號' }, { status: 404 })
 
         const source = url ? await fetchWikiText(url) : text

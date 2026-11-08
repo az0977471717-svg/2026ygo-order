@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { getActiveBoxCodes, getBoxCatalog, isValidBoxCode } from '@/lib/catalog'
+import { getCurrentShopId } from '@/lib/shop'
 import BoxOrder from './box-order'
 
 // 卡盒頁：卡表在伺服器端讀取並快取（getBoxCatalog），預先渲染進頁面
@@ -13,7 +14,7 @@ const PLACEHOLDER = '__none__'
 
 export async function generateStaticParams() {
     try {
-        const codes = await getActiveBoxCodes()
+        const codes = await getActiveBoxCodes(await getCurrentShopId())
         return codes.length > 0 ? codes.map((code) => ({ code })) : [{ code: PLACEHOLDER }]
     } catch (e) {
         console.error('generateStaticParams: 讀取卡盒失敗，改為第一次造訪時產生', e)
@@ -25,7 +26,7 @@ async function BoxCatalogLoader({ params }: { params: Promise<{ code: string }> 
     const { code } = await params
     // 代號格式不符就不查資料庫、不寫快取（避免快取穿透）
     if (!isValidBoxCode(code)) notFound()
-    const catalog = await getBoxCatalog(code)
+    const catalog = await getBoxCatalog(await getCurrentShopId(), code)
     if (!catalog) notFound()
     return <BoxOrder catalog={catalog} />
 }

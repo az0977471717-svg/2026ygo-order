@@ -1,3 +1,4 @@
+import { getCurrentShopId } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
@@ -23,7 +24,7 @@ async function loadOwnTicket(params: Promise<{ id: string }>) {
     }
 
     const ticket = await prisma.orderCardTicket.findUnique({
-        where: { id: ticketId },
+        where: { id: ticketId, order: { box: { shopId: user.shopId } } },
         include: { order: { include: { box: true } } },
     })
     if (!ticket || ticket.order.userId !== user.id) {
@@ -69,6 +70,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
             await tx.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: box.id,
                     actorUserId: user.id,
                     targetUserId: user.id,
@@ -101,6 +103,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
             await tx.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: ticket.order.boxId,
                     actorUserId: user.id,
                     targetUserId: user.id,

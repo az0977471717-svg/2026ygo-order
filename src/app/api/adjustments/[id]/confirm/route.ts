@@ -1,3 +1,4 @@
+import { getCurrentShopId } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
@@ -15,7 +16,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         if (!Number.isInteger(id)) return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
 
         const adj = await prisma.orderAdjustment.findUnique({
-            where: { id },
+            where: { id, order: { box: { shopId: user.shopId } } },
             select: { amount: true, order: { select: { userId: true, boxId: true } } },
         })
         if (!adj || adj.order.userId !== user.id) {
@@ -33,6 +34,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
         await prisma.auditLog.create({
             data: {
+                shopId: await getCurrentShopId(),
                 boxId: adj.order.boxId,
                 actorUserId: user.id,
                 targetUserId: user.id,

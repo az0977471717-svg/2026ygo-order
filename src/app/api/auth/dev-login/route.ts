@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
+import { upsertMemberOnLogin } from '@/lib/current-user'
 import { SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/session'
 import { TEST_LOGIN_ENABLED, TEST_LOGIN_PASSCODE } from '@/lib/login-mode'
 
@@ -14,17 +14,10 @@ export async function GET(request: Request) {
         return NextResponse.redirect(new URL('/test-login', request.url))
     }
 
-    const user = await prisma.user.upsert({
-        where: { lineUserId: 'test_line_user_danny' },
-        update: { role: 'ADMIN', status: 'APPROVED' },
-        create: {
-            lineUserId: 'test_line_user_danny',
-            lineDisplayName: 'Danny (開發測試)',
-            groupNickname: '三把火',
-            role: 'ADMIN',
-            status: 'APPROVED',
-        },
-    })
+    const user = await upsertMemberOnLogin(
+        { lineUserId: 'test_line_user_danny', lineDisplayName: 'Danny (開發測試)', updateDisplayName: false },
+        { create: { groupNickname: '三把火' }, update: { role: 'ADMIN', status: 'APPROVED' } },
+    )
 
     const response = NextResponse.redirect(new URL('/', request.url))
     response.cookies.set(SESSION_COOKIE, createSessionValue(user.id), sessionCookieOptions)

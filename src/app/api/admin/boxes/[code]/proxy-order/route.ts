@@ -1,3 +1,4 @@
+import { shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -21,12 +22,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const parsed = parseOrderItems(body?.items)
         if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
 
-        const box = await prisma.box.findUnique({ where: { code: (await params).code }, select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
-        const target = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { groupNickname: true, lineDisplayName: true },
+        // 只能替這家店的成員下單
+        const member = await prisma.shopMember.findUnique({
+            where: { shopId_userId: { shopId: auth.user.shopId, userId } },
+            select: { groupNickname: true, user: { select: { lineDisplayName: true } } },
         })
+        const target = member && { groupNickname: member.groupNickname, lineDisplayName: member.user.lineDisplayName }
         if (!target) return NextResponse.json({ success: false, error: '找不到此會員' }, { status: 404 })
 
         const { ticketNo, createdCount, afterCheckout } = await placeOrder({

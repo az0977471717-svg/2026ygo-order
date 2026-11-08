@@ -11,8 +11,10 @@ export async function GET() {
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
+        const shopId = auth.user.shopId
         const [boxes, pendingMembers, returnTickets, openAdjustments] = await Promise.all([
             prisma.box.findMany({
+                where: { shopId },
                 orderBy: { releaseDate: 'desc' },
                 select: {
                     code: true,
@@ -25,13 +27,13 @@ export async function GET() {
                     id: true,
                 },
             }),
-            prisma.user.count({ where: { status: 'PENDING' } }),
+            prisma.shopMember.count({ where: { shopId, status: 'PENDING' } }),
             prisma.orderCardTicket.findMany({
-                where: pendingReturnWhere(),
+                where: { ...pendingReturnWhere(), order: { box: { shopId } } },
                 select: { order: { select: { boxId: true } } },
             }),
             // 未結清的退款 / 補收（財務按鈕的提醒數字）
-            prisma.orderAdjustment.count({ where: { status: 'OPEN' } }),
+            prisma.orderAdjustment.count({ where: { status: 'OPEN', order: { box: { shopId } } } }),
         ])
 
         const returnsByBox = new Map<number, number>()

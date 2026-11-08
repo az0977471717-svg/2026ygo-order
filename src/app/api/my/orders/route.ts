@@ -14,7 +14,7 @@ export async function GET() {
         }
 
         const orders = await prisma.order.findMany({
-            where: { userId: user.id, tickets: { some: { status: 'ACTIVE' } } },
+            where: { userId: user.id, box: { shopId: user.shopId }, tickets: { some: { status: 'ACTIVE' } } },
             include: {
                 box: true,
                 adjustments: { where: { status: 'OPEN' }, select: { amount: true } },

@@ -1,3 +1,4 @@
+import { shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
 
         // 1. 確保卡盒存在
         const box = await prisma.box.findUnique({
-            where: { code: boxCode },
+            where: await shopBoxWhere(boxCode),
         })
 
         if (!box) {

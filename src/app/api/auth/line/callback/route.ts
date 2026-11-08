@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
-import { prisma } from '@/lib/prisma'
-import { isConfiguredAdmin } from '@/lib/current-user'
+import { isConfiguredAdmin, upsertMemberOnLogin } from '@/lib/current-user'
 import { LINE_STATE_COOKIE, SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/session'
 import { TEST_LOGIN_ENABLED } from '@/lib/login-mode'
 
@@ -54,12 +53,10 @@ export async function GET(request: Request) {
 
         // 3. 建立或更新玩家；新玩家預設 PENDING，需管理員核准後才能下單
         //    ADMIN_LINE_USER_IDS 中的帳號自動成為已核准的管理員
-        const adminFields = isConfiguredAdmin(profile.userId) ? { role: 'ADMIN', status: 'APPROVED' } : {}
-        const user = await prisma.user.upsert({
-            where: { lineUserId: profile.userId },
-            update: { lineDisplayName: profile.displayName, ...adminFields },
-            create: { lineUserId: profile.userId, lineDisplayName: profile.displayName, ...adminFields },
-        })
+        const user = await upsertMemberOnLogin(
+            { lineUserId: profile.userId, lineDisplayName: profile.displayName },
+            { update: isConfiguredAdmin(profile.userId) ? { role: 'ADMIN', status: 'APPROVED' } : undefined },
+        )
 
         // 4. 寫入登入 cookie，導回大廳
         const response = NextResponse.redirect(new URL('/', request.url))

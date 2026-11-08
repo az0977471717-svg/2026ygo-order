@@ -1,3 +1,4 @@
+import { getCurrentShopId } from '@/lib/shop'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getBoxPhase, isBoxOrderable, type BoxPhase } from '@/lib/box-status'
@@ -51,7 +52,8 @@ export async function placeOrder(input: {
 }): Promise<{ phase: BoxPhase; ticketNo: number; createdCount: number; afterCheckout: boolean }> {
     const { userId, boxId, items, actorUserId, leftoverOnly, byAdmin = false } = input
 
-    const box = await prisma.box.findUnique({ where: { id: boxId } })
+    // 只能下目前這家店的卡盒
+    const box = await prisma.box.findUnique({ where: { id: boxId, shopId: await getCurrentShopId() } })
     if (!box) throw new OrderConflict('找不到此卡盒', 404)
     if (!isBoxOrderable(box)) throw new OrderConflict('此卡盒目前不開放下單')
     const phase = getBoxPhase(box)
@@ -61,8 +63,12 @@ export async function placeOrder(input: {
 
     return prisma.$transaction(async (tx) => {
         // 先鎖住玩家（共享鎖，同一玩家可以同時下多盒）再鎖卡盒，順序與清除個資相同（先玩家、後卡盒），不會互相卡住
-        // 確認送出期間沒有被停用或清除個資
-        const [player] = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM users WHERE id = ${userId} FOR SHARE`
+        // 確認送出期間沒有被停用或清除個資；身分看玩家在這個卡盒所屬店家的成員資料（同時鎖住使用者與成員兩列）
+        const [player] = await tx.$queryRaw<{ status: string }[]>`
+            SELECT m.status FROM users u
+            JOIN shop_members m ON m.user_id = u.id AND m.shop_id = ${box.shopId}
+            WHERE u.id = ${userId}
+            FOR SHARE`
         if (!player) throw new OrderConflict('找不到此會員', 404)
         if (player.status !== 'APPROVED') {
             throw new OrderConflict(byAdmin ? '這位會員不是已核准的狀態，無法代加' : '帳號目前無法預購，請重新整理')
@@ -136,6 +142,7 @@ export async function placeOrder(input: {
         if (isLeftover) {
             await tx.auditLog.create({
                 data: {
+                    shopId: await getCurrentShopId(),
                     boxId: box.id,
                     actorUserId,
                     targetUserId: userId,

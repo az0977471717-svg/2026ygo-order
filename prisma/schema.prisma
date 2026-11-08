@@ -7,24 +7,54 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// 1. 成員表
+// 0. 店家（租戶）
+//    目前每套部署只有一家店（slug = default，見 src/lib/shop.ts）；
+//    之後整合成多店平台時，各店的卡盒、成員、設定、操作紀錄都依 shop_id 區分
+model Shop {
+  id        String        @id @default(uuid())
+  slug      String        @unique // 網址用的代號，例：default
+  name      String
+  createdAt DateTime      @default(now()) @map("created_at")
+  members   ShopMember[]
+  boxes     Box[]
+  setting   ShopSetting?
+
+  @@map("shops")
+}
+
+// 1. 成員表：只記「這個人是誰」（LINE 帳號）；在各店的身分記在 ShopMember
 model User {
-  id              String   @id @default(uuid())
-  lineUserId      String   @unique @map("line_user_id")
-  lineDisplayName String   @map("line_display_name")
-  groupNickname   String?  @map("group_nickname")
-  role            String   @default("PLAYER") // PLAYER, ADMIN
-  status          String   @default("PENDING") // PENDING, APPROVED, DISABLED
-  createdAt       DateTime @default(now()) @map("created_at")
+  id              String       @id @default(uuid())
+  lineUserId      String       @unique @map("line_user_id")
+  lineDisplayName String       @map("line_display_name")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  memberships     ShopMember[]
   orders          Order[]
 
   @@map("users")
 }
 
+// 1-1. 店家成員：同一個人在不同店可以有不同身分（A 店管理員、B 店玩家）
+model ShopMember {
+  shopId        String   @map("shop_id")
+  userId        String   @map("user_id")
+  groupNickname String?  @map("group_nickname")
+  role          String   @default("PLAYER") // PLAYER, ADMIN
+  status        String   @default("PENDING") // PENDING, APPROVED, DISABLED
+  createdAt     DateTime @default(now()) @map("created_at") // 加入這家店的時間
+  shop          Shop     @relation(fields: [shopId], references: [id])
+  user          User     @relation(fields: [userId], references: [id])
+
+  @@id([shopId, userId])
+  @@index([userId])
+  @@map("shop_members")
+}
+
 // 2. 盒/期數表
 model Box {
   id          Int      @id @default(autoincrement())
-  code        String   @unique // 例: IMPH
+  shopId      String   @map("shop_id")
+  code        String   // 例: IMPH；同一家店內不重複
   name        String
   releaseDate DateTime @map("release_date")
   openAt      DateTime @map("open_at")
@@ -36,9 +66,11 @@ model Box {
   ticketSeq   Int      @default(0) @map("ticket_seq") // 已發出的最大號碼牌；每次送出預購 +1
   pricesLockedAt DateTime? @map("prices_locked_at") // 價格定版時間；定版後玩家才能結帳，管理員改價需走「定版後改價」
   leftoverClosedAt DateTime? @map("leftover_closed_at") // 群內剩卡加購關閉的時間（例如剩卡轉上露天）；null = 開放。管理員代加不受影響
+  shop        Shop     @relation(fields: [shopId], references: [id])
   cards       Card[]
   orders      Order[]
 
+  @@unique([shopId, code])
   @@map("boxes")
 }
 
@@ -142,6 +174,7 @@ model OrderAdjustment {
 // 8. 操作紀錄表
 model AuditLog {
   id           Int      @id @default(autoincrement())
+  shopId       String   @map("shop_id")
   boxId        Int?     @map("box_id")
   actorUserId  String   @map("actor_user_id")
   targetUserId String?  @map("target_user_id")
@@ -154,19 +187,22 @@ model AuditLog {
 
   // 剩卡計算、遞補（退過卡的玩家）、改價說明等都依卡盒 + 動作類型查詢
   @@index([boxId, actionType])
+  @@index([shopId, createdAt])
   @@map("audit_logs")
 }
-// 9. 系統設定（只有一列，id = 1）
-//    維護模式：開啟時只有已核准的管理員能使用，其他人看到「系統維護中」、API 回 503（src/proxy.ts）
-model SiteSetting {
-  id                 Int       @id @default(1)
+
+// 9. 店家設定（每家店一列）
+//    維護模式：開啟時只有這家店已核准的管理員能使用，其他人看到「系統維護中」、API 回 503（src/proxy.ts）
+model ShopSetting {
+  shopId             String    @id @map("shop_id")
+  shop               Shop      @relation(fields: [shopId], references: [id])
   maintenance        Boolean   @default(false)
   maintenanceMessage String?   @map("maintenance_message") // 維護說明，例：開盒配卡中，預計 22:00 結束
   maintenanceSince   DateTime? @map("maintenance_since") // 這次開啟維護的時間
   updatedBy          String?   @map("updated_by") // 最後切換的管理員 id
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  @@map("site_settings")
+  @@map("shop_settings")
 }
 
 // 10. 分卡分組連結：公布配卡後，管理員把有配到卡的群友切成幾組，每組一個免登入的唯讀連結給幫忙分卡的人

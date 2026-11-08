@@ -1,3 +1,4 @@
+import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdmin } from '@/lib/current-user'
@@ -14,7 +15,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
-        const box = await prisma.box.findUnique({ where: { code: (await params).code }, select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const [cards, counts] = await Promise.all([
@@ -60,7 +61,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const input = parsed.input as CardInput
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: { code }, select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const exists = await prisma.card.findUnique({
@@ -83,7 +84,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             select: { id: true },
         })
         await prisma.auditLog.create({
-            data: { boxId: box.id, actorUserId: auth.user.id, actionType: 'CARD_CREATE', afterVal: { id: card.id, ...input } },
+            data: { shopId: await getCurrentShopId(), boxId: box.id, actorUserId: auth.user.id, actionType: 'CARD_CREATE', afterVal: { id: card.id, ...input } },
         })
 
         revalidateBox(code)

@@ -108,9 +108,10 @@ npx prisma db push
 
 從原專案取得新版本後：
 
-1. 看 `prisma/schema.prisma` 有沒有變動。有的話，**部署前**先對正式資料庫執行 `npx prisma db push`（`.env` 暫時填正式的 `DATABASE_URL`，做完改回來）。
+1. 看 `prisma/schema.prisma` 有沒有變動。有的話，**部署前**先更新正式資料庫：
+   - 先執行 `npm run db:diff:prod`（唯讀）看會執行哪些變更，確認沒有刪除資料的項目，再執行 `npm run db:push:prod`。
+   - 這兩個指令讀的是 `.env.prod`（見下方「本機開發」），不用改 `.env`。
    - 順序很重要：程式用到資料庫還沒有的欄位時，Vercel 的部署會失敗。
-   - 有疑慮可以先用 `npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script` 看會執行哪些變更。
 2. 推送到 `main`，Vercel 自動部署。
 
 有風險的更新可以先在後台首頁最下方開啟「系統維護」，部署完自己測過再關閉。
@@ -120,7 +121,7 @@ npx prisma db push
 這一版把資料表改成可以容納多家店（每套部署目前仍然只有一家店）：會員的暱稱、角色、狀態搬到 `shop_members`，卡盒、操作紀錄加上所屬店家，系統設定改為每家店一份。**這次不能直接 `db push`**（會刪掉會員的角色與狀態），請改用搬移腳本：
 
 1. 在 Neon 的 SQL Editor 選好分支，貼上 `prisma/sql/migrate-multi-tenant.sql` 整份執行。現有資料會全部歸到預設店家，失敗時整份還原。
-2. 執行 `npx prisma db push`，應該顯示資料庫已經同步、沒有任何變更。
+2. 執行 `npx prisma db push`（正式的 main 分支用 `npm run db:push:prod`），只會補上之後版本新增的欄位，不應該有刪除欄位或資料表的項目。
 3. 推送程式，Vercel 自動部署。
 
 建議先對 test 分支做一次、確認網站正常，再對正式的 main 分支做。
@@ -134,6 +135,10 @@ npm run dev            # http://localhost:3000
 ```
 
 本機請連測試資料庫，不要連正式的。`.env` 裡設 `TEST_LOGIN=true` 可以不經 LINE 直接用測試登入。
+
+正式環境的設定（正式的 `DATABASE_URL`、R2）另外放在 `.env.prod`，格式同 `.env`，只有 `npm run db:diff:prod`、`npm run db:push:prod` 會讀。不要把正式設定放進 `.env`，也不要命名成 `.env.production`（Next.js 會自動讀，本機 `next build` 會連到正式資料庫）。兩個檔都被 git 排除。
+
+露天照片存在 Cloudflare R2，需要設定 `R2_ENDPOINT`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_URL`（測試與正式各用自己的 bucket、API 金鑰與公開網址，bucket 的 CORS 要允許網站來源的 GET、PUT）。
 
 ## 常見問題
 

@@ -24,6 +24,7 @@ import {
     type RutenSettings,
 } from '@/lib/ruten'
 import { compressToJpeg } from '@/lib/image-compress'
+import { runPool } from '@/lib/pool'
 import AdminHeader, { adminHome } from '../../admin-header'
 import RutenLookup from '../../ruten-lookup'
 import LeftoverSaleToggle, { setLeftoverSale } from '../../leftover-sale-toggle'
@@ -61,16 +62,12 @@ function downloadBlob(blob: Blob, filename: string) {
 // 從 R2 抓照片打包成 ZIP（JPEG 已壓縮過，ZIP 不再壓縮）；任何一張抓不到就整包失敗，避免 CSV 對不到圖檔
 async function buildImagesZip(items: RutenItem[]): Promise<Blob> {
     const files: Record<string, Uint8Array> = {}
-    const queue = [...items]
-    const worker = async () => {
-        for (let item = queue.shift(); item; item = queue.shift()) {
-            // no-store：避免拿到縮圖顯示時快取、沒有 CORS 標頭的回應
-            const res = await fetch(item.rutenImageUrl!, { cache: 'no-store' })
-            if (!res.ok) throw new Error(`${item.cardNumber} ${item.rarity} 的照片下載失敗（HTTP ${res.status}）`)
-            files[rutenImageFileName(item.skuId)] = new Uint8Array(await res.arrayBuffer())
-        }
-    }
-    await Promise.all(Array.from({ length: 4 }, worker))
+    await runPool(items, 4, async (item) => {
+        // no-store：避免拿到縮圖顯示時快取、沒有 CORS 標頭的回應
+        const res = await fetch(item.rutenImageUrl!, { cache: 'no-store' })
+        if (!res.ok) throw new Error(`${item.cardNumber} ${item.rarity} 的照片下載失敗（HTTP ${res.status}）`)
+        files[rutenImageFileName(item.skuId)] = new Uint8Array(await res.arrayBuffer())
+    })
     const zipped = zipSync(files, { level: 0 })
     return new Blob([zipped.buffer as ArrayBuffer], { type: 'application/zip' })
 }
@@ -431,6 +428,8 @@ export default function RutenExport() {
     const handleExport = async () => {
         saveSettings(settings)
         setBusy(true)
+        // 伺服器已產生 CSV 並記為已導出：之後出錯也不能顯示「匯出失敗」，否則管理員可能再導一次
+        let serverExported = false
         try {
             // 有改過但還沒存的露天價先存，匯出才會用到
             if (!(await saveOverrides())) return
@@ -451,13 +450,15 @@ export default function RutenExport() {
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/ruten`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...settings, skuIds }),
+                // photoSkuIds：ZIP 裡有照片的品項，CSV「圖片1」只替這些品項填檔名（頁面資料較舊時，CSV 才不會寫到 ZIP 沒有的圖檔）
+                body: JSON.stringify({ ...settings, skuIds, photoSkuIds: withPhoto.map((i) => i.skuId) }),
             })
             if (!res.ok) {
                 const data = await res.json().catch(() => ({ error: '匯出失敗' }))
                 alert('匯出失敗: ' + data.error)
                 return
             }
+            serverExported = true
             downloadBlob(await res.blob(), 'ruten_auction_new.csv') // 露天規定的檔名
             if (zip) {
                 downloadBlob(zip, IMAGES_ZIP_NAME)
@@ -465,9 +466,6 @@ export default function RutenExport() {
             } else {
                 setLastZip(null)
             }
-            // 導出的品項已記為已導出：重新載入，勾選回到預設（沒導出過的才勾）
-            setPicked({})
-            setPreview(await loadPreview(code))
 
             const rows = Number(res.headers.get('X-Ruten-Rows') ?? 0)
             const replaced = Number(res.headers.get('X-Ruten-Replaced') ?? 0)
@@ -479,9 +477,23 @@ export default function RutenExport() {
                         ? `\n\n⚠️ 有 ${replaced} 列含有 Big5 無法表示的字（例如表情符號、部分日文），已變成「?」。可以改用 UTF-8 編碼，清除導出標記後再匯出一次，或調整範本。`
                         : '')
             )
+
+            // 導出的品項已記為已導出：重新載入，勾選回到預設（沒導出過的才勾）
+            // 這裡失敗不代表導出失敗（檔案已下載、伺服器已記錄），不能讓管理員以為沒導出而再導一次
+            setPicked({})
+            const fresh = await loadPreview(code)
+            if (fresh.error) {
+                alert('檔案已下載、品項已記為已導出，但畫面更新失敗。請重新整理頁面，不要再導出一次（會在露天重複刊登）。')
+            } else {
+                setPreview(fresh)
+            }
         } catch (e) {
             console.error(e)
-            alert('匯出請求失敗，請確認網路狀態')
+            alert(
+                serverExported
+                    ? '品項已記為已導出，但下載檔案時發生錯誤。請重新整理頁面，若沒有拿到檔案，清除這些品項的導出標記後再導出。'
+                    : '匯出請求失敗，請確認網路狀態'
+            )
         } finally {
             setBusy(false)
         }
@@ -966,7 +978,7 @@ export default function RutenExport() {
                                                     <span className="text-[9px] text-gray-500">上傳中</span>
                                                 ) : i.rutenImageUrl ? (
                                                     // eslint-disable-next-line @next/next/no-img-element
-                                                    <img src={i.rutenImageUrl} alt="" className="w-full h-full object-cover" />
+                                                    <img src={i.rutenImageUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                                                 ) : (
                                                     '📷'
                                                 )}

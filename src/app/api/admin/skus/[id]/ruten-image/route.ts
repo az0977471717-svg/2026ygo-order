@@ -5,7 +5,7 @@ import { serverErrorMessage } from '@/lib/api-error'
 import { RUTEN_IMAGE_MAX_BYTES } from '@/lib/ruten'
 import {
     R2NotConfigured,
-    deleteObject,
+    deleteImagesAfterResponse,
     headObject,
     isSkuImageKey,
     keyFromPublicUrl,
@@ -18,6 +18,7 @@ import {
 // 瀏覽器先縮圖並轉成 JPEG（lib/image-compress），再依序呼叫：
 // - POST：申請短效上傳網址  body: { size }（JPEG 檔案大小）→ { uploadUrl, imageUrl }；瀏覽器用 PUT 把檔案傳到 uploadUrl
 // - PUT：上傳完成後存入照片  body: { imageUrl }；只接受這個品項剛申請的網址，換照片時刪除舊檔
+//   照片剛被其他裝置換掉時回 409（不覆蓋，也不留下沒人用的檔案）
 // - DELETE：移除照片（同時刪除 R2 上的檔案）
 
 const CONTENT_TYPE = 'image/jpeg'
@@ -41,12 +42,33 @@ function errorResponse(error: unknown) {
 
 const notFound = () => NextResponse.json({ success: false, error: '找不到此品項' }, { status: 404 })
 
-// 舊照片是本 bucket 的檔案才刪；刪除失敗只留下沒用到的檔案，不影響結果
-async function removeOldImage(url: string | null) {
-    const key = url ? keyFromPublicUrl(url) : null
-    if (!key) return
-    await deleteObject(key).catch((e) => console.error('刪除舊的露天照片失敗', key, e))
+type Sku = NonNullable<Awaited<ReturnType<typeof loadSku>>>
+
+// 換照片或移除照片：只在照片還是讀到的那張時才改（兩台裝置同時換照片時，後到的會失敗，不會留下沒人用的檔案）
+// 成功回傳 true；改成功後才清掉 R2 上的舊照片（回應送出後才刪，失敗只記 log，以資料庫為準）
+async function replaceImage(sku: Sku, next: string | null, actorUserId: string, shopId: string) {
+    const changed = await prisma.$transaction(async (tx) => {
+        const r = await tx.cardSku.updateMany({ where: { id: sku.id, rutenImageUrl: sku.rutenImageUrl }, data: { rutenImageUrl: next } })
+        if (r.count === 0) return false
+        await tx.auditLog.create({
+            data: {
+                shopId,
+                boxId: sku.card.boxId,
+                skuId: sku.id,
+                actorUserId,
+                actionType: 'RUTEN_IMAGE_UPDATE',
+                beforeVal: { rutenImageUrl: sku.rutenImageUrl },
+                afterVal: { rutenImageUrl: next },
+            },
+        })
+        return true
+    })
+    if (changed) deleteImagesAfterResponse([sku.rutenImageUrl])
+    return changed
 }
+
+const changedElsewhere = () =>
+    NextResponse.json({ success: false, error: '這個品項的照片剛被其他裝置更新，請重新整理後再試' }, { status: 409 })
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -98,22 +120,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         const head = await headObject(key)
         if (!head) return NextResponse.json({ success: false, error: '照片還沒上傳完成，請重新上傳' }, { status: 409 })
 
-        if (imageUrl !== sku.rutenImageUrl) {
-            await prisma.$transaction([
-                prisma.cardSku.update({ where: { id: sku.id }, data: { rutenImageUrl: imageUrl } }),
-                prisma.auditLog.create({
-                    data: {
-                        shopId: auth.user.shopId,
-                        boxId: sku.card.boxId,
-                        skuId: sku.id,
-                        actorUserId: auth.user.id,
-                        actionType: 'RUTEN_IMAGE_UPDATE',
-                        beforeVal: { rutenImageUrl: sku.rutenImageUrl },
-                        afterVal: { rutenImageUrl: imageUrl },
-                    },
-                }),
-            ])
-            await removeOldImage(sku.rutenImageUrl)
+        if (imageUrl !== sku.rutenImageUrl && !(await replaceImage(sku, imageUrl, auth.user.id, auth.user.shopId))) {
+            // 沒存進去：剛上傳的這張沒人用，一併清掉
+            deleteImagesAfterResponse([imageUrl])
+            return changedElsewhere()
         }
 
         return NextResponse.json({ success: true, imageUrl })
@@ -130,23 +140,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
         const sku = await loadSku((await params).id, auth.user.shopId)
         if (!sku) return notFound()
 
-        if (sku.rutenImageUrl) {
-            await prisma.$transaction([
-                prisma.cardSku.update({ where: { id: sku.id }, data: { rutenImageUrl: null } }),
-                prisma.auditLog.create({
-                    data: {
-                        shopId: auth.user.shopId,
-                        boxId: sku.card.boxId,
-                        skuId: sku.id,
-                        actorUserId: auth.user.id,
-                        actionType: 'RUTEN_IMAGE_UPDATE',
-                        beforeVal: { rutenImageUrl: sku.rutenImageUrl },
-                        afterVal: { rutenImageUrl: null },
-                    },
-                }),
-            ])
-            await removeOldImage(sku.rutenImageUrl)
-        }
+        if (sku.rutenImageUrl && !(await replaceImage(sku, null, auth.user.id, auth.user.shopId))) return changedElsewhere()
 
         return NextResponse.json({ success: true })
     } catch (error) {

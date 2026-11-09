@@ -28,7 +28,8 @@ import { serverErrorMessage } from '@/lib/api-error'
 // - GET：剩卡清單（含群友價、個別指定的露天價、露天照片、導出紀錄），前台即時用公式算預覽
 //   已導出、但現在剩卡為 0 的品項也列出（數量 0），提醒到露天調整數量
 // - POST：依設定產生 ruten_auction_new.csv 下載（預設 Big5，同 Excel 另存的編碼）
-//   body: { ...上架設定, skuIds: [要導出的品項] }；圖片 ZIP 由瀏覽器從 R2 抓圖打包
+//   body: { ...上架設定, skuIds: [要導出的品項], photoSkuIds: [ZIP 裡有照片的品項] }
+//   圖片 ZIP 由瀏覽器從 R2 抓圖打包；「圖片1」只替 photoSkuIds 填檔名，CSV 才不會寫到 ZIP 裡沒有的圖檔
 // - PUT：儲存個別指定的露天價  body: { items: [{ skuId, rutenPrice: number | null }] }
 // - PATCH：清除導出標記  body: { clearExported: [skuId] }
 //   或記下已在露天把數量改成目前剩卡張數  body: { qtyAdjusted: [skuId] }
@@ -149,7 +150,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         // 只導出勾選、還有剩卡的品項；群友價與露天價都沒有的無法上架（露天的商品價格必填）
         const picked = new Set(skuIds)
-        const items = (await loadItems(box)).filter((i) => picked.has(i.skuId) && i.qty > 0 && finalRutenPrice(i, settings) !== null)
+        // 頁面資料可能比資料庫舊（例如導出前在別的裝置補拍照片）：只有 ZIP 裡真的有的照片才填進「圖片1」
+        const inZip = new Set(parseSkuIds(body?.photoSkuIds) ?? [])
+        const items = (await loadItems(box))
+            .filter((i) => picked.has(i.skuId) && i.qty > 0 && finalRutenPrice(i, settings) !== null)
+            .map((i) => (inZip.has(i.skuId) ? i : { ...i, rutenImageUrl: null }))
         if (items.length === 0) {
             return NextResponse.json({ success: false, error: '勾選的品項都沒有剩卡或還沒有價格，沒有可以上架的品項' }, { status: 409 })
         }
@@ -201,8 +206,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 'Content-Disposition': 'attachment; filename="ruten_auction_new.csv"',
                 'Cache-Control': 'no-store',
                 'X-Ruten-Rows': String(items.length),
-                // 前台重新載入後，用這個時間找出這次導出的品項，打包圖片 ZIP
-                'X-Ruten-Exported-At': exportedAt.toISOString(),
                 'X-Ruten-Replaced': String(replaced),
             },
         })

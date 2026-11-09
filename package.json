@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:diff:prod": "node --env-file=.env.prod node_modules/prisma/build/index.js migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script",
+    "db:push:prod": "node --env-file=.env.prod node_modules/prisma/build/index.js db push --skip-generate"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

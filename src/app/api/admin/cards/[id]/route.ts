@@ -30,7 +30,7 @@ async function loadCard(idParam: string, shopId: string) {
             nameZh: true,
             imageUrl: true,
             box: { select: { code: true } },
-            skus: { select: { id: true, rarity: true, rutenImageUrl: true, _count: { select: { tickets: true } } } },
+            skus: { select: { id: true, rarity: true, _count: { select: { tickets: true } } } },
         },
     })
 }
@@ -77,7 +77,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             }
         }
 
-        await prisma.$transaction(async (tx) => {
+        const removedImages = await prisma.$transaction(async (tx) => {
+            let images: (string | null)[] = []
             await tx.card.update({
                 where: { id: card.id },
                 data: {
@@ -88,6 +89,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 },
             })
             if (toRemove.length > 0) {
+                // 移除的稀有度的露天照片：在交易中讀，才不會漏掉剛上傳的照片
+                images = (
+                    await tx.cardSku.findMany({ where: { id: { in: toRemove.map((s) => s.id) } }, select: { rutenImageUrl: true } })
+                ).map((s) => s.rutenImageUrl)
                 // 交易中再確認一次沒有人訂，避免檢查後剛好有人下單
                 const removed = await tx.cardSku.deleteMany({
                     where: { id: { in: toRemove.map((s) => s.id) }, tickets: { none: {} } },
@@ -113,10 +118,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                     afterVal: { ...input, added: toAdd, removed: toRemove.map((s) => s.rarity) },
                 },
             })
+            return images
         })
 
         // 移除的稀有度的露天照片（交易成功後才清）
-        deleteImagesAfterResponse(toRemove.map((s) => s.rutenImageUrl))
+        deleteImagesAfterResponse(removedImages)
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true })
     } catch (error: any) {

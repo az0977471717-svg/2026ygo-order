@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { AwsClient } from 'aws4fetch'
 import { after } from 'next/server'
+import { runPool } from '@/lib/pool'
 
 // Cloudflare R2 圖片儲存（只在伺服器端使用，金鑰不可傳到瀏覽器）
 // 環境變數：R2_ENDPOINT、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、R2_BUCKET、R2_PUBLIC_URL
@@ -104,12 +105,6 @@ export function deleteImagesAfterResponse(urls: (string | null | undefined)[]) {
             console.error('清除照片失敗（R2 未設定）', list.length, '張', e)
             return
         }
-        const queue = [...keys]
-        const worker = async () => {
-            for (let key = queue.shift(); key; key = queue.shift()) {
-                await deleteObject(key).catch((e) => console.error('清除照片失敗', key, e))
-            }
-        }
-        await Promise.all(Array.from({ length: 5 }, worker))
+        await runPool(keys, 5, (key) => deleteObject(key).catch((e) => console.error('清除照片失敗', key, e)))
     })
 }

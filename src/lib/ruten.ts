@@ -35,6 +35,15 @@ export const MAX_RUTEN_PRICE = 9_999_999
 export const ROUND_UNITS = ['1', '10', '100']
 export const ITEM_CODE_MAX = 50
 
+// 露天主圖（每個品項一張實卡照片）：瀏覽器先縮圖成 JPEG 再上傳，正常約 200KB
+export const RUTEN_IMAGE_MAX_BYTES = 2 * 1024 * 1024
+
+// images.zip 內的檔名，CSV「圖片1」填同一個名字
+// 露天規定：檔名英文小寫、限 .jpg / .png；ZIP 打開要直接看到圖片（不能包資料夾）
+export function rutenImageFileName(skuId: number) {
+    return `s${skuId}.jpg`
+}
+
 export type RutenSettings = {
     category: string // 露天類別編號（必填，數字）
     storeCategory: string // 自訂賣場分類編號（選填）
@@ -77,7 +86,9 @@ export type RutenItem = {
     groupPrice: number | null // 群友價（後台定價）
     rutenPrice: number | null // 個別指定的露天價；null = 用公式
     qty: number
-    imageUrl: string | null
+    rutenImageUrl: string | null // 露天主圖（這個稀有度的實卡照片）；null = 沒有照片，「圖片1」留空，之後到露天後台補
+    exportedAt: string | null // 最後一次導出露天的時間；null = 沒導出過
+    exportedQty: number | null // 最後一次導出時的張數
 }
 
 // 公式算出的露天價；群友價未定價時回傳 null
@@ -98,25 +109,31 @@ export function finalRutenPrice(item: Pick<RutenItem, 'groupPrice' | 'rutenPrice
     return item.rutenPrice ?? formulaPrice(item.groupPrice, s)
 }
 
-// 範本可用的變數：{卡名} 有中文名用中文名、沒有用日文名；{日文名} 固定用日文官方卡名
+// 物品名稱與物品說明範本可用的變數：{卡名} 有中文名用中文名、沒有用日文名；{日文名} 固定用日文官方卡名
 export const TITLE_VARS = ['{卡號}', '{卡名}', '{日文名}', '{稀有度}', '{盒名}']
 
-function fill(template: string, item: RutenItem) {
+type TemplateItem = Pick<RutenItem, 'cardNumber' | 'name' | 'nameJp' | 'rarity' | 'boxName'>
+
+function fill(template: string, item: TemplateItem) {
     return template
         .replaceAll('{卡號}', item.cardNumber)
         .replaceAll('{卡名}', item.name)
         .replaceAll('{日文名}', item.nameJp)
         .replaceAll('{稀有度}', item.rarity)
         .replaceAll('{盒名}', item.boxName)
-        .replace(/\s+/g, ' ')
-        .trim()
 }
 
 // 依字元（不是 byte）截斷，避免切壞中文
 const truncate = (s: string, max: number) => [...s].slice(0, max).join('')
 
-export function buildTitle(template: string, item: RutenItem) {
-    return truncate(fill(template, item), TITLE_MAX)
+export function buildTitle(template: string, item: TemplateItem) {
+    return truncate(fill(template, item).replace(/\s+/g, ' ').trim(), TITLE_MAX)
+}
+
+// 物品說明：每項帶入自己的卡號、卡名等，避免每項說明完全相同（露天禁止大量相同圖文刊登不同商品）
+// 說明可用 HTML、可換行，保留原本的空白與換行
+export function buildDescription(template: string, item: TemplateItem) {
+    return fill(template, item)
 }
 
 // 回傳設定錯誤訊息；沒有錯誤回傳空字串
@@ -155,10 +172,10 @@ export function buildRutenCsv(items: RutenItem[], s: RutenSettings) {
         row[2] = price
         row[3] = Math.min(item.qty, 9999)
         row[4] = s.storeCategory
-        row[5] = s.description
+        row[5] = buildDescription(s.description, item)
         row[6] = s.condition
-        // 露天接受已上傳的圖片連結
-        row[7] = item.imageUrl && /^https?:\/\//.test(item.imageUrl) ? item.imageUrl : ''
+        // 露天主圖必須是圖片檔：填 images.zip 內的檔名；沒有照片留空，上架後到露天後台補
+        row[7] = item.rutenImageUrl ? rutenImageFileName(item.skuId) : ''
         row[10] = s.location
         row[30] = truncate(`${item.cardNumber}-${item.rarity}`, ITEM_CODE_MAX)
         row[31] = s.stockStatus

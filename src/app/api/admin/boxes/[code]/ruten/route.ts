@@ -23,9 +23,15 @@ import { serverErrorMessage } from '@/lib/api-error'
 //   （同一個剩卡公式，沒有訂購時結果就是開出張數）
 // 開團中但還沒公布配卡的卡盒不能導出：群友還能加購或取消，張數會變，上架後可能重複賣出
 // 露天價 = 個別指定的露天價，否則依匯出設定的公式從群友價計算（lib/ruten.ts）
-// - GET：剩卡清單（含群友價與個別指定的露天價），前台即時用公式算預覽
+// 防止重複刊登：導出時記下每個品項的導出時間與張數；前台預設不勾已導出的品項，
+// 已上架的要調數量或價格請到露天後台改。下載後沒有真的上傳到露天，可清除導出標記
+// - GET：剩卡清單（含群友價、個別指定的露天價、露天照片、導出紀錄），前台即時用公式算預覽
+//   已導出、但現在剩卡為 0 的品項也列出（數量 0），提醒到露天調整數量
 // - POST：依設定產生 ruten_auction_new.csv 下載（預設 Big5，同 Excel 另存的編碼）
+//   body: { ...上架設定, skuIds: [要導出的品項] }；圖片 ZIP 由瀏覽器從 R2 抓圖打包
 // - PUT：儲存個別指定的露天價  body: { items: [{ skuId, rutenPrice: number | null }] }
+// - PATCH：清除導出標記  body: { clearExported: [skuId] }
+//   或記下已在露天把數量改成目前剩卡張數  body: { qtyAdjusted: [skuId] }
 
 async function findBox(code: string) {
     const box = await prisma.box.findUnique({
@@ -48,16 +54,27 @@ async function findBox(code: string) {
     return { box: { ...box, direct } }
 }
 
+// 品項 id 陣列；格式不對或空陣列回傳 null
+function parseSkuIds(value: unknown): number[] | null {
+    if (!Array.isArray(value) || value.length === 0) return null
+    const ids = value.map(Number)
+    return ids.every(Number.isInteger) ? [...new Set(ids)] : null
+}
+
 async function loadItems(box: { id: number; name: string }): Promise<RutenItem[]> {
     const leftovers = await getLeftovers(prisma, box.id)
     const skus = await prisma.cardSku.findMany({
-        where: { id: { in: [...leftovers.keys()] } },
+        // 有剩卡的品項，加上導出過的品項（剩卡變 0 時也要提醒到露天調整）
+        where: { OR: [{ id: { in: [...leftovers.keys()] } }, { card: { boxId: box.id }, rutenExportedAt: { not: null } }] },
         select: {
             id: true,
             rarity: true,
             referencePrice: true,
             rutenPrice: true,
-            card: { select: { cardNumber: true, name: true, nameZh: true, imageUrl: true } },
+            rutenImageUrl: true,
+            rutenExportedAt: true,
+            rutenExportedQty: true,
+            card: { select: { cardNumber: true, name: true, nameZh: true } },
         },
     })
     return skus
@@ -71,7 +88,9 @@ async function loadItems(box: { id: number; name: string }): Promise<RutenItem[]
             groupPrice: s.referencePrice,
             rutenPrice: s.rutenPrice,
             qty: leftovers.get(s.id) ?? 0,
-            imageUrl: s.card.imageUrl,
+            rutenImageUrl: s.rutenImageUrl,
+            exportedAt: s.rutenExportedAt?.toISOString() ?? null,
+            exportedQty: s.rutenExportedQty,
         }))
         .sort((a, b) => a.cardNumber.localeCompare(b.cardNumber) || a.skuId - b.skuId)
 }
@@ -98,7 +117,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             // 會匯出的品項中，開出張數還是一鍵預填、沒確認的品項數：張數可能比手上的卡多，導出前提醒，避免露天超賣
             // （帶入需求張數的品項剩卡為 0、不會匯出，不算）
             prefilledCount: await prisma.cardSku.count({
-                where: { id: { in: items.map((i) => i.skuId) }, pulledQtyPrefilled: true },
+                where: { id: { in: items.filter((i) => i.qty > 0).map((i) => i.skuId) }, pulledQtyPrefilled: true },
             }),
             items,
         })
@@ -121,14 +140,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const invalid = validateRutenSettings(settings)
         if (invalid) return NextResponse.json({ success: false, error: invalid }, { status: 400 })
 
+        const skuIds = parseSkuIds(body?.skuIds)
+        if (!skuIds) return NextResponse.json({ success: false, error: '請勾選要導出的品項' }, { status: 400 })
+
         const found = await findBox((await params).code)
         if ('error' in found) return found.error
         const { box } = found
 
-        // 群友價與露天價都沒有的剩卡無法上架（露天的商品價格必填）
-        const items = (await loadItems(box)).filter((i) => finalRutenPrice(i, settings) !== null)
+        // 只導出勾選、還有剩卡的品項；群友價與露天價都沒有的無法上架（露天的商品價格必填）
+        const picked = new Set(skuIds)
+        const items = (await loadItems(box)).filter((i) => picked.has(i.skuId) && i.qty > 0 && finalRutenPrice(i, settings) !== null)
         if (items.length === 0) {
-            return NextResponse.json({ success: false, error: '沒有可以上架的剩卡（都還沒有價格）' }, { status: 409 })
+            return NextResponse.json({ success: false, error: '勾選的品項都沒有剩卡或還沒有價格，沒有可以上架的品項' }, { status: 409 })
         }
 
         const csv = buildRutenCsv(items, settings)
@@ -146,20 +169,30 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             bytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(csv, 'utf8')])
         }
 
-        await prisma.auditLog.create({
-            data: {
-                shopId: await getCurrentShopId(),
-                boxId: box.id,
-                actorUserId: auth.user.id,
-                actionType: 'RUTEN_EXPORT',
-                afterVal: {
-                    rows: items.length,
-                    qty: items.reduce((sum, i) => sum + i.qty, 0),
-                    prices: Object.fromEntries(items.map((i) => [i.skuId, finalRutenPrice(i, settings)])),
-                    settings,
+        // 下載當下就記為已導出（下次預設不勾，避免重複刊登）；沒有真的上傳到露天可在前台清除標記
+        const exportedAt = new Date()
+        const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
+        await prisma.$transaction([
+            ...[...byQty].map(([qty, ids]) =>
+                prisma.cardSku.updateMany({ where: { id: { in: ids } }, data: { rutenExportedAt: exportedAt, rutenExportedQty: qty } })
+            ),
+            prisma.auditLog.create({
+                data: {
+                    shopId: await getCurrentShopId(),
+                    boxId: box.id,
+                    actorUserId: auth.user.id,
+                    actionType: 'RUTEN_EXPORT',
+                    afterVal: {
+                        rows: items.length,
+                        qty: items.reduce((sum, i) => sum + i.qty, 0),
+                        prices: Object.fromEntries(items.map((i) => [i.skuId, finalRutenPrice(i, settings)])),
+                        quantities: Object.fromEntries(items.map((i) => [i.skuId, i.qty])),
+                        images: items.filter((i) => i.rutenImageUrl).length,
+                        settings,
+                    },
                 },
-            },
-        })
+            }),
+        ])
 
         return new NextResponse(new Uint8Array(bytes), {
             headers: {
@@ -168,6 +201,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 'Content-Disposition': 'attachment; filename="ruten_auction_new.csv"',
                 'Cache-Control': 'no-store',
                 'X-Ruten-Rows': String(items.length),
+                // 前台重新載入後，用這個時間找出這次導出的品項，打包圖片 ZIP
+                'X-Ruten-Exported-At': exportedAt.toISOString(),
                 'X-Ruten-Replaced': String(replaced),
             },
         })
@@ -229,6 +264,68 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
 
         return NextResponse.json({ success: true })
     } catch (error: any) {
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
+    }
+}
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+
+        const body = await request.json().catch(() => ({}))
+        // clearExported：清除導出標記；qtyAdjusted：已在露天把數量改成目前剩卡張數
+        const clear = body?.clearExported !== undefined
+        const skuIds = parseSkuIds(clear ? body.clearExported : body?.qtyAdjusted)
+        if (!skuIds) return NextResponse.json({ success: false, error: '缺少品項' }, { status: 400 })
+
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
+        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+
+        const skus = await prisma.cardSku.findMany({
+            where: { id: { in: skuIds }, card: { boxId: box.id } },
+            select: { id: true, rutenExportedAt: true, rutenExportedQty: true },
+        })
+        if (skus.length !== skuIds.length) {
+            return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
+        }
+        const before = { items: skus.map((s) => ({ skuId: s.id, exportedAt: s.rutenExportedAt, exportedQty: s.rutenExportedQty })) }
+        const shopId = await getCurrentShopId()
+
+        if (clear) {
+            await prisma.$transaction([
+                prisma.cardSku.updateMany({ where: { id: { in: skuIds } }, data: { rutenExportedAt: null, rutenExportedQty: null } }),
+                prisma.auditLog.create({
+                    data: { shopId, boxId: box.id, actorUserId: auth.user.id, actionType: 'RUTEN_EXPORT_CLEAR', beforeVal: before },
+                }),
+            ])
+            return NextResponse.json({ success: true })
+        }
+
+        if (skus.some((s) => !s.rutenExportedAt)) {
+            return NextResponse.json({ success: false, error: '包含沒有導出過的品項' }, { status: 400 })
+        }
+        // 張數以伺服器算的目前剩卡為準（不用前台送的數字）
+        const leftovers = await getLeftovers(prisma, box.id)
+        const items = skuIds.map((skuId) => ({ skuId, qty: leftovers.get(skuId) ?? 0 }))
+        const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
+        await prisma.$transaction([
+            ...[...byQty].map(([qty, ids]) =>
+                prisma.cardSku.updateMany({ where: { id: { in: ids } }, data: { rutenExportedQty: qty } })
+            ),
+            prisma.auditLog.create({
+                data: {
+                    shopId,
+                    boxId: box.id,
+                    actorUserId: auth.user.id,
+                    actionType: 'RUTEN_QTY_ADJUSTED',
+                    beforeVal: before,
+                    afterVal: { items },
+                },
+            }),
+        ])
+        return NextResponse.json({ success: true })
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -100,6 +100,9 @@ model CardSku {
   pulledQty      Int?              @map("pulled_qty") // 開盒實際開出張數；null = 尚未填寫
   pulledQtyPrefilled Boolean       @default(false) @map("pulled_qty_prefilled") // 開出張數是一鍵預填（需求張數 / 依稀有度批次）、還沒確認；露天導出前會提醒
   rutenPrice     Int?              @map("ruten_price") // 露天上架價個別指定；null = 依匯出設定的公式從群友價計算
+  rutenImageUrl  String?           @map("ruten_image_url") // 露天主圖：這個稀有度的實卡照片（R2 網址）；導出時放進 images.zip
+  rutenExportedAt DateTime?        @map("ruten_exported_at") // 最後一次導出露天的時間；null = 沒導出過（下次導出預設不勾已導出的，避免重複刊登）
+  rutenExportedQty Int?            @map("ruten_exported_qty") // 最後一次導出時的張數；剩卡張數變了要到露天手動調整
   card           Card              @relation(fields: [cardId], references: [id])
   tickets        OrderCardTicket[]
 

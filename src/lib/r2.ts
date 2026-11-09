@@ -1,0 +1,82 @@
+import { randomUUID } from 'node:crypto'
+import { AwsClient } from 'aws4fetch'
+
+// Cloudflare R2 圖片儲存（只在伺服器端使用，金鑰不可傳到瀏覽器）
+// 環境變數：R2_ENDPOINT、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、R2_BUCKET、R2_PUBLIC_URL
+// - 上傳：伺服器產生短效上傳網址（PUT），瀏覽器直接把檔案傳到 R2，不經過 Vercel
+//   網址簽進 Content-Type 與 Content-Length，瀏覽器只能傳宣告的格式與大小
+// - 讀取：用公開網址（R2_PUBLIC_URL，r2.dev 或自訂網域）
+// - bucket 的 CORS 要允許網站來源的 GET、PUT 與 Content-Type 標頭
+
+const UPLOAD_EXPIRES_SECONDS = 300
+
+type R2Config = { endpoint: string; bucket: string; publicBase: string; client: AwsClient }
+
+let cached: R2Config | null = null
+
+export class R2NotConfigured extends Error {
+    constructor() {
+        super('尚未設定圖片儲存空間（R2），請在環境變數設定 R2_ENDPOINT、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、R2_BUCKET、R2_PUBLIC_URL')
+    }
+}
+
+function config(): R2Config {
+    if (cached) return cached
+    const { R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_PUBLIC_URL } = process.env
+    if (!R2_ENDPOINT || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET || !R2_PUBLIC_URL) throw new R2NotConfigured()
+    cached = {
+        endpoint: R2_ENDPOINT.replace(/\/+$/, ''),
+        bucket: R2_BUCKET,
+        publicBase: R2_PUBLIC_URL.replace(/\/+$/, ''),
+        client: new AwsClient({ accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY, service: 's3', region: 'auto' }),
+    }
+    return cached
+}
+
+const objectUrl = (c: R2Config, key: string) => `${c.endpoint}/${c.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`
+
+// 露天照片的物件 key：每次上傳用新檔名，換照片時舊網址的快取不會蓋住新照片
+export function newSkuImageKey(skuId: number) {
+    return `skus/${skuId}/${randomUUID()}.jpg`
+}
+
+// 公開網址 ↔ 物件 key
+export function publicUrlOf(key: string) {
+    return `${config().publicBase}/${key}`
+}
+
+// 不是本 bucket 公開網址時回傳 null
+export function keyFromPublicUrl(url: string) {
+    const prefix = `${config().publicBase}/`
+    return url.startsWith(prefix) ? url.slice(prefix.length) : null
+}
+
+// 產生短效上傳網址：瀏覽器要用 PUT，並帶相同的 Content-Type 與檔案大小
+export async function presignPut(key: string, contentType: string, contentLength: number) {
+    const c = config()
+    const signed = await c.client.sign(
+        new Request(`${objectUrl(c, key)}?X-Amz-Expires=${UPLOAD_EXPIRES_SECONDS}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': contentType, 'Content-Length': String(contentLength) },
+        }),
+        // allHeaders：Content-Type、Content-Length 預設不簽，要簽進去才能限制格式與大小
+        { aws: { signQuery: true, allHeaders: true } }
+    )
+    return signed.url
+}
+
+// 物件是否存在；存在時回傳大小與格式
+export async function headObject(key: string) {
+    const c = config()
+    const res = await c.client.fetch(objectUrl(c, key), { method: 'HEAD' })
+    if (res.status === 404) return null
+    if (!res.ok) throw new Error(`讀取圖片資訊失敗（R2 HTTP ${res.status}）`)
+    return { size: Number(res.headers.get('content-length') ?? 0), contentType: res.headers.get('content-type') ?? '' }
+}
+
+// 刪除物件；不存在也算成功
+export async function deleteObject(key: string) {
+    const c = config()
+    const res = await c.client.fetch(objectUrl(c, key), { method: 'DELETE' })
+    if (!res.ok && res.status !== 404) throw new Error(`刪除舊圖片失敗（R2 HTTP ${res.status}）`)
+}

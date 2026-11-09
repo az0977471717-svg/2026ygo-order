@@ -6,6 +6,7 @@ import { revalidateBox } from '@/lib/catalog'
 import { BoxConflict } from '@/lib/box-lock'
 import { deleteUnorderedCards } from '@/lib/card-delete'
 import { serverErrorMessage } from '@/lib/api-error'
+import { deleteImagesAfterResponse } from '@/lib/r2'
 
 // 批次刪除卡片（例如匯錯卡表）  body: { cardIds: number[] }
 // - 只刪除這個卡盒裡、所有稀有度都沒有訂購紀錄（含已取消）的卡；有訂購紀錄的略過並回報（規則在 lib/card-delete）
@@ -49,8 +50,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     },
                 })
             }
-            return { deleted: result.deleted.length, skipped: result.skipped.map((c) => c.cardNumber) }
+            return { deleted: result.deleted.length, skipped: result.skipped.map((c) => c.cardNumber), imageUrls: result.imageUrls }
         })
+        deleteImagesAfterResponse(result.imageUrls)
 
         if (result.deleted > 0) revalidateBox(code)
         const skippedText =

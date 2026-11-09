@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { AwsClient } from 'aws4fetch'
+import { after } from 'next/server'
 
 // Cloudflare R2 圖片儲存（只在伺服器端使用，金鑰不可傳到瀏覽器）
 // 環境變數：R2_ENDPOINT、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、R2_BUCKET、R2_PUBLIC_URL
@@ -35,9 +36,16 @@ function config(): R2Config {
 
 const objectUrl = (c: R2Config, key: string) => `${c.endpoint}/${c.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`
 
-// 露天照片的物件 key：每次上傳用新檔名，換照片時舊網址的快取不會蓋住新照片
-export function newSkuImageKey(skuId: number) {
-    return `skus/${skuId}/${randomUUID()}.jpg`
+// 露天照片的物件 key：依卡盒分資料夾（Cloudflare 介面一盒一個資料夾，方便查看與整盒清理）
+// 每次上傳用新檔名，換照片時舊網址的快取不會蓋住新照片
+export function newSkuImageKey(boxId: number, skuId: number) {
+    return `boxes/${boxId}/s${skuId}-${randomUUID()}.jpg`
+}
+
+// 是不是這個品項的照片 key（newSkuImageKey 產生的格式）
+export function isSkuImageKey(key: string, boxId: number, skuId: number) {
+    const m = key.match(/^boxes\/(\d+)\/s(\d+)-[0-9a-f-]{36}\.jpg$/)
+    return !!m && Number(m[1]) === boxId && Number(m[2]) === skuId
 }
 
 // 公開網址 ↔ 物件 key
@@ -79,4 +87,29 @@ export async function deleteObject(key: string) {
     const c = config()
     const res = await c.client.fetch(objectUrl(c, key), { method: 'DELETE' })
     if (!res.ok && res.status !== 404) throw new Error(`刪除舊圖片失敗（R2 HTTP ${res.status}）`)
+}
+
+// 刪除卡片、品項、卡盒後清掉 R2 上的照片，避免留下沒人用的檔案
+// - 必須在資料庫交易成功「之後」才呼叫（after 在回應失敗時也會執行）
+// - 在回應送出後才刪，整盒上百張也不用等；失敗只記 log，不影響刪除結果
+// - 不是本 bucket 的網址（例如外部圖床）略過；沒有照片時不需要 R2 設定
+export function deleteImagesAfterResponse(urls: (string | null | undefined)[]) {
+    const list = urls.filter((u): u is string => !!u)
+    if (list.length === 0) return
+    after(async () => {
+        let keys: string[]
+        try {
+            keys = list.map(keyFromPublicUrl).filter((k): k is string => !!k)
+        } catch (e) {
+            console.error('清除照片失敗（R2 未設定）', list.length, '張', e)
+            return
+        }
+        const queue = [...keys]
+        const worker = async () => {
+            for (let key = queue.shift(); key; key = queue.shift()) {
+                await deleteObject(key).catch((e) => console.error('清除照片失敗', key, e))
+            }
+        }
+        await Promise.all(Array.from({ length: 5 }, worker))
+    })
 }

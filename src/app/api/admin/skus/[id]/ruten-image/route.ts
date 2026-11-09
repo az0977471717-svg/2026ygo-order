@@ -7,6 +7,7 @@ import {
     R2NotConfigured,
     deleteObject,
     headObject,
+    isSkuImageKey,
     keyFromPublicUrl,
     newSkuImageKey,
     presignPut,
@@ -67,7 +68,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             )
         }
 
-        const key = newSkuImageKey(sku.id)
+        const key = newSkuImageKey(sku.card.boxId, sku.id)
         return NextResponse.json({
             success: true,
             uploadUrl: await presignPut(key, CONTENT_TYPE, size),
@@ -90,8 +91,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         const body = await request.json().catch(() => ({}))
         const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl : ''
         const key = keyFromPublicUrl(imageUrl)
-        // 只接受這個品項的路徑（POST 產生的 skus/{id}/...），不能存外部網址或別的品項的照片
-        if (!key || !/^skus\/\d+\/[0-9a-f-]{36}\.jpg$/.test(key) || !key.startsWith(`skus/${sku.id}/`)) {
+        // 只接受這個品項的路徑（POST 產生的 boxes/{卡盒}/s{品項}-...），不能存外部網址或別的品項的照片
+        if (!key || !isSkuImageKey(key, sku.card.boxId, sku.id)) {
             return NextResponse.json({ success: false, error: '照片網址不正確' }, { status: 400 })
         }
         const head = await headObject(key)

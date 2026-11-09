@@ -8,6 +8,7 @@ import { matchExistingRarities } from '@/lib/card-import'
 import { BoxConflict } from '@/lib/box-lock'
 import { deleteUnorderedCards } from '@/lib/card-delete'
 import { serverErrorMessage } from '@/lib/api-error'
+import { deleteImagesAfterResponse } from '@/lib/r2'
 
 // 編輯 / 刪除單張卡
 // - PATCH：可改卡號、日文卡名、中文卡名、卡圖、稀有度（有傳的欄位才改）
@@ -29,7 +30,7 @@ async function loadCard(idParam: string, shopId: string) {
             nameZh: true,
             imageUrl: true,
             box: { select: { code: true } },
-            skus: { select: { id: true, rarity: true, _count: { select: { tickets: true } } } },
+            skus: { select: { id: true, rarity: true, rutenImageUrl: true, _count: { select: { tickets: true } } } },
         },
     })
 }
@@ -114,6 +115,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             })
         })
 
+        // 移除的稀有度的露天照片（交易成功後才清）
+        deleteImagesAfterResponse(toRemove.map((s) => s.rutenImageUrl))
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true })
     } catch (error: any) {
@@ -129,7 +132,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
         const card = await loadCard((await params).id, auth.user.shopId)
         if (!card) return NextResponse.json({ success: false, error: '找不到此卡' }, { status: 404 })
 
-        await prisma.$transaction(async (tx) => {
+        const imageUrls = await prisma.$transaction(async (tx) => {
             const result = await deleteUnorderedCards(tx, card.boxId, [card.id])
             const skipped = result.skipped[0]
             if (skipped) throw new BoxConflict(`這張卡已經有 ${skipped.orderedCount} 張訂購紀錄，不能刪除`)
@@ -138,7 +141,9 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
             await tx.auditLog.create({
                 data: { shopId: await getCurrentShopId(), boxId: card.boxId, actorUserId: auth.user.id, actionType: 'CARD_DELETE', beforeVal: deleted },
             })
+            return result.imageUrls
         })
+        deleteImagesAfterResponse(imageUrls)
 
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true, message: `已刪除 ${card.cardNumber} ${card.name}` })

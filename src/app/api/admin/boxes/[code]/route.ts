@@ -6,6 +6,7 @@ import { revalidateBox } from '@/lib/catalog'
 import { BoxConflict, lockBox } from '@/lib/box-lock'
 import { pendingReturnWhere } from '@/lib/returns'
 import { serverErrorMessage } from '@/lib/api-error'
+import { deleteImagesAfterResponse } from '@/lib/r2'
 
 // 卡盒設定頁用的基本資料（不含卡片與明細），以及刪除 / 封存需要知道的數字
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -190,6 +191,11 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             // 在交易中再檢查一次，避免檢查後剛好有人下單
             const orders = await tx.order.count({ where: { boxId: box.id } })
             if (orders > 0) return { orders }
+            // 先記下露天照片，交易成功後清掉 R2 上的檔案
+            const images = await tx.cardSku.findMany({
+                where: { card: { boxId: box.id }, rutenImageUrl: { not: null } },
+                select: { rutenImageUrl: true },
+            })
             const skus = await tx.cardSku.deleteMany({ where: { card: { boxId: box.id } } })
             const cards = await tx.card.deleteMany({ where: { boxId: box.id } })
             await tx.box.delete({ where: { id: box.id } })
@@ -202,7 +208,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                     beforeVal: { ...box, cards: cards.count, skus: skus.count },
                 },
             })
-            return { cards: cards.count }
+            return { cards: cards.count, imageUrls: images.map((s) => s.rutenImageUrl) }
         })
         if ('orders' in deleted) {
             return NextResponse.json(
@@ -211,6 +217,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             )
         }
 
+        deleteImagesAfterResponse(deleted.imageUrls)
         // 立即過期：不能讓大廳在背景重新產生前繼續顯示已刪除的卡盒（點進去會 404）
         revalidateBox(code, true)
         return NextResponse.json({ success: true, message: `已刪除卡盒 ${code}（${deleted.cards} 張卡）` })

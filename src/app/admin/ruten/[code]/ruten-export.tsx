@@ -150,6 +150,15 @@ export default function RutenExport() {
     const photoTarget = useRef<RutenItem | null>(null)
     // 上次導出的圖片 ZIP：手機瀏覽器可能擋掉連續的第二個下載，保留讓管理員再下載一次
     const [lastZip, setLastZip] = useState<{ blob: Blob; count: number } | null>(null)
+    // LINE 內建瀏覽器不支援下載網頁產生的檔案：可以拍照、設定價格，導出要改用手機瀏覽器或電腦
+    // （頁面資料在瀏覽器載入後才顯示，伺服器端算出 false 不會造成畫面不一致）
+    const [inLine] = useState(() => typeof navigator !== 'undefined' && /\bLine\//i.test(navigator.userAgent))
+    const openInBrowser = () => {
+        // openExternalBrowser=1：LINE 會改用手機預設的瀏覽器開啟
+        const url = new URL(window.location.href)
+        url.searchParams.set('openExternalBrowser', '1')
+        window.location.href = url.toString()
+    }
 
     // 讓聚焦的輸入格出現在「固定搜尋列下方、鍵盤上方」：等鍵盤彈出、畫面縮小後再量
     const keepInputVisible = (el: HTMLElement) => {
@@ -530,6 +539,20 @@ export default function RutenExport() {
             />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
+                {inLine && (
+                    <div className="bg-rose-50 border border-rose-300 text-rose-900 text-xs p-3 rounded-lg space-y-2">
+                        <p>
+                            ⚠️ <strong>LINE 內建瀏覽器無法下載檔案。</strong>拍照、勾選和設定價格可以在這裡做，
+                            導出請改用手機瀏覽器開啟，或用電腦（上傳 CSV 和 ZIP 到露天也比較方便）。
+                        </p>
+                        <button onClick={openInBrowser} className="w-full bg-rose-600 text-white py-2 rounded-lg font-bold text-sm">
+                            用手機瀏覽器開啟這頁
+                        </button>
+                        <p className="text-[11px] text-rose-700">
+                            手機瀏覽器的登入和 LINE 分開，第一次開啟要再用 LINE 登入一次，登入後回到首頁，再進入這個卡盒的露天導出。
+                        </p>
+                    </div>
+                )}
                 {preview.box.direct ? (
                     <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
                         <p>
@@ -1022,13 +1045,23 @@ export default function RutenExport() {
                 )}
                 <div className="max-w-2xl mx-auto flex items-center gap-3">
                     <span className={`flex-1 text-xs ${invalid || draftError ? 'text-amber-700' : 'text-gray-500'}`}>{footerMessage}</span>
-                    <button
-                        onClick={handleExportClick}
-                        disabled={busy || anyUploading || selected.length === 0 || !!invalid || draftError}
-                        className="bg-orange-600 text-white px-5 py-2.5 rounded-lg font-bold text-sm hover:bg-orange-700 disabled:opacity-40"
-                    >
-                        {busy ? '處理中...' : '⬇️ 導出露天批量上架'}
-                    </button>
+                    {inLine ? (
+                        // LINE 裡不送出導出（下載不了，卻會被記為已導出），改成用手機瀏覽器開啟
+                        <button
+                            onClick={openInBrowser}
+                            className="bg-rose-600 text-white px-4 py-2.5 rounded-lg font-bold text-sm"
+                        >
+                            用手機瀏覽器開啟以導出
+                        </button>
+                    ) : (
+                        <button
+                            onClick={handleExportClick}
+                            disabled={busy || anyUploading || selected.length === 0 || !!invalid || draftError}
+                            className="bg-orange-600 text-white px-5 py-2.5 rounded-lg font-bold text-sm hover:bg-orange-700 disabled:opacity-40"
+                        >
+                            {busy ? '處理中...' : '⬇️ 導出露天批量上架'}
+                        </button>
+                    )}
                 </div>
             </div>
 

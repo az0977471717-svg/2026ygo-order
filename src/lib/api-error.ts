@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { Prisma } from '@prisma/client'
 import { unstable_rethrow } from 'next/navigation'
 

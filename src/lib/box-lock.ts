@@ -1,3 +1,5 @@
+import 'server-only'
+
 import type { Prisma } from '@prisma/client'
 
 // 同一個卡盒一次只做一件事：在交易一開始鎖住該卡盒的資料列（SELECT ... FOR UPDATE）

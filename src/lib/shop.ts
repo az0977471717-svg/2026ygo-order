@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { prisma } from '@/lib/prisma'
 
 // 目前的店家（租戶）（只在伺服器端使用）

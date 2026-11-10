@@ -1,3 +1,5 @@
+import 'server-only'
+
 import * as OpenCC from 'opencc-js'
 
 // 用日文卡名查詢中文卡名（只在伺服器端使用）

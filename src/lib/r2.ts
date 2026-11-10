@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { randomUUID } from 'node:crypto'
 import { AwsClient } from 'aws4fetch'
 import { after } from 'next/server'

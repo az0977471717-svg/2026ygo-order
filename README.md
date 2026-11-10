@@ -135,6 +135,12 @@ npm run dev            # http://localhost:3000（停止：在同一個終端機�
 npm test               # 單元測試（Vitest，只測 src/lib 等不碰資料庫的邏輯）
 ```
 
+`src/lib` 的檔案看第一行就知道能在哪裡用：
+
+- `import 'server-only'`：只能在伺服器用（資料庫、登入 session、R2 金鑰、外部網站讀取等）。前台元件引用時 build 會直接失敗。
+- `import 'client-only'`：只能在瀏覽器用（`me.ts`、`image-compress.ts`）。
+- 沒有標記：前後台共用的純邏輯（`box-status`、`bill`、`ruten`、`card-import` 等），不可 import prisma；單元測試主要測這一類。
+
 本機請連測試資料庫，不要連正式的。`.env` 裡設 `TEST_LOGIN=true` 可以不經 LINE 直接用測試登入。
 
 正式環境的設定（正式的 `DATABASE_URL`、R2）另外放在 `.env.prod`，格式同 `.env`，只有 `npm run db:diff:prod`、`npm run db:push:prod` 會讀。不要把正式設定放進 `.env`，也不要命名成 `.env.production`（Next.js 會自動讀，本機 `next build` 會連到正式資料庫）。兩個檔都被 git 排除。

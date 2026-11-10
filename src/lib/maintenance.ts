@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { prisma } from '@/lib/prisma'
 import { MAX_MAINTENANCE_MESSAGE } from '@/lib/maintenance-status'
 import { getCurrentShopId } from '@/lib/shop'

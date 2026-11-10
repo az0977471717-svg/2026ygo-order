@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { getCurrentShopId } from '@/lib/shop'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'

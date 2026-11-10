@@ -1,3 +1,5 @@
+import 'server-only'
+
 import type { Prisma, PrismaClient } from '@prisma/client'
 
 // 剩卡：公布配卡後，開出張數比「已配到 + 還有機會遞補的排隊」多出來的張數

@@ -1,3 +1,5 @@
+import 'server-only'
+
 import type { Prisma } from '@prisma/client'
 
 // 會員刪除 / 清除個資共用（只在伺服器端使用）

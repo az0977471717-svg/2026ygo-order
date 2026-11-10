@@ -1,3 +1,5 @@
+import 'server-only'
+
 import iconv from 'iconv-lite'
 
 // 讀取遊戯王カードWiki（yugioh-wiki.net）的卡盒頁面，轉成純文字（只在伺服器端使用）

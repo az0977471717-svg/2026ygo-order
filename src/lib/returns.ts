@@ -1,3 +1,5 @@
+import 'server-only'
+
 import type { Prisma } from '@prisma/client'
 
 // 「待審核的退卡申請」查詢條件：有效的明細、玩家已申請退卡、管理員還沒審核

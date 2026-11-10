@@ -15,12 +15,14 @@
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "aws4fetch": "1.0.20",
+    "client-only": "0.0.1",
     "fflate": "0.8.2",
     "iconv-lite": "0.7.3",
     "next": "16.4.3",
     "opencc-js": "1.4.2",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "server-only": "0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",

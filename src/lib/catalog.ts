@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 
@@ -127,7 +129,7 @@ export async function getActiveBoxCodes(shopId: string): Promise<string[]> {
 }
 
 // 管理員改動卡盒或卡表後呼叫；profile 'max' = stale-while-revalidate
-// immediate：需要馬上看到結果的少數情況（例如初始化測試卡盒），改為立即過期
+// immediate：需要馬上看到結果的少數情況（例如公開卡盒、刪除卡盒），改為立即過期
 export function revalidateBox(code: string, immediate = false) {
     const profile = immediate ? { expire: 0 } : 'max'
     revalidateTag(boxTag(code), profile)

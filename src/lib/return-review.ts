@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { getCurrentShopId } from '@/lib/shop'
 import type { Prisma } from '@prisma/client'
 import { backfillCandidates, returnedUsersBySku } from '@/lib/leftover'

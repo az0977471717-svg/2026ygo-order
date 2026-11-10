@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { getBoxPhase, getBoxStatusBadge } from '@/lib/box-status'
 import { loadMe, type Me } from '@/lib/me'
 import type { LobbyBox } from '@/lib/catalog'
@@ -26,9 +25,7 @@ async function loadMyOrderCounts(): Promise<Record<string, number>> {
 }
 
 export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
-    const router = useRouter()
     const [ready, setReady] = useState(false)
-    const [seeding, setSeeding] = useState(false)
     const [me, setMe] = useState<Me | null>(null)
     const [loginError, setLoginError] = useState<string | null>(null)
     const [myCounts, setMyCounts] = useState<Record<string, number>>({})
@@ -42,25 +39,6 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
             setReady(true)
         })
     }, [])
-
-    const handleSeed = async () => {
-        setSeeding(true)
-        try {
-            const res = await fetch('/api/seed', { method: 'POST' })
-            const data = await res.json()
-            if (!data.success) {
-                alert('初始化失敗: ' + data.error)
-                return
-            }
-            // 初始化會立即清除卡盒列表快取，重新取得伺服器渲染的列表
-            router.refresh()
-        } catch (e) {
-            console.error(e)
-            alert('初始化失敗，請確認伺服器狀態')
-        } finally {
-            setSeeding(false)
-        }
-    }
 
     return (
         <main className="min-h-screen bg-gray-50 pb-12 text-gray-800">
@@ -95,14 +73,14 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                 {boxes.length === 0 ? (
                     <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-4">
                         <p className="text-sm text-gray-600">目前尚無開放中的卡盒資料。</p>
+                        {/* 管理員：直接去新增卡盒（新卡盒是準備中，公開後才會出現在大廳） */}
                         {me?.role === 'ADMIN' && (
-                        <button
-                            onClick={handleSeed}
-                            disabled={seeding}
-                            className="inline-block bg-emerald-600 text-white px-4 py-2 rounded-lg font-medium text-sm hover:bg-emerald-700 disabled:opacity-50"
-                        >
-                            {seeding ? '初始化中...' : '🚀 點此一鍵初始化測試卡盒'}
-                        </button>
+                            <Link
+                                href="/admin/boxes/new"
+                                className="inline-block bg-slate-800 text-white px-4 py-2 rounded-lg font-medium text-sm hover:bg-slate-900"
+                            >
+                                ＋ 新增卡盒
+                            </Link>
                         )}
                     </div>
                 ) : (

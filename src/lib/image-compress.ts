@@ -1,3 +1,5 @@
+import 'client-only'
+
 // 上傳前在瀏覽器縮圖並轉成 JPEG（只在瀏覽器使用）
 // - 長邊縮到 MAX_EDGE，手機原圖 3～5MB 會變成約 200KB
 // - 重新畫到 canvas 再輸出，原圖的 EXIF（含拍攝位置）不會帶過去；瀏覽器會先依 EXIF 轉正方向

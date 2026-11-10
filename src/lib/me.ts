@@ -1,3 +1,5 @@
+import 'client-only'
+
 // 前端取得目前登入者（呼叫 /api/me）；未登入回傳 null
 
 export type Me = {

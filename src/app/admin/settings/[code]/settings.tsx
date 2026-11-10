@@ -8,6 +8,7 @@ import CardManager from './card-manager'
 import CardImporter from './card-importer'
 import LeftoverSaleToggle from '../../leftover-sale-toggle'
 
+// 區塊錨點（後台首頁流程進度會連過來）：#publish、#import、#leftover、#archive
 // 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、封存 / 重新開團、刪除卡盒
 // 新增的卡盒是「準備中」，玩家看不到，準備好後按「公開給玩家」
 
@@ -68,6 +69,13 @@ export default function Settings() {
             ignore = true
         }
     }, [code])
+
+    // 從後台首頁的流程進度點進來（網址帶 #import、#publish、#archive…）：資料載入後才有該區塊，載入完再捲過去
+    useEffect(() => {
+        if (loading) return
+        const id = decodeURIComponent(window.location.hash.slice(1))
+        if (id) document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, [loading])
 
     // 執行一個後台操作；成功時顯示訊息（有的話）並重新載入
     const run = async (request: () => Promise<Response>, failLabel: string) => {
@@ -221,7 +229,7 @@ export default function Settings() {
 
                 {/* 公開給玩家 */}
                 {isDraft ? (
-                    <section className="bg-sky-50 p-5 rounded-xl shadow-sm space-y-3 border border-sky-300">
+                    <section id="publish" className="scroll-mt-32 bg-sky-50 p-5 rounded-xl shadow-sm space-y-3 border border-sky-300">
                         <h2 className="font-bold text-sm text-sky-800">🚀 準備中：玩家還看不到此卡盒</h2>
                         <ul className="text-xs text-sky-900 space-y-0.5">
                             <li>{box.cardCount > 0 ? '✅' : '⬜'} 卡片：{box.cardCount} 張{box.cardCount === 0 && '（請先匯入或新增卡片）'}</li>
@@ -320,20 +328,22 @@ export default function Settings() {
                 </section>
 
                 {/* 匯入卡表（wiki 網址 / 貼上文字 / JSON，預覽後匯入） */}
-                <CardImporter
-                    code={code}
-                    onImported={() => {
-                        setCardsVersion((v) => v + 1)
-                        reload()
-                    }}
-                />
+                <div id="import" className="scroll-mt-32">
+                    <CardImporter
+                        code={code}
+                        onImported={() => {
+                            setCardsVersion((v) => v + 1)
+                            reload()
+                        }}
+                    />
+                </div>
 
                 {/* 卡片管理（展開才載入） */}
                 <CardManager key={cardsVersion} code={code} onChanged={reload} />
 
                 {/* 公布配卡後：群內剩卡加購開關（剩卡轉露天時關閉） */}
                 {box.status === 'ALLOCATING' && box.allocatedAt && (
-                    <section className="bg-white p-5 rounded-xl shadow-sm space-y-2 border border-slate-200">
+                    <section id="leftover" className="scroll-mt-32 bg-white p-5 rounded-xl shadow-sm space-y-2 border border-slate-200">
                         <h2 className="font-bold text-sm text-slate-700">🛍️ 群內剩卡加購</h2>
                         <p className="text-xs text-gray-500">
                             剩卡要轉上露天時可以先關閉，避免群內和露天重複賣出同一張卡；之後可以重新開放。管理員代加不受影響。
@@ -343,7 +353,7 @@ export default function Settings() {
                 )}
 
                 {/* 封存 / 重新開團 */}
-                <section className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
+                <section id="archive" className="scroll-mt-32 bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
                     <h2 className="font-bold text-sm text-slate-700">📁 {isArchived ? '重新開團' : '封存（結團）'}</h2>
                     {isArchived ? (
                         <>

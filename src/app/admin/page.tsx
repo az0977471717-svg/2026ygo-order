@@ -8,13 +8,21 @@ import LoginButton from '@/app/login-button'
 import AdminHeader from './admin-header'
 import BoxPicker from './box-picker'
 import MaintenanceToggle from './maintenance-toggle'
+import BoxProgress from './box-progress'
 
-// 後台首頁：選卡盒 → 一眼看到狀態與需提醒的事項 → 點功能按鈕進入各功能頁
+// 後台首頁：選卡盒 → 流程進度與「下一步」→ 點功能按鈕進入各功能頁（按鈕依流程順序排列）
 // - 會員審核、訂購明細 / 分卡清單、卡盒設定、退卡申請、開盒配卡、定價與費用都在各自的頁面
 // - 這頁只載入總覽與所選卡盒的統計數字
 
 type Overview = { pendingMembers: number; openAdjustments: number; boxes: any[] }
-type Stats = { cardCount: number; orderedSkuCount: number; demandQty: number; userCount: number }
+type Stats = {
+    cardCount: number
+    orderedSkuCount: number
+    demandQty: number
+    userCount: number
+    pricesLockedAt: string | null
+    unpricedOrderedSkuCount: number
+}
 
 async function loadOverview(): Promise<Overview | null> {
     try {
@@ -113,8 +121,10 @@ export default function AdminPage() {
     const badge = box ? getBoxStatusBadge(box) : null
     const stats = statsState?.code === selectedCode ? statsState.data : null
 
+    // 依流程順序：卡盒設定 → 訂購明細 / 分卡 → 開盒配卡 → 定價 → 露天；退卡申請隨時處理，放最後
     const actions = box
         ? [
+              { href: `/admin/settings/${enc}`, icon: '🗂️', label: '卡盒設定', hint: '預購時間・匯入卡表' },
               {
                   href: `/admin/orders/${enc}`,
                   icon: '📋',
@@ -130,19 +140,18 @@ export default function AdminPage() {
               },
               { href: `/admin/bills/${enc}`, icon: '💰', label: '定價與費用', hint: '單價・玩家費用' },
               {
-                  href: `/admin/returns/${enc}`,
-                  icon: '↩️',
-                  label: '退卡申請',
-                  hint: box.pendingReturns > 0 ? `${box.pendingReturns} 筆待審核` : '目前沒有申請',
-                  alert: box.pendingReturns,
-              },
-              { href: `/admin/settings/${enc}`, icon: '🗂️', label: '卡盒設定', hint: '預購時間・匯入卡表' },
-              {
                   href: `/admin/ruten/${enc}`,
                   icon: '🛒',
                   label: '露天批量上架',
                   // 準備中（不開團）的卡盒可直接用開出張數導出
                   hint: box.allocatedAt ? '導出剩卡 CSV' : box.status === 'DRAFT' ? '不開團直接導出' : '公布配卡後可用',
+              },
+              {
+                  href: `/admin/returns/${enc}`,
+                  icon: '↩️',
+                  label: '退卡申請',
+                  hint: box.pendingReturns > 0 ? `${box.pendingReturns} 筆待審核` : '目前沒有申請',
+                  alert: box.pendingReturns,
               },
           ]
         : []
@@ -237,6 +246,9 @@ export default function AdminPage() {
                         </>
                     )}
                 </div>
+
+                {/* 流程進度與下一步 */}
+                {box && stats && <BoxProgress box={box} stats={stats} />}
 
                 {/* 功能按鈕 */}
                 {box && (

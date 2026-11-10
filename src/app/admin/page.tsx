@@ -5,10 +5,10 @@ import Link from 'next/link'
 import { getBoxStatusBadge } from '@/lib/box-status'
 import { loadMe, logout, type Me } from '@/lib/me'
 import LoginButton from '@/app/login-button'
-import AdminHeader from './admin-header'
-import BoxPicker from './box-picker'
-import MaintenanceToggle from './maintenance-toggle'
-import BoxProgress from './box-progress'
+import AdminHeader from '@/app/admin/_components/admin-header'
+import BoxPicker from '@/app/admin/_components/box-picker'
+import MaintenanceToggle from '@/app/admin/_components/maintenance-toggle'
+import BoxProgress from '@/app/admin/_components/box-progress'
 
 // 後台首頁：選卡盒 → 流程進度與「下一步」→ 點功能按鈕進入各功能頁（按鈕依流程順序排列）
 // - 會員審核、訂購明細 / 分卡清單、卡盒設定、退卡申請、開盒配卡、定價與費用都在各自的頁面

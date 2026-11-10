@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { getBoxStatusBadge } from '@/lib/box-status'
-import AdminHeader, { adminHome } from '../../admin-header'
+import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import CardManager from './card-manager'
 import CardImporter from './card-importer'
-import LeftoverSaleToggle from '../../leftover-sale-toggle'
+import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
 
 // 區塊錨點（後台首頁流程進度會連過來）：#publish、#import、#leftover、#archive
 // 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、封存 / 重新開團、刪除卡盒

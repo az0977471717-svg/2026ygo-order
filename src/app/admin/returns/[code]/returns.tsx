@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
-import AdminHeader, { adminHome } from '../../admin-header'
+import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 
 // 退卡申請審核：玩家截單後申請退卡，核准後才生效
 // 已配到的卡核准退回後，會自動遞補給同品項下一位號碼牌（跳過退卡的本人）

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { formatPrice } from '@/lib/bill'
-import AdminHeader from '../admin-header'
+import AdminHeader from '@/app/admin/_components/admin-header'
 import ClosedRecords from './closed-records'
 
 // 財務：各卡盒結帳金額、待結帳人數、退款 / 補收

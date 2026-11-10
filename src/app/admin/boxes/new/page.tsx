@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import AdminHeader from '../../admin-header'
+import AdminHeader from '@/app/admin/_components/admin-header'
 
 // 新增卡盒：建立後是「準備中」（玩家看不到），直接進入卡盒設定頁匯入卡片，準備好再按「公開給玩家」
 

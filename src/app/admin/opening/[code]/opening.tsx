@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import AdminHeader, { adminHome } from '../../admin-header'
-import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-rows'
+import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
 import { sortRarities } from '@/lib/rarity'
 
 // 開盒配卡頁（給老闆在開盒現場用手機看）

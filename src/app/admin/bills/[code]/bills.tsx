@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from 'react'
 import { cardNameMatches } from '@/lib/display-name'
 import { useParams } from 'next/navigation'
 import { MAX_PRICE, formatPrice, type BillLine } from '@/lib/bill'
-import AdminHeader, { adminHome } from '../../admin-header'
-import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '../../sku-rows'
-import RutenLookup from '../../ruten-lookup'
+import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
+import RutenLookup from '@/app/admin/_components/ruten-lookup'
 
 // 後台定價與費用頁
 // 1. 定價：為每個品項（卡 × 稀有度）設定單價；無人訂購的品項展開才載入

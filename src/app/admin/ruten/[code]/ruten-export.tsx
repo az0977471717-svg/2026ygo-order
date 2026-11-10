@@ -25,9 +25,9 @@ import {
 } from '@/lib/ruten'
 import { compressToJpeg } from '@/lib/image-compress'
 import { runPool } from '@/lib/pool'
-import AdminHeader, { adminHome } from '../../admin-header'
-import RutenLookup from '../../ruten-lookup'
-import LeftoverSaleToggle, { setLeftoverSale } from '../../leftover-sale-toggle'
+import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import RutenLookup from '@/app/admin/_components/ruten-lookup'
+import LeftoverSaleToggle, { setLeftoverSale } from '@/app/admin/_components/leftover-sale-toggle'
 import { sortRarities } from '@/lib/rarity'
 
 // 導出露天批量上架：把剩卡匯出成 ruten_auction_new.csv

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { cardNameMatches } from '@/lib/display-name'
 import { useParams } from 'next/navigation'
-import AdminHeader, { adminHome } from '../../admin-header'
+import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import PickLinks from './pick-links'
 import ProxyOrder from './proxy-order'
 

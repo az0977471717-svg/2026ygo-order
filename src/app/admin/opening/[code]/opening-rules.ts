@@ -1,0 +1,63 @@
+import type { SkuRow } from '@/app/admin/_components/sku-rows'
+
+// 開盒配卡頁的純邏輯（有單元測試）：開出張數草稿、預填標記、公布後調低要填原因、追加開盒的張數解析
+
+// 開出張數草稿：品項 → 輸入框的字（'' = 清空）；沒改過的品項用資料庫的值
+export type PulledDrafts = Record<number, string>
+// 預填標記草稿：true = 一鍵預填、還沒確認；沒有的品項用資料庫的標記
+export type PrefillDrafts = Record<number, boolean>
+
+export const pulledValue = (r: SkuRow, drafts: PulledDrafts) => drafts[r.skuId] ?? (r.pulledQty === null ? '' : String(r.pulledQty))
+
+export const pulledOf = (r: SkuRow, drafts: PulledDrafts) => {
+    const v = pulledValue(r, drafts)
+    return v === '' ? null : Number(v)
+}
+
+export const isPrefilled = (r: SkuRow, prefillDrafts: PrefillDrafts) => prefillDrafts[r.skuId] ?? r.prefilled
+
+// 還沒確認的預填（有填張數的才算）
+export const pendingPrefilled = (rows: SkuRow[], drafts: PulledDrafts, prefillDrafts: PrefillDrafts) =>
+    rows.filter((r) => isPrefilled(r, prefillDrafts) && pulledOf(r, drafts) !== null)
+
+// 公布配卡後調低（含清空）開出張數的品項：必須填寫原因，群友在「我的訂單」看得到；公布前隨時可改
+export function decreasedRows(rows: SkuRow[], drafts: PulledDrafts, isPublished: boolean) {
+    if (!isPublished) return []
+    return rows.filter((r) => {
+        const next = pulledOf(r, drafts)
+        return r.pulledQty !== null && (next === null || next < r.pulledQty)
+    })
+}
+
+// ---------- 追加開盒：每一行只填這次新開出幾張（+N） ----------
+
+export const MAX_APPEND = 999
+
+// 這一行有效的追加張數（空白、格式錯誤、0 都算 0）
+export function addOf(addDrafts: PulledDrafts, skuId: number) {
+    const v = addDrafts[skuId]
+    if (v === undefined || v.trim() === '') return 0
+    const n = Number(v)
+    return Number.isInteger(n) && n > 0 ? n : 0
+}
+
+// 要送出的追加項目、是否有格式錯誤（小數、負數、超過上限）、合計張數
+export function parseAppendDrafts(addDrafts: PulledDrafts) {
+    const items = Object.entries(addDrafts)
+        .map(([skuId, v]) => ({ skuId: Number(skuId), add: Number(v) }))
+        .filter((i) => Number.isInteger(i.add) && i.add > 0)
+    const invalid = Object.values(addDrafts).some((v) => {
+        if (v.trim() === '') return false
+        const n = Number(v)
+        return !Number.isInteger(n) || n < 0 || n > MAX_APPEND
+    })
+    const total = items.reduce((sum, i) => sum + i.add, 0)
+    return { items, invalid, total }
+}
+
+// 張數輸入（批次填、批次追加）：0 ~ 999 的整數；min 為最小值（追加至少 1）
+export function parseQty(text: string, min = 0) {
+    const n = Number(text)
+    const valid = text.trim() !== '' && Number.isInteger(n) && n >= min && n <= MAX_APPEND
+    return { valid, value: n }
+}

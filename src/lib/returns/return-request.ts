@@ -2,8 +2,8 @@ import 'server-only'
 
 import { canPlayerCancelTicket } from '@/lib/box/box-status'
 
-// 玩家申請退卡的條件（只在伺服器端使用）：單張申請（/api/tickets/[id]/return）與
-// 多項一次申請（/api/box/[code]/return-requests）共用，回傳不能申請的原因，可以申請時回傳 null
+// 玩家申請退卡的條件（只在伺服器端使用）：退卡申請 API（/api/box/[code]/return-requests，單張與多項都走這支）使用，
+// 回傳不能申請的原因，可以申請時回傳 null
 // - 可以直接取消的（截單前的預購、加購期間的加購）不用申請，直接取消
 // - 已結帳的訂單（包含結帳後買的剩卡）、已鎖定單價的卡都不能申請
 // - 配卡公布後，只有配到的卡才需要退

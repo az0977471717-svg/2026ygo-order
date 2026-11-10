@@ -23,6 +23,7 @@ import { CheckoutBar, MultiReturnBar } from './checkout-bar'
 // - 已結團（封存）：只能結帳，不能取消、申請或撤回退卡
 // - 價格定版前顯示「預估」且不能結帳；結帳後若管理員改價，會出現退款，收到後按「已收到」
 // 取消 / 退卡一次選張數；同一張卡有多個號碼牌時，先處理排在最後面的號碼牌
+// 群友看到的一律叫「退卡」：可直接取消的標「立即生效」，要申請的標「需審核」
 // 畫面區塊拆在同資料夾：order-line（每一行）、change-notes、adjustments-section、missed-section、checkout-bar
 
 type LoadResult = {
@@ -121,7 +122,7 @@ export default function MyOrder() {
         }
     }
 
-    // 依序送出多張卡的取消；遇到失敗就停下並提示
+    // 依序送出多張卡的取消（畫面上叫「退卡・立即生效」）；遇到失敗就停下並提示
     const runBatch = async (list: OrderTicket[], request: (t: OrderTicket) => Promise<Response>, verb: string) => {
         setBusy(true)
         let done = 0
@@ -195,12 +196,12 @@ export default function MyOrder() {
         const label = `「${g.name} (${g.rarity})」${panel.qty} 張`
         if (panel.mode === 'cancel') {
             const list = pickLatest(g.tickets, canCancel, panel.qty)
-            if (!confirm(`確定取消${label}？\n會先取消排在最後面的號碼牌；取消後重新登記會排到最後面。`)) return
-            await runBatch(list, (t) => fetch(`/api/tickets/${t.id}/cancel`, { method: 'POST' }), '取消')
+            if (!confirm(`確定退卡${label}？\n立即生效，會先退排在最後面的號碼牌；之後重新登記會排到最後面。`)) return
+            await runBatch(list, (t) => fetch(`/api/tickets/${t.id}/cancel`, { method: 'POST' }), '退卡')
         } else {
             const list = pickLatest(g.tickets, canReturn, panel.qty)
             const promote = isPublished ? '，退回的卡會遞補給排在後面的其他玩家' : ''
-            if (!confirm(`確定申請退回${label}？\n管理員核准後才會生效${promote}。`)) return
+            if (!confirm(`確定申請退卡${label}？\n需要管理員審核，核准後才會生效${promote}。`)) return
             await sendReturnRequests(
                 list.map((t) => t.id),
                 false
@@ -405,10 +406,10 @@ export default function MyOrder() {
                     {isArchived
                         ? '已結團，只能結帳。'
                         : isPreorder
-                          ? '截單前可直接取消；截單後需申請退卡，由管理員核准。'
+                          ? '截單前退卡立即生效；截單後預購的卡退卡需管理員審核。'
                           : phase === 'ADDON'
-                            ? '已截單：加購的卡在配卡公布前可直接取消；預購的卡需申請退卡，由管理員核准。'
-                            : '如需退卡請按「申請退卡」，管理員核准後生效；結帳後無法再退卡。'}{' '}
+                            ? '已截單：加購的卡在配卡公布前退卡立即生效；預購的卡退卡需管理員審核。'
+                            : '退卡需管理員審核，核准後生效；結帳後無法再退卡。'}{' '}
                     同一張卡有多個號碼牌時，會先處理排在最後面的號碼牌。
                 </p>
             </div>

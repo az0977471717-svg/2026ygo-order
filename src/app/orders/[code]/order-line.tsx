@@ -3,8 +3,11 @@ import { isAddonTicket } from '@/lib/box-status'
 import { priceInfo, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/my-order-rules'
 import { PriceChangeNotes, QtyChangeNotes, type PriceChange, type QtyChange } from './change-notes'
 
-// 明細與費用的一行（一張卡、同稀有度）：號碼牌、價格、說明，以及取消 / 申請退卡 / 撤回
-// - 一般模式：按「取消」或「申請退卡」打開選張數面板（panel）
+// 明細與費用的一行（一張卡、同稀有度）：號碼牌、價格、說明，以及退卡 / 撤回
+// - 群友看到的一律叫「退卡」，用小字區分：
+//   · 立即生效（mode cancel）：截單前的卡、加購期間的加購卡，直接取消
+//   · 需審核（mode return）：其餘情況送出退卡申請，管理員核准後生效
+// - 一般模式：按「退卡」打開選張數面板（panel）
 // - 多項申請退卡模式（multiQty 不是 null）：每一行直接選要退的張數
 // 能取消 / 退卡的張數由上層依規則算好傳進來
 
@@ -136,7 +139,7 @@ export default function OrderLine({
                             disabled={busy}
                             className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
                         >
-                            取消
+                            退卡<span className="ml-1 text-[10px] text-gray-500">立即生效</span>
                         </button>
                     )}
                     {returnable > 0 && (
@@ -145,17 +148,17 @@ export default function OrderLine({
                             disabled={busy}
                             className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
                         >
-                            申請退卡
+                            退卡<span className="ml-1 text-[10px] text-gray-500">需審核</span>
                         </button>
                     )}
                 </div>
             )}
 
-            {/* 選張數：取消 / 申請退卡 */}
+            {/* 選張數：退卡（立即生效 / 需審核） */}
             {panel && (
                 <div className="flex items-center justify-end gap-2 text-xs bg-red-50 rounded-lg p-2">
                     <span className="flex-1 text-red-700">
-                        {panel.mode === 'cancel' ? '取消' : '申請退卡'}（最多 {max} 張）
+                        退卡・{panel.mode === 'cancel' ? '立即生效' : '需管理員審核'}（最多 {max} 張）
                     </span>
                     <button
                         onClick={() => onPanelChange({ ...panel, qty: Math.max(1, panel.qty - 1) })}

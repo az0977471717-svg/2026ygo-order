@@ -117,6 +117,7 @@ export default function AdminPage() {
     const boxes = overview?.boxes ?? []
     const box = boxes.find((b) => b.code === selectedCode)
     const pendingMembers = overview?.pendingMembers ?? 0
+    const returnBoxes = boxes.filter((b) => b.pendingReturns > 0)
     const enc = encodeURIComponent(selectedCode)
     const badge = box ? getBoxStatusBadge(box) : null
     const stats = statsState?.code === selectedCode ? statsState.data : null
@@ -193,6 +194,25 @@ export default function AdminPage() {
                         <span>👥 有 <strong>{pendingMembers}</strong> 位會員等待審核</span>
                         <span className="text-xs font-bold">前往審核 →</span>
                     </Link>
+                )}
+                {/* 所有卡盒的退卡申請：不用切換卡盒就看得到哪一盒有人申請，點了直接進該盒的審核頁 */}
+                {returnBoxes.length > 0 && (
+                    <div className="bg-amber-50 border border-amber-300 text-amber-800 text-sm px-3 py-2 rounded-lg space-y-1.5">
+                        <p>
+                            ↩️ 有 <strong>{returnBoxes.reduce((sum, b) => sum + b.pendingReturns, 0)}</strong> 筆退卡申請待審核
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                            {returnBoxes.map((b) => (
+                                <Link
+                                    key={b.code}
+                                    href={`/admin/returns/${encodeURIComponent(b.code)}`}
+                                    className="text-xs font-bold bg-white border border-amber-300 px-2 py-1 rounded hover:bg-amber-100"
+                                >
+                                    {b.code} {b.name}（{b.pendingReturns}）→
+                                </Link>
+                            ))}
+                        </div>
+                    </div>
                 )}
 
                 {/* 卡盒選擇與狀態 */}

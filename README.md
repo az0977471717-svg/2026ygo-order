@@ -131,7 +131,8 @@ npx prisma db push
 ```bash
 npm install
 cp .env.example .env   # 填入測試資料庫的連線字串等設定
-npm run dev            # http://localhost:3000
+npm run dev            # http://localhost:3000（停止：在同一個終端機按 Ctrl + C）
+npm test               # 單元測試（Vitest，只測 src/lib 等不碰資料庫的邏輯）
 ```
 
 本機請連測試資料庫，不要連正式的。`.env` 裡設 `TEST_LOGIN=true` 可以不經 LINE 直接用測試登入。

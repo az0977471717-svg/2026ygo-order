@@ -54,7 +54,7 @@ export default function StatusNotices({
                     <p>已於 {new Date(allocatedAt).toLocaleString()} 公布配卡結果。</p>
                     <p className="text-xs">
                         只調整剩卡張數（例如剩卡從其他管道賣出）按「儲存張數」即可；要重新分配配到的卡才需要「重新公布」。
-                        調低開出張數時必須填寫原因，群友會在「我的訂單」看到。
+                        調低開出張數時必須填寫原因，這張卡有沒配到的群友會在「我的訂單」看到。
                     </p>
                     <Link href={`/admin/orders/${encodeURIComponent(code)}`} className="block text-center bg-emerald-600 text-white py-2 rounded-lg font-bold">
                         📋 前往分卡清單 →

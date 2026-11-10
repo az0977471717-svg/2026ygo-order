@@ -15,7 +15,7 @@ const MAX_REASON = 200
 // body: { items: [{ skuId: number, pulledQty: number | null, prefilled?: boolean }], reason?: string }
 // prefilled：這個張數是一鍵預填的、還沒確認（開盒配卡頁標黃色，露天導出前提醒）；手動填或確認後送 false
 // 公布配卡後調低開出張數（例如剩卡從其他管道賣出、或發現張數填錯）時必須填寫原因，
-// 每個調低的品項記一筆 PULLED_QTY_DECREASE 紀錄，玩家在「我的訂單」看得到原因
+// 每個調低的品項記一筆 PULLED_QTY_DECREASE 紀錄，受影響的群友（這張卡有沒配到的）在「我的訂單」看得到原因
 // 公布配卡後調高開出張數：增加的卡先依號碼牌補給還在排隊的群友（與追加開盒相同，lib/leftover fillAfterIncrease），
 // 剩下的才變剩卡；有補到人時記一筆 PULLED_QTY_INCREASE_FILL
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -78,7 +78,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                   })
                 : []
             if (decreased.length > 0 && !reason) {
-                throw new BoxConflict('已公布配卡，調低開出張數必須填寫原因（玩家看得到）')
+                throw new BoxConflict('已公布配卡，調低開出張數必須填寫原因（受影響的群友看得到）')
             }
 
             // 同一個張數的品項合併成一次 updateMany，品項很多時也只需要少數幾次查詢

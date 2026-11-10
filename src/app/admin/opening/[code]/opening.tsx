@@ -17,7 +17,7 @@ import BottomBar from './bottom-bar'
 // 2. 填開出張數：全部開完分類後，在每一行填實際開出張數
 // 3. 公布配卡：依號碼牌順序自動分配，玩家在卡盒頁看到自己配到 / 沒配到哪些卡
 // 只載入有人訂購的品項；無人訂購的品項展開才載入，也可以填開出張數（開出的全部算剩卡）
-// 公布後調低開出張數必須填寫原因，玩家在「我的訂單」看得到
+// 公布後調低開出張數必須填寫原因，受影響的群友（這張卡有沒配到的）在「我的訂單」看得到
 // 公布後給管理員分卡用的「分卡清單」是獨立頁面（/admin/orders/[code]）
 // 準備中（沒有公開給群友）的卡盒：不開團、只上露天，只填開出張數，不能公布配卡（公布會讓卡盒出現在大廳），
 // 填好後到「露天批量上架」導出，數量 = 開出張數
@@ -135,7 +135,7 @@ export default function Opening() {
     const pendingEmptyCount = emptyRows !== null ? pendingEmptyPrefill.length : (box?.prefilledEmptyCount ?? 0)
     const pendingAll = pendingPrefill.length + pendingEmptyCount
     const filledCount = demandRows.filter((r) => pulledOf(r, drafts) !== null).length
-    // 公布後調低（含清空）開出張數的品項：必須填寫原因，玩家在「我的訂單」看得到
+    // 公布後調低（含清空）開出張數的品項：必須填寫原因，受影響的群友在「我的訂單」看得到
     const decreased = decreasedRows([...demandRows, ...(emptyRows ?? [])], drafts, isPublished)
     const needReason = decreased.length > 0
     const reasonMissing = needReason && !reason.trim()

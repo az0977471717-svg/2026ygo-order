@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupBySku, orderRules, pickLatest, priceInfo, type OrderBox, type OrderTicket } from './my-order-rules'
+import { groupBySku, orderRules, pickLatest, priceInfo, qtyNoticeSkuIds, type OrderBox, type OrderTicket } from './my-order-rules'
 
 const openAt = '2026-11-01T12:00:00+08:00'
 const closeAt = '2026-11-10T20:00:00+08:00'
@@ -156,6 +156,19 @@ describe('分組與號碼牌', () => {
         const picked = pickLatest(list, (t) => !t.returnRequestedAt, 1)
         expect(picked.map((t) => t.ticketNo)).toEqual([7])
         expect(pickLatest(list, () => true, 5).map((t) => t.ticketNo)).toEqual([7, 5, 3])
+    })
+})
+
+describe('qtyNoticeSkuIds：調低張數的原因只給受影響的群友', () => {
+    it('品項全部配到的不顯示；有任何一張沒配到的才顯示', () => {
+        const allGot = [ticket({ isAllocated: true }, { id: 1 }), ticket({ isAllocated: true }, { id: 1 })]
+        const partly = [ticket({ isAllocated: true }, { id: 2 }), ticket({}, { id: 2 })]
+        const none = [ticket({}, { id: 3 })]
+        expect(qtyNoticeSkuIds([...allGot, ...partly, ...none])).toEqual([2, 3])
+    })
+
+    it('沒有訂單時是空的', () => {
+        expect(qtyNoticeSkuIds([])).toEqual([])
     })
 })
 

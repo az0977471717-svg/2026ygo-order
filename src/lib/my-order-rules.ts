@@ -122,6 +122,13 @@ export function groupBySku(tickets: OrderTicket[]): SkuGroup[] {
     return [...map.values()].sort((a, b) => a.cardNumber.localeCompare(b.cardNumber) || a.skuId - b.skuId)
 }
 
+// 「公布後調低開出張數」的原因只給受影響的群友看：這個品項至少有一張沒配到的
+// （調低張數不會收回已配到的卡，只會減少剩卡與遞補機會；之後重新公布而失去的卡也會變成沒配到，一樣看得到）
+// 這個品項全部都配到的群友不受影響，不顯示
+export function qtyNoticeSkuIds(tickets: { skuId: number; isAllocated: boolean }[]) {
+    return [...new Set(tickets.filter((t) => !t.isAllocated).map((t) => t.skuId))]
+}
+
 // 要處理的號碼牌：符合條件的，排在越後面的越先處理，取 qty 張
 export function pickLatest(tickets: OrderTicket[], allowed: (t: OrderTicket) => boolean, qty: number) {
     return tickets

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/current-user'
 import { serverErrorMessage } from '@/lib/api-error'
+import { qtyNoticeSkuIds } from '@/lib/my-order-rules'
 
 // 我的訂單（單一卡盒）：只回卡盒基本資料與自己的有效明細，不帶整份卡表
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -65,12 +66,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             },
         })
 
-        // 我訂的品項中，公布配卡後被調低開出張數的紀錄與原因
+        // 公布配卡後被調低開出張數的紀錄與原因：只給受影響的群友（這個品項有沒配到的卡），見 qtyNoticeSkuIds
         const mySkuIds = [...new Set((order?.tickets ?? []).map((t) => t.skuId))]
+        const qtyNoticeIds = qtyNoticeSkuIds(order?.tickets ?? [])
         const qtyLogs =
-            mySkuIds.length > 0
+            qtyNoticeIds.length > 0
                 ? await prisma.auditLog.findMany({
-                      where: { boxId: box.id, actionType: 'PULLED_QTY_DECREASE', skuId: { in: mySkuIds } },
+                      where: { boxId: box.id, actionType: 'PULLED_QTY_DECREASE', skuId: { in: qtyNoticeIds } },
                       orderBy: { createdAt: 'asc' },
                       select: { skuId: true, beforeVal: true, afterVal: true, createdAt: true },
                   })

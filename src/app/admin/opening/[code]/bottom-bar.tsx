@@ -2,7 +2,7 @@ import type { SkuRow } from '@/app/admin/_components/sku-rows'
 import type { AppendMode } from './use-append-mode'
 
 // 開盒配卡頁底部操作列
-// - 公布後調低開出張數：上方多一格原因（必填，群友看得到），沒填不能儲存 / 公布
+// - 公布後調低開出張數：上方多一格原因（必填，受影響的群友看得到），沒填不能儲存 / 公布
 // - 追加模式：取消追加 / 儲存追加
 // - 一般模式：儲存張數，加上「公布配卡 / 重新公布」（準備中的卡盒改成前往露天）
 
@@ -40,7 +40,7 @@ export default function BottomBar({
             {decreased.length > 0 && (
                 <div className="max-w-md mx-auto mb-2 space-y-1">
                     <label className="block text-xs font-bold text-amber-800">
-                        調低開出張數的原因（必填，群友看得到）：
+                        調低開出張數的原因（必填，這張卡有沒配到的群友看得到）：
                         {decreased.map((r) => `${r.cardNumber} ${r.rarity}`).join('、')}
                     </label>
                     <input

@@ -1,5 +1,17 @@
 import type { NextConfig } from "next";
 
+// 安全標頭（所有頁面與 API）
+// - X-Frame-Options / frame-ancestors：不准別的網站用 iframe 嵌入本站（防止誘騙點擊後台按鈕）
+// - X-Content-Type-Options：瀏覽器不自行猜檔案類型（避免把上傳的內容當成網頁或程式執行）
+// - Referrer-Policy：連到其他網站（例如露天查價）時只帶網域，不帶完整網址
+// 完整的 Content-Security-Policy 容易擋到正常功能（R2 圖片、LINE 登入導向），之後需要時再加
+const securityHeaders = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+];
+
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
@@ -11,6 +23,9 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async headers() {
+    return [{ source: "/(.*)", headers: securityHeaders }];
   },
 };
 

@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { getBoxPhase, getBoxStatusBadge } from '@/lib/box-status'
-import { loadMe, type Me } from '@/lib/me'
-import { formatPrice } from '@/lib/bill'
-import { groupBySku, orderRules, pickLatest, returnReason, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/my-order-rules'
+import { getBoxPhase, getBoxStatusBadge } from '@/lib/box/box-status'
+import { loadMe, type Me } from '@/lib/core/me'
+import { formatPrice } from '@/lib/order/bill'
+import { groupBySku, orderRules, pickLatest, returnReason, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/order/my-order-rules'
 import MemberNotice from '../../member-notice'
 import type { PriceChange, QtyChange } from './change-notes'
 import OrderLine, { type Panel } from './order-line'
@@ -15,7 +15,7 @@ import MissedSection from './missed-section'
 import { CheckoutBar, MultiReturnBar } from './checkout-bar'
 
 // 我的訂單（單一卡盒）：明細與費用合併在同一張表，一張卡（同稀有度）一行
-// 能不能取消、申請退卡、結帳的規則在 lib/my-order-rules（有單元測試），這裡負責載入、送出與組合畫面
+// 能不能取消、申請退卡、結帳的規則在 lib/order/my-order-rules（有單元測試），這裡負責載入、送出與組合畫面
 // - 截單前：可直接取消
 // - 截單後（加購期間）：加購的卡可直接取消；預購的卡申請退卡，管理員核准後生效
 // - 配卡公布後：配到的卡申請退卡；可結帳，結帳後金額鎖定，不能再退卡

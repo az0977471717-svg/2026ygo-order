@@ -1,11 +1,11 @@
-import { shopBoxWhere } from '@/lib/shop'
+import { shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { getCurrentUser } from '@/lib/current-user'
-import { getBoxPhase } from '@/lib/box-status'
-import { getLeftovers } from '@/lib/leftover'
-import { isValidBoxCode } from '@/lib/catalog'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { getCurrentUser } from '@/lib/core/current-user'
+import { getBoxPhase } from '@/lib/box/box-status'
+import { getLeftovers } from '@/lib/order/leftover'
+import { isValidBoxCode } from '@/lib/box/catalog'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 卡盒頁的即時資料（卡表已預先渲染在頁面裡，這裡不再回傳）：
 // - 卡盒目前狀態（覆蓋頁面快取中可能較舊的狀態，例如剛公布配卡）

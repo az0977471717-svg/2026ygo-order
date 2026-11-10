@@ -1,14 +1,14 @@
-import { shopBoxWhere } from '@/lib/shop'
+import { shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { displayName } from '@/lib/display-name'
-import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/place-order'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { displayName } from '@/lib/box/display-name'
+import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/order/place-order'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 管理員代加剩卡（開盒現場有人要多買剩卡，不用請他自己打開系統）
 // - 只限公布配卡後的剩卡加購：剩卡先搶先得、沒有號碼牌先後的問題；公布前代下單等於替人搶號碼牌，不開放
-// - 規則與群友自己買剩卡完全相同（lib/place-order）：只能買有剩的張數、定版後未定價的不能買、已結帳的變成補結帳
+// - 規則與群友自己買剩卡完全相同（lib/order/place-order）：只能買有剩的張數、定版後未定價的不能買、已結帳的變成補結帳
 // - 操作紀錄記下是哪位管理員代加（LEFTOVER_PURCHASE，byAdmin），群友在「我的訂單」看得到這些卡
 // body: { userId, items: [{ skuId, qty }] }
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {

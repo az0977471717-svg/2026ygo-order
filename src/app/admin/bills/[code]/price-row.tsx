@@ -1,4 +1,4 @@
-import { MAX_PRICE } from '@/lib/bill'
+import { MAX_PRICE } from '@/lib/order/bill'
 import RutenLookup from '@/app/admin/_components/ruten-lookup'
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
 

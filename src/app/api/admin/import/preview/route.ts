@@ -1,11 +1,11 @@
-import { shopBoxWhere } from '@/lib/shop'
+import { shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { parseCardText, type PreviewRow } from '@/lib/card-import'
-import { WikiFetchError, fetchWikiText } from '@/lib/wiki-fetch'
-import { lookupZhNames } from '@/lib/zh-names'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { parseCardText, type PreviewRow } from '@/lib/box/card-import'
+import { WikiFetchError, fetchWikiText } from '@/lib/box/wiki-fetch'
+import { lookupZhNames } from '@/lib/box/zh-names'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 匯入卡表的預覽（不寫入資料庫）
 // body: { boxCode, url } 讀取遊戯王カードWiki 的卡盒頁面；或 { boxCode, text } 貼上的卡表文字 / JSON

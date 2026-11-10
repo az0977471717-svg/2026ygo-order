@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { SESSION_COOKIE, verifySessionValue } from '@/lib/session'
-import { canBypassMaintenance, getMaintenance } from '@/lib/maintenance'
+import { SESSION_COOKIE, verifySessionValue } from '@/lib/core/session'
+import { canBypassMaintenance, getMaintenance } from '@/lib/core/maintenance'
 
 // 系統維護模式：管理員在後台開啟後，只有已核准的管理員能使用
 // - 頁面：網址不變，畫面換成「系統維護中」（/maintenance）

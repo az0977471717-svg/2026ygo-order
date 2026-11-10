@@ -1,4 +1,4 @@
-import { formatPrice } from '@/lib/bill'
+import { formatPrice } from '@/lib/order/bill'
 
 // 結帳後的退款 / 補繳；實付 = 結帳金額 + 調整（退款為負）
 // 退款：等管理員退款，收到後玩家按「已收到」；補繳：付款後由管理員確認

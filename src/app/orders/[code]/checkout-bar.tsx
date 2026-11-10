@@ -1,4 +1,4 @@
-import { formatPrice, type Bill } from '@/lib/bill'
+import { formatPrice, type Bill } from '@/lib/order/bill'
 
 // 我的訂單頁底部固定列（兩種擇一顯示）：
 // - CheckoutBar：應付金額與結帳，隨時看得到；結帳後又買剩卡時改成「確認補結帳」，只顯示這次要付的剩卡金額

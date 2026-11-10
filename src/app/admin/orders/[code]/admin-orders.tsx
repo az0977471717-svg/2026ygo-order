@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { cardNameMatches } from '@/lib/display-name'
+import { cardNameMatches } from '@/lib/box/display-name'
 import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import PickLinks from './pick-links'

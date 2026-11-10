@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { MAX_MAINTENANCE_MESSAGE, loadMaintenance, type MaintenanceStatus } from '@/lib/maintenance-status'
+import { MAX_MAINTENANCE_MESSAGE, loadMaintenance, type MaintenanceStatus } from '@/lib/core/maintenance-status'
 import { MAINTENANCE_CHANGED_EVENT } from './maintenance-banner'
 
 // 後台首頁的「系統維護」開關（緊急煞車：發現異常、部署新版本、直接修資料時才開；一般配卡、改價不需要）

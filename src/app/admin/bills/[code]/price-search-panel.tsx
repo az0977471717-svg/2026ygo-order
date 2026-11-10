@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type RefObject } from 'react'
-import { MAX_PRICE } from '@/lib/bill'
+import { MAX_PRICE } from '@/lib/order/bill'
 import type { SkuBox, SkuRow } from '@/app/admin/_components/sku-rows'
 import { rankByQuery } from '@/app/admin/_components/use-jump-to-row'
 

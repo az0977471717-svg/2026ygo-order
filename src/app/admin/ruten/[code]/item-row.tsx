@@ -1,5 +1,5 @@
-import { formatPrice } from '@/lib/bill'
-import { MAX_RUTEN_PRICE, type RutenItem } from '@/lib/ruten'
+import { formatPrice } from '@/lib/order/bill'
+import { MAX_RUTEN_PRICE, type RutenItem } from '@/lib/ruten/ruten'
 import RutenLookup from '@/app/admin/_components/ruten-lookup'
 import { shortDate } from './export-helpers'
 

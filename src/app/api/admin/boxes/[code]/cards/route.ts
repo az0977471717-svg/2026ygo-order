@@ -1,10 +1,10 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { revalidateBox } from '@/lib/catalog'
-import { parseCardInput, type CardInput } from '@/lib/card-input'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { revalidateBox } from '@/lib/box/catalog'
+import { parseCardInput, type CardInput } from '@/lib/box/card-input'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 卡盒設定頁的卡片管理
 // - GET：卡片清單，每個品項附上訂購過的張數（含已取消），有人訂過的品項不能移除

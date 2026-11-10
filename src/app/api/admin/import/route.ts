@@ -1,11 +1,11 @@
-import { shopBoxWhere } from '@/lib/shop'
+import { shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { revalidateBox } from '@/lib/catalog'
-import { matchExistingRarities, normalizeRarity } from '@/lib/card-import'
-import { MAX_CARD_NUMBER, MAX_NAME, MAX_RARITIES, MAX_RARITY } from '@/lib/card-input'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { revalidateBox } from '@/lib/box/catalog'
+import { matchExistingRarities, normalizeRarity } from '@/lib/box/card-import'
+import { MAX_CARD_NUMBER, MAX_NAME, MAX_RARITIES, MAX_RARITY } from '@/lib/box/card-input'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 沒有列出 rarities 的卡會略過不匯入（N 是普卡，是實際的稀有度，不拿來當「沒寫」的預設值），並在結果列出
 const SKIPPED_LIST_MAX = 20
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
         }
 
         // 2. 先在記憶體整理資料：驗證、去除空白、合併重複卡號（同一條 SQL 不能更新同一列兩次）
-        //    長度上限與後台單張編輯相同（lib/card-input），超過的列出來請管理員修改，不默默截斷
+        //    長度上限與後台單張編輯相同（lib/box/card-input），超過的列出來請管理員修改，不默默截斷
         const cardMap = new Map<string, ImportCard>()
         const tooLong: string[] = []
         let skippedCount = 0

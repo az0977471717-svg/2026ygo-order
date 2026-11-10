@@ -1,9 +1,9 @@
-import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { cardName, memberDisplayName } from '@/lib/display-name'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { cardName, memberDisplayName } from '@/lib/box/display-name'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 後台訂購明細（配卡前）/ 分卡清單（公布配卡後）共用
 // 每位會員依號碼牌分區；同一個號碼牌底下，同一張卡（同稀有度、同配卡結果）合併成「× 張數」

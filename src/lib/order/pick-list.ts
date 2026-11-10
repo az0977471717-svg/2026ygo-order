@@ -1,10 +1,10 @@
 import 'server-only'
 
 import { randomBytes } from 'crypto'
-import { prisma } from '@/lib/prisma'
-import { cardName, memberDisplayName } from '@/lib/display-name'
-import { getCurrentShopId, userNameSelect } from '@/lib/shop'
-import { rarityRank } from '@/lib/rarity'
+import { prisma } from '@/lib/core/prisma'
+import { cardName, memberDisplayName } from '@/lib/box/display-name'
+import { getCurrentShopId, userNameSelect } from '@/lib/core/shop'
+import { rarityRank } from '@/lib/box/rarity'
 
 // 分卡分組連結共用（只在伺服器端使用）
 // - 開盒當天 4~5 個人一起分卡：管理員把有配到卡的群友切成幾組，每組一個免登入的唯讀連結

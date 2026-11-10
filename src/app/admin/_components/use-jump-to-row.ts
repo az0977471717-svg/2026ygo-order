@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { cardNameMatches } from '@/lib/display-name'
+import { cardNameMatches } from '@/lib/box/display-name'
 
 // 後台長列表的「跳到卡號」（定價與費用頁、露天導出頁共用）
 // - 搜尋列固定在頁首下方（barRef 掛在搜尋列、top 用 headerHeight）

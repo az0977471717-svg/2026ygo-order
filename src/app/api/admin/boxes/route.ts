@@ -1,9 +1,9 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { isValidBoxCode, revalidateBox } from '@/lib/catalog'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { isValidBoxCode, revalidateBox } from '@/lib/box/catalog'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 新增卡盒  body: { code, name, releaseDate, openAt, closeAt }（日期為含時區的 ISO 字串）
 // 建立後狀態為 DRAFT（準備中）：玩家看不到；匯入卡表後在卡盒設定頁按「公開給玩家」才變成 OPEN

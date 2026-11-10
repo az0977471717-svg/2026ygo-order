@@ -1,11 +1,11 @@
 import 'server-only'
 
-import { getCurrentShopId } from '@/lib/shop'
+import { getCurrentShopId } from '@/lib/core/shop'
 import { Prisma } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
-import { getBoxPhase, isBoxOrderable, type BoxPhase } from '@/lib/box-status'
-import { getLeftovers } from '@/lib/leftover'
-import { lockBox } from '@/lib/box-lock'
+import { prisma } from '@/lib/core/prisma'
+import { getBoxPhase, isBoxOrderable, type BoxPhase } from '@/lib/box/box-status'
+import { getLeftovers } from '@/lib/order/leftover'
+import { lockBox } from '@/lib/core/box-lock'
 
 // 下單共用（只在伺服器端使用）：群友自己下單（/api/order）與管理員代加剩卡（/api/admin/boxes/[code]/proxy-order）
 // 兩邊規則完全相同：鎖玩家 → 鎖卡盒 → 確認階段與品項 → 剩卡檢查張數與定價 → 建立號碼牌

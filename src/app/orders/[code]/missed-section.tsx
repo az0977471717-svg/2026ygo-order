@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { SkuGroup } from '@/lib/my-order-rules'
+import type { SkuGroup } from '@/lib/order/my-order-rules'
 import { QtyChangeNotes, type QtyChange } from './change-notes'
 
 // 配卡公布後：沒配到的卡（不計費），可收合；有開出張數調整的附上說明

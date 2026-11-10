@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { serverErrorMessage } from '@/lib/api-error'
-import { RUTEN_IMAGE_MAX_BYTES } from '@/lib/ruten'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { serverErrorMessage } from '@/lib/core/api-error'
+import { RUTEN_IMAGE_MAX_BYTES } from '@/lib/ruten/ruten'
 import {
     R2NotConfigured,
     deleteImagesAfterResponse,
@@ -12,10 +12,10 @@ import {
     newSkuImageKey,
     presignPut,
     publicUrlOf,
-} from '@/lib/r2'
+} from '@/lib/ruten/r2'
 
 // 露天主圖：每個品項（稀有度）一張實卡照片，存在 R2，導出露天時打包成 images.zip
-// 瀏覽器先縮圖並轉成 JPEG（lib/image-compress），再依序呼叫：
+// 瀏覽器先縮圖並轉成 JPEG（lib/ruten/image-compress），再依序呼叫：
 // - POST：申請短效上傳網址  body: { size }（JPEG 檔案大小）→ { uploadUrl, imageUrl }；瀏覽器用 PUT 把檔案傳到 uploadUrl
 // - PUT：上傳完成後存入照片  body: { imageUrl }；只接受這個品項剛申請的網址，換照片時刪除舊檔
 //   照片剛被其他裝置換掉時回 409（不覆蓋，也不留下沒人用的檔案）

@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { prisma } from '@/lib/prisma'
+import { prisma } from '@/lib/core/prisma'
 
 // 目前的店家（租戶）（只在伺服器端使用）
 // - 現在每套部署只有一家店：slug = default，第一次使用時自動建立
@@ -31,7 +31,7 @@ export function getCurrentShopId(): Promise<string> {
     return cached
 }
 
-// 查詢使用者顯示名稱用的 select：LINE 名稱 + 在這家店的暱稱；搭配 lib/display-name 的 memberDisplayName
+// 查詢使用者顯示名稱用的 select：LINE 名稱 + 在這家店的暱稱；搭配 lib/box/display-name 的 memberDisplayName
 export function userNameSelect(shopId: string) {
     return {
         lineDisplayName: true,

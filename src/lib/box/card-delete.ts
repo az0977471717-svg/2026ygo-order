@@ -1,7 +1,7 @@
 import 'server-only'
 
 import type { Prisma } from '@prisma/client'
-import { lockBox } from '@/lib/box-lock'
+import { lockBox } from '@/lib/core/box-lock'
 
 // 刪除卡片（單張刪除與批次刪除共用，只在伺服器端使用）
 // 規則：卡的所有稀有度都沒有訂購紀錄（含已取消）才能刪除；有紀錄的略過，保留號碼牌紀錄

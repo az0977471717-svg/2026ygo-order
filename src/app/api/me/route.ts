@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
-import { getCurrentUser } from '@/lib/current-user'
-import { serverErrorMessage } from '@/lib/api-error'
+import { getCurrentUser } from '@/lib/core/current-user'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 前端用來判斷登入狀態：未登入時 user 為 null
 export async function GET() {

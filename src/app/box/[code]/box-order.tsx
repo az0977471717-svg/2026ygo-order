@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isPreorderOpen } from '@/lib/box-status'
-import { loadMe, type Me } from '@/lib/me'
-import type { BoxCatalog } from '@/lib/catalog'
-import { rarityRank } from '@/lib/rarity'
-import { cardName } from '@/lib/display-name'
+import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isPreorderOpen } from '@/lib/box/box-status'
+import { loadMe, type Me } from '@/lib/core/me'
+import type { BoxCatalog } from '@/lib/box/catalog'
+import { rarityRank } from '@/lib/box/rarity'
+import { cardName } from '@/lib/box/display-name'
 import MemberNotice from '../../member-notice'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前為加購，號碼牌接續預購往後排
@@ -122,7 +122,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             else rarityTags.push({ rarity: sku.rarity, count: 1 })
         }
     }
-    // 依常見稀有度由低到高排序（lib/rarity.ts）；不在清單裡的稀有度維持出現順序、排在最後
+    // 依常見稀有度由低到高排序（lib/box/rarity.ts）；不在清單裡的稀有度維持出現順序、排在最後
     rarityTags.sort((a, b) => rarityRank(a.rarity) - rarityRank(b.rarity))
     // 切到剩卡加購等情況時，已選但不存在的 tag 自動忽略
     const activeFilter = rarityFilter.filter((r) => rarityTags.some((t) => t.rarity === r))

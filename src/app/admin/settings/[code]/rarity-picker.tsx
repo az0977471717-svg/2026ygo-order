@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { COMMON_RARITIES, sortRarities } from '@/lib/rarity'
+import { COMMON_RARITIES, sortRarities } from '@/lib/box/rarity'
 
 // 稀有度選擇器：已選的顯示成標籤（✕ 移除），用下拉選單新增
 // - 選項 = 常見稀有度 + 這盒已用過的稀有度（扣掉已選的）

@@ -1,20 +1,20 @@
-import { getCurrentShopId } from '@/lib/shop'
+import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { revalidateBox } from '@/lib/catalog'
-import { parseCardInput } from '@/lib/card-input'
-import { matchExistingRarities } from '@/lib/card-import'
-import { BoxConflict } from '@/lib/box-lock'
-import { deleteUnorderedCards } from '@/lib/card-delete'
-import { serverErrorMessage } from '@/lib/api-error'
-import { deleteImagesAfterResponse } from '@/lib/r2'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { revalidateBox } from '@/lib/box/catalog'
+import { parseCardInput } from '@/lib/box/card-input'
+import { matchExistingRarities } from '@/lib/box/card-import'
+import { BoxConflict } from '@/lib/core/box-lock'
+import { deleteUnorderedCards } from '@/lib/box/card-delete'
+import { serverErrorMessage } from '@/lib/core/api-error'
+import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
 
 // 編輯 / 刪除單張卡
 // - PATCH：可改卡號、日文卡名、中文卡名、卡圖、稀有度（有傳的欄位才改）
 //   稀有度：新增的建立品項；移除的品項若有人訂過（含已取消）就不能移除，保留號碼牌紀錄
 //   同一種稀有度換了寫法（例：既有 SER，這次送 Secret）視為同一個品項，不會移除再新增
-// - DELETE：只限所有品項都沒有人訂過的卡（規則與批次刪除共用 lib/card-delete）
+// - DELETE：只限所有品項都沒有人訂過的卡（規則與批次刪除共用 lib/box/card-delete）
 
 // 只找得到這家店的卡
 async function loadCard(idParam: string, shopId: string) {

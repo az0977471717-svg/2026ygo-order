@@ -1,15 +1,15 @@
-import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { computeBill } from '@/lib/bill'
-import { memberDisplayName } from '@/lib/display-name'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { computeBill } from '@/lib/order/bill'
+import { memberDisplayName } from '@/lib/box/display-name'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 定價與費用頁「依玩家」（伺服器端算好，切到這個分頁才載入）
 // - 預設：每位玩家一行摘要（張數、總額、未定價張數、結帳時間），不帶明細
 // - ?user=<userId>：只回傳該玩家的費用明細（前台點開玩家時才載入）
-// 計算方式與玩家前台相同（lib/bill.ts）：配卡公布前以所有有效卡預估，公布後只算配到的卡
+// 計算方式與玩家前台相同（lib/order/bill.ts）：配卡公布前以所有有效卡預估，公布後只算配到的卡
 export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()

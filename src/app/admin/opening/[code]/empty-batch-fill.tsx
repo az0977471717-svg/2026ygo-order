@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
-import { sortRarities } from '@/lib/rarity'
+import { sortRarities } from '@/lib/box/rarity'
 import { parseQty } from './opening-rules'
 
 // 無人訂購（含不開團的卡盒）：依稀有度批次填開出張數，選稀有度與張數一次填入（黃色＝預填），再逐項改

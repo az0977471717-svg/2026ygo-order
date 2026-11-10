@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import type { PreviewRow } from '@/lib/card-import'
+import type { PreviewRow } from '@/lib/box/card-import'
 
 // 卡盒設定頁的「匯入卡表」
 // 1. 貼上遊戯王カードWiki 的卡盒網址按「讀取」，或貼上卡表文字 / JSON 按「解析」

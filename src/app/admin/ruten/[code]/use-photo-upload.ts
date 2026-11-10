@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react'
-import { RUTEN_IMAGE_MAX_BYTES, type RutenItem } from '@/lib/ruten'
-import { compressToJpeg } from '@/lib/image-compress'
+import { RUTEN_IMAGE_MAX_BYTES, type RutenItem } from '@/lib/ruten/ruten'
+import { compressToJpeg } from '@/lib/ruten/image-compress'
 
 // 露天主圖：拍照或選圖 → 縮圖成 JPEG → 申請短效網址 → 直接傳到 R2 → 存入品項
 // 整頁共用一個隱藏的選檔框（inputProps 給 <input type="file">），手機會讓使用者選拍照或從相簿選

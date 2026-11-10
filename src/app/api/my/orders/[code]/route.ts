@@ -1,9 +1,9 @@
-import { shopBoxWhere } from '@/lib/shop'
+import { shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { getCurrentUser } from '@/lib/current-user'
-import { serverErrorMessage } from '@/lib/api-error'
-import { qtyNoticeSkuIds } from '@/lib/my-order-rules'
+import { prisma } from '@/lib/core/prisma'
+import { getCurrentUser } from '@/lib/core/current-user'
+import { serverErrorMessage } from '@/lib/core/api-error'
+import { qtyNoticeSkuIds } from '@/lib/order/my-order-rules'
 
 // 我的訂單（單一卡盒）：只回卡盒基本資料與自己的有效明細，不帶整份卡表
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {

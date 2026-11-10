@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { isConfiguredAdmin, requireAdmin } from '@/lib/current-user'
-import { CLEANUP_PENDING_DAYS, cleanupCutoff, isAnonymized, staffRecordUserIds } from '@/lib/member-cleanup'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { isConfiguredAdmin, requireAdmin } from '@/lib/core/current-user'
+import { CLEANUP_PENDING_DAYS, cleanupCutoff, isAnonymized, staffRecordUserIds } from '@/lib/members/member-cleanup'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 會員清單（這家店的成員）：待審核的排最前面
 // createdAt：加入這家店的時間

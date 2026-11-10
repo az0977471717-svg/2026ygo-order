@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { loadMaintenance } from '@/lib/maintenance-status'
+import { loadMaintenance } from '@/lib/core/maintenance-status'
 
 // 後台每一頁頁首下方的「維護中」提醒，避免做完事忘了關閉維護模式
 // 開關在後台首頁（MaintenanceToggle）；切換後送出 maintenance-changed 事件，這裡立即更新

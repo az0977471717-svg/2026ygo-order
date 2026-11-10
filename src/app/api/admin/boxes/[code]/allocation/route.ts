@@ -1,12 +1,12 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { revalidateBox } from '@/lib/catalog'
-import { BoxConflict, lockBox } from '@/lib/box-lock'
-import { groupIdsBy } from '@/lib/group-ids'
-import { fillAfterIncrease } from '@/lib/leftover'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { revalidateBox } from '@/lib/box/catalog'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { groupIdsBy } from '@/lib/core/group-ids'
+import { fillAfterIncrease } from '@/lib/order/leftover'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 const MAX_PULLED = 999
 const MAX_REASON = 200
@@ -16,7 +16,7 @@ const MAX_REASON = 200
 // prefilled：這個張數是一鍵預填的、還沒確認（開盒配卡頁標黃色，露天導出前提醒）；手動填或確認後送 false
 // 公布配卡後調低開出張數（例如剩卡從其他管道賣出、或發現張數填錯）時必須填寫原因，
 // 每個調低的品項記一筆 PULLED_QTY_DECREASE 紀錄，受影響的群友（這張卡有沒配到的）在「我的訂單」看得到原因
-// 公布配卡後調高開出張數：增加的卡先依號碼牌補給還在排隊的群友（與追加開盒相同，lib/leftover fillAfterIncrease），
+// 公布配卡後調高開出張數：增加的卡先依號碼牌補給還在排隊的群友（與追加開盒相同，lib/order/leftover fillAfterIncrease），
 // 剩下的才變剩卡；有補到人時記一筆 PULLED_QTY_INCREASE_FILL
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {

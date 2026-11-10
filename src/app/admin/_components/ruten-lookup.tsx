@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { rutenSearchUrl } from '@/lib/ruten'
+import { rutenSearchUrl } from '@/lib/ruten/ruten'
 
 // 填價格時參考露天行情：「🔍 露天」在新分頁開啟露天搜尋（用卡號、價格由低到高），
 // 「📋」複製卡號，露天搜尋結果不準時可以自己換關鍵字搜尋

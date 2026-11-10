@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { isConfiguredAdmin, requireAdmin } from '@/lib/current-user'
-import { isAnonymized, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/member-cleanup'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { isConfiguredAdmin, requireAdmin } from '@/lib/core/current-user'
+import { isAnonymized, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/members/member-cleanup'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 const STATUSES = ['PENDING', 'APPROVED', 'DISABLED']
 

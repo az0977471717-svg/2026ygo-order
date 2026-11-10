@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { canPlayerCancelTicket } from '@/lib/box-status'
+import { canPlayerCancelTicket } from '@/lib/box/box-status'
 
 // 玩家申請退卡的條件（只在伺服器端使用）：單張申請（/api/tickets/[id]/return）與
 // 多項一次申請（/api/box/[code]/return-requests）共用，回傳不能申請的原因，可以申請時回傳 null

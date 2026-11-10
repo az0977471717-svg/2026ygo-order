@@ -1,15 +1,15 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { revalidateBox } from '@/lib/catalog'
-import { BoxConflict } from '@/lib/box-lock'
-import { deleteUnorderedCards } from '@/lib/card-delete'
-import { serverErrorMessage } from '@/lib/api-error'
-import { deleteImagesAfterResponse } from '@/lib/r2'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { revalidateBox } from '@/lib/box/catalog'
+import { BoxConflict } from '@/lib/core/box-lock'
+import { deleteUnorderedCards } from '@/lib/box/card-delete'
+import { serverErrorMessage } from '@/lib/core/api-error'
+import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
 
 // 批次刪除卡片（例如匯錯卡表）  body: { cardIds: number[] }
-// - 只刪除這個卡盒裡、所有稀有度都沒有訂購紀錄（含已取消）的卡；有訂購紀錄的略過並回報（規則在 lib/card-delete）
+// - 只刪除這個卡盒裡、所有稀有度都沒有訂購紀錄（含已取消）的卡；有訂購紀錄的略過並回報（規則在 lib/box/card-delete）
 // - 一筆操作紀錄列出刪除的卡號、卡名與稀有度
 
 const MAX_IDS = 2000

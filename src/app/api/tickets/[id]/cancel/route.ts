@@ -1,9 +1,9 @@
-import { getCurrentShopId } from '@/lib/shop'
+import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { getCurrentUser } from '@/lib/current-user'
-import { canPlayerCancelTicket } from '@/lib/box-status'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { getCurrentUser } from '@/lib/core/current-user'
+import { canPlayerCancelTicket } from '@/lib/box/box-status'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 取消一張號碼牌（改為 CANCELLED，不刪資料，分配時只計算 ACTIVE 的號碼牌）
 // - 玩家：只能取消自己的，限預購期間；加購期間只能取消加購的明細（截單前的預購明細要申請退卡）

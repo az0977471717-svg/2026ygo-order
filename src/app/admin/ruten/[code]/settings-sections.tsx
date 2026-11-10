@@ -1,4 +1,4 @@
-import { ROUND_UNITS, RUTEN_CONDITIONS, RUTEN_LOCATIONS, RUTEN_STOCK_STATUS, TITLE_MAX, TITLE_VARS, type RutenSettings } from '@/lib/ruten'
+import { ROUND_UNITS, RUTEN_CONDITIONS, RUTEN_LOCATIONS, RUTEN_STOCK_STATUS, TITLE_MAX, TITLE_VARS, type RutenSettings } from '@/lib/ruten/ruten'
 
 // 露天導出頁的兩個設定表單：露天價公式、上架設定（值存在上層，改動用 update 回傳）
 

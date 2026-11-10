@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
-import { getCurrentUser } from '@/lib/current-user'
-import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/place-order'
-import { serverErrorMessage } from '@/lib/api-error'
+import { getCurrentUser } from '@/lib/core/current-user'
+import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/order/place-order'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
-// 群友下單：預購、加購、剩卡加購（規則在 lib/place-order，與管理員代加剩卡共用）
+// 群友下單：預購、加購、剩卡加購（規則在 lib/order/place-order，與管理員代加剩卡共用）
 export async function POST(request: Request) {
     try {
         const body = await request.json()

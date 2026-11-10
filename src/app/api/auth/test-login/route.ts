@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { createHash, timingSafeEqual } from 'crypto'
-import { upsertMemberOnLogin } from '@/lib/current-user'
-import { SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/session'
-import { TEST_LOGIN_ENABLED, TEST_LOGIN_PASSCODE } from '@/lib/login-mode'
-import { serverErrorMessage } from '@/lib/api-error'
+import { upsertMemberOnLogin } from '@/lib/core/current-user'
+import { SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/core/session'
+import { TEST_LOGIN_ENABLED, TEST_LOGIN_PASSCODE } from '@/lib/core/login-mode'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 測試登入（只在 TEST_LOGIN=true 的測試部署開放）
 // body: { nickname, role: 'ADMIN' | 'PLAYER', status?: 'APPROVED' | 'PENDING', passcode? }

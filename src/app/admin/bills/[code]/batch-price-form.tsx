@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MAX_PRICE } from '@/lib/bill'
+import { MAX_PRICE } from '@/lib/order/bill'
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
 
 // 批量定價：依稀有度一次填入價格（只填進草稿），個別要改的再自行修改，最後一起儲存

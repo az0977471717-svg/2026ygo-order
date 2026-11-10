@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto'
 import { NextResponse } from 'next/server'
-import { LINE_STATE_COOKIE } from '@/lib/session'
-import { TEST_LOGIN_ENABLED } from '@/lib/login-mode'
+import { LINE_STATE_COOKIE } from '@/lib/core/session'
+import { TEST_LOGIN_ENABLED } from '@/lib/core/login-mode'
 
 // 第 1 步：把玩家導向 LINE 授權頁
 export async function GET(request: Request) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { formatPrice, type BillLine } from '@/lib/bill'
+import { formatPrice, type BillLine } from '@/lib/order/bill'
 
 // 定價頁「依玩家」分頁：每位玩家一行摘要（切到這個分頁才載入），點開才載入該玩家的單卡明細
 // 已結帳的玩家收在下方折疊區，展開後一樣點玩家才看明細

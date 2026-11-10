@@ -1,12 +1,12 @@
 import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
-import { getActiveBoxCodes, getBoxCatalog, isValidBoxCode } from '@/lib/catalog'
-import { getCurrentShopId } from '@/lib/shop'
+import { getActiveBoxCodes, getBoxCatalog, isValidBoxCode } from '@/lib/box/catalog'
+import { getCurrentShopId } from '@/lib/core/shop'
 import BoxOrder from './box-order'
 
 // 卡盒頁：卡表在伺服器端讀取並快取（getBoxCatalog），預先渲染進頁面
 // - 建置時預先產生還能下單的卡盒；其他卡盒第一次被造訪時產生並存入快取
-// - 管理員匯入卡表 / 改時間 / 公布配卡時清除該卡盒的快取（lib/catalog.ts revalidateBox）
+// - 管理員匯入卡表 / 改時間 / 公布配卡時清除該卡盒的快取（lib/box/catalog.ts revalidateBox）
 
 // Cache Components 規定 generateStaticParams 至少回傳一筆；
 // 沒有卡盒或建置時連不到資料庫時，用一個不存在的代號（頁面會回 404）

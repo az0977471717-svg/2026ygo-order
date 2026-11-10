@@ -1,8 +1,8 @@
-import { shopBoxWhere } from '@/lib/shop'
+import { shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 後台首頁的卡盒統計：訂購張數、人數、品項數、卡表張數，以及流程進度需要的定價狀態
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {

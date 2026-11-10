@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { anonymizedLineUserId, anonymizedName, isAnonymized, scrubAuditPersonalData } from '@/lib/member-cleanup'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { anonymizedLineUserId, anonymizedName, isAnonymized, scrubAuditPersonalData } from '@/lib/members/member-cleanup'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 清除個資（給下過單、且本人要求刪除資料的會員；一般退群請用「停用」，帳務上才看得到是誰）
 // - 名稱改為「已刪除會員 #編號」，清掉 LINE 帳號；所有店家的成員資料清掉群組暱稱、改為停用

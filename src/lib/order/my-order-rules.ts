@@ -9,9 +9,9 @@
 // - 價格定版前顯示「預估」且不能結帳
 // - 取消 / 退卡一次選張數；同一張卡有多個號碼牌時，先處理排在最後面的號碼牌
 
-import { canPlayerCancelTicket, isPreorderOpen } from './box-status'
+import { canPlayerCancelTicket, isPreorderOpen } from '../box/box-status'
 import { computeBill } from './bill'
-import { cardName } from './display-name'
+import { cardName } from '../box/display-name'
 
 export type OrderTicket = {
     id: number

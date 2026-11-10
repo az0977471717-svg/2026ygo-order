@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { loadPickState } from '@/lib/pick-list'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { loadPickState } from '@/lib/order/pick-list'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 分卡分組連結的內容（免登入、唯讀；proxy 的維護模式不擋，開盒時可能正開著維護）
 // 只回傳這組群友的顯示名稱與「產生連結時就已經配到」的卡（依卡號排序），編號固定

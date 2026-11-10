@@ -1,8 +1,8 @@
 import 'server-only'
 
-import { prisma } from '@/lib/prisma'
-import { MAX_MAINTENANCE_MESSAGE } from '@/lib/maintenance-status'
-import { getCurrentShopId } from '@/lib/shop'
+import { prisma } from '@/lib/core/prisma'
+import { MAX_MAINTENANCE_MESSAGE } from '@/lib/core/maintenance-status'
+import { getCurrentShopId } from '@/lib/core/shop'
 
 // 系統維護模式（只在伺服器端使用）
 // - 狀態存在 shop_settings（每家店一列），管理員在後台首頁切換

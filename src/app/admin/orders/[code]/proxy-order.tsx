@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { cardNameMatches } from '@/lib/display-name'
+import { cardNameMatches } from '@/lib/box/display-name'
 
 // 分卡清單頁的「代加剩卡」（公布配卡後）：開盒現場有人要多買剩卡，管理員直接幫他加，不用請他打開系統
 // 規則與群友自己買剩卡相同：只能選還有剩的卡；定版後未定價的不能買；已結帳的群友會變成一筆補結帳

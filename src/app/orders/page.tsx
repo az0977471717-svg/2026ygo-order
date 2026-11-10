@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { getBoxPhase, getBoxStatusBadge } from '@/lib/box-status'
-import { loadMe, type Me } from '@/lib/me'
-import { formatPrice } from '@/lib/bill'
+import { getBoxPhase, getBoxStatusBadge } from '@/lib/box/box-status'
+import { loadMe, type Me } from '@/lib/core/me'
+import { formatPrice } from '@/lib/order/bill'
 import MemberNotice from '../member-notice'
 
 // 我的訂單（購物車）：依卡盒列出我的訂單（含預購與加購），點進去查看與修改

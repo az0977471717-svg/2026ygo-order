@@ -1,8 +1,8 @@
-import { getCurrentShopId } from '@/lib/shop'
+import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 管理員結清一筆調整  body: { note }
 // 退款：已退給玩家（玩家沒有自己按「已收到」時由管理員標記）；補收：已收到玩家補繳

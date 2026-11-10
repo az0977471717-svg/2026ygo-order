@@ -1,12 +1,12 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { revalidateBox } from '@/lib/catalog'
-import { BoxConflict, lockBox } from '@/lib/box-lock'
-import { fillAfterIncrease } from '@/lib/leftover'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { revalidateBox } from '@/lib/box/catalog'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { fillAfterIncrease } from '@/lib/order/leftover'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 追加開盒：同一個卡盒再開盒，只填「這次新開出幾張」，由伺服器加到原本的開出張數上
 // body: { items: [{ skuId, add }] }

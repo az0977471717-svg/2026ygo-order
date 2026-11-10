@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
-import { isConfiguredAdmin, upsertMemberOnLogin } from '@/lib/current-user'
-import { LINE_STATE_COOKIE, SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/session'
-import { TEST_LOGIN_ENABLED } from '@/lib/login-mode'
+import { isConfiguredAdmin, upsertMemberOnLogin } from '@/lib/core/current-user'
+import { LINE_STATE_COOKIE, SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/core/session'
+import { TEST_LOGIN_ENABLED } from '@/lib/core/login-mode'
 
 // 第 2 步：LINE 授權完成後導回這裡，用 code 換取玩家的 LINE 資料
 export async function GET(request: Request) {

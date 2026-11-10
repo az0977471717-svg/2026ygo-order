@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { loadMe } from '@/lib/me'
+import { loadMe } from '@/lib/core/me'
 
 // 只有管理員帳號才顯示內容（說明頁的管理員操作流程）
 // 說明頁是靜態頁，登入身分要在瀏覽器確認，所以這段在載入後才出現

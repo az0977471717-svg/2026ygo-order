@@ -1,9 +1,9 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { BoxConflict, lockBox } from '@/lib/box-lock'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 價格定版 / 解除定版  body: { lock: boolean }
 // - 定版：有人訂購的品項都必須已定價；定版後玩家才能結帳，管理員不能直接改價（要用「定版後改價」）

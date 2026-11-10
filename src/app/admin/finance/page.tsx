@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { formatPrice } from '@/lib/bill'
+import { formatPrice } from '@/lib/order/bill'
 import AdminHeader from '@/app/admin/_components/admin-header'
 import ClosedRecords from './closed-records'
 

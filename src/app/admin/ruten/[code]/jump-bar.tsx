@@ -1,5 +1,5 @@
 import { useState, type RefObject } from 'react'
-import type { RutenItem } from '@/lib/ruten'
+import type { RutenItem } from '@/lib/ruten/ruten'
 import { rankByQuery } from '@/app/admin/_components/use-jump-to-row'
 
 // 匯出預覽上方固定的搜尋列：輸入卡號後幾碼或卡名，跳到該卡並選取露天價欄

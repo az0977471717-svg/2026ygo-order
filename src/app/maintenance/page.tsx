@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { MAINTENANCE_SCREEN_ID, loadMaintenance, type MaintenanceStatus } from '@/lib/maintenance-status'
+import { MAINTENANCE_SCREEN_ID, loadMaintenance, type MaintenanceStatus } from '@/lib/core/maintenance-status'
 import LoginButton from '@/app/login-button'
 
 // 系統維護畫面：維護期間 src/proxy.ts 把一般會員的每一頁換成這頁（網址不變）

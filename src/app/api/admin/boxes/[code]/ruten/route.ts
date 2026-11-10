@@ -1,11 +1,11 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import iconv from 'iconv-lite'
-import { prisma } from '@/lib/prisma'
-import { cardName } from '@/lib/display-name'
-import { requireAdmin } from '@/lib/current-user'
-import { getLeftovers } from '@/lib/leftover'
-import { groupIdsBy } from '@/lib/group-ids'
+import { prisma } from '@/lib/core/prisma'
+import { cardName } from '@/lib/box/display-name'
+import { requireAdmin } from '@/lib/core/current-user'
+import { getLeftovers } from '@/lib/order/leftover'
+import { groupIdsBy } from '@/lib/core/group-ids'
 import {
     DEFAULT_RUTEN_SETTINGS,
     MAX_RUTEN_PRICE,
@@ -14,15 +14,15 @@ import {
     validateRutenSettings,
     type RutenItem,
     type RutenSettings,
-} from '@/lib/ruten'
-import { serverErrorMessage } from '@/lib/api-error'
+} from '@/lib/ruten/ruten'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 導出露天批量上架，兩種卡盒可以導出：
 // - 開團後的剩卡（已公布配卡）：數量 = 剩餘張數（開出張數 − 已配到與排隊中的張數）
 // - 不開團、只上露天（準備中，沒有公開給群友）：群友不能下單、也沒有人訂過，數量 = 開出張數
 //   （同一個剩卡公式，沒有訂購時結果就是開出張數）
 // 開團中但還沒公布配卡的卡盒不能導出：群友還能加購或取消，張數會變，上架後可能重複賣出
-// 露天價 = 個別指定的露天價，否則依匯出設定的公式從群友價計算（lib/ruten.ts）
+// 露天價 = 個別指定的露天價，否則依匯出設定的公式從群友價計算（lib/ruten/ruten.ts）
 // 防止重複刊登：導出時記下每個品項的導出時間與張數；前台預設不勾已導出的品項，
 // 已上架的要調數量或價格請到露天後台改。下載後沒有真的上傳到露天，可清除導出標記
 // - GET：剩卡清單（含群友價、個別指定的露天價、露天照片、導出紀錄），前台即時用公式算預覽

@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { getBoxPhase, getBoxStatusBadge } from '@/lib/box-status'
-import { loadMe, type Me } from '@/lib/me'
-import type { LobbyBox } from '@/lib/catalog'
+import { getBoxPhase, getBoxStatusBadge } from '@/lib/box/box-status'
+import { loadMe, type Me } from '@/lib/core/me'
+import type { LobbyBox } from '@/lib/box/catalog'
 import MemberNotice from './member-notice'
 
 // 大廳：卡盒列表由伺服器預先渲染並快取（page.tsx），打開就看得到

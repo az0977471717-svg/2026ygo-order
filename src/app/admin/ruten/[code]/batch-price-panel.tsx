@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { MAX_RUTEN_PRICE, type RutenItem } from '@/lib/ruten'
-import { sortRarities } from '@/lib/rarity'
+import { MAX_RUTEN_PRICE, type RutenItem } from '@/lib/ruten/ruten'
+import { sortRarities } from '@/lib/box/rarity'
 
 // 批次設定露天價（可收合）：選稀有度 → 只填還沒個別指定的（或覆蓋）→ 填進輸入框，按「儲存露天價」才生效
 // overrideValue：品項目前露天價欄的值（草稿優先）；onApply：把這些品項的露天價欄填入 value

@@ -1,10 +1,10 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { revalidateBox } from '@/lib/catalog'
-import { pendingReturnWhere } from '@/lib/returns'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { revalidateBox } from '@/lib/box/catalog'
+import { pendingReturnWhere } from '@/lib/returns/returns'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 封存 / 重新開團  body: { archive: boolean }
 // - 封存：狀態改為 ARCHIVED，記住原本的狀態；玩家只能結帳，不能下單、取消或退卡；大廳不再顯示

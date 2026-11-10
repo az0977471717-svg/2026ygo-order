@@ -1,9 +1,9 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { revalidateBox } from '@/lib/catalog'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { revalidateBox } from '@/lib/box/catalog'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 公開給玩家 / 取消公開  body: { publish: boolean }
 // - 公開：準備中（DRAFT）→ 開放（OPEN），之後能否下單依開放 / 截止時間判斷；至少要有一張卡

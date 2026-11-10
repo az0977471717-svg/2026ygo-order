@@ -1,9 +1,9 @@
-import { getCurrentShopId } from '@/lib/shop'
+import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { getCurrentUser } from '@/lib/current-user'
-import { serverErrorMessage } from '@/lib/api-error'
-import { PLAYER_CONFIRM_NOTE } from '@/lib/adjustments'
+import { prisma } from '@/lib/core/prisma'
+import { getCurrentUser } from '@/lib/core/current-user'
+import { serverErrorMessage } from '@/lib/core/api-error'
+import { PLAYER_CONFIRM_NOTE } from '@/lib/order/adjustments'
 
 // 玩家確認已收到退款（只限自己的、退款、未結清）
 // 屬於帳務確認，封存（結團）後也可以操作

@@ -9,7 +9,7 @@
 // 未定價的品項不計入總額，另外列出張數
 // 卡名：有中文名用中文名，沒有用日文名
 
-import { cardName } from './display-name'
+import { cardName } from '../box/display-name'
 
 export type BillTicket = {
     isAllocated: boolean

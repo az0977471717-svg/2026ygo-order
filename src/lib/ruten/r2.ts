@@ -3,7 +3,7 @@ import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { AwsClient } from 'aws4fetch'
 import { after } from 'next/server'
-import { runPool } from '@/lib/pool'
+import { runPool } from '@/lib/core/pool'
 
 // Cloudflare R2 圖片儲存（只在伺服器端使用，金鑰不可傳到瀏覽器）
 // 環境變數：R2_ENDPOINT、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、R2_BUCKET、R2_PUBLIC_URL

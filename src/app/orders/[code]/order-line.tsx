@@ -1,6 +1,6 @@
-import { formatPrice } from '@/lib/bill'
-import { isAddonTicket } from '@/lib/box-status'
-import { priceInfo, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/my-order-rules'
+import { formatPrice } from '@/lib/order/bill'
+import { isAddonTicket } from '@/lib/box/box-status'
+import { priceInfo, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/order/my-order-rules'
 import { PriceChangeNotes, QtyChangeNotes, type PriceChange, type QtyChange } from './change-notes'
 
 // 明細與費用的一行（一張卡、同稀有度）：號碼牌、價格、說明，以及退卡 / 撤回
@@ -45,7 +45,7 @@ export default function OrderLine({
     multiQty: number | null // 多項申請退卡模式時，這一行選的張數
     isArchived: boolean
     busy: boolean
-    reasonOf: (mode: Panel['mode']) => string // 為什麼立即生效 / 需審核（lib/my-order-rules 的 returnReason）
+    reasonOf: (mode: Panel['mode']) => string // 為什麼立即生效 / 需審核（lib/order/my-order-rules 的 returnReason）
     onOpenPanel: (mode: Panel['mode']) => void
     onPanelChange: (panel: Panel | null) => void
     onPanelSubmit: () => void

@@ -1,12 +1,12 @@
-import { getCurrentShopId, userNameSelect } from '@/lib/shop'
+import { getCurrentShopId, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { MAX_PRICE } from '@/lib/bill'
-import { memberDisplayName } from '@/lib/display-name'
-import { serverErrorMessage } from '@/lib/api-error'
-import { PLAYER_CONFIRM_NOTE } from '@/lib/adjustments'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { MAX_PRICE } from '@/lib/order/bill'
+import { memberDisplayName } from '@/lib/box/display-name'
+import { serverErrorMessage } from '@/lib/core/api-error'
+import { PLAYER_CONFIRM_NOTE } from '@/lib/order/adjustments'
 
 // 調整帳（退款 / 補收）
 // - GET ?status=OPEN|CLOSED&box=CODE：清單

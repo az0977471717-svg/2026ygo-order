@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { loadMe, type Me } from '@/lib/me'
+import { loadMe, type Me } from '@/lib/core/me'
 import AdminHeader from '@/app/admin/_components/admin-header'
 
 // 會員審核：玩家用 LINE 登入後出現在這裡，確認是群組成員再核准；只有已核准的會員能下單

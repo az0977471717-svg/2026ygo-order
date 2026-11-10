@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
-import { upsertMemberOnLogin } from '@/lib/current-user'
-import { SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/session'
-import { TEST_LOGIN_ENABLED, TEST_LOGIN_PASSCODE } from '@/lib/login-mode'
+import { upsertMemberOnLogin } from '@/lib/core/current-user'
+import { SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/core/session'
+import { TEST_LOGIN_ENABLED, TEST_LOGIN_PASSCODE } from '@/lib/core/login-mode'
 
 // 本機開發用的快速登入：不經過 LINE，直接以測試管理員身分登入
 // - 正式環境（Vercel）回 404；測試模式（TEST_LOGIN=true）才開放

@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { CLEANUP_PENDING_DAYS, cleanupCutoff, scrubAuditPersonalData } from '@/lib/member-cleanup'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { CLEANUP_PENDING_DAYS, cleanupCutoff, scrubAuditPersonalData } from '@/lib/members/member-cleanup'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 批次清除：移除這家店「待審核超過 CLEANUP_PENDING_DAYS 天、且從來沒在這家店下過單」的成員
 // （例如用 LINE 登入過但不是群友的人），不用一個一個刪；沒有加入其他店、也沒有任何訂單的帳號整筆刪除

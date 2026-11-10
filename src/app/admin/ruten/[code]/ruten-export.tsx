@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildTitle, formulaPrice, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten'
+import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildTitle, formulaPrice, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import LeftoverSaleToggle, { setLeftoverSale } from '@/app/admin/_components/leftover-sale-toggle'
 import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, saveSettings, type Preview } from './export-helpers'

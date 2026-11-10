@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
-import { requireAdmin } from '@/lib/current-user'
-import { MAX_MAINTENANCE_MESSAGE, setMaintenance } from '@/lib/maintenance'
-import { serverErrorMessage } from '@/lib/api-error'
+import { requireAdmin } from '@/lib/core/current-user'
+import { MAX_MAINTENANCE_MESSAGE, setMaintenance } from '@/lib/core/maintenance'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 開啟 / 關閉系統維護模式  body: { on: boolean, message?: string }
 // 開啟後只有已核准的管理員能使用，其他人看到「系統維護中」（src/proxy.ts）；開關都寫入操作紀錄

@@ -1,17 +1,17 @@
-import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { lockBox } from '@/lib/box-lock'
-import { pendingReturnWhere } from '@/lib/returns'
-import { ReturnConflict, returnTicketSelect, reviewReturn } from '@/lib/return-review'
-import { cardName, memberDisplayName } from '@/lib/display-name'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { lockBox } from '@/lib/core/box-lock'
+import { pendingReturnWhere } from '@/lib/returns/returns'
+import { ReturnConflict, returnTicketSelect, reviewReturn } from '@/lib/returns/return-review'
+import { cardName, memberDisplayName } from '@/lib/box/display-name'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 卡盒的退卡申請
 // - GET：待審核的申請（依申請時間先後），前端依玩家分組
 // - POST：依玩家批次審核  body: { ticketIds: number[], approve: boolean }
-//   只限同一位玩家；全部在同一筆交易依申請時間先後處理，規則與單張審核相同（lib/return-review）
+//   只限同一位玩家；全部在同一筆交易依申請時間先後處理，規則與單張審核相同（lib/returns/return-review）
 //   其中有一張剛好已被處理（玩家撤回、已結帳）就整批不動，請重新整理
 
 const MAX_BATCH = 200

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { parseCardInput } from './card-input'
-import { cardName, cardNameMatches, displayName, memberDisplayName } from './display-name'
+import { parseCardInput } from '../box/card-input'
+import { cardName, cardNameMatches, displayName, memberDisplayName } from '../box/display-name'
 import { groupIdsBy } from './group-ids'
 import { runPool } from './pool'
-import { rarityRank, sortRarities } from './rarity'
+import { rarityRank, sortRarities } from '../box/rarity'
 
 describe('sortRarities', () => {
     it('常見稀有度由低到高，不認得的排最後並維持原順序', () => {

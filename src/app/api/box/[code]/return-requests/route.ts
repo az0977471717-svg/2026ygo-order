@@ -1,13 +1,13 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { getCurrentUser } from '@/lib/current-user'
-import { lockBox } from '@/lib/box-lock'
-import { returnRequestBlocker } from '@/lib/return-request'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { getCurrentUser } from '@/lib/core/current-user'
+import { lockBox } from '@/lib/core/box-lock'
+import { returnRequestBlocker } from '@/lib/returns/return-request'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 玩家一次申請 / 撤回多張退卡（可以跨品項）  body: { ticketIds: number[] }
-// - POST：送出申請，條件與單張申請相同（lib/return-request）
+// - POST：送出申請，條件與單張申請相同（lib/returns/return-request）
 // - DELETE：撤回尚未審核的申請
 // - 全部在同一筆交易：其中有一張不符合（例如剛好結帳了、管理員剛審核完）就整批不動，回傳原因
 // 封存後玩家只能結帳，不能申請或撤回

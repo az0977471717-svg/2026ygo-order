@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { MAINTENANCE_SCREEN_ID, loadMaintenance } from '@/lib/maintenance-status'
+import { MAINTENANCE_SCREEN_ID, loadMaintenance } from '@/lib/core/maintenance-status'
 
 // 每一頁都會掛的維護狀態檢查（放在根 layout，不顯示任何東西）
 // - 每 30 秒、以及切回這個分頁時檢查一次

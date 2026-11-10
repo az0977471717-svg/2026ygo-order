@@ -1,4 +1,4 @@
-import { formatPrice } from '@/lib/bill'
+import { formatPrice } from '@/lib/order/bill'
 
 // 品項下方的說明：定版後管理員的改價、公布配卡後調低開出張數
 

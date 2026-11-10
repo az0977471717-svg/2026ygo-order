@@ -135,11 +135,24 @@ npm run dev            # http://localhost:3000（停止：在同一個終端機�
 npm test               # 單元測試（Vitest，只測 src/lib 等不碰資料庫的邏輯）
 ```
 
-`src/lib` 的檔案看第一行就知道能在哪裡用：
+`src/lib` 依功能分資料夾：
+
+| 資料夾 | 內容 |
+|---|---|
+| `core/` | 基礎設施：資料庫（prisma）、登入 session、目前使用者、店家（多租戶）、測試登入模式、API 錯誤訊息、系統維護、卡盒鎖、共用小工具 |
+| `box/` | 卡盒與卡表：卡盒階段（box-status）、大廳快取（catalog）、匯入卡表、卡片欄位、刪卡、稀有度、顯示名稱、讀 wiki、查中文卡名 |
+| `order/` | 下單、配卡、結帳：下單規則（place-order）、剩卡與遞補（leftover）、費用計算（bill）、我的訂單規則、退款補繳、分卡清單 |
+| `returns/` | 退卡申請與審核 |
+| `ruten/` | 露天：CSV 與價格公式、R2 照片儲存、瀏覽器縮圖 |
+| `members/` | 會員清除 |
+
+每個檔案看第一行就知道能在哪裡用：
 
 - `import 'server-only'`：只能在伺服器用（資料庫、登入 session、R2 金鑰、外部網站讀取等）。前台元件引用時 build 會直接失敗。
-- `import 'client-only'`：只能在瀏覽器用（`me.ts`、`image-compress.ts`）。
-- 沒有標記：前後台共用的純邏輯（`box-status`、`bill`、`ruten`、`card-import` 等），不可 import prisma；單元測試主要測這一類。
+- `import 'client-only'`：只能在瀏覽器用（`core/me.ts`、`ruten/image-compress.ts`）。
+- 沒有標記：前後台共用的純邏輯（`box/box-status`、`order/bill`、`ruten/ruten`、`box/card-import` 等），不可 import prisma；單元測試主要測這一類。
+
+新增檔案時放進對應功能的資料夾；測試檔（`*.test.ts`）放在被測檔案旁邊。
 
 本機請連測試資料庫，不要連正式的。`.env` 裡設 `TEST_LOGIN=true` 可以不經 LINE 直接用測試登入。
 

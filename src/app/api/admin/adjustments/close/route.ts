@@ -1,8 +1,8 @@
-import { getCurrentShopId } from '@/lib/shop'
+import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 管理員一次結清同一位玩家、同一盒的多筆調整  body: { ids: number[], note }
 // - 只限同一筆訂單（同一盒 × 同一位玩家），而且全部是退款或全部是補收，避免混在一起算錯

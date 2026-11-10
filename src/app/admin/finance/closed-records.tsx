@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { formatPrice } from '@/lib/bill'
+import { formatPrice } from '@/lib/order/bill'
 
 // 財務頁的「已結清紀錄」：可依玩家、卡盒、類型、結清月份篩選，一次 50 筆、可載入更多
 // 篩選交給伺服器查（/api/admin/adjustments?status=CLOSED&...），不受筆數限制

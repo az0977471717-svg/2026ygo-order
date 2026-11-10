@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
-import { getSessionUserId } from '@/lib/session'
-import { canBypassMaintenance, getMaintenance } from '@/lib/maintenance'
-import { serverErrorMessage } from '@/lib/api-error'
+import { getSessionUserId } from '@/lib/core/session'
+import { canBypassMaintenance, getMaintenance } from '@/lib/core/maintenance'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 維護狀態查詢（不需登入；proxy 不擋這支）
 // 維護畫面顯示說明、已開著的頁面定期檢查、後台顯示「維護中」橫幅都用這支

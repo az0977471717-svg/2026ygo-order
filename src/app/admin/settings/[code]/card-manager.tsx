@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import RarityPicker from './rarity-picker'
-import { cardName, cardNameMatches } from '@/lib/display-name'
+import { cardName, cardNameMatches } from '@/lib/box/display-name'
 
 // 卡盒設定頁的卡片管理：展開才載入卡片清單
 // - 新增一張卡、編輯卡號 / 卡名 / 卡圖 / 稀有度、刪除卡

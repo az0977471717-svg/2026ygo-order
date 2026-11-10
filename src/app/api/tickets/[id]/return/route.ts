@@ -1,10 +1,10 @@
-import { getCurrentShopId } from '@/lib/shop'
+import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { getCurrentUser } from '@/lib/current-user'
-import { returnRequestBlocker } from '@/lib/return-request'
-import { lockBox } from '@/lib/box-lock'
-import { serverErrorMessage } from '@/lib/api-error'
+import { prisma } from '@/lib/core/prisma'
+import { getCurrentUser } from '@/lib/core/current-user'
+import { returnRequestBlocker } from '@/lib/returns/return-request'
+import { lockBox } from '@/lib/core/box-lock'
+import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 玩家截單後的退卡申請（需管理員核准才生效）
 // - POST：送出申請；DELETE：撤回尚未審核的申請
@@ -47,7 +47,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         const { user, ticket } = result
         const box = ticket.order.box
 
-        // 申請條件與多項一次申請共用（lib/return-request）
+        // 申請條件與多項一次申請共用（lib/returns/return-request）
         const blocker = returnRequestBlocker(ticket, box)
         if (blocker) return NextResponse.json({ success: false, error: blocker }, { status: 409 })
 

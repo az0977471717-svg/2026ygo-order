@@ -1,9 +1,9 @@
 import 'server-only'
 
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { getSessionUserId } from '@/lib/session'
-import { getCurrentShopId } from '@/lib/shop'
+import { prisma } from '@/lib/core/prisma'
+import { getSessionUserId } from '@/lib/core/session'
+import { getCurrentShopId } from '@/lib/core/shop'
 
 // 目前登入者 = 使用者（LINE 帳號）+ 在目前這家店的成員身分（暱稱、角色、狀態）
 export type CurrentUser = {

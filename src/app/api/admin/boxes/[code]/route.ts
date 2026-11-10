@@ -1,12 +1,12 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { requireAdmin } from '@/lib/current-user'
-import { revalidateBox } from '@/lib/catalog'
-import { BoxConflict, lockBox } from '@/lib/box-lock'
-import { pendingReturnWhere } from '@/lib/returns'
-import { serverErrorMessage } from '@/lib/api-error'
-import { deleteImagesAfterResponse } from '@/lib/r2'
+import { prisma } from '@/lib/core/prisma'
+import { requireAdmin } from '@/lib/core/current-user'
+import { revalidateBox } from '@/lib/box/catalog'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { pendingReturnWhere } from '@/lib/returns/returns'
+import { serverErrorMessage } from '@/lib/core/api-error'
+import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
 
 // 卡盒設定頁用的基本資料（不含卡片與明細），以及刪除 / 封存需要知道的數字
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {

@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { getBoxStatusBadge } from '@/lib/box-status'
-import { loadMe, logout, type Me } from '@/lib/me'
+import { getBoxStatusBadge } from '@/lib/box/box-status'
+import { loadMe, logout, type Me } from '@/lib/core/me'
 import LoginButton from '@/app/login-button'
 import AdminHeader from '@/app/admin/_components/admin-header'
 import BoxPicker from '@/app/admin/_components/box-picker'

@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache'
-import { prisma } from '@/lib/prisma'
+import { prisma } from '@/lib/core/prisma'
 
 // 公開、很少變動的資料：大廳的卡盒列表、卡盒頁的卡表
 // - 用 'use cache' 快取，並預先渲染進頁面（存在平台的 ISR 快取，serverless 也能跨請求共用）

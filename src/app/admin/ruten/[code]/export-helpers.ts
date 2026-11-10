@@ -1,8 +1,8 @@
 import 'client-only'
 
 import { zipSync } from 'fflate'
-import { DEFAULT_RUTEN_SETTINGS, rutenImageFileName, type RutenItem, type RutenSettings } from '@/lib/ruten'
-import { runPool } from '@/lib/pool'
+import { DEFAULT_RUTEN_SETTINGS, rutenImageFileName, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
+import { runPool } from '@/lib/core/pool'
 
 // 露天導出頁用的非畫面工具：載入預覽、上架設定存在瀏覽器、下載檔案、打包照片 ZIP
 

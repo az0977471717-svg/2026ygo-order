@@ -9,7 +9,8 @@ import LeftoverSaleToggle, { setLeftoverSale } from '@/app/admin/_components/lef
 import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, saveSettings, type Preview } from './export-helpers'
 import { ListingSettingsSection, PriceFormulaSection } from './settings-sections'
 import BatchPricePanel from './batch-price-panel'
-import JumpBar, { useJumpToItem } from './jump-bar'
+import JumpBar from './jump-bar'
+import { useJumpToRow } from '@/app/admin/_components/use-jump-to-row'
 import ItemRow from './item-row'
 import ExportChoiceDialog from './export-choice-dialog'
 import { usePhotoUpload } from './use-photo-upload'
@@ -29,7 +30,7 @@ import { usePhotoUpload } from './use-photo-upload'
 // - 防止重複刊登：導出過的品項預設不勾選；導出後剩卡張數變了會提醒到露天調整；沒有真的上傳到露天可清除導出標記
 //
 // 這個檔案管資料、勾選、露天價草稿與導出流程；畫面區塊拆在同資料夾：
-// settings-sections（公式、上架設定）、batch-price-panel、jump-bar（搜尋跳轉）、item-row、export-choice-dialog、
+// settings-sections（公式、上架設定）、batch-price-panel、jump-bar（搜尋列；捲動用 _components/use-jump-to-row）、item-row、export-choice-dialog、
 // use-photo-upload（拍照上傳）、export-helpers（載入、下載、打包 ZIP）
 
 export default function RutenExport() {
@@ -57,7 +58,7 @@ export default function RutenExport() {
         window.location.href = url.toString()
     }
 
-    const jump = useJumpToItem(preview)
+    const jump = useJumpToRow({ layoutKey: preview, rowPrefix: 'ruten-row-', inputId: 'ruten-price-{id}' })
     const setItem = (skuId: number, patch: Partial<RutenItem>) =>
         setPreview((p) => (p ? { ...p, items: p.items.map((i) => (i.skuId === skuId ? { ...i, ...patch } : i)) } : p))
     const photo = usePhotoUpload((skuId, rutenImageUrl) => setItem(skuId, { rutenImageUrl }))
@@ -472,7 +473,7 @@ export default function RutenExport() {
                     )}
 
                     {items.length > 0 && <BatchPricePanel items={items} overrideValue={overrideValue} onApply={applyBatch} />}
-                    {items.length > 0 && <JumpBar items={items} barRef={jump.barRef} top={jump.headerHeight} onJump={jump.jumpToItem} />}
+                    {items.length > 0 && <JumpBar items={items} barRef={jump.barRef} top={jump.headerHeight} onJump={jump.jump} />}
                     {items.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">
                             {preview.box.direct ? '還沒有填開出張數的品項，請先到開盒配卡填寫。' : '目前沒有剩卡。'}

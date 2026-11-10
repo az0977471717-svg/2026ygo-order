@@ -21,7 +21,7 @@ import { sortRarities } from '@/lib/rarity'
 // - 無人訂購的（含不開團的卡盒）：「依稀有度批次填」選稀有度與張數一次填入
 // - 預填的列標黃色、寫「預填」，手動改過或按「✓ 正確」後才消失；標記存在資料庫（card_skus.pulled_qty_prefilled），
 //   換裝置、換管理員都看得到；公布配卡前、露天導出前還有沒確認的會提醒；「全部確認為正確」一次清掉標記（張數不變）
-// 追加開盒（同一個卡盒再開一盒）：「📦 追加開盒」只填這次新開出幾張（+N），伺服器加到原本的張數，原本的紀錄不動；
+// 追加開盒（同一個卡盒再開盒）：「📦 追加開盒」只填這次新開出幾張（+N），伺服器加到原本的張數，原本的紀錄不動；
 //   可依稀有度批次追加；已公布配卡時新開出的卡先補給排隊的群友，剩下的才變剩卡（/api/admin/boxes/[code]/pulled-add）
 // 公布配卡後直接調高張數儲存也一樣：增加的卡先補給排隊的群友（/api/admin/boxes/[code]/allocation PUT）
 
@@ -455,7 +455,7 @@ export default function Opening() {
                     </div>
                 )}
 
-                {/* 追加開盒：同一個卡盒再開一盒，只填新開出的張數 */}
+                {/* 追加開盒：同一個卡盒再開盒，只填新開出的張數 */}
                 {appendMode ? (
                     <div className="bg-sky-50 border border-sky-300 rounded-xl p-3 space-y-2 text-sm">
                         <p className="font-bold text-sky-900">📦 追加開盒中</p>
@@ -518,7 +518,7 @@ export default function Opening() {
                             disabled={saving}
                             className="w-full bg-white border border-sky-300 text-sky-800 py-2 rounded-xl font-bold text-sm disabled:opacity-40"
                         >
-                            📦 追加開盒（同一品項再開一盒，只填新開出的張數）
+                            📦 追加開盒（同一品項再開盒，只填新開出的張數）
                         </button>
                     )
                 )}

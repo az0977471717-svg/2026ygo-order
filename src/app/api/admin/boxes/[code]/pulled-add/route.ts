@@ -8,7 +8,7 @@ import { BoxConflict, lockBox } from '@/lib/box-lock'
 import { fillAfterIncrease } from '@/lib/leftover'
 import { serverErrorMessage } from '@/lib/api-error'
 
-// 追加開盒：同一個卡盒再開一盒（或多盒），只填「這次新開出幾張」，由伺服器加到原本的開出張數上
+// 追加開盒：同一個卡盒再開盒，只填「這次新開出幾張」，由伺服器加到原本的開出張數上
 // body: { items: [{ skuId, add }] }
 // - 原本的開出張數、配卡紀錄都不會被改動；操作紀錄記下每個品項追加的張數（PULLED_QTY_ADD）
 // - 已公布配卡時：新開出的卡一律先依號碼牌補給「還在排隊、沒配到」的群友

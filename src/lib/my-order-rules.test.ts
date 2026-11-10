@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupBySku, orderRules, pickLatest, priceInfo, qtyNoticeSkuIds, type OrderBox, type OrderTicket } from './my-order-rules'
+import { groupBySku, orderRules, pickLatest, priceInfo, qtyNoticeSkuIds, returnReason, type OrderBox, type OrderTicket } from './my-order-rules'
 
 const openAt = '2026-11-01T12:00:00+08:00'
 const closeAt = '2026-11-10T20:00:00+08:00'
@@ -156,6 +156,15 @@ describe('分組與號碼牌', () => {
         const picked = pickLatest(list, (t) => !t.returnRequestedAt, 1)
         expect(picked.map((t) => t.ticketNo)).toEqual([7])
         expect(pickLatest(list, () => true, 5).map((t) => t.ticketNo)).toEqual([7, 5, 3])
+    })
+})
+
+describe('returnReason：立即生效 / 需審核的原因', () => {
+    it('依階段說明', () => {
+        expect(returnReason('cancel', { isPreorder: true, isPublished: false })).toContain('截單前還在收單')
+        expect(returnReason('cancel', { isPreorder: false, isPublished: false })).toContain('加購排在所有預購後面')
+        expect(returnReason('return', { isPreorder: false, isPublished: false })).toContain('訂貨、開盒的依據')
+        expect(returnReason('return', { isPreorder: false, isPublished: true })).toContain('已經配給你')
     })
 })
 

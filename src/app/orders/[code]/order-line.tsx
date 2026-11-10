@@ -26,6 +26,7 @@ export default function OrderLine({
     multiQty,
     isArchived,
     busy,
+    reasonOf,
     onOpenPanel,
     onPanelChange,
     onPanelSubmit,
@@ -44,6 +45,7 @@ export default function OrderLine({
     multiQty: number | null // 多項申請退卡模式時，這一行選的張數
     isArchived: boolean
     busy: boolean
+    reasonOf: (mode: Panel['mode']) => string // 為什麼立即生效 / 需審核（lib/my-order-rules 的 returnReason）
     onOpenPanel: (mode: Panel['mode']) => void
     onPanelChange: (panel: Panel | null) => void
     onPanelSubmit: () => void
@@ -154,35 +156,38 @@ export default function OrderLine({
                 </div>
             )}
 
-            {/* 選張數：退卡（立即生效 / 需審核） */}
+            {/* 選張數：退卡（立即生效 / 需審核），上方說明為什麼 */}
             {panel && (
-                <div className="flex items-center justify-end gap-2 text-xs bg-red-50 rounded-lg p-2">
-                    <span className="flex-1 text-red-700">
-                        退卡・{panel.mode === 'cancel' ? '立即生效' : '需管理員審核'}（最多 {max} 張）
-                    </span>
-                    <button
-                        onClick={() => onPanelChange({ ...panel, qty: Math.max(1, panel.qty - 1) })}
-                        disabled={busy || panel.qty <= 1}
-                        className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
-                        aria-label="減少張數"
-                    >
-                        −
-                    </button>
-                    <span className="w-5 text-center font-bold">{panel.qty}</span>
-                    <button
-                        onClick={() => onPanelChange({ ...panel, qty: Math.min(max, panel.qty + 1) })}
-                        disabled={busy || panel.qty >= max}
-                        className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
-                        aria-label="增加張數"
-                    >
-                        +
-                    </button>
-                    <button onClick={onPanelSubmit} disabled={busy} className="bg-red-600 text-white px-3 py-1 rounded font-bold disabled:opacity-50">
-                        {busy ? '處理中...' : '確定'}
-                    </button>
-                    <button onClick={() => onPanelChange(null)} disabled={busy} className="text-gray-500 underline">
-                        關閉
-                    </button>
+                <div className="text-xs bg-red-50 rounded-lg p-2 space-y-1.5">
+                    <p className="text-[11px] text-gray-600">{reasonOf(panel.mode)}</p>
+                    <div className="flex items-center justify-end gap-2">
+                        <span className="flex-1 text-red-700">
+                            退卡・{panel.mode === 'cancel' ? '立即生效' : '需管理員審核'}（最多 {max} 張）
+                        </span>
+                        <button
+                            onClick={() => onPanelChange({ ...panel, qty: Math.max(1, panel.qty - 1) })}
+                            disabled={busy || panel.qty <= 1}
+                            className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
+                            aria-label="減少張數"
+                        >
+                            −
+                        </button>
+                        <span className="w-5 text-center font-bold">{panel.qty}</span>
+                        <button
+                            onClick={() => onPanelChange({ ...panel, qty: Math.min(max, panel.qty + 1) })}
+                            disabled={busy || panel.qty >= max}
+                            className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
+                            aria-label="增加張數"
+                        >
+                            +
+                        </button>
+                        <button onClick={onPanelSubmit} disabled={busy} className="bg-red-600 text-white px-3 py-1 rounded font-bold disabled:opacity-50">
+                            {busy ? '處理中...' : '確定'}
+                        </button>
+                        <button onClick={() => onPanelChange(null)} disabled={busy} className="text-gray-500 underline">
+                            關閉
+                        </button>
+                    </div>
                 </div>
             )}
         </div>

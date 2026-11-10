@@ -122,6 +122,20 @@ export function groupBySku(tickets: OrderTicket[]): SkuGroup[] {
     return [...map.values()].sort((a, b) => a.cardNumber.localeCompare(b.cardNumber) || a.skuId - b.skuId)
 }
 
+// 退卡為什麼是立即生效 / 需要管理員審核（顯示在選張數面板，說明頁也有同樣的說明）
+// - 立即生效（mode cancel）：截單前還在收單；加購期間的加購卡排在所有預購後面、還沒配卡，退了只影響自己
+// - 需審核（mode return）：截單時的預購張數是管理員訂貨、開盒的依據；公布後配到的卡退回會遞補給別人或變剩卡
+export function returnReason(mode: 'cancel' | 'return', { isPreorder, isPublished }: { isPreorder: boolean; isPublished: boolean }) {
+    if (mode === 'cancel') {
+        return isPreorder
+            ? '截單前還在收單，退卡不影響其他人，立即生效。'
+            : '加購排在所有預購後面、還沒配卡，退卡只影響你自己的排隊，立即生效。'
+    }
+    return isPublished
+        ? '這張卡已經配給你，退回會遞補給排在後面的群友或變成剩卡，需要管理員處理。'
+        : '截單時的預購張數是管理員訂貨、開盒的依據，截單後退掉預購的卡需要管理員同意。'
+}
+
 // 「公布後調低開出張數」的原因只給受影響的群友看：這個品項至少有一張沒配到的
 // （調低張數不會收回已配到的卡，只會減少剩卡與遞補機會；之後重新公布而失去的卡也會變成沒配到，一樣看得到）
 // 這個品項全部都配到的群友不受影響，不顯示

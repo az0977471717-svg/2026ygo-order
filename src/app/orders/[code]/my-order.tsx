@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation'
 import { getBoxPhase, getBoxStatusBadge } from '@/lib/box-status'
 import { loadMe, type Me } from '@/lib/me'
 import { formatPrice } from '@/lib/bill'
-import { groupBySku, orderRules, pickLatest, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/my-order-rules'
+import { groupBySku, orderRules, pickLatest, returnReason, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/my-order-rules'
 import MemberNotice from '../../member-notice'
 import type { PriceChange, QtyChange } from './change-notes'
 import OrderLine, { type Panel } from './order-line'
@@ -339,6 +339,7 @@ export default function MyOrder() {
                     {multi && (
                         <p className="mx-4 mb-2 text-[11px] text-red-700 bg-red-50 rounded-lg px-2 py-1.5">
                             選擇每一項要退的張數，選好後按下方「申請退卡」一次送出。同一張卡有多個號碼牌時，會先退排在最後面的號碼牌。
+                            {returnReason('return', { isPreorder, isPublished })}
                         </p>
                     )}
 
@@ -363,6 +364,7 @@ export default function MyOrder() {
                                     multiQty={multi ? (multi[g.skuId] ?? 0) : null}
                                     isArchived={isArchived}
                                     busy={busy}
+                                    reasonOf={(mode) => returnReason(mode, { isPreorder, isPublished })}
                                     onOpenPanel={(mode) => setPanel({ skuId: g.skuId, mode, qty: 1 })}
                                     onPanelChange={setPanel}
                                     onPanelSubmit={() => submitPanel(g)}

@@ -1,0 +1,140 @@
+// 群友「我的訂單」（單一卡盒）的規則：能不能取消、申請退卡、結帳，與補結帳的判斷
+// 前台頁面使用；此檔不可 import prisma（伺服器端的 API 另外檢查同樣的條件）
+//
+// - 截單前：可直接取消
+// - 截單後（加購期間）：加購的卡可直接取消；預購的卡申請退卡，管理員核准後生效
+// - 配卡公布後：配到的卡申請退卡；可結帳，結帳後金額鎖定，不能再退卡
+//   結帳後又買剩卡：原本的結帳不變，新買的剩卡要「補結帳」，另外記一筆補繳
+// - 已結團（封存）：只能結帳，不能取消、申請或撤回退卡
+// - 價格定版前顯示「預估」且不能結帳
+// - 取消 / 退卡一次選張數；同一張卡有多個號碼牌時，先處理排在最後面的號碼牌
+
+import { canPlayerCancelTicket, isPreorderOpen } from './box-status'
+import { computeBill } from './bill'
+import { cardName } from './display-name'
+
+export type OrderTicket = {
+    id: number
+    skuId: number
+    ticketNo: number
+    isAllocated: boolean
+    unitPriceSnapshot: number | null
+    createdAt: string
+    returnRequestedAt: string | null
+    sku: {
+        id: number
+        rarity: string
+        referencePrice: number | null
+        pulledQty: number | null
+        card: { cardNumber: string; name: string; nameZh: string | null }
+    }
+}
+
+export type OrderBox = {
+    code: string
+    name: string
+    status: string
+    openAt: string
+    closeAt: string
+    allocatedAt: string | null
+    pricesLockedAt: string | null
+}
+
+export function orderRules({
+    box,
+    tickets,
+    approved,
+    checkedOut,
+    now = new Date(),
+}: {
+    box: OrderBox
+    tickets: OrderTicket[]
+    approved: boolean // 會員已審核通過
+    checkedOut: boolean // 這張訂單已結帳過
+    now?: Date
+}) {
+    const isPreorder = isPreorderOpen(box, now)
+    const isPublished = !!box.allocatedAt
+    const isArchived = box.status === 'ARCHIVED'
+    // 價格定版後才是正式價格；定版前都是預估
+    const isLocked = !!box.pricesLockedAt
+
+    const canCancel = (t: OrderTicket) => approved && !t.isAllocated && canPlayerCancelTicket(t, box, now)
+    // 可申請退卡：不能直接取消、預購期間外、未結帳、沒有審核中；配卡公布後只有配到的卡要退
+    const canReturn = (t: OrderTicket) =>
+        approved && !isArchived && !isPreorder && !checkedOut && !canCancel(t) && !t.returnRequestedAt && (!isPublished || t.isAllocated)
+
+    // 配到的卡總額：已結帳的卡用鎖定單價，其餘用目前定價
+    const bill = computeBill(tickets, isPublished)
+    // 這次要結帳的卡：配到、還沒鎖定單價的（第一次結帳是全部；結帳後又買的剩卡要「補結帳」）
+    const payBill = computeBill(isPublished ? tickets.filter((t) => t.isAllocated && t.unitPriceSnapshot === null) : [], true)
+    const supplement = checkedOut && payBill.totalQty > 0
+    const pendingReturnCount = tickets.filter((t) => t.returnRequestedAt).length
+
+    // 結帳條件：配卡已公布、價格已定版、要結帳的卡全部已定價、沒有審核中的退卡申請；回傳不能結帳的原因
+    const checkoutBlocker = !isPublished
+        ? ''
+        : !isLocked
+          ? '管理員還在定價，定版後才能結帳（目前金額為預估）。'
+          : payBill.unpricedQty > 0
+            ? `還有 ${payBill.unpricedQty} 張卡尚未定價，管理員定價後才能結帳。`
+            : pendingReturnCount > 0
+              ? '有退卡申請審核中，審核完成或撤回後才能結帳。'
+              : ''
+    // 顯示結帳按鈕：還沒結帳，或結帳後有待補結帳的剩卡
+    const showCheckout = isPublished && approved && (!checkedOut || supplement)
+    const canCheckout = showCheckout && payBill.totalQty > 0 && !checkoutBlocker
+
+    return {
+        isPreorder,
+        isPublished,
+        isArchived,
+        isLocked,
+        canCancel,
+        canReturn,
+        bill,
+        payBill,
+        supplement,
+        pendingReturnCount,
+        checkoutBlocker,
+        showCheckout,
+        canCheckout,
+    }
+}
+
+export type SkuGroup = { skuId: number; cardNumber: string; name: string; rarity: string; pulledQty: number | null; tickets: OrderTicket[] }
+
+// 依品項分組，依卡號排序，同卡號依品項建立順序（與費用明細一致）
+export function groupBySku(tickets: OrderTicket[]): SkuGroup[] {
+    const map = new Map<number, SkuGroup>()
+    for (const t of tickets) {
+        const g: SkuGroup = map.get(t.skuId) ?? {
+            skuId: t.skuId,
+            cardNumber: t.sku.card.cardNumber,
+            name: cardName(t.sku.card),
+            rarity: t.sku.rarity,
+            pulledQty: t.sku.pulledQty,
+            tickets: [],
+        }
+        g.tickets.push(t)
+        map.set(t.skuId, g)
+    }
+    return [...map.values()].sort((a, b) => a.cardNumber.localeCompare(b.cardNumber) || a.skuId - b.skuId)
+}
+
+// 要處理的號碼牌：符合條件的，排在越後面的越先處理，取 qty 張
+export function pickLatest(tickets: OrderTicket[], allowed: (t: OrderTicket) => boolean, qty: number) {
+    return tickets
+        .filter(allowed)
+        .sort((a, b) => b.ticketNo - a.ticketNo || b.id - a.id)
+        .slice(0, qty)
+}
+
+// 一行的價格：單價一致時有 unit（「單價 × 張數」），有不同的鎖定單價時 unit 為 undefined（只顯示小計）
+export function priceInfo(billed: OrderTicket[]) {
+    const prices = billed.map((t) => t.unitPriceSnapshot ?? t.sku.referencePrice)
+    const unpriced = prices.filter((p) => p === null).length
+    const subtotal = prices.reduce((sum: number, p) => sum + (p ?? 0), 0)
+    const uniform = prices.every((p) => p === prices[0])
+    return { unpriced, subtotal, unit: uniform ? prices[0] : undefined }
+}

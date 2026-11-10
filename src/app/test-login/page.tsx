@@ -1,9 +1,9 @@
 import { notFound } from 'next/navigation'
-import { TEST_LOGIN_ENABLED, TEST_LOGIN_MISCONFIGURED, TEST_LOGIN_PASSCODE_REQUIRED, TEST_PASSCODE_MIN } from '@/lib/core/login-mode'
+import { TEST_LOGIN_ENABLED, TEST_LOGIN_MISCONFIGURED, TEST_LOGIN_PASSCODE_REQUIRED } from '@/lib/core/login-mode'
 import TestLoginForm from './test-login-form'
 
 // 測試登入頁：只在測試部署（TEST_LOGIN=true）開放，正式環境 404
-// 部署後沒設通行碼（或太短）時不顯示登入表單，只顯示設定說明
+// 部署後沒設通行碼時不顯示登入表單，只顯示設定說明
 export default function TestLoginPage() {
     if (!TEST_LOGIN_ENABLED) notFound()
     if (TEST_LOGIN_MISCONFIGURED) {
@@ -15,7 +15,7 @@ export default function TestLoginPage() {
                         這個部署開啟了測試登入（TEST_LOGIN=true），但沒有設定通行碼。沒有通行碼的話，拿到網址的人都能以管理員登入，所以先停用。
                     </p>
                     <p className="text-xs text-gray-500">
-                        請到 Vercel 專案的環境變數設定 <code>TEST_LOGIN_PASSCODE</code>（至少 {TEST_PASSCODE_MIN} 字，建議用亂數），重新部署後就能使用。
+                        請到 Vercel 專案的環境變數設定 <code>TEST_LOGIN_PASSCODE</code>（建議 12 字以上的亂數），重新部署後就能使用。
                     </p>
                 </div>
             </main>

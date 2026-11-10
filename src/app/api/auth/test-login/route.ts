@@ -7,7 +7,6 @@ import {
     TEST_LOGIN_MISCONFIGURED,
     TEST_LOGIN_PASSCODE,
     TEST_LOGIN_PASSCODE_REQUIRED,
-    TEST_PASSCODE_MIN,
 } from '@/lib/core/login-mode'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -15,7 +14,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 // body: { nickname, role: 'ADMIN' | 'PLAYER', status?: 'APPROVED' | 'PENDING', passcode? }
 // - 同一個暱稱 + 身分就是同一個測試帳號，朋友各自用自己的暱稱，就能模擬多人
 // - 群友可選「待審核」來測管理員審核流程；只在第一次建立帳號時套用，之後登入保留目前狀態（例如已被核准）
-// - 通行碼：部署後一律必填（至少 TEST_PASSCODE_MIN 字，沒設或太短時整個停用）；本機開發有設才要（見 lib/core/login-mode）
+// - 通行碼：部署後一律必填（沒設時整個停用）；本機開發有設才要（見 lib/core/login-mode）
 // - 通行碼錯誤時延遲回應，拖慢一直猜的速度
 
 const NICKNAME_MAX = 20
@@ -34,7 +33,7 @@ export async function POST(request: Request) {
     }
     if (TEST_LOGIN_MISCONFIGURED) {
         return NextResponse.json(
-            { success: false, error: `測試登入已停用：請在部署的環境變數設定 TEST_LOGIN_PASSCODE（至少 ${TEST_PASSCODE_MIN} 字）` },
+            { success: false, error: '測試登入已停用：請在部署的環境變數設定 TEST_LOGIN_PASSCODE' },
             { status: 503 }
         )
     }

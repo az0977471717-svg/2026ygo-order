@@ -99,7 +99,7 @@ npx prisma db push
 2. 在 Vercel 的 Environment Variables，針對 **Preview** 環境另外設定：
    - `DATABASE_URL`：test branch 的連線字串
    - `TEST_LOGIN`：`true`（停用 LINE 登入，改用測試登入頁，可以切換管理員 / 群友身分）
-   - `TEST_LOGIN_PASSCODE`：測試登入的通行碼，**必填，至少 12 字，建議用亂數**。沒設或太短時測試登入會整個停用（否則拿到網址的人都能以管理員登入、用你的 R2 上傳檔案）。只有本機 `npm run dev` 可以不設
+   - `TEST_LOGIN_PASSCODE`：測試登入的通行碼，**部署後必填，建議 12 字以上的亂數**。沒設時測試登入會整個停用（否則拿到網址的人都能以管理員登入、用你的 R2 上傳檔案）。只有本機 `npm run dev` 可以不設
 3. 推送到 `main` 以外的分支，Vercel 會部署成 Preview 網址，用的就是測試資料庫。
 
 > `TEST_LOGIN` 絕對不要設定在正式（Production）環境。

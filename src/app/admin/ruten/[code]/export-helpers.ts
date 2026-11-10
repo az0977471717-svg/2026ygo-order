@@ -1,0 +1,79 @@
+import 'client-only'
+
+import { zipSync } from 'fflate'
+import { DEFAULT_RUTEN_SETTINGS, rutenImageFileName, type RutenItem, type RutenSettings } from '@/lib/ruten'
+import { runPool } from '@/lib/pool'
+
+// 露天導出頁用的非畫面工具：載入預覽、上架設定存在瀏覽器、下載檔案、打包照片 ZIP
+
+const SETTINGS_KEY = 'ruten-export-settings'
+export const IMAGES_ZIP_NAME = 'images.zip'
+
+// direct：不開團、只上露天（準備中的卡盒），數量 = 開出張數
+export type Preview = {
+    box: { code: string; name: string; direct: boolean; leftoverClosedAt: string | null } | null
+    items: RutenItem[]
+    prefilledCount: number // 開出張數還是預填、沒確認的品項數
+    error: string
+}
+
+export async function loadPreview(code: string): Promise<Preview> {
+    try {
+        const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/ruten`)
+        const data = await res.json()
+        return data.success
+            ? { box: data.box, items: data.items, prefilledCount: data.prefilledCount ?? 0, error: '' }
+            : { box: null, items: [], prefilledCount: 0, error: data.error }
+    } catch (e) {
+        console.error(e)
+        return { box: null, items: [], prefilledCount: 0, error: '載入失敗，請稍後再試' }
+    }
+}
+
+// 上架設定與公式記在這台裝置的瀏覽器，下次匯出不用重填
+export function readSettings(): RutenSettings {
+    try {
+        const raw = localStorage.getItem(SETTINGS_KEY)
+        return raw ? { ...DEFAULT_RUTEN_SETTINGS, ...JSON.parse(raw) } : DEFAULT_RUTEN_SETTINGS
+    } catch {
+        return DEFAULT_RUTEN_SETTINGS
+    }
+}
+
+export function saveSettings(s: RutenSettings) {
+    try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(s))
+    } catch {
+        // 無痕模式等無法儲存時，只是下次要重填
+    }
+}
+
+export function downloadBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    // 立刻 revoke 在部分瀏覽器會讓下載失敗，稍後再釋放
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+// 從 R2 抓照片打包成 ZIP（JPEG 已壓縮過，ZIP 不再壓縮）；任何一張抓不到就整包失敗，避免 CSV 對不到圖檔
+export async function buildImagesZip(items: RutenItem[]): Promise<Blob> {
+    const files: Record<string, Uint8Array> = {}
+    await runPool(items, 4, async (item) => {
+        // no-store：避免拿到縮圖顯示時快取、沒有 CORS 標頭的回應
+        const res = await fetch(item.rutenImageUrl!, { cache: 'no-store' })
+        if (!res.ok) throw new Error(`${item.cardNumber} ${item.rarity} 的照片下載失敗（HTTP ${res.status}）`)
+        files[rutenImageFileName(item.skuId)] = new Uint8Array(await res.arrayBuffer())
+    })
+    const zipped = zipSync(files, { level: 0 })
+    return new Blob([zipped.buffer as ArrayBuffer], { type: 'application/zip' })
+}
+
+export const shortDate = (iso: string) => {
+    const d = new Date(iso)
+    return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}

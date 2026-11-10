@@ -1,0 +1,146 @@
+import { ROUND_UNITS, RUTEN_CONDITIONS, RUTEN_LOCATIONS, RUTEN_STOCK_STATUS, TITLE_MAX, TITLE_VARS, type RutenSettings } from '@/lib/ruten'
+
+// 露天導出頁的兩個設定表單：露天價公式、上架設定（值存在上層，改動用 update 回傳）
+
+type Props = { settings: RutenSettings; update: (patch: Partial<RutenSettings>) => void }
+
+const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
+
+export function PriceFormulaSection({ settings, update }: Props) {
+    return (
+        <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+            <h2 className="font-bold text-sm text-slate-700">💲 露天價公式</h2>
+            <p className="text-[11px] text-gray-500">
+                露天價 = 群友價 × 倍率 + 加價，再無條件進位到取整單位，且不低於最低價。可把露天手續費、包材與運費成本算進來。
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs text-gray-600">
+                <label className="space-y-1">
+                    <span>倍率</span>
+                    <input
+                        value={settings.priceRate}
+                        onChange={(e) => update({ priceRate: e.target.value })}
+                        inputMode="decimal"
+                        className={field}
+                    />
+                </label>
+                <label className="space-y-1">
+                    <span>加價（元）</span>
+                    <input
+                        value={settings.priceAdd}
+                        onChange={(e) => update({ priceAdd: e.target.value })}
+                        inputMode="numeric"
+                        className={field}
+                    />
+                </label>
+                <label className="space-y-1">
+                    <span>取整單位</span>
+                    <select value={settings.roundTo} onChange={(e) => update({ roundTo: e.target.value })} className={field}>
+                        {ROUND_UNITS.map((u) => (
+                            <option key={u} value={u}>
+                                {u === '1' ? '個位（不取整）' : `${u} 元`}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <label className="space-y-1">
+                    <span>最低價（元）</span>
+                    <input
+                        value={settings.minPrice}
+                        onChange={(e) => update({ minPrice: e.target.value })}
+                        inputMode="numeric"
+                        className={field}
+                    />
+                </label>
+            </div>
+        </section>
+    )
+}
+
+export function ListingSettingsSection({ settings, update }: Props) {
+    return (
+        <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+            <h2 className="font-bold text-sm text-slate-700">⚙️ 上架設定</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
+                <label className="space-y-1">
+                    <span>
+                        露天類別編號 <span className="text-red-600">*</span>
+                    </span>
+                    <input
+                        value={settings.category}
+                        onChange={(e) => update({ category: e.target.value })}
+                        inputMode="numeric"
+                        placeholder="例：00220002000400040003"
+                        className={field}
+                    />
+                </label>
+                <label className="space-y-1">
+                    <span>自訂賣場分類編號</span>
+                    <input
+                        value={settings.storeCategory}
+                        onChange={(e) => update({ storeCategory: e.target.value })}
+                        inputMode="numeric"
+                        placeholder="選填"
+                        className={field}
+                    />
+                </label>
+                <label className="space-y-1">
+                    <span>物品所在地</span>
+                    <select value={settings.location} onChange={(e) => update({ location: e.target.value })} className={field}>
+                        <option value="">（不填）</option>
+                        {RUTEN_LOCATIONS.map((l) => (
+                            <option key={l} value={l}>
+                                {l}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <label className="space-y-1">
+                    <span>物品新舊</span>
+                    <select value={settings.condition} onChange={(e) => update({ condition: e.target.value })} className={field}>
+                        {RUTEN_CONDITIONS.map((c) => (
+                            <option key={c} value={c}>
+                                {c}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <label className="space-y-1">
+                    <span>備貨狀態</span>
+                    <select value={settings.stockStatus} onChange={(e) => update({ stockStatus: e.target.value })} className={field}>
+                        {Object.entries(RUTEN_STOCK_STATUS).map(([v, label]) => (
+                            <option key={v} value={v}>
+                                {label}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <label className="space-y-1">
+                    <span>檔案編碼</span>
+                    <select
+                        value={settings.encoding}
+                        onChange={(e) => update({ encoding: e.target.value as RutenSettings['encoding'] })}
+                        className={field}
+                    >
+                        <option value="big5">Big5（同 Excel 另存 CSV，建議）</option>
+                        <option value="utf8">UTF-8</option>
+                    </select>
+                </label>
+            </div>
+            <label className="block space-y-1 text-xs text-gray-600">
+                <span>
+                    物品名稱範本（限 {TITLE_MAX} 字，超過會截斷）・可用 {TITLE_VARS.join(' ')}
+                </span>
+                <input value={settings.titleTemplate} onChange={(e) => update({ titleTemplate: e.target.value })} className={field} />
+            </label>
+            <label className="block space-y-1 text-xs text-gray-600">
+                <span>
+                    物品說明（選填，可用 HTML）・可用 {TITLE_VARS.join(' ')}，每項帶入自己的資料
+                    <span className="block text-[10px] text-gray-400">
+                        露天禁止大量用相同圖文刊登不同商品，建議放入卡號、卡名等變數，讓每項說明不同。
+                    </span>
+                </span>
+                <textarea rows={3} value={settings.description} onChange={(e) => update({ description: e.target.value })} className={field} />
+            </label>
+        </section>
+    )
+}

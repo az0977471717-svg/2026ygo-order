@@ -8,6 +8,7 @@ import type { BoxCatalog } from '@/lib/box/catalog'
 import { rarityRank } from '@/lib/box/rarity'
 import { cardName } from '@/lib/box/display-name'
 import MemberNotice from '../../member-notice'
+import { notify } from '../../_components/dialog'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前為加購，號碼牌接續預購往後排
 // 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
@@ -172,17 +173,18 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 }),
             })
             const data = await res.json()
+            // 提示視窗不等關閉，背景同時重新載入即時資料
             if (data.success) {
-                alert(`${data.message}\n可在上方「我的訂單」查看與修改。`)
+                void notify(`${data.message}\n可在上方「我的訂單」查看與修改。`, { title: `${kind}完成` })
                 setQtyMap({})
             } else {
-                alert(`${kind}失敗: ${data.error}`)
+                void notify(`${kind}失敗: ${data.error}`, { title: '操作失敗' })
             }
             // 成功或失敗（例如剩卡被搶走）都重新載入即時資料
             applyLive(await loadLive(code))
         } catch (e) {
             console.error(e)
-            alert(`${kind}請求失敗，請確認網路狀態`)
+            void notify(`${kind}請求失敗，請確認網路狀態`, { title: '操作失敗' })
         } finally {
             setSubmitting(false)
         }

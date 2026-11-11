@@ -8,6 +8,7 @@ import { loadMe, type Me } from '@/lib/core/me'
 import { formatPrice } from '@/lib/order/bill'
 import { groupBySku, orderRules, pickLatest, returnReason, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/order/my-order-rules'
 import MemberNotice from '../../member-notice'
+import { ask, notify } from '../../_components/dialog'
 import type { PriceChange, QtyChange } from './change-notes'
 import OrderLine, { type Panel } from './order-line'
 import AdjustmentsSection, { type Adjustment, type Checkout } from './adjustments-section'
@@ -107,18 +108,18 @@ export default function MyOrder() {
     const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'ADDON' ? '加購' : phase === 'LEFTOVER' ? '剩卡加購' : null
 
     const handleConfirmRefund = async (a: Adjustment) => {
-        if (!confirm(`確定已收到退款 ${formatPrice(-a.amount)}？`)) return
+        if (!(await ask(`確定已收到退款 ${formatPrice(-a.amount)}？`, { confirmText: '已收到' }))) return
         try {
             const res = await fetch(`/api/adjustments/${a.id}/confirm`, { method: 'POST' })
             const result = await res.json()
             if (!result.success) {
-                alert('確認失敗: ' + result.error)
+                await notify('確認失敗: ' + result.error, { title: '操作失敗' })
                 return
             }
             await reload()
         } catch (e) {
             console.error(e)
-            alert('請求失敗，請確認網路狀態')
+            await notify('請求失敗，請確認網路狀態', { title: '操作失敗' })
         }
     }
 
@@ -131,14 +132,14 @@ export default function MyOrder() {
                 const res = await request(t)
                 const result = await res.json()
                 if (!result.success) {
-                    alert(`${verb}失敗（已完成 ${done} 張）: ${result.error}`)
+                    await notify(`${verb}失敗（已完成 ${done} 張）: ${result.error}`, { title: '操作失敗' })
                     break
                 }
                 done++
             }
         } catch (e) {
             console.error(e)
-            alert(`${verb}請求失敗（已完成 ${done} 張），請確認網路狀態`)
+            await notify(`${verb}請求失敗（已完成 ${done} 張），請確認網路狀態`, { title: '操作失敗' })
         } finally {
             setPanel(null)
             await reload()
@@ -157,11 +158,11 @@ export default function MyOrder() {
                 body: JSON.stringify({ ticketIds }),
             })
             const result = await res.json()
-            if (!result.success) alert(`${verb}失敗: ${result.error}`)
+            if (!result.success) await notify(`${verb}失敗: ${result.error}`, { title: '操作失敗' })
             else setMulti(null)
         } catch (e) {
             console.error(e)
-            alert(`${verb}請求失敗，請確認網路狀態`)
+            await notify(`${verb}請求失敗，請確認網路狀態`, { title: '操作失敗' })
         } finally {
             setPanel(null)
             await reload()
@@ -178,13 +179,18 @@ export default function MyOrder() {
         if (ids.length === 0) return
         const lines = picked.map((x) => `・${x.g.name} (${x.g.rarity}) × ${x.qty}`).join('\n')
         const promote = isPublished ? '\n退回的卡會遞補給排在後面的其他玩家。' : ''
-        if (!confirm(`確定申請退回以下 ${ids.length} 張？\n${lines}\n\n管理員核准後才會生效。${promote}`)) return
+        const ok = await ask(`確定申請退回以下 ${ids.length} 張？\n${lines}\n\n管理員核准後才會生效。${promote}`, {
+            title: '申請退卡',
+            confirmText: '申請退卡',
+            danger: true,
+        })
+        if (!ok) return
         await sendReturnRequests(ids, false)
     }
 
     const withdrawAll = async () => {
         const list = tickets.filter((t) => t.returnRequestedAt)
-        if (!confirm(`確定撤回全部 ${list.length} 張的退卡申請？`)) return
+        if (!(await ask(`確定撤回全部 ${list.length} 張的退卡申請？`, { confirmText: '撤回申請' }))) return
         await sendReturnRequests(
             list.map((t) => t.id),
             true
@@ -196,12 +202,22 @@ export default function MyOrder() {
         const label = `「${g.name} (${g.rarity})」${panel.qty} 張`
         if (panel.mode === 'cancel') {
             const list = pickLatest(g.tickets, canCancel, panel.qty)
-            if (!confirm(`確定退卡${label}？\n立即生效，會先退排在最後面的號碼牌；之後重新登記會排到最後面。`)) return
+            const ok = await ask(`確定退卡${label}？\n立即生效，會先退排在最後面的號碼牌；之後重新登記會排到最後面。`, {
+                title: '退卡',
+                confirmText: '退卡',
+                danger: true,
+            })
+            if (!ok) return
             await runBatch(list, (t) => fetch(`/api/tickets/${t.id}/cancel`, { method: 'POST' }), '退卡')
         } else {
             const list = pickLatest(g.tickets, canReturn, panel.qty)
             const promote = isPublished ? '，退回的卡會遞補給排在後面的其他玩家' : ''
-            if (!confirm(`確定申請退卡${label}？\n需要管理員審核，核准後才會生效${promote}。`)) return
+            const ok = await ask(`確定申請退卡${label}？\n需要管理員審核，核准後才會生效${promote}。`, {
+                title: '申請退卡',
+                confirmText: '申請退卡',
+                danger: true,
+            })
+            if (!ok) return
             await sendReturnRequests(
                 list.map((t) => t.id),
                 false
@@ -211,7 +227,7 @@ export default function MyOrder() {
 
     const withdrawReturns = async (g: SkuGroup) => {
         const list = g.tickets.filter((t) => t.returnRequestedAt)
-        if (!confirm(`確定撤回「${g.name} (${g.rarity})」${list.length} 張的退卡申請？`)) return
+        if (!(await ask(`確定撤回「${g.name} (${g.rarity})」${list.length} 張的退卡申請？`, { confirmText: '撤回申請' }))) return
         await sendReturnRequests(
             list.map((t) => t.id),
             true
@@ -222,7 +238,13 @@ export default function MyOrder() {
         const message = supplement
             ? `確定補結帳剩卡？\n${payBill.totalQty} 張剩卡，共 ${formatPrice(payBill.total)}\n原本的結帳金額不變，這筆會另外記成一筆補繳，付款後由管理員確認。`
             : `確定結帳？\n${payBill.totalQty} 張卡，共 ${formatPrice(payBill.total)}\n結帳後金額不再變動，也不能再申請退卡。`
-        if (!confirm(message)) return
+        // 結帳後金額不再變動、不能再退卡：用紅色確定按鈕
+        const ok = await ask(message, {
+            title: supplement ? '補結帳' : '結帳',
+            confirmText: supplement ? '補結帳' : '結帳',
+            danger: true,
+        })
+        if (!ok) return
         setCheckingOut(true)
         try {
             const res = await fetch(`/api/box/${encodeURIComponent(code)}/checkout`, {
@@ -231,12 +253,13 @@ export default function MyOrder() {
                 body: JSON.stringify({ expectedTotal: payBill.total }),
             })
             const result = await res.json()
-            alert(result.success ? result.message : '結帳失敗: ' + result.error)
+            if (result.success) await notify(result.message, { title: '結帳完成' })
+            else await notify('結帳失敗: ' + result.error, { title: '操作失敗' })
             // 成功或價格變動都重新載入，讓畫面顯示最新金額
             await reload()
         } catch (e) {
             console.error(e)
-            alert('結帳請求失敗，請確認網路狀態')
+            await notify('結帳請求失敗，請確認網路狀態', { title: '操作失敗' })
         } finally {
             setCheckingOut(false)
         }

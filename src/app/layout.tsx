@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import MaintenanceWatcher from "./maintenance-watcher";
+import { DialogHost } from "./_components/dialog";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -28,6 +29,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {children}
         {/* 系統維護狀態檢查：進入 / 結束維護時自動重新整理 */}
         <MaintenanceWatcher />
+        {/* 頁面自己畫的確認 / 提示視窗（取代瀏覽器內建視窗，不會顯示網址） */}
+        <DialogHost />
       </body>
     </html>
   );

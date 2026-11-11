@@ -22,7 +22,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, name: true } })
+        const box = await prisma.box.findUnique({
+            where: await shopBoxWhere(code),
+            select: { id: true, name: true, status: true, allocatedAt: true, leftoverClosedAt: true },
+        })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -43,7 +46,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
         return NextResponse.json({
             success: true,
-            box: { name: box.name },
+            // 代為退卡用：已公布配卡才有遞補 / 剩卡的選擇；群內剩卡加購關閉時，轉成的剩卡只會出現在露天導出
+            box: {
+                name: box.name,
+                archived: box.status === 'ARCHIVED',
+                published: !!box.allocatedAt,
+                leftoverClosed: !!box.leftoverClosedAt,
+            },
             requests: tickets.map((t) => ({
                 id: t.id,
                 skuId: t.skuId,

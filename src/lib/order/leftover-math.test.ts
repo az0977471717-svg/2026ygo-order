@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest'
+import { leftoverQty, queueRoom, remainingReleased } from './leftover-math'
+
+describe('leftoverQty：剩卡張數', () => {
+    it('沒有指定不遞補時與原本相同：沒人拿的卡先留給排隊的人', () => {
+        expect(leftoverQty({ pulled: 5, allocated: 3, waiting: 0, released: 0 })).toBe(2)
+        expect(leftoverQty({ pulled: 5, allocated: 3, waiting: 1, released: 0 })).toBe(1)
+        expect(leftoverQty({ pulled: 5, allocated: 3, waiting: 5, released: 0 })).toBe(0)
+        // 公布後調低張數，已配到超過開出張數
+        expect(leftoverQty({ pulled: 2, allocated: 3, waiting: 1, released: 0 })).toBe(0)
+    })
+
+    it('代退不遞補：有人排隊也直接算剩卡', () => {
+        // 開出 5、配出 5、2 人排隊；代退 1 張不遞補 → 配到 4、剩卡 1
+        expect(leftoverQty({ pulled: 5, allocated: 4, waiting: 2, released: 1 })).toBe(1)
+    })
+
+    it('指定不遞補的卡被買走後，不會變成給排隊的人', () => {
+        expect(leftoverQty({ pulled: 5, allocated: 5, waiting: 2, released: 0 })).toBe(0)
+    })
+
+    it('同時有一般空位與指定不遞補：一般空位照樣留給排隊的人', () => {
+        // 沒人拿 3 張，其中 1 張指定不遞補；排隊 1 人 → 留 1 張給他，剩卡 2
+        expect(leftoverQty({ pulled: 6, allocated: 3, waiting: 1, released: 1 })).toBe(2)
+        // 排隊 5 人 → 只有 2 張可以留，剩卡就是指定的那 1 張
+        expect(leftoverQty({ pulled: 6, allocated: 3, waiting: 5, released: 1 })).toBe(1)
+    })
+
+    it('指定張數超過沒人拿的卡（例如之後調低開出張數）時以沒人拿的卡為上限', () => {
+        expect(leftoverQty({ pulled: 4, allocated: 4, waiting: 2, released: 1 })).toBe(0)
+    })
+})
+
+describe('queueRoom：開出張數增加時可以補給排隊的張數', () => {
+    it('沒有指定不遞補：沒人拿的卡都可以補', () => {
+        expect(queueRoom({ pulled: 6, allocated: 5, released: 0 })).toBe(1)
+    })
+
+    it('追加開盒：新開出的可以補，指定不遞補的那張不補', () => {
+        // 原本開出 5、配到 4（代退 1 張不遞補），追加 1 張 → 開出 6
+        expect(queueRoom({ pulled: 6, allocated: 4, released: 1 })).toBe(1)
+    })
+
+    it('指定的卡被買走後又追加：新開出的照常補給排隊的人', () => {
+        expect(queueRoom({ pulled: 6, allocated: 5, released: 0 })).toBe(1)
+    })
+})
+
+describe('remainingReleased：重播操作紀錄', () => {
+    it('代退不遞補 +1，買走就抵掉', () => {
+        const left = remainingReleased([
+            { kind: 'release', skuId: 1 },
+            { kind: 'release', skuId: 1 },
+            { kind: 'release', skuId: 2 },
+            { kind: 'sold', items: [{ skuId: 1, qty: 1 }] },
+        ])
+        expect(left.get(1)).toBe(1)
+        expect(left.get(2)).toBe(1)
+    })
+
+    it('買的張數超過指定張數：歸零，不會變負數', () => {
+        const left = remainingReleased([
+            { kind: 'release', skuId: 1 },
+            { kind: 'sold', items: [{ skuId: 1, qty: 3 }] },
+        ])
+        expect(left.has(1)).toBe(false)
+    })
+
+    it('指定之前買的剩卡不影響', () => {
+        const left = remainingReleased([
+            { kind: 'sold', items: [{ skuId: 1, qty: 2 }] },
+            { kind: 'release', skuId: 1 },
+        ])
+        expect(left.get(1)).toBe(1)
+    })
+
+    it('重新公布配卡：之前的指定全部失效', () => {
+        const left = remainingReleased([{ kind: 'release', skuId: 1 }, { kind: 'reset' }, { kind: 'release', skuId: 2 }])
+        expect(left.has(1)).toBe(false)
+        expect(left.get(2)).toBe(1)
+    })
+})

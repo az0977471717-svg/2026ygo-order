@@ -3,10 +3,13 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import { ask, notify } from '@/app/_components/dialog'
+import ProxyReturn from './proxy-return'
 
 // 退卡申請審核：玩家截單後申請退卡，核准後才生效
 // 已配到的卡核准退回後，會自動遞補給同品項下一位號碼牌（跳過退卡的本人）
 // 依玩家分組，玩家底下同一個品項合併成一列；可整位玩家一起、或單一品項核准 / 駁回（/api/admin/boxes/[code]/returns）
+// 下方「代為退卡」：群友沒有申請（例如過了退卡申請期限）時由管理員替他退，可選遞補或直接轉成剩卡（proxy-return.tsx）
 
 type Request = {
     id: number
@@ -21,16 +24,17 @@ type Request = {
 }
 type SkuRow = { skuId: number; label: string; cardNumber: string; tickets: Request[] }
 type PlayerGroup = { userId: string; userName: string; firstAt: string; tickets: Request[]; rows: SkuRow[] }
+type BoxInfo = { name: string; archived: boolean; published: boolean; leftoverClosed: boolean }
 
-async function loadReturns(code: string): Promise<{ boxName: string; requests: Request[]; error: string }> {
+async function loadReturns(code: string): Promise<{ box: BoxInfo | null; requests: Request[]; error: string }> {
     try {
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/returns`)
         const data = await res.json()
-        if (data.success) return { boxName: data.box.name, requests: data.requests, error: '' }
-        return { boxName: '', requests: [], error: data.error }
+        if (data.success) return { box: data.box, requests: data.requests, error: '' }
+        return { box: null, requests: [], error: data.error }
     } catch (e) {
         console.error(e)
-        return { boxName: '', requests: [], error: '載入失敗，請稍後再試' }
+        return { box: null, requests: [], error: '載入失敗，請稍後再試' }
     }
 }
 
@@ -69,7 +73,12 @@ export default function Returns() {
         const action = approve ? '核准' : '駁回'
         const allocated = tickets.filter((t) => t.isAllocated).length
         const note = approve && allocated > 0 ? `\n其中 ${allocated} 張已配到，核准後會遞補給下一位號碼牌，沒有人排隊則成為剩卡。` : ''
-        if (!confirm(`確定${action} ${what} 的退卡申請？${note}`)) return
+        const ok = await ask(`確定${action} ${what} 的退卡申請？${note}`, {
+            title: `${action}退卡申請`,
+            confirmText: action,
+            danger: approve, // 核准會遞補或變剩卡，無法復原
+        })
+        if (!ok) return
         setBusy(true)
         try {
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/returns`, {
@@ -78,11 +87,12 @@ export default function Returns() {
                 body: JSON.stringify({ ticketIds: tickets.map((t) => t.id), approve }),
             })
             const data = await res.json()
-            alert(data.success ? data.message : `${action}失敗: ${data.error}`)
+            if (data.success) await notify(data.message)
+            else await notify(`${action}失敗: ${data.error}`, { title: '操作失敗' })
             setResult(await loadReturns(code))
         } catch (e) {
             console.error(e)
-            alert('請求失敗，請確認網路狀態')
+            await notify('請求失敗，請確認網路狀態', { title: '操作失敗' })
         } finally {
             setBusy(false)
         }
@@ -95,7 +105,7 @@ export default function Returns() {
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
             <AdminHeader
                 title="↩️ 退卡申請"
-                subtitle={`${code}${result.boxName ? ` ${result.boxName}` : ''}`}
+                subtitle={`${code}${result.box ? ` ${result.box.name}` : ''}`}
                 backHref={adminHome(code)}
             />
 
@@ -177,6 +187,14 @@ export default function Returns() {
                                     </div>
                                 </section>
                             ))
+                        )}
+                        {result.box && !result.box.archived && (
+                            <ProxyReturn
+                                code={code}
+                                published={result.box.published}
+                                leftoverClosed={result.box.leftoverClosed}
+                                onDone={async () => setResult(await loadReturns(code))}
+                            />
                         )}
                     </>
                 )}

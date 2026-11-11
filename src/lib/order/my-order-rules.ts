@@ -6,12 +6,14 @@
 // - 配卡公布後：配到的卡申請退卡；可結帳，結帳後金額鎖定，不能再退卡
 //   結帳後又買剩卡：原本的結帳不變，新買的剩卡要「補結帳」，另外記一筆補繳
 // - 已結團（封存）：只能結帳，不能取消、申請或撤回退卡
+// - 退卡申請期限：價格定版當天 23:59（lib/returns/return-deadline）；過了只能請管理員代為退卡，已送出的申請仍可撤回
 // - 價格定版前顯示「預估」且不能結帳
 // - 取消 / 退卡一次選張數；同一張卡有多個號碼牌時，先處理排在最後面的號碼牌
 
 import { canPlayerCancelTicket, isPreorderOpen } from '../box/box-status'
 import { computeBill } from './bill'
 import { cardName } from '../box/display-name'
+import { isReturnClosed, returnDeadline } from '../returns/return-deadline'
 
 export type OrderTicket = {
     id: number
@@ -58,11 +60,14 @@ export function orderRules({
     const isArchived = box.status === 'ARCHIVED'
     // 價格定版後才是正式價格；定版前都是預估
     const isLocked = !!box.pricesLockedAt
+    // 退卡申請期限（定版當天 23:59）
+    const deadline = returnDeadline(box.pricesLockedAt)
+    const returnClosed = isReturnClosed(box, now)
 
     const canCancel = (t: OrderTicket) => approved && !t.isAllocated && canPlayerCancelTicket(t, box, now)
-    // 可申請退卡：不能直接取消、預購期間外、未結帳、沒有審核中；配卡公布後只有配到的卡要退
+    // 可申請退卡：不能直接取消、預購期間外、未過期限、未結帳、沒有審核中；配卡公布後只有配到的卡要退
     const canReturn = (t: OrderTicket) =>
-        approved && !isArchived && !isPreorder && !checkedOut && !canCancel(t) && !t.returnRequestedAt && (!isPublished || t.isAllocated)
+        approved && !isArchived && !isPreorder && !returnClosed && !checkedOut && !canCancel(t) && !t.returnRequestedAt && (!isPublished || t.isAllocated)
 
     // 配到的卡總額：已結帳的卡用鎖定單價，其餘用目前定價
     const bill = computeBill(tickets, isPublished)
@@ -90,6 +95,8 @@ export function orderRules({
         isPublished,
         isArchived,
         isLocked,
+        returnDeadline: deadline,
+        returnClosed,
         canCancel,
         canReturn,
         bill,

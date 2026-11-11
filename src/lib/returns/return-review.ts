@@ -56,30 +56,7 @@ export async function reviewReturn(
     if (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null) {
         throw new ReturnConflict('此玩家已結帳，無法核准退卡，請改為駁回')
     }
-    // 條件更新：同時按兩次核准時只有一次會成功；同時重新確認玩家還沒結帳
-    const updated = await tx.orderCardTicket.updateMany({
-        where: {
-            id: ticket.id,
-            status: 'ACTIVE',
-            returnRequestedAt: { not: null },
-            unitPriceSnapshot: null,
-            order: { checkedOutAt: null },
-        },
-        data: { status: 'CANCELLED', cancelledAt: new Date(), isAllocated: false, returnRequestedAt: null },
-    })
-    if (updated.count === 0) throw new ReturnConflict('有申請剛剛已被處理（可能玩家撤回或已結帳），請重新整理')
-
-    let next: { id: number; ticketNo: number; order: { userId: string } } | null = null
-    if (ticket.isAllocated) {
-        const returned = (await returnedUsersBySku(tx, boxId, [ticket.skuId])).get(ticket.skuId) ?? new Set<string>()
-        returned.add(ticket.order.userId)
-        next = (await backfillCandidates(tx, boxId, ticket.skuId, 1, returned))[0] ?? null
-        if (next) {
-            // 記下配到的時間：分卡分組連結產生後才遞補的卡，列在「後來加的」
-            await tx.orderCardTicket.update({ where: { id: next.id }, data: { isAllocated: true, allocatedAt: new Date() } })
-        }
-    }
-
+    const next = await cancelTicket(tx, ticket, { fromRequest: true, backfill: true })
     await tx.auditLog.create({
         data: {
             shopId: await getCurrentShopId(),
@@ -98,6 +75,74 @@ export async function reviewReturn(
         },
     })
     return { promoted: next ? { id: next.id, ticketNo: next.ticketNo } : null }
+}
+
+// 管理員代為退卡（群友沒有申請，例如過了退卡申請期限後在 LINE 上告知、管理員同意）
+// - backfill = true：與核准退卡相同，遞補給同品項下一位還能遞補的號碼牌，沒人能遞補就成為剩卡
+// - backfill = false：不遞補，這張卡直接成為剩卡（群內剩卡加購、露天導出；計算見 lib/order/leftover-math）
+// - 已結帳的卡不能退（會牽涉退款，請改用退款 / 補收）；有審核中申請的卡請直接審核
+// 操作紀錄 TICKET_RETURN_BY_ADMIN 記下原因與是否遞補；退的人之後不會再遞補到這個品項（同核准退卡）
+// 呼叫前要先鎖住卡盒（lockBox）
+export async function adminReturn(
+    tx: Prisma.TransactionClient,
+    ticket: ReturnTicket,
+    { backfill, reason, actorUserId }: { backfill: boolean; reason: string; actorUserId: string }
+): Promise<{ promoted: { id: number; ticketNo: number } | null }> {
+    if (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null) {
+        throw new ReturnConflict('這位群友已結帳，無法退卡；要退的話請改開一筆退款')
+    }
+    if (ticket.returnRequestedAt) throw new ReturnConflict('有卡片已在審核中的退卡申請裡，請直接在上方審核')
+    const next = await cancelTicket(tx, ticket, { fromRequest: false, backfill })
+    await tx.auditLog.create({
+        data: {
+            shopId: await getCurrentShopId(),
+            boxId: ticket.order.boxId,
+            actorUserId,
+            targetUserId: ticket.order.userId,
+            actionType: 'TICKET_RETURN_BY_ADMIN',
+            skuId: ticket.skuId,
+            ticketIds: next ? [ticket.id, next.id] : [ticket.id],
+            beforeVal: { status: 'ACTIVE', isAllocated: ticket.isAllocated },
+            afterVal: {
+                status: 'CANCELLED',
+                backfill,
+                reason,
+                promotedTicketId: next?.id ?? null,
+                promotedUserId: next?.order.userId ?? null,
+            },
+        },
+    })
+    return { promoted: next ? { id: next.id, ticketNo: next.ticketNo } : null }
+}
+
+// 把卡改為 CANCELLED；已配到而且要遞補時，補給同品項下一位還能遞補的號碼牌（退的本人除外），回傳補到的號碼牌
+// fromRequest：核准申請時要求「還在申請中」；代為退卡時要求「沒有申請」
+// 條件更新：同時按兩次只有一次會成功；同時重新確認玩家還沒結帳
+async function cancelTicket(tx: Prisma.TransactionClient, ticket: ReturnTicket, { fromRequest, backfill }: { fromRequest: boolean; backfill: boolean }) {
+    const boxId = ticket.order.boxId
+    const updated = await tx.orderCardTicket.updateMany({
+        where: {
+            id: ticket.id,
+            status: 'ACTIVE',
+            returnRequestedAt: fromRequest ? { not: null } : null,
+            unitPriceSnapshot: null,
+            order: { checkedOutAt: null },
+        },
+        data: { status: 'CANCELLED', cancelledAt: new Date(), isAllocated: false, returnRequestedAt: null },
+    })
+    if (updated.count === 0) {
+        throw new ReturnConflict(fromRequest ? '有申請剛剛已被處理（可能玩家撤回或已結帳），請重新整理' : '有卡片狀態剛剛變了（可能已退、已結帳或剛申請退卡），請重新整理')
+    }
+
+    if (!ticket.isAllocated || !backfill) return null
+    const returned = (await returnedUsersBySku(tx, boxId, [ticket.skuId])).get(ticket.skuId) ?? new Set<string>()
+    returned.add(ticket.order.userId)
+    const next = (await backfillCandidates(tx, boxId, ticket.skuId, 1, returned))[0] ?? null
+    if (next) {
+        // 記下配到的時間：分卡分組連結產生後才遞補的卡，列在「後來加的」
+        await tx.orderCardTicket.update({ where: { id: next.id }, data: { isAllocated: true, allocatedAt: new Date() } })
+    }
+    return next
 }
 
 // 交易內查詢審核要用的欄位

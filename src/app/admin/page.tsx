@@ -151,7 +151,7 @@ export default function AdminPage() {
                   href: `/admin/returns/${enc}`,
                   icon: '↩️',
                   label: '退卡申請',
-                  hint: box.pendingReturns > 0 ? `${box.pendingReturns} 筆待審核` : '目前沒有申請',
+                  hint: box.pendingReturns > 0 ? `${box.pendingReturns} 筆待審核` : '目前沒有申請・可代為退卡',
                   alert: box.pendingReturns,
               },
           ]

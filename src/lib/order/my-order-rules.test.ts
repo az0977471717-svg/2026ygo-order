@@ -84,6 +84,19 @@ describe('取消與申請退卡', () => {
         expect(rules(published(), [got], afterClose, { checkedOut: true }).canReturn(got)).toBe(false)
         expect(rules(published({ status: 'ARCHIVED' }), [got], afterClose).canReturn(got)).toBe(false)
     })
+
+    it('退卡申請期限：定版當天 23:59 前可以申請，之後不行', () => {
+        const got = ticket({ isAllocated: true })
+        const b = published({ pricesLockedAt: '2026-11-16T14:00:00+08:00' })
+        const before = rules(b, [got], new Date('2026-11-16T23:59:00+08:00'))
+        expect(before.returnClosed).toBe(false)
+        expect(before.canReturn(got)).toBe(true)
+        const after = rules(b, [got], new Date('2026-11-17T00:00:00+08:00'))
+        expect(after.returnClosed).toBe(true)
+        expect(after.canReturn(got)).toBe(false)
+        // 還沒定版沒有期限
+        expect(rules(published(), [got], new Date('2026-12-31T12:00:00+08:00')).canReturn(got)).toBe(true)
+    })
 })
 
 describe('結帳', () => {

@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation'
 import { getBoxPhase, getBoxStatusBadge } from '@/lib/box/box-status'
 import { loadMe, type Me } from '@/lib/core/me'
 import { formatPrice } from '@/lib/order/bill'
+import { formatReturnDeadline } from '@/lib/returns/return-deadline'
 import { groupBySku, orderRules, pickLatest, returnReason, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/order/my-order-rules'
 import MemberNotice from '../../member-notice'
 import { ask, notify } from '../../_components/dialog'
@@ -102,7 +103,7 @@ export default function MyOrder() {
     const approved = me?.status === 'APPROVED'
     const phase = getBoxPhase(box)
     const rules = orderRules({ box, tickets, approved, checkedOut: !!checkout })
-    const { isPreorder, isPublished, isArchived, isLocked, canCancel, canReturn, bill, payBill, supplement, pendingReturnCount } = rules
+    const { isPreorder, isPublished, isArchived, isLocked, returnDeadline, returnClosed, canCancel, canReturn, bill, payBill, supplement, pendingReturnCount } = rules
 
     // 下單入口：預購 / 加購 / 剩卡加購期間才顯示
     const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'ADDON' ? '加購' : phase === 'LEFTOVER' ? '剩卡加購' : null
@@ -325,6 +326,17 @@ export default function MyOrder() {
                     </div>
                 )}
 
+                {/* 退卡申請期限：定版後、還沒結帳時提醒（期限是定版當天 23:59） */}
+                {returnDeadline && !checkout && !isArchived && bill.totalQty > 0 && (
+                    <div
+                        className={`text-sm p-3 rounded-lg border ${returnClosed ? 'bg-gray-100 border-gray-300 text-gray-700' : 'bg-amber-50 border-amber-200 text-amber-900'}`}
+                    >
+                        {returnClosed
+                            ? `已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡管理員。`
+                            : `價格已定版。覺得價格太高要退卡，請在 ${formatReturnDeadline(returnDeadline)} 前申請，過了期限就不能自己申請。`}
+                    </div>
+                )}
+
                 {/* 明細與費用 */}
                 <section className="bg-white rounded-xl shadow-sm border border-gray-100">
                     <div className="flex items-baseline justify-between px-4 pt-4 pb-2">
@@ -434,7 +446,7 @@ export default function MyOrder() {
                           ? '截單前退卡立即生效；截單後預購的卡退卡需管理員審核。'
                           : phase === 'ADDON'
                             ? '已截單：加購的卡在配卡公布前退卡立即生效；預購的卡退卡需管理員審核。'
-                            : '退卡需管理員審核，核准後生效；結帳後無法再退卡。'}{' '}
+                            : '退卡需管理員審核，核准後生效；退卡申請期限為價格定版當天 23:59，結帳後無法再退卡。'}{' '}
                     同一張卡有多個號碼牌時，會先處理排在最後面的號碼牌。
                 </p>
             </div>

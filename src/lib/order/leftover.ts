@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { Prisma, PrismaClient } from '@/generated/prisma/client'
+import { leftoverQty, queueRoom, remainingReleased, type ReleaseEvent } from '@/lib/order/leftover-math'
 
 // 剩卡：公布配卡後，開出張數比「已配到 + 還有機會遞補的排隊」多出來的張數
 // 例：開出 5 張、配到 3 張、沒有人排隊 → 剩 2 張，開放玩家先搶先得（剩卡加購）
@@ -12,16 +13,20 @@ import type { Prisma, PrismaClient } from '@/generated/prisma/client'
 // - 已結帳的玩家：結帳後不參與遞補
 // - 退過這張卡（同一個品項）、而且退的是已配到的卡的玩家：退了不再補回給自己
 //   （配卡前退的只是「少訂幾張」，剩下的號碼牌照常排隊）
+// 管理員代為退卡時選「不遞補，轉成剩卡」的卡，不留給排隊的人、直接算剩卡（計算見 lib/order/leftover-math）
 type Db = PrismaClient | Prisma.TransactionClient
 
-// 每個品項「退過已配到的這張卡」的玩家（核准過的退卡，退的時候那張卡已配到；操作紀錄 beforeVal.isAllocated）
+// 退回已配到的卡的操作：群友申請、管理員核准，或管理員代為退卡
+export const RETURN_ACTIONS = ['TICKET_RETURN_APPROVE', 'TICKET_RETURN_BY_ADMIN']
+
+// 每個品項「退過已配到的這張卡」的玩家（退的時候那張卡已配到；操作紀錄 beforeVal.isAllocated）
 export async function returnedUsersBySku(db: Db, boxId: number, skuIds: number[]): Promise<Map<number, Set<string>>> {
     const result = new Map<number, Set<string>>()
     if (skuIds.length === 0) return result
     const logs = await db.auditLog.findMany({
         where: {
             boxId,
-            actionType: 'TICKET_RETURN_APPROVE',
+            actionType: { in: RETURN_ACTIONS },
             skuId: { in: skuIds },
             targetUserId: { not: null },
             beforeVal: { path: ['isAllocated'], equals: true },
@@ -35,6 +40,39 @@ export async function returnedUsersBySku(db: Db, boxId: number, skuIds: number[]
         result.set(l.skuId, set)
     }
     return result
+}
+
+// 每個品項「管理員指定不遞補、還沒被買走」的張數：依操作紀錄先後重播（lib/order/leftover-math remainingReleased）
+// 大部分卡盒沒有指定過，先查有沒有指定，沒有就不再讀其他紀錄
+export async function releasedBySku(db: Db, boxId: number): Promise<Map<number, number>> {
+    const releases = await db.auditLog.findMany({
+        where: {
+            boxId,
+            actionType: 'TICKET_RETURN_BY_ADMIN',
+            beforeVal: { path: ['isAllocated'], equals: true },
+            afterVal: { path: ['backfill'], equals: false },
+        },
+        select: { id: true, skuId: true },
+    })
+    if (releases.length === 0) return new Map()
+    const firstId = Math.min(...releases.map((r) => r.id))
+    // 同一卡盒的代退、買剩卡、公布配卡都先鎖卡盒才寫紀錄，依 id 排序就是發生的先後
+    const others = await db.auditLog.findMany({
+        where: { boxId, id: { gt: firstId }, actionType: { in: ['LEFTOVER_PURCHASE', 'ALLOCATION_PUBLISH'] } },
+        select: { id: true, actionType: true, afterVal: true },
+    })
+    const events: { id: number; event: ReleaseEvent }[] = [
+        ...releases.filter((r) => r.skuId !== null).map((r) => ({ id: r.id, event: { kind: 'release', skuId: r.skuId! } as const })),
+        ...others.map((o) => ({
+            id: o.id,
+            event:
+                o.actionType === 'ALLOCATION_PUBLISH'
+                    ? ({ kind: 'reset' } as const)
+                    : ({ kind: 'sold', items: ((o.afterVal ?? {}) as { items?: { skuId: number; qty: number }[] }).items ?? [] } as const),
+        })),
+    ]
+    events.sort((a, b) => a.id - b.id)
+    return remainingReleased(events.map((e) => e.event))
 }
 
 // 還在排隊的明細：沒配到、還有效、玩家還沒結帳（「退過這張卡」另外依品項排除）
@@ -60,14 +98,14 @@ export function backfillCandidates(db: Db, boxId: number, skuId: number, take: n
 
 // 公布配卡後開出張數增加（追加開盒、開盒配卡頁調高張數）：先依號碼牌補給還能遞補的排隊者，剩下的才變剩卡
 // added：品項 → 這次增加的張數（呼叫前已更新開出張數）
-// 每個品項最多補「增加的張數」位，也不超過「目前開出張數 − 已配到」：
+// 每個品項最多補「增加的張數」位，也不超過「目前開出張數 − 已配到 − 指定不遞補」：
 // 公布後調低張數不會收回已配到的卡，可能已經配超過，這時不再多配
 // 回傳每個品項補到的號碼牌
 export async function fillAfterIncrease(tx: Prisma.TransactionClient, boxId: number, added: Map<number, number>) {
     const skuIds = [...added].filter(([, n]) => n > 0).map(([id]) => id)
     const promoted: { skuId: number; ticketIds: number[] }[] = []
     if (skuIds.length === 0) return promoted
-    const [skus, allocated, returned] = await Promise.all([
+    const [skus, allocated, returned, released] = await Promise.all([
         tx.cardSku.findMany({ where: { id: { in: skuIds } }, select: { id: true, pulledQty: true } }),
         tx.orderCardTicket.groupBy({
             by: ['skuId'],
@@ -75,12 +113,17 @@ export async function fillAfterIncrease(tx: Prisma.TransactionClient, boxId: num
             _count: { _all: true },
         }),
         returnedUsersBySku(tx, boxId, skuIds),
+        releasedBySku(tx, boxId),
     ])
     const pulled = new Map(skus.map((s) => [s.id, s.pulledQty ?? 0]))
     const allocatedCount = new Map(allocated.map((a) => [a.skuId, a._count._all]))
     const now = new Date()
     for (const skuId of skuIds) {
-        const room = (pulled.get(skuId) ?? 0) - (allocatedCount.get(skuId) ?? 0)
+        const room = queueRoom({
+            pulled: pulled.get(skuId) ?? 0,
+            allocated: allocatedCount.get(skuId) ?? 0,
+            released: released.get(skuId) ?? 0,
+        })
         const take = Math.min(added.get(skuId) ?? 0, room)
         if (take <= 0) continue
         const waiting = await backfillCandidates(tx, boxId, skuId, take, returned.get(skuId) ?? [])
@@ -100,7 +143,7 @@ export async function getLeftovers(db: Db, boxId: number, skuIds?: number[]) {
     })
     const ids = skus.map((s) => s.id)
     if (ids.length === 0) return new Map<number, number>()
-    const [allocated, waiting, returned] = await Promise.all([
+    const [allocated, waiting, returned, released] = await Promise.all([
         db.orderCardTicket.groupBy({
             by: ['skuId'],
             where: { skuId: { in: ids }, status: 'ACTIVE', isAllocated: true },
@@ -111,18 +154,25 @@ export async function getLeftovers(db: Db, boxId: number, skuIds?: number[]) {
             select: { skuId: true, order: { select: { userId: true } } },
         }),
         returnedUsersBySku(db, boxId, ids),
+        releasedBySku(db, boxId),
     ])
 
-    // 佔名額：已配到的，加上還有機會遞補的排隊
-    const taken = new Map<number, number>(allocated.map((a) => [a.skuId, a._count._all]))
+    const allocatedCount = new Map<number, number>(allocated.map((a) => [a.skuId, a._count._all]))
+    // 還有機會遞補的排隊人數
+    const waitingCount = new Map<number, number>()
     for (const t of waiting) {
         if (returned.get(t.skuId)?.has(t.order.userId)) continue
-        taken.set(t.skuId, (taken.get(t.skuId) ?? 0) + 1)
+        waitingCount.set(t.skuId, (waitingCount.get(t.skuId) ?? 0) + 1)
     }
 
     const leftovers = new Map<number, number>()
     for (const s of skus) {
-        const left = (s.pulledQty ?? 0) - (taken.get(s.id) ?? 0)
+        const left = leftoverQty({
+            pulled: s.pulledQty ?? 0,
+            allocated: allocatedCount.get(s.id) ?? 0,
+            waiting: waitingCount.get(s.id) ?? 0,
+            released: released.get(s.id) ?? 0,
+        })
         if (left > 0) leftovers.set(s.id, left)
     }
     return leftovers

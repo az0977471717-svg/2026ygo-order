@@ -9,11 +9,12 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:diff:prod": "node --env-file=.env.prod node_modules/prisma/build/index.js migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script",
-    "db:push:prod": "node --env-file=.env.prod node_modules/prisma/build/index.js db push --skip-generate"
+    "db:diff:prod": "node --env-file=.env.prod node_modules/prisma/build/index.js migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script",
+    "db:push:prod": "node --env-file=.env.prod node_modules/prisma/build/index.js db push"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "aws4fetch": "1.0.20",
     "client-only": "0.0.1",
     "fflate": "0.8.2",
@@ -31,7 +32,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.3",
-    "prisma": "^6.19.3",
+    "prisma": "^7.10.1",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "4.1.12"

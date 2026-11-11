@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { getCurrentShopId } from '@/lib/core/shop'
-import { Prisma } from '@prisma/client'
+import { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
 import { getBoxPhase, isBoxOrderable, type BoxPhase } from '@/lib/box/box-status'
 import { getLeftovers } from '@/lib/order/leftover'

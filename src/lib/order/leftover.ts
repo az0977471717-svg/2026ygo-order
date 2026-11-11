@@ -1,6 +1,6 @@
 import 'server-only'
 
-import type { Prisma, PrismaClient } from '@prisma/client'
+import type { Prisma, PrismaClient } from '@/generated/prisma/client'
 
 // 剩卡：公布配卡後，開出張數比「已配到 + 還有機會遞補的排隊」多出來的張數
 // 例：開出 5 張、配到 3 張、沒有人排隊 → 剩 2 張，開放玩家先搶先得（剩卡加購）

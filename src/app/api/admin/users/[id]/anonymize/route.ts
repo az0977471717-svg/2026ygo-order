@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { Prisma } from '@prisma/client'
+import { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { anonymizedLineUserId, anonymizedName, isAnonymized, scrubAuditPersonalData } from '@/lib/members/member-cleanup'

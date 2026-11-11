@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { Prisma } from '@prisma/client'
+import { Prisma } from '@/generated/prisma/client'
 import { unstable_rethrow } from 'next/navigation'
 
 // API 發生非預期錯誤時給使用者看的訊息（只在伺服器端使用）

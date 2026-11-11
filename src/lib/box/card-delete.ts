@@ -1,6 +1,6 @@
 import 'server-only'
 
-import type { Prisma } from '@prisma/client'
+import type { Prisma } from '@/generated/prisma/client'
 import { lockBox } from '@/lib/core/box-lock'
 
 // 刪除卡片（單張刪除與批次刪除共用，只在伺服器端使用）

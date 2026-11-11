@@ -1,6 +1,6 @@
 import 'server-only'
 
-import type { Prisma } from '@prisma/client'
+import type { Prisma } from '@/generated/prisma/client'
 
 // 同一個卡盒一次只做一件事：在交易一開始鎖住該卡盒的資料列（SELECT ... FOR UPDATE）
 // 會動到價格、結帳、配卡的操作都先呼叫這個函式，同一卡盒的這些操作會依序執行，

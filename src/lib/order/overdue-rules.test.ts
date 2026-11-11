@@ -15,8 +15,12 @@ describe('daysSince', () => {
 })
 
 describe('payableSince / earliestPayable：從什麼時候起可以結帳', () => {
-    it('定版前就有的卡：從定版起算', () => {
+    it('定版前就配到的卡：從定版起算', () => {
         expect(payableSince(locked, '2026-10-30T12:00:00+08:00')).toEqual(new Date(locked))
+    })
+
+    it('定版後才遞補到的卡：從遞補的時候起算', () => {
+        expect(payableSince(locked, '2026-11-08T09:00:00+08:00')).toEqual(new Date('2026-11-08T09:00:00+08:00'))
     })
 
     it('定版後才買的剩卡：從買的時候起算', () => {

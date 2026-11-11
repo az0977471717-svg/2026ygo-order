@@ -23,7 +23,7 @@ export async function findStale(shopId: string, now: Date = new Date()) {
                 box: { select: { code: true, name: true, pricesLockedAt: true } },
                 tickets: {
                     where: { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: null },
-                    select: { createdAt: true, returnRequestedAt: true },
+                    select: { createdAt: true, allocatedAt: true, returnRequestedAt: true },
                 },
             },
         }),
@@ -42,7 +42,8 @@ export async function findStale(shopId: string, now: Date = new Date()) {
 
     const unpaid = orders
         .map((o) => {
-            const since = earliestPayable(o.box.pricesLockedAt!, o.tickets.map((t) => t.createdAt))
+            // 配到的時間：舊資料沒有記錄時用下單時間
+            const since = earliestPayable(o.box.pricesLockedAt!, o.tickets.map((t) => t.allocatedAt ?? t.createdAt))
             return {
                 userId: o.userId,
                 userName: memberDisplayName(o.user),

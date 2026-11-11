@@ -61,3 +61,28 @@ export function parseQty(text: string, min = 0) {
     const valid = text.trim() !== '' && Number.isInteger(n) && n >= min && n <= MAX_APPEND
     return { valid, value: n }
 }
+
+// 追加開盒送出前的確認明細：每一項「卡號 稀有度 名稱 原本 → 追加後（+N）」，最多列 limit 項
+// 已公布配卡時另估「最多補給排隊群友幾張」：每項取 追加張數、排隊人數（訂購 − 已配到）、可配張數 的最小值
+// 已結帳、退過這張卡的群友不會遞補，所以是上限，實際可能較少
+export function appendSummary(rows: SkuRow[], items: { skuId: number; add: number }[], isPublished: boolean, limit = 15) {
+    const bySku = new Map(rows.map((r) => [r.skuId, r]))
+    const lines = items.slice(0, limit).map((i) => {
+        const r = bySku.get(i.skuId)
+        if (!r) return `#${i.skuId}  +${i.add}`
+        const before = r.pulledQty ?? 0
+        return `${r.cardNumber} ${r.rarity} ${r.name}  ${before} → ${before + i.add}（+${i.add}）`
+    })
+    const more = Math.max(0, items.length - limit)
+    let promoteMax = 0
+    if (isPublished) {
+        for (const i of items) {
+            const r = bySku.get(i.skuId)
+            if (!r) continue
+            const waiting = Math.max(0, r.demand - r.allocated)
+            const room = Math.max(0, (r.pulledQty ?? 0) + i.add - r.allocated)
+            promoteMax += Math.min(i.add, waiting, room)
+        }
+    }
+    return { lines, more, promoteMax }
+}

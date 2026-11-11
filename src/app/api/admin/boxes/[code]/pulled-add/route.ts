@@ -7,9 +7,11 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { fillAfterIncrease } from '@/lib/order/leftover'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { parseAppendRequestId } from '@/lib/box/append-request'
 
 // 追加開盒：同一個卡盒再開盒，只填「這次新開出幾張」，由伺服器加到原本的開出張數上
-// body: { items: [{ skuId, add }] }
+// body: { items: [{ skuId, add }], requestId }
+// - requestId：前端產生的送出編號；同一卡盒的操作紀錄已有這個編號就不再追加（網路中斷後重送不會加兩次）
 // - 原本的開出張數、配卡紀錄都不會被改動；操作紀錄記下每個品項追加的張數（PULLED_QTY_ADD）
 // - 已公布配卡時：新開出的卡一律先依號碼牌補給「還在排隊、沒配到」的群友
 //   （規則與退卡遞補相同：還沒結帳、沒退過這張卡），剩下的才變剩卡
@@ -47,6 +49,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (new Set(items.map((i) => i.skuId)).size !== items.length) {
             return NextResponse.json({ success: false, error: '品項重複' }, { status: 400 })
         }
+        const requestId = parseAppendRequestId(body?.requestId)
+        if (!requestId) {
+            return NextResponse.json({ success: false, error: '缺少送出編號，請重新整理頁面後再追加' }, { status: 400 })
+        }
 
         const { code } = await params
         const found = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
@@ -57,6 +63,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             const current = await lockBox(tx, found.id)
             if (!current) throw new BoxConflict('找不到此卡盒')
             if (current.status === 'ARCHIVED') throw new BoxConflict('此卡盒已封存，請先重新開團')
+
+            // 同一個送出編號已經追加過（例如回應在網路上斷掉後重送）：不再追加。鎖住卡盒後才查，同時重送也不會兩筆都過
+            const done = await tx.auditLog.findFirst({
+                where: { boxId: found.id, actionType: 'PULLED_QTY_ADD', afterVal: { path: ['requestId'], equals: requestId } },
+                select: { id: true },
+            })
+            if (done) return { duplicate: true as const }
 
             const skuIds = items.map((i) => i.skuId)
             const skus = await tx.cardSku.findMany({
@@ -89,12 +102,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     actorUserId: auth.user.id,
                     actionType: 'PULLED_QTY_ADD',
                     beforeVal: { pulledQty: Object.fromEntries(before) },
-                    afterVal: { add: Object.fromEntries(items.map((i) => [i.skuId, i.add])), promoted },
+                    afterVal: { add: Object.fromEntries(items.map((i) => [i.skuId, i.add])), promoted, requestId },
                     ticketIds: promoted.flatMap((p) => p.ticketIds),
                 },
             })
-            return { promotedCount: promoted.reduce((sum, p) => sum + p.ticketIds.length, 0), published: !!current.allocatedAt }
+            return {
+                duplicate: false as const,
+                promotedCount: promoted.reduce((sum, p) => sum + p.ticketIds.length, 0),
+                published: !!current.allocatedAt,
+            }
         }, { timeout: 20000 })
+
+        if (result.duplicate) {
+            return NextResponse.json({
+                success: true,
+                message: '這次追加先前已經完成了（可能是網路中斷後重送），張數沒有再增加。',
+            })
+        }
 
         revalidateBox(code)
         const added = items.reduce((sum, i) => sum + i.add, 0)

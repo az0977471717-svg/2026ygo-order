@@ -63,6 +63,7 @@ export default function Opening() {
     const append = useAppendMode({
         code,
         isPublished,
+        rows: [...(result?.rows ?? []), ...(emptyRows ?? [])], // 確認明細用
         dirty,
         setSaving,
         onEnter: () => setShowEmpty(true), // 無人訂購的品項也要能追加

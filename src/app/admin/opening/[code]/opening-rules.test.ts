@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
-import { addOf, decreasedRows, isPrefilled, parseAppendDrafts, parseQty, pendingPrefilled, pulledOf, pulledValue } from './opening-rules'
+import { addOf, appendSummary, decreasedRows, isPrefilled, parseAppendDrafts, parseQty, pendingPrefilled, pulledOf, pulledValue } from './opening-rules'
 
 const row = (skuId: number, over: Partial<SkuRow> = {}): SkuRow => ({
     skuId,
@@ -72,6 +72,36 @@ describe('追加開盒', () => {
         expect(addOf({ 1: '2' }, 1)).toBe(2)
         expect(addOf({ 1: 'x' }, 1)).toBe(0)
         expect(addOf({}, 1)).toBe(0)
+    })
+})
+
+describe('追加開盒確認明細', () => {
+    const rows = [
+        row(1, { cardNumber: 'DUNE-JP001', rarity: 'UR', name: '青眼', pulledQty: 5, demand: 8, allocated: 5 }),
+        row(2, { cardNumber: 'DUNE-JP002', rarity: 'SR', name: '黑魔導', pulledQty: null, demand: 0, allocated: 0 }),
+    ]
+
+    it('列出原本 → 追加後；原本沒填當 0；找不到的品項顯示編號', () => {
+        const s = appendSummary(rows, [{ skuId: 1, add: 2 }, { skuId: 2, add: 1 }, { skuId: 9, add: 1 }], false)
+        expect(s.lines).toEqual(['DUNE-JP001 UR 青眼  5 → 7（+2）', 'DUNE-JP002 SR 黑魔導  0 → 1（+1）', '#9  +1'])
+        expect(s.more).toBe(0)
+        expect(s.promoteMax).toBe(0) // 沒公布不估遞補
+    })
+
+    it('超過上限只列前幾項，其餘算在 more', () => {
+        const items = Array.from({ length: 5 }, (_, k) => ({ skuId: 1, add: k + 1 }))
+        const s = appendSummary(rows, items, false, 3)
+        expect(s.lines).toHaveLength(3)
+        expect(s.more).toBe(2)
+    })
+
+    it('已公布：每項取 追加、排隊人數、可配張數 的最小值', () => {
+        // 品項 1 排隊 3 人：追加 2 → 最多補 2；追加 5 → 最多補 3；品項 2 沒人排隊 → 0
+        expect(appendSummary(rows, [{ skuId: 1, add: 2 }, { skuId: 2, add: 1 }], true).promoteMax).toBe(2)
+        expect(appendSummary(rows, [{ skuId: 1, add: 5 }], true).promoteMax).toBe(3)
+        // 已配到比開出還多（之前調低過）：可配張數受限
+        const over = [row(3, { pulledQty: 2, demand: 6, allocated: 4 })]
+        expect(appendSummary(over, [{ skuId: 3, add: 3 }], true).promoteMax).toBe(1)
     })
 })
 

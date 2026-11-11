@@ -5,7 +5,8 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 財務總覽（各卡盒）
 // - 已結帳：人數與結帳金額合計
-// - 待結帳：配卡已公布、有配到卡但還沒結帳的人數
+// - 待結帳：配卡已公布、有配到但還沒結帳的卡（包含結帳後買的剩卡還沒補結帳）的人數與金額
+//   金額依目前定價計算；還沒定版的卡盒是預估，未定價的卡另外算張數
 // - 調整：退款（我們欠玩家）、補收（玩家欠我們），分未結清 / 已結清
 // - 淨額 = 結帳金額 + 所有調整（退款為負）；全部結清後就是這盒實際收到的錢
 export async function GET() {
@@ -26,14 +27,14 @@ export async function GET() {
                 _count: { _all: true },
                 _sum: { checkoutTotal: true },
             }),
-            prisma.order.groupBy({
-                by: ['boxId'],
+            prisma.orderCardTicket.findMany({
                 where: {
-                    checkedOutAt: null,
-                    box: { shopId, allocatedAt: { not: null } },
-                    tickets: { some: { status: 'ACTIVE', isAllocated: true } },
+                    status: 'ACTIVE',
+                    isAllocated: true,
+                    unitPriceSnapshot: null,
+                    order: { box: { shopId, allocatedAt: { not: null } } },
                 },
-                _count: { _all: true },
+                select: { sku: { select: { referencePrice: true } }, order: { select: { boxId: true, userId: true } } },
             }),
             prisma.orderAdjustment.findMany({
                 where: { order: { box: { shopId } } },
@@ -42,7 +43,14 @@ export async function GET() {
         ])
 
         const checkoutBy = new Map(checkout.map((c) => [c.boxId, c]))
-        const pendingBy = new Map(pending.map((p) => [p.boxId, p._count._all]))
+        const pendingBy = new Map<number, { users: Set<string>; total: number; unpriced: number }>()
+        for (const t of pending) {
+            const e = pendingBy.get(t.order.boxId) ?? { users: new Set<string>(), total: 0, unpriced: 0 }
+            e.users.add(t.order.userId)
+            if (t.sku.referencePrice === null) e.unpriced++
+            else e.total += t.sku.referencePrice
+            pendingBy.set(t.order.boxId, e)
+        }
         const adjBy = new Map<number, { openRefund: number; openCharge: number; closedNet: number; openCount: number }>()
         for (const a of adjustments) {
             const e = adjBy.get(a.order.boxId) ?? { openRefund: 0, openCharge: 0, closedNet: 0, openCount: 0 }
@@ -70,7 +78,9 @@ export async function GET() {
                     pricesLockedAt: b.pricesLockedAt,
                     checkedOutCount: c?._count._all ?? 0,
                     checkedOutTotal,
-                    pendingCheckoutCount: pendingBy.get(b.id) ?? 0,
+                    pendingCheckoutCount: pendingBy.get(b.id)?.users.size ?? 0,
+                    pendingCheckoutTotal: pendingBy.get(b.id)?.total ?? 0,
+                    pendingUnpricedQty: pendingBy.get(b.id)?.unpriced ?? 0,
                     ...a,
                     net: checkedOutTotal + a.closedNet - a.openRefund + a.openCharge,
                 }

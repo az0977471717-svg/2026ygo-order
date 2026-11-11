@@ -198,7 +198,7 @@ export default function AdminPage() {
                 {/* 放太久沒處理：定版超過 7 天沒結帳、退款 / 補收超過 7 天沒結清，名單在財務頁 */}
                 {overview && overview.stale.unpaid + overview.stale.adjustments > 0 && (
                     <Link
-                        href="/admin/finance#stale"
+                        href={overview.stale.unpaid > 0 ? '/admin/finance#stale' : '/admin/finance#open'}
                         className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-300 text-amber-800 text-sm px-3 py-2 rounded-lg"
                     >
                         <span>

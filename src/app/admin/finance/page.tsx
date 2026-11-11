@@ -2,16 +2,23 @@
 
 import { useEffect, useState } from 'react'
 import { formatPrice } from '@/lib/order/bill'
+import { daysSince, STALE_DAYS } from '@/lib/order/overdue-rules'
 import AdminHeader from '@/app/admin/_components/admin-header'
+import { ask, notify } from '@/app/_components/dialog'
 import ClosedRecords from './closed-records'
 import StaleSection from './stale-section'
 
-// 財務：各卡盒結帳金額、待結帳人數、退款 / 補收
-// - 未結清：依玩家列出「我們欠玩家」（退款）與「玩家欠我們」（補收），處理完按「結清」
+// 財務（記帳本：系統只知道群友有沒有按「結帳」，實際收付款在系統外處理）
+// - 最上面三格：待結帳（已定版的卡盒）、待退給玩家、待玩家補繳
+// - 分頁「待處理」：定版超過 7 天還沒結帳的群友（stale-section），與未結清的退款 / 補收
+//   未結清依玩家列出「我們欠玩家」（退款）與「玩家欠我們」（補收），處理完按「結清」；開立超過 7 天的標天數
 //   每位玩家預設收合成一行，展開後依卡盒分組；同一盒多筆且全是退款（或全是補收）時可以一次結清
-// - 退款也可以由玩家在「我的訂單」按「已收到」自己結清
-// - 新增調整：對某位玩家手動退款或補收（例如卡況折價、運費），在「未結清」標題旁的按鈕展開
-// - 各卡盒：預設只列還有事要處理的（未公布配卡、有人待結帳、有未結清），其他收在「顯示全部」
+//   退款也可以由玩家在「我的訂單」按「已收到」自己結清
+//   新增調整：對某位玩家手動退款或補收（例如卡況折價、運費），在「未結清」標題旁的按鈕展開
+// - 分頁「各卡盒」：預設只列還有事要處理的（未公布配卡、有人待結帳、有未結清），其他收在「顯示全部」
+// - 分頁「已結清」：已結清紀錄（closed-records）
+
+type Tab = 'todo' | 'boxes' | 'closed'
 
 type BoxSummary = {
     code: string
@@ -22,6 +29,8 @@ type BoxSummary = {
     checkedOutCount: number
     checkedOutTotal: number
     pendingCheckoutCount: number
+    pendingCheckoutTotal: number // 待結帳金額（目前定價；未定版是預估）
+    pendingUnpricedQty: number // 待結帳但還沒定價的張數
     openRefund: number
     openCharge: number
     openCount: number
@@ -69,6 +78,7 @@ export default function FinancePage() {
     const [players, setPlayers] = useState<{ userId: string; name: string }[]>([])
     const [showForm, setShowForm] = useState(false)
     const [showAllBoxes, setShowAllBoxes] = useState(false)
+    const [tab, setTab] = useState<Tab>('todo')
 
     const load = async () => {
         const [f, a] = await Promise.all([getJson('/api/admin/finance'), getJson('/api/admin/adjustments?status=OPEN')])
@@ -91,6 +101,12 @@ export default function FinancePage() {
         }
     }, [])
 
+    // 從後台首頁的提醒點進來（/admin/finance#open）：載入後捲到「未結清」（#stale 由 stale-section 自己處理）
+    const loaded = !!open
+    useEffect(() => {
+        if (loaded && window.location.hash === '#open') document.getElementById('open')?.scrollIntoView({ block: 'start' })
+    }, [loaded])
+
     // 選卡盒後載入這盒有訂單的玩家（新增調整用）
     const chooseBox = async (boxCode: string) => {
         setForm((f) => ({ ...f, boxCode, userId: '' }))
@@ -110,14 +126,14 @@ export default function FinancePage() {
             })
             const data = await res.json()
             if (!data.success) {
-                alert(`${failLabel}: ${data.error}`)
+                await notify(`${failLabel}: ${data.error}`, { title: '操作失敗' })
                 return false
             }
             await load()
             return true
         } catch (e) {
             console.error(e)
-            alert(`${failLabel}，請確認網路狀態`)
+            await notify(`${failLabel}，請確認網路狀態`, { title: '操作失敗' })
             return false
         } finally {
             setBusy(false)
@@ -126,7 +142,7 @@ export default function FinancePage() {
 
     const handleClose = async (a: Adjustment) => {
         const what = a.amount < 0 ? `已退款 ${formatPrice(-a.amount)} 給 ${a.userName}` : `已收到 ${a.userName} 補繳 ${formatPrice(a.amount)}`
-        if (!confirm(`確定${what}？`)) return
+        if (!(await ask(`確定${what}？\n結清後會移到「已結清」。`, { title: '結清', confirmText: a.amount < 0 ? '已退款' : '已收到' }))) return
         await post(`/api/admin/adjustments/${a.id}`, { note: closeNotes[a.id] ?? '' }, '結清失敗')
     }
 
@@ -135,7 +151,11 @@ export default function FinancePage() {
         const refund = items[0].amount < 0
         const total = items.reduce((sum, a) => sum + Math.abs(a.amount), 0)
         const what = refund ? `已退款給 ${userName}` : `已收到 ${userName} 補繳`
-        if (!confirm(`確定 ${boxCode} 的 ${items.length} 筆全部${what}？合計 ${formatPrice(total)}`)) return
+        const confirmed = await ask(`確定 ${boxCode} 的 ${items.length} 筆全部${what}？\n合計 ${formatPrice(total)}`, {
+            title: '一次結清',
+            confirmText: refund ? '全部已退款' : '全部已收到',
+        })
+        if (!confirmed) return
         const ok = await post('/api/admin/adjustments/close', { ids: items.map((a) => a.id), note: groupNotes[key] ?? '' }, '結清失敗')
         if (ok) setGroupNotes((prev) => ({ ...prev, [key]: '' }))
     }
@@ -164,12 +184,27 @@ export default function FinancePage() {
 
     // 未結清依玩家分組，玩家底下再依卡盒分組
     type BoxGroup = { boxCode: string; boxName: string; items: Adjustment[]; refund: number; charge: number }
-    const byPlayer = new Map<string, { name: string; count: number; refund: number; charge: number; boxes: Map<string, BoxGroup> }>()
+    // stale：開立超過 7 天還沒結清的筆數；oldestDays：最久的一筆開立幾天（收合時標在玩家那一行）
+    const byPlayer = new Map<
+        string,
+        { name: string; count: number; stale: number; oldestDays: number; refund: number; charge: number; boxes: Map<string, BoxGroup> }
+    >()
     for (const a of open) {
-        const p = byPlayer.get(a.userId) ?? { name: a.userName, count: 0, refund: 0, charge: 0, boxes: new Map<string, BoxGroup>() }
+        const p = byPlayer.get(a.userId) ?? {
+            name: a.userName,
+            count: 0,
+            stale: 0,
+            oldestDays: 0,
+            refund: 0,
+            charge: 0,
+            boxes: new Map<string, BoxGroup>(),
+        }
         const g = p.boxes.get(a.boxCode) ?? { boxCode: a.boxCode, boxName: a.boxName, items: [], refund: 0, charge: 0 }
         g.items.push(a)
         p.count += 1
+        const days = daysSince(a.createdAt)
+        if (days >= STALE_DAYS) p.stale += 1
+        p.oldestDays = Math.max(p.oldestDays, days)
         if (a.amount < 0) {
             p.refund += -a.amount
             g.refund += -a.amount
@@ -190,6 +225,13 @@ export default function FinancePage() {
     )
     const totalRefund = open.filter((a) => a.amount < 0).reduce((s, a) => s - a.amount, 0)
     const totalCharge = open.filter((a) => a.amount > 0).reduce((s, a) => s + a.amount, 0)
+    // 待結帳：只算已定版的卡盒（未定版的價格還會變，另外列盒數）
+    const lockedPending = boxes.filter((b) => b.pricesLockedAt && b.pendingCheckoutCount > 0)
+    const pendingTotal = lockedPending.reduce((s, b) => s + b.pendingCheckoutTotal, 0)
+    const pendingPlayers = lockedPending.reduce((s, b) => s + b.pendingCheckoutCount, 0)
+    const unlockedPendingBoxes = boxes.filter((b) => !b.pricesLockedAt && b.pendingCheckoutCount > 0).length
+    // 未結清的玩家：有超過 7 天的排前面（依最久的天數）
+    const openPlayers = [...byPlayer.entries()].sort(([, a], [, b]) => Number(b.stale > 0) - Number(a.stale > 0) || b.oldestDays - a.oldestDays)
     const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
     const formValid =
         form.boxCode && form.userId && Number.isInteger(Number(form.amount)) && Number(form.amount) > 0 && form.reason.trim()
@@ -206,22 +248,57 @@ export default function FinancePage() {
             <div className="max-w-2xl mx-auto p-4 space-y-4">
                 {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
 
-                <StaleSection />
-
-                {/* 未結清總覽 */}
-                <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-white rounded-xl shadow-sm p-3 border border-emerald-200">
-                        <div className="text-[11px] text-gray-500">待退給玩家（我們欠）</div>
-                        <div className="text-xl font-black text-emerald-700">{formatPrice(totalRefund)}</div>
+                {/* 總覽：還沒收到 / 還沒付出去的錢 */}
+                <div className="grid grid-cols-3 gap-2">
+                    <button
+                        onClick={() => setTab('boxes')}
+                        className="text-left bg-white rounded-xl shadow-sm p-2.5 border border-amber-200 hover:bg-amber-50"
+                    >
+                        <div className="text-[11px] text-gray-500">待結帳</div>
+                        <div className="text-lg font-black text-amber-700">{formatPrice(pendingTotal)}</div>
+                        <div className="text-[10px] text-gray-400">
+                            {pendingPlayers} 人・已定版
+                            {unlockedPendingBoxes > 0 && `，另 ${unlockedPendingBoxes} 盒未定版`}
+                        </div>
+                    </button>
+                    <div className="bg-white rounded-xl shadow-sm p-2.5 border border-emerald-200">
+                        <div className="text-[11px] text-gray-500">待退給玩家</div>
+                        <div className="text-lg font-black text-emerald-700">{formatPrice(totalRefund)}</div>
+                        <div className="text-[10px] text-gray-400">我們欠</div>
                     </div>
-                    <div className="bg-white rounded-xl shadow-sm p-3 border border-red-200">
-                        <div className="text-[11px] text-gray-500">待玩家補繳（玩家欠）</div>
-                        <div className="text-xl font-black text-red-600">{formatPrice(totalCharge)}</div>
+                    <div className="bg-white rounded-xl shadow-sm p-2.5 border border-red-200">
+                        <div className="text-[11px] text-gray-500">待玩家補繳</div>
+                        <div className="text-lg font-black text-red-600">{formatPrice(totalCharge)}</div>
+                        <div className="text-[10px] text-gray-400">玩家欠</div>
                     </div>
                 </div>
 
+                {/* 分頁 */}
+                <div role="tablist" className="grid grid-cols-3 bg-white rounded-xl shadow-sm border border-slate-200 p-1 text-sm">
+                    {(
+                        [
+                            ['todo', `待處理${open.length > 0 ? `（${open.length}）` : ''}`],
+                            ['boxes', '各卡盒'],
+                            ['closed', '已結清'],
+                        ] as const
+                    ).map(([key, label]) => (
+                        <button
+                            key={key}
+                            role="tab"
+                            aria-selected={tab === key}
+                            onClick={() => setTab(key)}
+                            className={`py-1.5 rounded-lg font-bold ${tab === key ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+
+                {tab === 'todo' && <StaleSection />}
+
                 {/* 未結清：依玩家 */}
-                <section className="bg-white rounded-xl shadow-sm border border-slate-200">
+                {tab === 'todo' && (
+                <section id="open" className="bg-white rounded-xl shadow-sm border border-slate-200 scroll-mt-28">
                     <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
                         <h2 className="font-bold text-sm text-slate-700">🧾 未結清（{open.length} 筆）</h2>
                         <button
@@ -313,7 +390,7 @@ export default function FinancePage() {
                         <p className="text-xs text-gray-400 text-center py-6">目前沒有未結清的退款或補收。</p>
                     ) : (
                         <div className="divide-y">
-                            {[...byPlayer.entries()].map(([userId, p]) => {
+                            {openPlayers.map(([userId, p]) => {
                                 const isOpen = expanded.has(userId)
                                 return (
                                     <div key={userId}>
@@ -326,6 +403,9 @@ export default function FinancePage() {
                                             <span className="text-gray-400 text-xs w-3 shrink-0">{isOpen ? '▼' : '▶'}</span>
                                             <span className="font-bold truncate">{p.name}</span>
                                             <span className="text-xs shrink-0">{owe(p.refund, p.charge)}</span>
+                                            {p.stale > 0 && (
+                                                <span className="text-[10px] shrink-0 bg-amber-100 text-amber-800 px-1.5 rounded font-bold">⏰ {p.oldestDays} 天</span>
+                                            )}
                                             <span className="ml-auto text-[11px] text-gray-400 truncate">
                                                 {p.count} 筆（{[...p.boxes.keys()].join('、')}）
                                             </span>
@@ -359,6 +439,9 @@ export default function FinancePage() {
                                                                         <span className="flex-1 min-w-0 text-gray-600">
                                                                             {a.reason}
                                                                             <span className="text-gray-400">・{new Date(a.createdAt).toLocaleDateString()}</span>
+                                                                            {daysSince(a.createdAt) >= STALE_DAYS && (
+                                                                                <span className="ml-1 text-amber-700 font-bold">⏰ {daysSince(a.createdAt)} 天</span>
+                                                                            )}
                                                                         </span>
                                                                         <span className="shrink-0 font-bold">{formatPrice(Math.abs(a.amount))}</span>
                                                                     </div>
@@ -410,8 +493,10 @@ export default function FinancePage() {
                         </div>
                     )}
                 </section>
+                )}
 
                 {/* 各卡盒 */}
+                {tab === 'boxes' && (
                 <section className="bg-white rounded-xl shadow-sm border border-slate-200">
                     <h2 className="font-bold text-sm text-slate-700 px-4 pt-4 pb-2">
                         📦 各卡盒
@@ -438,7 +523,11 @@ export default function FinancePage() {
                                         </span>
                                         {b.allocatedAt ? (
                                             <span className={b.pendingCheckoutCount > 0 ? 'text-amber-700' : ''}>
-                                                待結帳 {b.pendingCheckoutCount} 人{!b.pricesLockedAt && '（尚未定版）'}
+                                                待結帳 {b.pendingCheckoutCount} 人
+                                                {b.pendingCheckoutCount > 0 &&
+                                                    `・${b.pricesLockedAt ? '' : '預估 '}${formatPrice(b.pendingCheckoutTotal)}` +
+                                                        (b.pendingUnpricedQty > 0 ? `（${b.pendingUnpricedQty} 張未定價）` : '')}
+                                                {!b.pricesLockedAt && '（尚未定版）'}
                                             </span>
                                         ) : (
                                             <span>尚未公布配卡</span>
@@ -459,12 +548,13 @@ export default function FinancePage() {
                         </button>
                     )}
                     <p className="px-4 pb-3 pt-2 text-[10px] text-gray-400">
-                        淨額 = 已結帳金額 + 所有退款與補收（含未結清）；全部結清後就是這盒實際收到的金額。
+                        淨額 = 已結帳金額 + 所有退款與補收（含未結清）；全部結清後就是這盒實際收到的金額。待結帳金額依目前定價計算。
                     </p>
                 </section>
+                )}
 
                 {/* 已結清紀錄（篩選、載入更多） */}
-                <ClosedRecords boxes={boxes} refreshKey={refreshKey} />
+                {tab === 'closed' && <ClosedRecords boxes={boxes} refreshKey={refreshKey} />}
             </div>
         </main>
     )

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isPreorderOpen } from '@/lib/box/box-status'
+import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isNotYetOpen, isPreorderOpen, msUntilNextOpen } from '@/lib/box/box-status'
 import { loadMe, type Me } from '@/lib/core/me'
 import type { BoxCatalog } from '@/lib/box/catalog'
 import { rarityRank } from '@/lib/box/rarity'
@@ -17,6 +17,7 @@ import MemberNotice from '../../member-notice'
 // 即時資料（卡盒目前狀態、自己的明細、剩卡張數）載入後才能下單。
 // 稀有度 tag（固定在頁首）：可複選，只顯示有該稀有度的卡、且卡片裡只列出該稀有度；切換 tag 時已選的張數會保留
 // 依「現在時間」判斷的狀態與日期顯示也等即時資料載入後才算，避免伺服器與瀏覽器渲染結果不同
+// 尚未開放：不顯示卡表與下單區，只顯示開放時間（群友看到按不了會以為壞了）；開放時間到時自動重新載入
 
 type Live = {
     box: { status: string; openAt: string; closeAt: string; allocatedAt: string | null; leftoverClosedAt: string | null }
@@ -94,6 +95,16 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
 
     const totalQty = Object.values(qtyMap).reduce((sum, q) => sum + q, 0)
 
+    // 尚未開放的卡盒：開放時間到時重新載入即時資料，卡表自動出現
+    const liveBox = live?.box ?? null
+    useEffect(() => {
+        if (!liveBox) return
+        const ms = msUntilNextOpen([liveBox])
+        if (ms === null) return
+        const timer = setTimeout(() => loadLive(code).then(applyLive), ms + 500)
+        return () => clearTimeout(timer)
+    }, [liveBox, code])
+
     // 狀態以即時資料為準（頁面快取中的狀態可能較舊）；即時資料載入前不判斷
     const box = live ? { ...catalog, ...live.box } : null
     const tickets = live?.tickets ?? []
@@ -143,6 +154,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     }, {})
     const orderUrl = `/orders/${encodeURIComponent(code)}`
     const badge = box ? getBoxStatusBadge(box) : null
+    // 即時資料載入前依快取當下判斷（與伺服器渲染一致），載入後依現在時間
+    const notYet = box ? isNotYetOpen(box) : catalog.notYetWhenCached
 
     const handleSubmit = async () => {
         if (totalQty === 0) return
@@ -200,7 +213,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 </div>
                 </div>
                 {/* 稀有度 tag：可複選，橫向滑動 */}
-                {rarityTags.length > 1 && (
+                {rarityTags.length > 1 && !notYet && (
                     <div className="flex gap-1.5 overflow-x-auto px-4 pb-3 text-xs" role="group" aria-label="依稀有度篩選">
                         <button
                             onClick={() => setRarityFilter([])}
@@ -240,7 +253,13 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 ) : (
                     <p className="text-xs text-gray-400">{liveError || '載入卡盒狀態中...'}</p>
                 )}
-                {box && !isOpen && (
+                {notYet && (
+                    <div className="bg-sky-50 border border-sky-200 text-sky-800 p-4 rounded-xl text-center space-y-1">
+                        <p className="font-bold">⏰ 此卡盒尚未開放預購</p>
+                        {box && <p className="text-sm">{new Date(box.openAt).toLocaleString()} 開放，屆時卡表會自動出現</p>}
+                    </div>
+                )}
+                {box && !isOpen && !notYet && (
                     <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 rounded-lg">
                         {box.status === 'ARCHIVED'
                             ? '此卡盒已結團，僅能檢視；已訂購的卡請到「我的訂單」結帳。'
@@ -281,7 +300,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     </Link>
                 )}
 
-                {/* 卡表與下單區 */}
+                {/* 卡表與下單區（尚未開放不顯示） */}
+                {!notYet && (
                 <div className="space-y-4">
                     <h3 className="font-bold text-gray-700">
                         📦 {box ? `開放${kind}卡表` : '卡表'}
@@ -367,6 +387,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         ))
                     )}
                 </div>
+                )}
             </div>
 
             {/* 底部送出列 */}

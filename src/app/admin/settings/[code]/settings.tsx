@@ -150,7 +150,9 @@ export default function Settings() {
             return
         }
         const msg = publish
-            ? `確定公開 ${code} 給玩家？\n玩家會在大廳看到此卡盒，${new Date() < new Date(box.openAt) ? `${opens} 開放後` : '現在就'}可以下單。`
+            ? new Date() < new Date(box.openAt)
+                ? `確定公開 ${code} 給玩家？\n還沒到開放時間：玩家在 ${opens} 開放後才會在大廳看到此卡盒並下單，開放前看不到。`
+                : `確定公開 ${code} 給玩家？\n玩家會在大廳看到此卡盒，現在就可以下單。`
             : `確定取消公開 ${code}？\n玩家會看不到此卡盒（目前還沒有人下單）。`
         if (!confirm(msg)) return
         const ok = await run(
@@ -235,7 +237,7 @@ export default function Settings() {
                             <li>{box.cardCount > 0 ? '✅' : '⬜'} 卡片：{box.cardCount} 張{box.cardCount === 0 && '（請先匯入或新增卡片）'}</li>
                             <li>
                                 🕒 開放時間：{new Date(box.openAt).toLocaleString()}
-                                {new Date() >= new Date(box.openAt) ? '（公開後馬上可以下單）' : '（公開後玩家先看到「尚未開放」）'}
+                                {new Date() >= new Date(box.openAt) ? '（公開後馬上可以下單）' : '（公開後，到開放時間玩家才會在大廳看到）'}
                             </li>
                             <li>🕒 截止時間：{new Date(box.closeAt).toLocaleString()}</li>
                         </ul>

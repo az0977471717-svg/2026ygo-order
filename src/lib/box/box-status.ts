@@ -81,3 +81,21 @@ export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date()) {
             return { label: STATUS_LABELS[box.status] ?? box.status, className: 'bg-gray-100 text-gray-700' }
     }
 }
+
+// ---------- 尚未開放的卡盒前台不顯示 ----------
+// 大廳不列出、卡盒頁不顯示卡表，開放時間一到自動出現（避免群友以為下單壞了）
+
+export const isNotYetOpen = (box: BoxTiming, now: Date = new Date()) => getBoxPhase(box, now) === 'NOT_YET'
+
+// 距離最近一個「尚未開放」卡盒開放還有幾毫秒（頁面設計時器、時間到重新判斷）；都已開放回傳 null
+// 最長回傳 24 小時：setTimeout 上限約 24.8 天，太遠的時間到時再重算一次即可
+export const MAX_OPEN_WAIT_MS = 24 * 60 * 60 * 1000
+export function msUntilNextOpen(boxes: BoxTiming[], now: Date = new Date()): number | null {
+    let next: number | null = null
+    for (const box of boxes) {
+        if (!isNotYetOpen(box, now)) continue
+        const ms = new Date(box.openAt).getTime() - now.getTime()
+        if (next === null || ms < next) next = ms
+    }
+    return next === null ? null : Math.min(next, MAX_OPEN_WAIT_MS)
+}

@@ -2,6 +2,7 @@ import 'server-only'
 
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache'
 import { prisma } from '@/lib/core/prisma'
+import { isNotYetOpen, msUntilNextOpen } from '@/lib/box/box-status'
 
 // 公開、很少變動的資料：大廳的卡盒列表、卡盒頁的卡表
 // - 用 'use cache' 快取，並預先渲染進頁面（存在平台的 ISR 快取，serverless 也能跨請求共用）
@@ -15,6 +16,14 @@ export const BOXES_TAG = 'boxes'
 // 瀏覽器端只沿用 30 秒（Next 允許的最小值），因為後台 API 清除快取清不到玩家瀏覽器裡的頁面，
 // 預設 5 分鐘會讓剛公開或修改的卡盒在已開過大廳的瀏覽器裡晚好幾分鐘才出現
 const CATALOG_CACHE_LIFE = { stale: 30, revalidate: 60 * 60 * 24 * 30, expire: 60 * 60 * 24 * 365 }
+
+// 有尚未開放的卡盒時，快取在開放時間到時背景更新（至少 60 秒），讓預先渲染的頁面在開放後出現該卡盒；
+// 更新前的舊頁面由瀏覽器依現在時間判斷，一樣會顯示（見 notYetWhenCached）
+function catalogCacheLife(boxes: LobbyBox[], now: Date) {
+    const ms = msUntilNextOpen(boxes, now)
+    if (ms === null) return CATALOG_CACHE_LIFE
+    return { ...CATALOG_CACHE_LIFE, revalidate: Math.max(60, Math.min(CATALOG_CACHE_LIFE.revalidate, Math.ceil(ms / 1000) + 1)) }
+}
 // 快取標籤目前只用卡盒代號：每套部署只有一家店；整合成多店平台時要改成含店家 id
 export const boxTag = (code: string) => `box:${code}`
 
@@ -31,6 +40,9 @@ export type LobbyBox = {
     closeAt: string
     allocatedAt: string | null
     leftoverClosedAt: string | null // 群內剩卡加購關閉的時間
+    // 快取當下還沒到開放時間：瀏覽器載入前（預先渲染的畫面）先當作尚未開放不顯示，
+    // 載入後改依現在時間判斷，避免尚未開放的卡盒閃一下、也避免伺服器與瀏覽器渲染結果不同
+    notYetWhenCached: boolean
 }
 
 export type BoxCatalog = LobbyBox & {
@@ -56,7 +68,8 @@ const boxFields = {
     leftoverClosedAt: true,
 } as const
 
-function toLobbyBox(b: {
+function toLobbyBox(
+    b: {
     id: number
     code: string
     name: string
@@ -65,13 +78,16 @@ function toLobbyBox(b: {
     closeAt: Date
     allocatedAt: Date | null
     leftoverClosedAt: Date | null
-}): LobbyBox {
+    },
+    now: Date
+): LobbyBox {
     return {
         ...b,
         openAt: b.openAt.toISOString(),
         closeAt: b.closeAt.toISOString(),
         allocatedAt: b.allocatedAt?.toISOString() ?? null,
         leftoverClosedAt: b.leftoverClosedAt?.toISOString() ?? null,
+        notYetWhenCached: isNotYetOpen(b, now),
     }
 }
 
@@ -79,7 +95,6 @@ function toLobbyBox(b: {
 // shopId 用參數傳入：'use cache' 依參數區分快取，不同店家的卡盒不會混在一起
 export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
     'use cache'
-    cacheLife(CATALOG_CACHE_LIFE)
     cacheTag(BOXES_TAG)
 
     const boxes = await prisma.box.findMany({
@@ -87,14 +102,17 @@ export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
         orderBy: { releaseDate: 'desc' },
         select: boxFields,
     })
-    return boxes.map(toLobbyBox)
+    // 快取裡的時間：與快取內容一起存，所有人看到同一份（Cache Components 允許在 'use cache' 內取時間）
+    const now = new Date()
+    const result = boxes.map((b) => toLobbyBox(b, now))
+    cacheLife(catalogCacheLife(result, now))
+    return result
 }
 
 // 卡盒頁的卡表；找不到或還在準備中（未公開）回傳 null，頁面顯示 404
 // null 也會快取，建立同代號的卡盒、公開時一併清除
 export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCatalog | null> {
     'use cache'
-    cacheLife(CATALOG_CACHE_LIFE)
     cacheTag(boxTag(code))
 
     const box = await prisma.box.findUnique({
@@ -114,9 +132,15 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
             },
         },
     })
-    if (!box || box.status === 'DRAFT') return null
+    if (!box || box.status === 'DRAFT') {
+        cacheLife(CATALOG_CACHE_LIFE)
+        return null
+    }
     const { cards, ...info } = box
-    return { ...toLobbyBox(info), cards }
+    const now = new Date()
+    const lobbyBox = toLobbyBox(info, now)
+    cacheLife(catalogCacheLife([lobbyBox], now))
+    return { ...lobbyBox, cards }
 }
 
 // 預先渲染的卡盒：還能下單的（預購 / 加購 / 剩卡加購）

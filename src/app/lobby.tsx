@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { getBoxPhase, getBoxStatusBadge } from '@/lib/box/box-status'
+import { getBoxPhase, getBoxStatusBadge, isNotYetOpen, msUntilNextOpen } from '@/lib/box/box-status'
 import { loadMe, type Me } from '@/lib/core/me'
 import type { LobbyBox } from '@/lib/box/catalog'
 import MemberNotice from './member-notice'
@@ -10,6 +10,8 @@ import MemberNotice from './member-notice'
 // 大廳：卡盒列表由伺服器預先渲染並快取（page.tsx），打開就看得到
 // 登入狀態、我訂了幾張，以及依「現在時間」判斷的狀態與日期，等瀏覽器載入後才顯示，
 // 避免伺服器與瀏覽器渲染結果不同
+// 尚未開放的卡盒不列出（群友看到按不了會以為壞了）：載入前依快取當下判斷，載入後依現在時間，
+// 開放時間一到自動出現（不用重新整理）
 
 // 我在各卡盒已訂購的張數（未登入回傳空物件），用來在卡盒卡片上顯示
 async function loadMyOrderCounts(): Promise<Record<string, number>> {
@@ -29,6 +31,8 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
     const [me, setMe] = useState<Me | null>(null)
     const [loginError, setLoginError] = useState<string | null>(null)
     const [myCounts, setMyCounts] = useState<Record<string, number>>({})
+    // 判斷「尚未開放」用的現在時間；瀏覽器載入後才有，開放時間到時更新
+    const [now, setNow] = useState<Date | null>(null)
 
     useEffect(() => {
         loadMe().then(async (user) => {
@@ -36,9 +40,21 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
             if (user) setMyCounts(await loadMyOrderCounts())
             // LINE 登入失敗時，callback 會帶 ?loginError=原因 導回大廳
             setLoginError(new URLSearchParams(window.location.search).get('loginError'))
+            setNow(new Date())
             setReady(true)
         })
     }, [])
+
+    // 有尚未開放的卡盒：開放時間到時更新現在時間，讓卡盒自動出現
+    useEffect(() => {
+        if (!now) return
+        const ms = msUntilNextOpen(boxes, now)
+        if (ms === null) return
+        const timer = setTimeout(() => setNow(new Date()), ms + 500)
+        return () => clearTimeout(timer)
+    }, [boxes, now])
+
+    const visibleBoxes = boxes.filter((box) => (now ? !isNotYetOpen(box, now) : !box.notYetWhenCached))
 
     return (
         <main className="min-h-screen bg-gray-50 pb-12 text-gray-800">
@@ -70,10 +86,10 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                     <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{loginError}</div>
                 )}
                 {ready && <MemberNotice me={me} />}
-                {boxes.length === 0 ? (
+                {visibleBoxes.length === 0 ? (
                     <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-4">
                         <p className="text-sm text-gray-600">目前尚無開放中的卡盒資料。</p>
-                        {/* 管理員：直接去新增卡盒（新卡盒是準備中，公開後才會出現在大廳） */}
+                        {/* 管理員：直接去新增卡盒（新卡盒是準備中，公開且到了開放時間才會出現在大廳） */}
                         {me?.role === 'ADMIN' && (
                             <Link
                                 href="/admin/boxes/new"
@@ -84,7 +100,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                         )}
                     </div>
                 ) : (
-                    boxes.map((box) => {
+                    visibleBoxes.map((box) => {
                         // 狀態依現在時間判斷，等瀏覽器載入後才算
                         const badge = ready ? getBoxStatusBadge(box) : null
                         // 加購期間（截單後到配卡公布前）與剩卡加購（配卡公布後），卡片改用土黃色

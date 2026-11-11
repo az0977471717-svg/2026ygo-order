@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canPlayerCancelTicket, getBoxPhase, getBoxStatusBadge, isAddonTicket, isBoxOrderable, isPreorderOpen } from './box-status'
+import { canPlayerCancelTicket, getBoxPhase, getBoxStatusBadge, isAddonTicket, isBoxOrderable, isNotYetOpen, isPreorderOpen, MAX_OPEN_WAIT_MS, msUntilNextOpen } from './box-status'
 
 const openAt = '2026-11-01T12:00:00+08:00'
 const closeAt = '2026-11-10T20:00:00+08:00'
@@ -83,5 +83,24 @@ describe('getBoxStatusBadge', () => {
         const allocated = box({ status: 'ALLOCATING', allocatedAt: after })
         expect(getBoxStatusBadge(allocated, after).label).toBe('剩卡加購')
         expect(getBoxStatusBadge({ ...allocated, leftoverClosedAt: after }, after).label).toBe('剩卡停售')
+    })
+})
+
+describe('尚未開放的卡盒', () => {
+    it('只有公開且還沒到開放時間的算尚未開放', () => {
+        expect(isNotYetOpen(box(), before)).toBe(true)
+        expect(isNotYetOpen(box(), new Date(openAt))).toBe(false)
+        expect(isNotYetOpen(box({ status: 'DRAFT' }), before)).toBe(false)
+    })
+
+    it('距離最近一個開放時間；都已開放回傳 null', () => {
+        const soon = box({ openAt: '2026-10-31T12:10:00+08:00' })
+        expect(msUntilNextOpen([box(), soon], before)).toBe(10 * 60 * 1000)
+        expect(msUntilNextOpen([box()], during)).toBeNull()
+        expect(msUntilNextOpen([], before)).toBeNull()
+    })
+
+    it('太遠的開放時間最多等 24 小時再重算', () => {
+        expect(msUntilNextOpen([box()], new Date('2026-10-01T12:00:00+08:00'))).toBe(MAX_OPEN_WAIT_MS)
     })
 })

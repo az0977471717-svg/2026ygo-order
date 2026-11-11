@@ -14,7 +14,7 @@ import BoxProgress from '@/app/admin/_components/box-progress'
 // - 會員審核、訂購明細 / 分卡清單、卡盒設定、退卡申請、開盒配卡、定價與費用都在各自的頁面
 // - 這頁只載入總覽與所選卡盒的統計數字
 
-type Overview = { pendingMembers: number; openAdjustments: number; boxes: any[] }
+type Overview = { pendingMembers: number; openAdjustments: number; stale: { unpaid: number; adjustments: number }; boxes: any[] }
 type Stats = {
     cardCount: number
     orderedSkuCount: number
@@ -29,7 +29,7 @@ async function loadOverview(): Promise<Overview | null> {
         const res = await fetch('/api/admin/overview')
         const data = await res.json()
         return data.success
-            ? { pendingMembers: data.pendingMembers, openAdjustments: data.openAdjustments, boxes: data.boxes }
+            ? { pendingMembers: data.pendingMembers, openAdjustments: data.openAdjustments, stale: data.stale, boxes: data.boxes }
             : null
     } catch (e) {
         console.error(e)
@@ -193,6 +193,32 @@ export default function AdminPage() {
                     >
                         <span>👥 有 <strong>{pendingMembers}</strong> 位會員等待審核</span>
                         <span className="text-xs font-bold">前往審核 →</span>
+                    </Link>
+                )}
+                {/* 放太久沒處理：定版超過 7 天沒結帳、退款 / 補收超過 7 天沒結清，名單在財務頁 */}
+                {overview && overview.stale.unpaid + overview.stale.adjustments > 0 && (
+                    <Link
+                        href="/admin/finance#stale"
+                        className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-300 text-amber-800 text-sm px-3 py-2 rounded-lg"
+                    >
+                        <span>
+                            ⏰{' '}
+                            {[
+                                overview.stale.unpaid > 0 && (
+                                    <span key="u">
+                                        有 <strong>{overview.stale.unpaid}</strong> 位群友定版後超過 7 天還沒結帳
+                                    </span>
+                                ),
+                                overview.stale.adjustments > 0 && (
+                                    <span key="a">
+                                        <strong>{overview.stale.adjustments}</strong> 筆退款 / 補收超過 7 天沒結清
+                                    </span>
+                                ),
+                            ]
+                                .filter(Boolean)
+                                .flatMap((el, i) => (i === 0 ? [el] : ['；', el]))}
+                        </span>
+                        <span className="shrink-0 text-xs font-bold">查看名單 →</span>
                     </Link>
                 )}
                 {/* 所有卡盒的退卡申請：不用切換卡盒就看得到哪一盒有人申請，點了直接進該盒的審核頁 */}

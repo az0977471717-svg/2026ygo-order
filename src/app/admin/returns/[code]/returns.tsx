@@ -24,17 +24,19 @@ type Request = {
 }
 type SkuRow = { skuId: number; label: string; cardNumber: string; tickets: Request[] }
 type PlayerGroup = { userId: string; userName: string; firstAt: string; tickets: Request[]; rows: SkuRow[] }
+// 申請人的退卡紀錄（只算配到後才退的）：審核時判斷是不是常常配到又退
+type History = { allocated: number; returnedHere: number; returnedElsewhere: number; elsewhereBoxes: number }
 type BoxInfo = { name: string; archived: boolean; published: boolean; leftoverClosed: boolean }
 
-async function loadReturns(code: string): Promise<{ box: BoxInfo | null; requests: Request[]; error: string }> {
+async function loadReturns(code: string): Promise<{ box: BoxInfo | null; requests: Request[]; history: Record<string, History>; error: string }> {
     try {
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/returns`)
         const data = await res.json()
-        if (data.success) return { box: data.box, requests: data.requests, error: '' }
-        return { box: null, requests: [], error: data.error }
+        if (data.success) return { box: data.box, requests: data.requests, history: data.history ?? {}, error: '' }
+        return { box: null, requests: [], history: {}, error: data.error }
     } catch (e) {
         console.error(e)
-        return { box: null, requests: [], error: '載入失敗，請稍後再試' }
+        return { box: null, requests: [], history: {}, error: '載入失敗，請稍後再試' }
     }
 }
 
@@ -133,6 +135,7 @@ export default function Returns() {
                                                 <span className="ml-1.5 text-xs text-gray-500">{p.tickets.length} 張</span>
                                             </div>
                                             <div className="text-[10px] text-gray-400">最早申請於 {new Date(p.firstAt).toLocaleString()}</div>
+                                            <HistoryLine h={result.history[p.userId]} />
                                         </div>
                                         <button
                                             onClick={() => review(p.tickets, true, `${p.userName} 全部 ${p.tickets.length} 張`)}
@@ -200,5 +203,17 @@ export default function Returns() {
                 )}
             </div>
         </main>
+    )
+}
+
+// 「這盒配到 12 張・之前已退 2 張｜其他卡盒退過 5 張（2 盒）」；有退過的用橘色提醒
+function HistoryLine({ h }: { h: History | undefined }) {
+    if (!h) return null
+    const returned = h.returnedHere + h.returnedElsewhere > 0
+    return (
+        <div className={`text-[10px] ${returned ? 'text-amber-700' : 'text-gray-500'}`}>
+            這盒配到 {h.allocated} 張{h.returnedHere > 0 && `・之前已退 ${h.returnedHere} 張`}｜
+            {h.returnedElsewhere > 0 ? `其他卡盒退過 ${h.returnedElsewhere} 張（${h.elsewhereBoxes} 盒）` : '其他卡盒沒有退過配到的卡'}
+        </div>
     )
 }

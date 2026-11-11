@@ -1,0 +1,73 @@
+import 'server-only'
+
+import { prisma } from '@/lib/core/prisma'
+import { userNameSelect } from '@/lib/core/shop'
+import { memberDisplayName } from '@/lib/box/display-name'
+import { daysSince, earliestPayable, STALE_DAYS } from '@/lib/order/overdue-rules'
+
+// 放太久沒處理的提醒（規則見 lib/order/overdue-rules）：後台首頁顯示筆數（/api/admin/overview），財務頁列出名單（/api/admin/overdue）
+
+export async function findStale(shopId: string, now: Date = new Date()) {
+    const cutoff = new Date(now.getTime() - STALE_DAYS * 24 * 60 * 60 * 1000)
+    const [orders, adjustments] = await Promise.all([
+        // 定版超過 7 天、還有配到但沒結帳的卡（定版後才買的剩卡另外依購買時間判斷）
+        prisma.order.findMany({
+            where: {
+                box: { shopId, pricesLockedAt: { not: null, lte: cutoff } },
+                tickets: { some: { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: null } },
+            },
+            select: {
+                userId: true,
+                checkedOutAt: true,
+                user: { select: userNameSelect(shopId) },
+                box: { select: { code: true, name: true, pricesLockedAt: true } },
+                tickets: {
+                    where: { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: null },
+                    select: { createdAt: true, returnRequestedAt: true },
+                },
+            },
+        }),
+        prisma.orderAdjustment.findMany({
+            where: { status: 'OPEN', createdAt: { lte: cutoff }, order: { box: { shopId } } },
+            orderBy: { createdAt: 'asc' },
+            select: {
+                id: true,
+                amount: true,
+                reason: true,
+                createdAt: true,
+                order: { select: { userId: true, user: { select: userNameSelect(shopId) }, box: { select: { code: true, name: true } } } },
+            },
+        }),
+    ])
+
+    const unpaid = orders
+        .map((o) => {
+            const since = earliestPayable(o.box.pricesLockedAt!, o.tickets.map((t) => t.createdAt))
+            return {
+                userId: o.userId,
+                userName: memberDisplayName(o.user),
+                boxCode: o.box.code,
+                boxName: o.box.name,
+                qty: o.tickets.length,
+                supplement: !!o.checkedOutAt, // 已結帳過，這些是之後買的剩卡（補結帳）
+                pendingReturn: o.tickets.some((t) => t.returnRequestedAt), // 有退卡申請審核中，審完才能結帳
+                since,
+                days: since ? daysSince(since, now) : 0,
+            }
+        })
+        .filter((u) => u.days >= STALE_DAYS)
+        .sort((a, b) => b.days - a.days)
+
+    const staleAdjustments = adjustments.map((a) => ({
+        id: a.id,
+        amount: a.amount,
+        reason: a.reason,
+        userId: a.order.userId,
+        userName: memberDisplayName(a.order.user),
+        boxCode: a.order.box.code,
+        boxName: a.order.box.name,
+        days: daysSince(a.createdAt, now),
+    }))
+
+    return { unpaid, adjustments: staleAdjustments }
+}

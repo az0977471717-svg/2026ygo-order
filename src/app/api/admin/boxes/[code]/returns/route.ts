@@ -4,12 +4,13 @@ import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { lockBox } from '@/lib/core/box-lock'
 import { pendingReturnWhere } from '@/lib/returns/returns'
+import { RETURN_ACTIONS } from '@/lib/order/leftover'
 import { ReturnConflict, returnTicketSelect, reviewReturn } from '@/lib/returns/return-review'
 import { cardName, memberDisplayName } from '@/lib/box/display-name'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 卡盒的退卡申請
-// - GET：待審核的申請（依申請時間先後），前端依玩家分組
+// - GET：待審核的申請（依申請時間先後），前端依玩家分組；附上申請人的退卡紀錄（history）
 // - POST：依玩家批次審核  body: { ticketIds: number[], approve: boolean }
 //   只限同一位玩家；全部在同一筆交易依申請時間先後處理，規則與單張審核相同（lib/returns/return-review）
 //   其中有一張剛好已被處理（玩家撤回、已結帳）就整批不動，請重新整理
@@ -44,8 +45,44 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             },
         })
 
+        // 申請人的退卡紀錄，審核時判斷是不是常常配到又退（佔卡）：
+        // - 這盒：目前配到幾張（含申請中）、之前已退回幾張配到的卡
+        // - 其他卡盒：退回過幾張配到的卡、分布在幾盒
+        // 只算「已配到才退」的（配卡前退只是少訂幾張）；退卡紀錄來自操作紀錄（核准退卡、代為退卡）
+        const userIds = [...new Set(tickets.map((t) => t.order.userId))]
+        const [orders, returnLogs] =
+            userIds.length === 0
+                ? [[], []]
+                : await Promise.all([
+                      prisma.order.findMany({
+                          where: { boxId: box.id, userId: { in: userIds } },
+                          select: { userId: true, _count: { select: { tickets: { where: { status: 'ACTIVE', isAllocated: true } } } } },
+                      }),
+                      prisma.auditLog.findMany({
+                          where: {
+                              shopId: await getCurrentShopId(),
+                              actionType: { in: RETURN_ACTIONS },
+                              targetUserId: { in: userIds },
+                              beforeVal: { path: ['isAllocated'], equals: true },
+                          },
+                          select: { boxId: true, targetUserId: true },
+                      }),
+                  ])
+        const history: Record<string, { allocated: number; returnedHere: number; returnedElsewhere: number; elsewhereBoxes: number }> = {}
+        for (const id of userIds) {
+            const logs = returnLogs.filter((l) => l.targetUserId === id)
+            const elsewhere = logs.filter((l) => l.boxId !== box.id)
+            history[id] = {
+                allocated: orders.find((o) => o.userId === id)?._count.tickets ?? 0,
+                returnedHere: logs.length - elsewhere.length,
+                returnedElsewhere: elsewhere.length,
+                elsewhereBoxes: new Set(elsewhere.map((l) => l.boxId)).size,
+            }
+        }
+
         return NextResponse.json({
             success: true,
+            history,
             // 代為退卡用：已公布配卡才有遞補 / 剩卡的選擇；群內剩卡加購關閉時，轉成的剩卡只會出現在露天導出
             box: {
                 name: box.name,

@@ -332,7 +332,7 @@ export default function MyOrder() {
                         className={`text-sm p-3 rounded-lg border ${returnClosed ? 'bg-gray-100 border-gray-300 text-gray-700' : 'bg-amber-50 border-amber-200 text-amber-900'}`}
                     >
                         {returnClosed
-                            ? `已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡管理員。`
+                            ? `價格已於 ${new Date(box.pricesLockedAt!).toLocaleDateString()} 定版，請盡快結帳。已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡管理員。`
                             : `價格已定版。覺得價格太高要退卡，請在 ${formatReturnDeadline(returnDeadline)} 前申請，過了期限就不能自己申請。`}
                     </div>
                 )}

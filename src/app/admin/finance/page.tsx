@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { formatPrice } from '@/lib/order/bill'
 import AdminHeader from '@/app/admin/_components/admin-header'
 import ClosedRecords from './closed-records'
+import StaleSection from './stale-section'
 
 // 財務：各卡盒結帳金額、待結帳人數、退款 / 補收
 // - 未結清：依玩家列出「我們欠玩家」（退款）與「玩家欠我們」（補收），處理完按「結清」
@@ -204,6 +205,8 @@ export default function FinancePage() {
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
                 {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
+
+                <StaleSection />
 
                 {/* 未結清總覽 */}
                 <div className="grid grid-cols-2 gap-3">

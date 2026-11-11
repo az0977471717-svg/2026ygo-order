@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { pendingReturnWhere } from '@/lib/returns/returns'
+import { findStale } from '@/lib/order/overdue'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 後台首頁用的總覽：卡盒清單（只帶基本欄位）、各盒待審核退卡數、待審核會員數
@@ -12,7 +13,7 @@ export async function GET() {
         if ('error' in auth) return auth.error
 
         const shopId = auth.user.shopId
-        const [boxes, pendingMembers, returnTickets, openAdjustments] = await Promise.all([
+        const [boxes, pendingMembers, returnTickets, openAdjustments, stale] = await Promise.all([
             prisma.box.findMany({
                 where: { shopId },
                 orderBy: { releaseDate: 'desc' },
@@ -34,6 +35,8 @@ export async function GET() {
             }),
             // 未結清的退款 / 補收（財務按鈕的提醒數字）
             prisma.orderAdjustment.count({ where: { status: 'OPEN', order: { box: { shopId } } } }),
+            // 放太久沒處理：定版超過 7 天沒結帳、退款 / 補收超過 7 天沒結清（名單在財務頁）
+            findStale(shopId),
         ])
 
         const returnsByBox = new Map<number, number>()
@@ -45,6 +48,7 @@ export async function GET() {
             success: true,
             pendingMembers,
             openAdjustments,
+            stale: { unpaid: stale.unpaid.length, adjustments: stale.adjustments.length },
             // 已封存的排到最後
             boxes: boxes
                 .map(({ id, ...b }) => ({ ...b, pendingReturns: returnsByBox.get(id) ?? 0 }))

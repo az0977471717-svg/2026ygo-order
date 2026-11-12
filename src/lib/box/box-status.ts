@@ -65,7 +65,8 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 // 回傳標籤文字與 Tailwind 顏色樣式
-export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date()) {
+// 群內剩卡停售（剩卡可能轉上露天）只在後台標出（forAdmin）；群友那邊一律顯示中性的「已配卡」
+export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date(), { forAdmin = false }: { forAdmin?: boolean } = {}) {
     switch (getBoxPhase(box, now)) {
         case 'OPEN':
             return { label: '預購中', className: 'bg-emerald-100 text-emerald-800' }
@@ -73,7 +74,7 @@ export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date()) {
             return { label: '加購中', className: 'bg-yellow-100 text-yellow-800' }
         case 'LEFTOVER':
             return box.leftoverClosedAt
-                ? { label: '剩卡停售', className: 'bg-gray-100 text-gray-700' }
+                ? { label: forAdmin ? '剩卡停售' : '已配卡', className: 'bg-gray-100 text-gray-700' }
                 : { label: '剩卡加購', className: 'bg-orange-100 text-orange-800' }
         case 'NOT_YET':
             return { label: '尚未開放', className: 'bg-sky-100 text-sky-700' }
@@ -87,15 +88,21 @@ export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date()) {
 
 export const isNotYetOpen = (box: BoxTiming, now: Date = new Date()) => getBoxPhase(box, now) === 'NOT_YET'
 
-// 距離最近一個「尚未開放」卡盒開放還有幾毫秒（頁面設計時器、時間到重新判斷）；都已開放回傳 null
+// 距離最近一次「依時間換階段」還有幾毫秒（頁面設計時器、快取過期時間，時間到重新判斷）：
+// - 尚未開放 → 預購中：開放時間
+// - 預購中 → 截單後加購：截單時間（剛好在截單時間還算預購中，所以多等 1 毫秒）
+// 沒有會依時間換階段的卡盒回傳 null
 // 最長回傳 24 小時：setTimeout 上限約 24.8 天，太遠的時間到時再重算一次即可
-export const MAX_OPEN_WAIT_MS = 24 * 60 * 60 * 1000
-export function msUntilNextOpen(boxes: BoxTiming[], now: Date = new Date()): number | null {
+export const MAX_PHASE_WAIT_MS = 24 * 60 * 60 * 1000
+export function msUntilNextPhaseChange(boxes: BoxTiming[], now: Date = new Date()): number | null {
     let next: number | null = null
     for (const box of boxes) {
-        if (!isNotYetOpen(box, now)) continue
-        const ms = new Date(box.openAt).getTime() - now.getTime()
+        const phase = getBoxPhase(box, now)
+        const at =
+            phase === 'NOT_YET' ? new Date(box.openAt).getTime() : phase === 'OPEN' ? new Date(box.closeAt).getTime() + 1 : null
+        if (at === null) continue
+        const ms = at - now.getTime()
         if (next === null || ms < next) next = ms
     }
-    return next === null ? null : Math.min(next, MAX_OPEN_WAIT_MS)
+    return next === null ? null : Math.min(next, MAX_PHASE_WAIT_MS)
 }

@@ -44,6 +44,7 @@ export async function GET() {
                         openAt: o.box.openAt,
                         closeAt: o.box.closeAt,
                         allocatedAt: o.box.allocatedAt,
+                        leftoverClosedAt: o.box.leftoverClosedAt,
                         pricesLockedAt: o.box.pricesLockedAt,
                     },
                     // 未結清的退款（我們欠玩家）與補繳（玩家欠我們）

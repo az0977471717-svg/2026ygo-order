@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canPlayerCancelTicket, getBoxPhase, getBoxStatusBadge, isAddonTicket, isBoxOrderable, isNotYetOpen, isPreorderOpen, MAX_OPEN_WAIT_MS, msUntilNextOpen } from './box-status'
+import { canPlayerCancelTicket, getBoxPhase, getBoxStatusBadge, isAddonTicket, isBoxOrderable, isNotYetOpen, isPreorderOpen, MAX_PHASE_WAIT_MS, msUntilNextPhaseChange } from './box-status'
 
 const openAt = '2026-11-01T12:00:00+08:00'
 const closeAt = '2026-11-10T20:00:00+08:00'
@@ -82,7 +82,9 @@ describe('getBoxStatusBadge', () => {
     it('剩卡加購依群內是否停售顯示', () => {
         const allocated = box({ status: 'ALLOCATING', allocatedAt: after })
         expect(getBoxStatusBadge(allocated, after).label).toBe('剩卡加購')
-        expect(getBoxStatusBadge({ ...allocated, leftoverClosedAt: after }, after).label).toBe('剩卡停售')
+        expect(getBoxStatusBadge({ ...allocated, leftoverClosedAt: after }, after, { forAdmin: true }).label).toBe('剩卡停售')
+        // 群友那邊不提停售
+        expect(getBoxStatusBadge({ ...allocated, leftoverClosedAt: after }, after).label).toBe('已配卡')
     })
 })
 
@@ -93,14 +95,31 @@ describe('尚未開放的卡盒', () => {
         expect(isNotYetOpen(box({ status: 'DRAFT' }), before)).toBe(false)
     })
 
-    it('距離最近一個開放時間；都已開放回傳 null', () => {
+})
+
+describe('msUntilNextPhaseChange', () => {
+    it('尚未開放的卡盒等到開放時間', () => {
         const soon = box({ openAt: '2026-10-31T12:10:00+08:00' })
-        expect(msUntilNextOpen([box(), soon], before)).toBe(10 * 60 * 1000)
-        expect(msUntilNextOpen([box()], during)).toBeNull()
-        expect(msUntilNextOpen([], before)).toBeNull()
+        expect(msUntilNextPhaseChange([box(), soon], before)).toBe(10 * 60 * 1000)
     })
 
-    it('太遠的開放時間最多等 24 小時再重算', () => {
-        expect(msUntilNextOpen([box()], new Date('2026-10-01T12:00:00+08:00'))).toBe(MAX_OPEN_WAIT_MS)
+    it('預購中的卡盒等到截單時間過後（剛好在截單時間還算預購中）', () => {
+        const at = new Date('2026-11-10T19:30:00+08:00')
+        expect(msUntilNextPhaseChange([box()], at)).toBe(30 * 60 * 1000 + 1)
+        // 尚未開放與預購中混在一起時取最近的
+        const later = box({ openAt: '2026-11-10T21:00:00+08:00', closeAt: '2026-11-20T20:00:00+08:00' })
+        expect(msUntilNextPhaseChange([later, box()], at)).toBe(30 * 60 * 1000 + 1)
+    })
+
+    it('截單後、配卡、準備中等不會依時間換階段，回傳 null', () => {
+        expect(msUntilNextPhaseChange([box()], after)).toBeNull()
+        expect(msUntilNextPhaseChange([box({ status: 'ALLOCATING', allocatedAt: after })], during)).toBeNull()
+        expect(msUntilNextPhaseChange([box({ status: 'DRAFT' })], before)).toBeNull()
+        expect(msUntilNextPhaseChange([], before)).toBeNull()
+    })
+
+    it('太遠的時間最多等 24 小時再重算', () => {
+        expect(msUntilNextPhaseChange([box()], new Date('2026-10-01T12:00:00+08:00'))).toBe(MAX_PHASE_WAIT_MS)
+        expect(msUntilNextPhaseChange([box()], during)).toBe(MAX_PHASE_WAIT_MS)
     })
 })

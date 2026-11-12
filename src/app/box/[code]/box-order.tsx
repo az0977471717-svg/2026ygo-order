@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isNotYetOpen, isPreorderOpen, msUntilNextOpen } from '@/lib/box/box-status'
+import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isNotYetOpen, isPreorderOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
 import { loadMe, type Me } from '@/lib/core/me'
 import type { BoxCatalog } from '@/lib/box/catalog'
 import { rarityRank } from '@/lib/box/rarity'
@@ -61,6 +61,9 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const [rarityFilter, setRarityFilter] = useState<string[]>([])
     // 點卡圖放大
     const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null)
+    // 載不到的卡圖網址（網址打錯、外部圖庫掛掉）：當作沒圖，不留空白框
+    const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set())
+    const markBroken = (url: string) => setBrokenImages((prev) => (prev.has(url) ? prev : new Set(prev).add(url)))
 
     // 放大時按 Esc 關閉
     useEffect(() => {
@@ -96,11 +99,11 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
 
     const totalQty = Object.values(qtyMap).reduce((sum, q) => sum + q, 0)
 
-    // 尚未開放的卡盒：開放時間到時重新載入即時資料，卡表自動出現
+    // 開放 / 截單時間到時重新載入即時資料：尚未開放的卡表自動出現、截單後自動換成加購畫面
     const liveBox = live?.box ?? null
     useEffect(() => {
         if (!liveBox) return
-        const ms = msUntilNextOpen([liveBox])
+        const ms = msUntilNextPhaseChange([liveBox])
         if (ms === null) return
         const timer = setTimeout(() => loadLive(code).then(applyLive), ms + 500)
         return () => clearTimeout(timer)
@@ -281,7 +284,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 )}
                 {isLeftover && box?.leftoverClosedAt && (
                     <div className="bg-gray-100 border border-gray-300 text-gray-700 text-sm px-3 py-2 rounded-lg">
-                        配卡已公布・<strong>剩卡已停止群內加購</strong>，想加買請私訊管理員。
+                        配卡已公布・<strong>剩卡已停止群內加購</strong>。
                     </div>
                 )}
                 {live && me?.status !== 'APPROVED' && <MemberNotice me={me} />}
@@ -320,8 +323,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     ) : (
                         filteredCards.map((card) => (
                             <div key={card.id} className="bg-white p-4 rounded-xl shadow-sm flex gap-4">
-                                {/* 有圖才顯示（點縮圖放大）；沒圖不留空位，文字直接靠左 */}
-                                {card.imageUrl && (
+                                {/* 有圖才顯示（點縮圖放大）；沒圖或載不到都不留空位，文字直接靠左 */}
+                                {card.imageUrl && !brokenImages.has(card.imageUrl) && (
                                     <button
                                         type="button"
                                         onClick={() => setZoom({ src: card.imageUrl!, alt: cardName(card) })}
@@ -332,6 +335,11 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                             src={card.imageUrl}
                                             alt={cardName(card)}
                                             loading="lazy"
+                                            onError={() => markBroken(card.imageUrl!)}
+                                            // 卡表是預先渲染的：圖片可能在頁面載入完成前就失敗、錯過 onError，掛上時再檢查一次
+                                            ref={(el) => {
+                                                if (el?.complete && el.naturalWidth === 0) markBroken(card.imageUrl!)
+                                            }}
                                             className="w-16 h-22 object-cover rounded bg-gray-100"
                                         />
                                     </button>

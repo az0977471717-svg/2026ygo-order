@@ -2,7 +2,7 @@ import 'server-only'
 
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache'
 import { prisma } from '@/lib/core/prisma'
-import { isNotYetOpen, msUntilNextOpen } from '@/lib/box/box-status'
+import { isNotYetOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
 
 // 公開、很少變動的資料：大廳的卡盒列表、卡盒頁的卡表
 // - 用 'use cache' 快取，並預先渲染進頁面（存在平台的 ISR 快取，serverless 也能跨請求共用）
@@ -17,10 +17,11 @@ export const BOXES_TAG = 'boxes'
 // 預設 5 分鐘會讓剛公開或修改的卡盒在已開過大廳的瀏覽器裡晚好幾分鐘才出現
 const CATALOG_CACHE_LIFE = { stale: 30, revalidate: 60 * 60 * 24 * 30, expire: 60 * 60 * 24 * 365 }
 
-// 有尚未開放的卡盒時，快取在開放時間到時背景更新（至少 60 秒），讓預先渲染的頁面在開放後出現該卡盒；
-// 更新前的舊頁面由瀏覽器依現在時間判斷，一樣會顯示（見 notYetWhenCached）
+// 有尚未開放或預購中的卡盒時，快取在開放 / 截單時間到時背景更新（至少 60 秒），
+// 讓預先渲染的頁面在開放後出現該卡盒、截單後換到加購區；
+// 更新前的舊頁面由瀏覽器依現在時間判斷，一樣會顯示正確（見 notYetWhenCached、cachedAt）
 function catalogCacheLife(boxes: LobbyBox[], now: Date) {
-    const ms = msUntilNextOpen(boxes, now)
+    const ms = msUntilNextPhaseChange(boxes, now)
     if (ms === null) return CATALOG_CACHE_LIFE
     return { ...CATALOG_CACHE_LIFE, revalidate: Math.max(60, Math.min(CATALOG_CACHE_LIFE.revalidate, Math.ceil(ms / 1000) + 1)) }
 }
@@ -43,6 +44,8 @@ export type LobbyBox = {
     // 快取當下還沒到開放時間：瀏覽器載入前（預先渲染的畫面）先當作尚未開放不顯示，
     // 載入後改依現在時間判斷，避免尚未開放的卡盒閃一下、也避免伺服器與瀏覽器渲染結果不同
     notYetWhenCached: boolean
+    // 快取當下的時間：瀏覽器載入前（預先渲染的畫面）大廳依這個時間分區，載入後改依現在時間
+    cachedAt: string
 }
 
 export type BoxCatalog = LobbyBox & {
@@ -88,17 +91,20 @@ function toLobbyBox(
         allocatedAt: b.allocatedAt?.toISOString() ?? null,
         leftoverClosedAt: b.leftoverClosedAt?.toISOString() ?? null,
         notYetWhenCached: isNotYetOpen(b, now),
+        cachedAt: now.toISOString(),
     }
 }
 
-// 大廳卡盒列表（依發售日新到舊）；準備中、已封存的卡盒不顯示
+// 大廳卡盒列表（依發售日新到舊）：只列預購 / 加購中（OPEN）與配卡中 / 剩卡加購（ALLOCATING）的卡盒；
+// 準備中、已封存、群內剩卡已停售的不顯示，SETTLED（保留給未來整盒販售）啟用前也不顯示
+// （停售後群友只剩看訂單、結帳、退卡，都在「我的訂單」；重新開放加購時後台會清快取，卡盒自動回到大廳）
 // shopId 用參數傳入：'use cache' 依參數區分快取，不同店家的卡盒不會混在一起
 export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
     'use cache'
     cacheTag(BOXES_TAG)
 
     const boxes = await prisma.box.findMany({
-        where: { shopId, status: { notIn: ['DRAFT', 'ARCHIVED'] } },
+        where: { shopId, status: { in: ['OPEN', 'ALLOCATING'] }, leftoverClosedAt: null },
         orderBy: { releaseDate: 'desc' },
         select: boxFields,
     })

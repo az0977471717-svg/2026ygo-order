@@ -208,7 +208,7 @@ export default function Settings() {
         )
     }
 
-    const badge = getBoxStatusBadge(box)
+    const badge = getBoxStatusBadge(box, undefined, { forAdmin: true })
     const isArchived = box.status === 'ARCHIVED'
     const isDraft = box.status === 'DRAFT'
     const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'

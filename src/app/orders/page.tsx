@@ -36,6 +36,11 @@ function progressLabel(o: any) {
     return { text: '等待配卡', className: 'bg-gray-100 text-gray-600' }
 }
 
+const canEdit = (o: any) => {
+    const phase = getBoxPhase(o.box)
+    return phase === 'OPEN' || phase === 'ADDON'
+}
+
 export default function OrdersPage() {
     const [me, setMe] = useState<Me | null>(null)
     const [orders, setOrders] = useState<any[]>([])
@@ -124,7 +129,10 @@ export default function OrdersPage() {
                                         {o.openCharge > 0 && <span className="text-red-600">待補繳 {formatPrice(o.openCharge)}</span>}
                                     </p>
                                 )}
-                                <p className="text-xs text-emerald-700 text-right">查看與修改 →</p>
+                                {/* 預購、截單後加購還能自己取消或加訂；之後只能查看、結帳、申請退卡 */}
+                                <p className="text-xs text-emerald-700 text-right">
+                                    {canEdit(o) ? '查看與修改 →' : '查看 →'}
+                                </p>
                             </Link>
                         )
                     })

@@ -119,7 +119,7 @@ export default function AdminPage() {
     const pendingMembers = overview?.pendingMembers ?? 0
     const returnBoxes = boxes.filter((b) => b.pendingReturns > 0)
     const enc = encodeURIComponent(selectedCode)
-    const badge = box ? getBoxStatusBadge(box) : null
+    const badge = box ? getBoxStatusBadge(box, undefined, { forAdmin: true }) : null
     const stats = statsState?.code === selectedCode ? statsState.data : null
 
     // 依流程順序：卡盒設定 → 訂購明細 / 分卡 → 開盒配卡 → 定價 → 露天；退卡申請隨時處理，放最後
@@ -261,7 +261,7 @@ export default function AdminPage() {
                                     onChange={setSelectedCode}
                                     options={boxes.map((b) => ({
                                         value: b.code,
-                                        label: `${b.status === 'ARCHIVED' ? '📁 ' : ''}${b.code} - ${b.name}（${getBoxStatusBadge(b).label}）${
+                                        label: `${b.status === 'ARCHIVED' ? '📁 ' : ''}${b.code} - ${b.name}（${getBoxStatusBadge(b, undefined, { forAdmin: true }).label}）${
                                             b.pendingReturns > 0 ? `・退卡 ${b.pendingReturns}` : ''
                                         }`,
                                     }))}

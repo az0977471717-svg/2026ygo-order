@@ -2,7 +2,7 @@ import { getCurrentShopId, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { MAX_PRICE } from '@/lib/order/bill'
 import { memberDisplayName } from '@/lib/box/display-name'
 import { serverErrorMessage } from '@/lib/core/api-error'
@@ -33,7 +33,7 @@ function monthRange(month: string | null) {
 
 export async function GET(request: Request) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const url = new URL(request.url)
@@ -125,7 +125,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))

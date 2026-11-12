@@ -21,6 +21,7 @@ export default function PriceSearchPanel({
     inputValue,
     isChanged,
     priceLocked,
+    readOnly = false,
     onDraft,
     ensureEmptyRows,
     onJump,
@@ -34,6 +35,7 @@ export default function PriceSearchPanel({
     inputValue: (r: SkuRow) => string
     isChanged: (skuId: number) => boolean
     priceLocked: (r: SkuRow) => boolean
+    readOnly?: boolean // 助手：只看價格，不能改（只有管理員能定價）
     onDraft: (skuId: number, value: string) => void
     ensureEmptyRows: () => Promise<SkuRow[]>
     onJump: (row: SkuRow) => void
@@ -200,7 +202,9 @@ export default function PriceSearchPanel({
                             <span className="font-bold">{panelRow.name}</span>
                             <span className="ml-1 bg-slate-100 px-1 rounded">{panelRow.rarity}</span>
                         </span>
-                        {priceLocked(panelRow) ? (
+                        {readOnly ? (
+                            <span className="shrink-0 text-xs text-gray-500">{inputValue(panelRow) ? '$' + inputValue(panelRow) : '未定價'}</span>
+                        ) : priceLocked(panelRow) ? (
                             <span className="shrink-0 text-xs text-gray-500">${inputValue(panelRow)}・已定版，請按該列「改價」</span>
                         ) : (
                             <>

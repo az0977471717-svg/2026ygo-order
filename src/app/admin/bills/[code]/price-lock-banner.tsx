@@ -1,5 +1,6 @@
 // 價格定版狀態：定版後玩家才能結帳；還沒有人結帳時可以解除定版
 // 定版條件：沒有未儲存的修改、有人訂購的品項都已定價
+// readOnly：助手只看定版狀態，不顯示定版 / 解除定版按鈕（只有管理員能做）
 
 export default function PriceLockBanner({
     lockedAt,
@@ -7,6 +8,7 @@ export default function PriceLockBanner({
     dirty,
     unpricedDemandRows,
     busy,
+    readOnly = false,
     onLock,
 }: {
     lockedAt: string | null
@@ -14,6 +16,7 @@ export default function PriceLockBanner({
     dirty: boolean
     unpricedDemandRows: number
     busy: boolean
+    readOnly?: boolean
     onLock: (lock: boolean) => void
 }) {
     if (lockedAt) {
@@ -25,7 +28,7 @@ export default function PriceLockBanner({
                         玩家可以結帳；要改價請按各品項的「改價」並填寫原因。還沒定價的品項（例如剩卡）可以直接填價格儲存。
                     </span>
                 </span>
-                {checkedOutCount === 0 ? (
+                {readOnly ? null : checkedOutCount === 0 ? (
                     <button onClick={() => onLock(false)} disabled={busy} className="shrink-0 text-xs underline text-emerald-800">
                         解除定版
                     </button>
@@ -40,6 +43,7 @@ export default function PriceLockBanner({
         <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-slate-700">🔓 價格尚未定版</span>
+                {!readOnly && (
                 <button
                     onClick={() => onLock(true)}
                     disabled={busy || dirty || unpricedDemandRows > 0}
@@ -47,9 +51,12 @@ export default function PriceLockBanner({
                 >
                     🔒 定版價格
                 </button>
+                )}
             </div>
             <p className="text-[11px] text-gray-500">
-                {dirty
+                {readOnly
+                    ? '價格由管理員設定與定版；定版後玩家才能結帳。'
+                    : dirty
                     ? '有修改還沒儲存，請先儲存價格再定版。'
                     : unpricedDemandRows > 0
                       ? `還有 ${unpricedDemandRows} 個有人訂購的品項沒有定價，全部定價後才能定版。`

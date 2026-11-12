@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 財務總覽（各卡盒）
@@ -11,7 +11,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 // - 淨額 = 結帳金額 + 所有調整（退款為負）；全部結清後就是這盒實際收到的錢
 export async function GET() {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const shopId = auth.user.shopId

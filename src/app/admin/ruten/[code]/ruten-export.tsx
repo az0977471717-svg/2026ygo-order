@@ -14,6 +14,7 @@ import { useJumpToRow } from '@/app/admin/_components/use-jump-to-row'
 import ItemRow from './item-row'
 import ExportChoiceDialog from './export-choice-dialog'
 import { usePhotoUpload } from './use-photo-upload'
+import { useIsAdmin } from '@/app/admin/_components/use-role'
 
 // 導出露天批量上架：把剩卡匯出成 ruten_auction_new.csv
 // - 開團後：公布配卡後還有剩的卡，數量 = 剩餘張數
@@ -61,6 +62,8 @@ export default function RutenExport() {
     const jump = useJumpToRow({ layoutKey: preview, rowPrefix: 'ruten-row-', inputId: 'ruten-price-{id}' })
     const setItem = (skuId: number, patch: Partial<RutenItem>) =>
         setPreview((p) => (p ? { ...p, items: p.items.map((i) => (i.skuId === skuId ? { ...i, ...patch } : i)) } : p))
+    // 群內剩卡停售開關只有管理員能用（助手看不到開關，導出時也不能選「關閉群內加購再導出」）
+    const admin = useIsAdmin() === true
     const photo = usePhotoUpload((skuId, rutenImageUrl) => setItem(skuId, { rutenImageUrl }))
 
     useEffect(() => {
@@ -363,7 +366,7 @@ export default function RutenExport() {
                     </p>
                 )}
                 {/* 開團的卡盒：群內剩卡加購開關（剩卡轉露天時關閉，避免兩邊重複賣出） */}
-                {!preview.box.direct && (
+                {!preview.box.direct && admin && (
                     <LeftoverSaleToggle
                         code={preview.box.code}
                         closedAt={preview.box.leftoverClosedAt}
@@ -541,7 +544,7 @@ export default function RutenExport() {
             {/* 群內剩卡加購還開著時，導出前先選擇 */}
             {choiceOpen && (
                 <ExportChoiceDialog
-                    onCloseAndExport={closeAndExport}
+                    onCloseAndExport={admin ? closeAndExport : undefined}
                     onExportBoth={() => {
                         setChoiceOpen(false)
                         handleExport()

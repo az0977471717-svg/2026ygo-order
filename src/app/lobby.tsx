@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { isNotYetOpen } from '@/lib/box/box-status'
+import { isAdmin, isStaff } from '@/lib/core/roles'
 import { loadMe, type Me } from '@/lib/core/me'
 import type { LobbyBox } from '@/lib/box/catalog'
 import MemberNotice from './member-notice'
@@ -88,7 +89,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                             🛒 我的訂單
                         </Link>
                     )}
-                    {me?.role === 'ADMIN' && (
+                    {isStaff(me) && (
                         <Link href="/admin" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
                             後台 ⚙️
                         </Link>
@@ -120,7 +121,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                     <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-4">
                         <p className="text-sm text-gray-600">目前尚無開放中的卡盒資料。</p>
                         {/* 管理員：直接去新增卡盒（新卡盒是準備中，公開且到了開放時間才會出現在大廳） */}
-                        {me?.role === 'ADMIN' && (
+                        {isAdmin(me) && (
                             <Link
                                 href="/admin/boxes/new"
                                 className="inline-block bg-slate-800 text-white px-4 py-2 rounded-lg font-medium text-sm hover:bg-slate-900"

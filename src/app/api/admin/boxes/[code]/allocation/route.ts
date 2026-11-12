@@ -1,7 +1,7 @@
 import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { groupIdsBy } from '@/lib/core/group-ids'
@@ -20,7 +20,7 @@ const MAX_REASON = 200
 // 剩下的才變剩卡；有補到人時記一筆 PULLED_QTY_INCREASE_FILL
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const { code } = await params
@@ -149,7 +149,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
 // 可重複公布（例如發現張數填錯），每次都會依目前的開出張數重新計算
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const { code } = await params

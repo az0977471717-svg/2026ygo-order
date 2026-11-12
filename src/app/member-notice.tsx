@@ -1,6 +1,7 @@
 'use client'
 
 import { logout, type Me } from '@/lib/core/me'
+import { ROLE_LABELS, isStaffRole, type Role } from '@/lib/core/roles'
 import { displayName } from '@/lib/box/display-name'
 import LoginButton from '@/app/login-button'
 
@@ -43,7 +44,7 @@ export default function MemberNotice({ me }: { me: Me | null }) {
         <div className="flex items-center justify-between text-xs text-gray-500 px-1">
             <span>
                 已登入：<strong className="text-gray-700">{name}</strong>
-                {me.role === 'ADMIN' && <span className="ml-1 text-slate-500">（管理員）</span>}
+                {isStaffRole(me.role) && <span className="ml-1 text-slate-500">（{ROLE_LABELS[me.role as Role]}）</span>}
             </span>
             <button onClick={logout} className="underline">登出</button>
         </div>

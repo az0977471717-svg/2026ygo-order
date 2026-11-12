@@ -1,7 +1,7 @@
 import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { lockBox } from '@/lib/core/box-lock'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { RETURN_ACTIONS } from '@/lib/order/leftover'
@@ -19,7 +19,7 @@ const MAX_BATCH = 200
 
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const { code } = await params
@@ -109,7 +109,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))

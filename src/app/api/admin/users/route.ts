@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { isConfiguredAdmin, requireAdmin } from '@/lib/core/current-user'
+import { isConfiguredAdmin, requireStaff } from '@/lib/core/current-user'
 import { CLEANUP_PENDING_DAYS, cleanupCutoff, isAnonymized, staffRecordUserIds } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -12,7 +12,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 // configuredAdmin：寫在環境變數 ADMIN_LINE_USER_IDS 的管理員（每次登入自動恢復管理員，不能在這裡取消）
 export async function GET() {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
         const shopId = auth.user.shopId
 

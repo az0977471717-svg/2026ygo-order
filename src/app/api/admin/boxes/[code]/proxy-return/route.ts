@@ -1,7 +1,7 @@
 import { shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { lockBox } from '@/lib/core/box-lock'
 import { adminReturn, ReturnConflict, returnTicketSelect } from '@/lib/returns/return-review'
 import { cardName } from '@/lib/box/display-name'
@@ -19,7 +19,7 @@ const MAX_REASON = 200
 
 export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const userId = new URL(request.url).searchParams.get('user') ?? ''
@@ -71,7 +71,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
 
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))

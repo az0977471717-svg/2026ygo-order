@@ -2,8 +2,9 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { loadMe } from '@/lib/core/me'
+import { isStaff } from '@/lib/core/roles'
 
-// 只有管理員帳號才顯示內容（說明頁的管理員操作流程）
+// 只有管理員與助手才顯示內容（說明頁的後台操作流程）
 // 說明頁是靜態頁，登入身分要在瀏覽器確認，所以這段在載入後才出現
 export default function AdminOnly({ children }: { children: ReactNode }) {
     const [isAdmin, setIsAdmin] = useState(false)
@@ -11,7 +12,7 @@ export default function AdminOnly({ children }: { children: ReactNode }) {
     useEffect(() => {
         let ignore = false
         loadMe().then((me) => {
-            if (!ignore) setIsAdmin(me?.role === 'ADMIN' && me.status === 'APPROVED')
+            if (!ignore) setIsAdmin(isStaff(me))
         })
         return () => {
             ignore = true

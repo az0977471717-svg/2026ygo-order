@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
 import { useJumpToRow } from '@/app/admin/_components/use-jump-to-row'
+import { useIsAdmin } from '@/app/admin/_components/use-role'
 import PriceLockBanner from './price-lock-banner'
 import PriceSearchPanel from './price-search-panel'
 import BatchPriceForm from './batch-price-form'
@@ -39,6 +40,8 @@ export default function Bills() {
     // 定版後改價：正在改價的品項
     const [repricing, setRepricing] = useState<Repricing | null>(null)
     const [busy, setBusy] = useState(false)
+    // 助手只看價格：不能定價、改價、定版（只有管理員能做，API 也會擋）；載入前先當唯讀
+    const readOnly = useIsAdmin() !== true
     const jump = useJumpToRow({ layoutKey: result, rowPrefix: 'sku-row-', inputId: 'panel-price' })
 
     useEffect(() => {
@@ -189,6 +192,7 @@ export default function Bills() {
             value={inputValue(r)}
             changed={drafts[r.skuId] !== undefined}
             locked={priceLocked(r)}
+            readOnly={readOnly}
             published={isPublished}
             highlighted={jump.highlight === r.skuId}
             busy={busy}
@@ -229,6 +233,7 @@ export default function Bills() {
                             dirty={dirty}
                             unpricedDemandRows={unpricedDemandRows}
                             busy={busy}
+                            readOnly={readOnly}
                             onLock={handleLock}
                         />
 
@@ -242,11 +247,12 @@ export default function Bills() {
                             inputValue={inputValue}
                             isChanged={(skuId) => drafts[skuId] !== undefined}
                             priceLocked={priceLocked}
+                            readOnly={readOnly}
                             onDraft={setDraft}
                             ensureEmptyRows={ensureEmptyRows}
                             onJump={jumpToRow}
                             batch={
-                                isLocked ? null : (
+                                isLocked || readOnly ? null : (
                                     <BatchPriceForm
                                         rarities={box.rarities}
                                         demandRows={demandRows}
@@ -296,7 +302,7 @@ export default function Bills() {
                 <PlayerBillsTab key={playersVersion} code={code} active={tab === 'player'} />
             </div>
 
-            {dirty && (
+            {dirty && !readOnly && (
                 <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-4">
                     <div className="max-w-2xl mx-auto flex items-center gap-3">
                         <span className="text-sm text-gray-600 flex-1">已修改 {Object.keys(drafts).length} 個品項</span>

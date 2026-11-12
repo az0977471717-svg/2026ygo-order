@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { findStale } from '@/lib/order/overdue'
 import { serverErrorMessage } from '@/lib/core/api-error'
@@ -9,7 +9,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 // 詳細資料（需求明細、退卡清單、會員清單）由各功能頁自己載入
 export async function GET() {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const shopId = auth.user.shopId

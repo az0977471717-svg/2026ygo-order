@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
+import { isStaffRole } from '@/lib/core/roles'
 import { anonymizedLineUserId, anonymizedName, isAnonymized, scrubAuditPersonalData } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -45,7 +46,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
                 },
             })
             if (isAnonymized(target)) return { status: 409, error: '此會員已經清除過個資' }
-            if (member.role === 'ADMIN') return { status: 409, error: '這位是管理員，請先「取消管理員」' }
+            if (isStaffRole(member.role)) return { status: 409, error: '這位是管理員或助手，請先改回一般會員' }
             if (target.orders.length === 0) return { status: 409, error: '這位會員沒有下過單，請直接刪除' }
 
             const boxes = await tx.$queryRaw<{ code: string; status: string }[]>`

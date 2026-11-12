@@ -1,7 +1,7 @@
 import { shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { displayName } from '@/lib/box/display-name'
 import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/order/place-order'
 import { serverErrorMessage } from '@/lib/core/api-error'
@@ -13,7 +13,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 // body: { userId, items: [{ skuId, qty }] }
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))

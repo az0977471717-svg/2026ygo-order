@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { RUTEN_IMAGE_MAX_BYTES } from '@/lib/ruten/ruten'
 import {
@@ -72,7 +72,7 @@ const changedElsewhere = () =>
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const sku = await loadSku((await params).id, auth.user.shopId)
@@ -104,7 +104,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const sku = await loadSku((await params).id, auth.user.shopId)
@@ -134,7 +134,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const sku = await loadSku((await params).id, auth.user.shopId)

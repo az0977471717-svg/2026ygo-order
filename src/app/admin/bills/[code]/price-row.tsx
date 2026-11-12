@@ -4,6 +4,7 @@ import type { SkuRow } from '@/app/admin/_components/sku-rows'
 
 // 定價頁的一個品項：卡號、卡名、訂購 / 配到張數、單價欄
 // 定版後已有價格的品項不能直接改（唯讀），要按「改價」填新價格、原因與類型
+// readOnly：助手只看價格，不能改也不能改價（只有管理員能定價）
 
 // kind：CORRECTION 修正價格（已結帳的退差價）/ MARKET 行情調整（已結帳的不退款），必選
 export type Repricing = { skuId: number; price: string; reason: string; kind: '' | 'CORRECTION' | 'MARKET' }
@@ -13,6 +14,7 @@ export default function PriceRow({
     value,
     changed,
     locked,
+    readOnly = false,
     published,
     highlighted,
     busy,
@@ -26,6 +28,7 @@ export default function PriceRow({
     value: string // 單價欄目前的值（草稿優先）
     changed: boolean // 有改過還沒存
     locked: boolean // 已定版且已有價格：唯讀，要用「改價」
+    readOnly?: boolean
     published: boolean // 已公布配卡：顯示配到張數
     highlighted: boolean
     busy: boolean
@@ -61,15 +64,15 @@ export default function PriceRow({
                     max={MAX_PRICE}
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
-                    readOnly={locked}
+                    readOnly={locked || readOnly}
                     placeholder="未定價"
                     id={`sku-price-${r.skuId}`}
                     aria-label={`${r.cardNumber} ${r.name} ${r.rarity} 單價`}
                     className={`w-24 text-right text-sm border rounded-lg px-2 py-1.5 ${
-                        locked ? 'bg-gray-100 text-gray-500' : changed ? 'bg-amber-50 border-amber-300' : 'bg-gray-50'
+                        locked || readOnly ? 'bg-gray-100 text-gray-500' : changed ? 'bg-amber-50 border-amber-300' : 'bg-gray-50'
                     }`}
                 />
-                {locked && (
+                {locked && !readOnly && (
                     <button onClick={onToggleReprice} disabled={busy} className="shrink-0 text-xs underline text-slate-600">
                         改價
                     </button>

@@ -3,12 +3,22 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AdminHeader from '@/app/admin/_components/admin-header'
+import AdminOnly from '@/app/admin/_components/admin-only'
 
 // 新增卡盒：建立後是「準備中」（玩家看不到），直接進入卡盒設定頁匯入卡片，準備好再按「公開給玩家」
 
 const CODE_RE = /^[A-Za-z0-9_-]{1,32}$/
 
+// 只有管理員能新增卡盒：助手打開時顯示說明
 export default function NewBoxPage() {
+    return (
+        <AdminOnly title="＋ 新增卡盒">
+            <NewBoxForm />
+        </AdminOnly>
+    )
+}
+
+function NewBoxForm() {
     const router = useRouter()
     const [code, setCode] = useState('')
     const [name, setName] = useState('')

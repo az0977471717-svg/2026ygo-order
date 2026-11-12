@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { loadMe, type Me } from '@/lib/core/me'
+import { ROLE_LABELS, isAdmin, type Role } from '@/lib/core/roles'
 import AdminHeader from '@/app/admin/_components/admin-header'
+import { ask, notify } from '@/app/_components/dialog'
 
 // 會員審核：玩家用 LINE 登入後出現在這裡，確認是群組成員再核准；只有已核准的會員能下單
 // 預設只顯示待審核，其他狀態用分頁切換
@@ -12,8 +14,11 @@ import AdminHeader from '@/app/admin/_components/admin-header'
 //   只給本人要求刪除資料時用；一般退群用「停用」，帳務上才看得到是誰
 // - 搜尋：依 LINE 名稱或群組暱稱篩選；已停用分頁裡，已清除個資的帳號預設收合
 // - 批次清除：一次刪除待審核超過一段時間、沒下過單的帳號
-// 管理員：可「取消管理員」改回一般會員（控制管理員人數），取消後再照一般會員停用；不能刪除或清除管理員
-// 寫在環境變數 ADMIN_LINE_USER_IDS 的管理員每次登入會自動恢復，要先從環境變數移除
+// 角色（規則見 lib/core/roles.ts）：
+// - 管理員可以把已核准的會員設為助手或管理員、互換或改回一般會員；不能改自己
+// - 助手只能核准待審核的會員、改暱稱；看不到停用、刪除、清除個資、批次清除與角色按鈕
+// - 管理員 / 助手要先改回一般會員才能停用、刪除或清除個資
+// - 寫在環境變數 ADMIN_LINE_USER_IDS 的管理員（店主）每次登入會自動恢復，後台不能改他的角色
 
 const MEMBER_STATUS: Record<string, { label: string; className: string }> = {
     PENDING: { label: '待審核', className: 'bg-amber-100 text-amber-800' },
@@ -72,22 +77,28 @@ export default function MembersPage() {
         }
     }, [])
 
-    // 刪除 / 清除個資 / 批次清除：確認後呼叫 API，成功後重新載入清單
-    const runAction = async (confirmText: string, url: string, method: 'POST' | 'DELETE', failLabel: string) => {
-        if (!confirm(confirmText)) return
+    // 刪除 / 清除個資 / 批次清除：確認後呼叫 API，成功後重新載入清單（都是做了不能復原的操作，確定按鈕用紅色）
+    const runAction = async (
+        confirmMessage: string,
+        confirmText: string,
+        url: string,
+        method: 'POST' | 'DELETE',
+        failLabel: string
+    ) => {
+        if (!(await ask(confirmMessage, { danger: true, confirmText }))) return
         setBusy(true)
         try {
             const res = await fetch(url, { method })
             const data = await res.json()
             if (!data.success) {
-                alert(`${failLabel}: ${data.error}`)
+                await notify(`${failLabel}: ${data.error}`, { title: '操作失敗' })
                 return
             }
-            if (data.message) alert(data.message)
+            if (data.message) await notify(data.message)
             applyUsers(await loadUsers())
         } catch (e) {
             console.error(e)
-            alert(`${failLabel}，請確認網路狀態`)
+            await notify(`${failLabel}，請確認網路狀態`, { title: '操作失敗' })
         } finally {
             setBusy(false)
         }
@@ -96,6 +107,7 @@ export default function MembersPage() {
     const deleteMember = (u: any) =>
         runAction(
             `確定刪除「${u.groupNickname || u.lineDisplayName}」？\n這位會員沒有下過單，帳號會整筆刪除。對方之後再登入會重新從待審核開始。`,
+            '刪除',
             `/api/admin/users/${u.id}`,
             'DELETE',
             '刪除失敗'
@@ -109,17 +121,26 @@ export default function MembersPage() {
                 `・名稱改為「已刪除會員 #編號」，清掉暱稱與 LINE 帳號，帳號停用\n` +
                 `・訂單與帳務紀錄保留，但財務、分卡清單、定價與費用都將看不出是誰訂購的\n` +
                 `・無法復原，對方之後再登入會建立全新的帳號`,
+            '清除個資',
             `/api/admin/users/${u.id}/anonymize`,
             'POST',
             '清除個資失敗'
         )
 
-    const demoteAdmin = async (u: { id: string; lineDisplayName: string; groupNickname: string | null }) => {
-        if (!confirm(`確定取消「${u.groupNickname || u.lineDisplayName}」的管理員身分？\n取消後會變成一般會員，不能再進後台。`)) return
-        await updateMember(u.id, { role: 'PLAYER' })
+    // 設定角色：權限會變，一律用紅色確認按鈕並說明這個角色能做什麼
+    const ROLE_CONFIRM: Record<Role, string> = {
+        ADMIN: '管理員有完整權限：卡盒設定與卡表、定價與定版、剩卡停售、會員停用與角色設定、維護模式。',
+        ASSISTANT: '助手可以處理開盒配卡、分卡、退卡、代加剩卡、記帳、露天，以及核准新會員；不能改卡盒設定、定價定版、停用會員或設定角色。',
+        PLAYER: '改回後不能再進後台。',
+    }
+    const setRole = async (u: { id: string; lineDisplayName: string; groupNickname: string | null }, role: Role) => {
+        const name = u.groupNickname || u.lineDisplayName
+        const action = role === 'PLAYER' ? '改回一般會員' : `設為${ROLE_LABELS[role]}`
+        if (!(await ask(`確定把「${name}」${action}？\n${ROLE_CONFIRM[role]}`, { danger: true, confirmText: action }))) return
+        await updateMember(u.id, { role })
     }
 
-    const updateMember = async (id: string, patch: { status?: string; groupNickname?: string; role?: 'PLAYER' }) => {
+    const updateMember = async (id: string, patch: { status?: string; groupNickname?: string; role?: Role }) => {
         try {
             const res = await fetch(`/api/admin/users/${id}`, {
                 method: 'PATCH',
@@ -128,7 +149,7 @@ export default function MembersPage() {
             })
             const data = await res.json()
             if (!data.success) {
-                alert('更新失敗: ' + data.error)
+                await notify('更新失敗: ' + data.error, { title: '操作失敗' })
                 return
             }
             // 保留清單才有的欄位（下單數、是否已清除個資）
@@ -140,11 +161,14 @@ export default function MembersPage() {
             })
         } catch (e) {
             console.error(e)
-            alert('更新請求失敗，請確認伺服器狀態')
+            await notify('更新請求失敗，請確認伺服器狀態', { title: '操作失敗' })
         }
     }
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入會員中...</div>
+
+    // 助手：只能核准待審核、改暱稱（API 也會擋）
+    const admin = isAdmin(me)
 
     const counts = Object.fromEntries(TABS.map((s) => [s, users.filter((u) => u.status === s).length]))
     // 沒選分頁時：有待審核就顯示待審核，否則顯示已核准
@@ -167,7 +191,7 @@ export default function MembersPage() {
                 {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
 
                 {/* 批次清除久未審核、沒下過單的帳號 */}
-                {cleanupDays > 0 && (
+                {admin && cleanupDays > 0 && (
                     <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-gray-600">
                         <span>
                             待審核超過 {cleanupDays} 天、沒下過單的帳號：<strong className="text-gray-800">{staleCount}</strong> 個
@@ -176,6 +200,7 @@ export default function MembersPage() {
                             onClick={() =>
                                 runAction(
                                     `確定刪除 ${staleCount} 個待審核超過 ${cleanupDays} 天、沒下過單的帳號？\n對方之後再登入會重新從待審核開始。`,
+                                    '批次清除',
                                     '/api/admin/users/cleanup',
                                     'POST',
                                     '批次清除失敗'
@@ -223,14 +248,20 @@ export default function MembersPage() {
                         list.map((u) => {
                             const draft = nicknameDrafts[u.id] ?? u.groupNickname ?? ''
                             const isMe = u.id === me?.id
+                            const isStaffMember = u.role === 'ADMIN' || u.role === 'ASSISTANT'
+                            // 角色按鈕：管理員才看得到；不能改自己、店主（環境變數）；只能設定已核准的會員
+                            const roleTargets: Role[] =
+                                admin && !isMe && !u.configuredAdmin && u.status === 'APPROVED'
+                                    ? (['ASSISTANT', 'ADMIN', 'PLAYER'] as Role[]).filter((r) => r !== u.role)
+                                    : []
                             return (
                                 <div key={u.id} className="p-3 space-y-2">
                                     <div className="flex items-center justify-between gap-2">
                                         <div className="min-w-0">
                                             <span className="font-bold text-sm">{u.lineDisplayName}</span>
-                                            {u.role === 'ADMIN' && (
+                                            {isStaffMember && (
                                                 <span className="ml-1 text-xs text-slate-500">
-                                                    （管理員{u.configuredAdmin ? '・環境變數設定' : ''}）
+                                                    （{ROLE_LABELS[u.role as Role]}{u.configuredAdmin ? '・店主，環境變數設定' : ''}）
                                                 </span>
                                             )}
                                             <div className="text-[10px] text-gray-400">
@@ -239,7 +270,7 @@ export default function MembersPage() {
                                             </div>
                                         </div>
                                         <div className="flex flex-wrap justify-end gap-2 shrink-0">
-                                            {u.status !== 'APPROVED' && (
+                                            {u.status !== 'APPROVED' && (admin || u.status === 'PENDING') && (
                                                 <button
                                                     onClick={() => updateMember(u.id, { status: 'APPROVED' })}
                                                     className="text-xs bg-emerald-600 text-white px-3 py-1 rounded font-bold"
@@ -247,7 +278,8 @@ export default function MembersPage() {
                                                     核准
                                                 </button>
                                             )}
-                                            {u.status !== 'DISABLED' && !isMe && (
+                                            {/* 停用、刪除、清除個資：只有管理員；管理員 / 助手要先改回一般會員 */}
+                                            {admin && u.status !== 'DISABLED' && !isMe && !isStaffMember && (
                                                 <button
                                                     onClick={() => updateMember(u.id, { status: 'DISABLED' })}
                                                     className="text-xs bg-red-50 text-red-700 border border-red-200 px-3 py-1 rounded"
@@ -255,23 +287,9 @@ export default function MembersPage() {
                                                     停用
                                                 </button>
                                             )}
-                                            {/* 管理員 → 取消管理員；一般會員：沒下過單 → 刪除（有後台操作紀錄的除外）、下過單 → 清除個資 */}
-                                            {!isMe && u.role === 'ADMIN' && (
-                                                <button
-                                                    onClick={() => demoteAdmin(u)}
-                                                    disabled={busy || u.configuredAdmin}
-                                                    title={
-                                                        u.configuredAdmin
-                                                            ? '寫在環境變數 ADMIN_LINE_USER_IDS，登入時會自動恢復管理員，請先從環境變數移除'
-                                                            : undefined
-                                                    }
-                                                    className="text-xs text-gray-500 border border-gray-300 px-3 py-1 rounded disabled:opacity-40"
-                                                >
-                                                    取消管理員
-                                                </button>
-                                            )}
-                                            {!isMe &&
-                                                u.role !== 'ADMIN' &&
+                                            {admin &&
+                                                !isMe &&
+                                                !isStaffMember &&
                                                 (u.orderCount === 0 ? (
                                                     <button
                                                         onClick={() => deleteMember(u)}
@@ -292,6 +310,21 @@ export default function MembersPage() {
                                                 ))}
                                         </div>
                                     </div>
+                                    {roleTargets.length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                                            <span className="text-gray-400">角色：</span>
+                                            {roleTargets.map((r) => (
+                                                <button
+                                                    key={r}
+                                                    onClick={() => setRole(u, r)}
+                                                    disabled={busy}
+                                                    className="text-slate-600 border border-slate-300 px-2 py-0.5 rounded disabled:opacity-40"
+                                                >
+                                                    {r === 'PLAYER' ? '改回一般會員' : `設為${ROLE_LABELS[r]}`}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
                                     <div className="flex items-center gap-2">
                                         <input
                                             value={draft}

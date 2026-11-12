@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { getSessionUserId } from '@/lib/core/session'
 import { getCurrentShopId } from '@/lib/core/shop'
+import { isAdmin, isStaff } from '@/lib/core/roles'
 
 // 目前登入者 = 使用者（LINE 帳號）+ 在目前這家店的成員身分（暱稱、角色、狀態）
 export type CurrentUser = {
@@ -65,18 +66,25 @@ export async function upsertMemberOnLogin(
     })
 }
 
-// 後台 API 共用的權限檢查：必須是這家店已核准的管理員
+// 後台 API 共用的權限檢查（角色規則見 lib/core/roles.ts）
 // 用法：const auth = await requireAdmin(); if ('error' in auth) return auth.error
-export async function requireAdmin() {
+// - requireAdmin：只有管理員（卡盒設定、定價、會員停用與角色、維護模式等）
+// - requireStaff：管理員或助手（開盒配卡、分卡、退卡、記帳、露天等日常工作）
+async function requireRole(check: (u: CurrentUser) => boolean) {
     const user = await getCurrentUser()
     if (!user) {
         return { error: NextResponse.json({ success: false, error: '請先登入' }, { status: 401 }) }
     }
-    if (user.role !== 'ADMIN' || user.status !== 'APPROVED') {
-        return { error: NextResponse.json({ success: false, error: '沒有管理員權限' }, { status: 403 }) }
+    if (!check(user)) {
+        // 助手用到只有管理員能做的功能時，講清楚原因
+        const error = isStaff(user) ? '只有管理員可以使用這個功能' : '沒有後台權限'
+        return { error: NextResponse.json({ success: false, error }, { status: 403 }) }
     }
     return { user }
 }
+
+export const requireAdmin = () => requireRole(isAdmin)
+export const requireStaff = () => requireRole(isStaff)
 
 // 環境變數 ADMIN_LINE_USER_IDS（逗號分隔）列出的 LINE 帳號，登入時自動成為這家店的管理員
 export function isConfiguredAdmin(lineUserId: string) {

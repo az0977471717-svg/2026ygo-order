@@ -1,7 +1,7 @@
 import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { MAX_PICK_GROUPS, endOfTaipeiDay, loadPickMembers, loadPickState, newPickToken, splitIntoGroups } from '@/lib/order/pick-list'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -44,7 +44,7 @@ async function currentState(boxId: number) {
 
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
         const box = await findBox((await params).code)
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
@@ -56,7 +56,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))
@@ -112,7 +112,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
         const box = await findBox((await params).code)
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })

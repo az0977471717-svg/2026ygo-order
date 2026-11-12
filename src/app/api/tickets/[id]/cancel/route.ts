@@ -1,6 +1,7 @@
 import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
+import { isStaff } from '@/lib/core/roles'
 import { getCurrentUser } from '@/lib/core/current-user'
 import { canPlayerCancelTicket } from '@/lib/box/box-status'
 import { serverErrorMessage } from '@/lib/core/api-error'
@@ -30,7 +31,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             return NextResponse.json({ success: false, error: '找不到此號碼牌' }, { status: 404 })
         }
 
-        const isAdmin = user.role === 'ADMIN' && user.status === 'APPROVED'
+        // 管理員與助手可以在後台取消群友的明細（與代為退卡同屬日常工作）
+        const isAdmin = isStaff(user)
         const isOwner = ticket.order.userId === user.id
 
         if (!isAdmin) {

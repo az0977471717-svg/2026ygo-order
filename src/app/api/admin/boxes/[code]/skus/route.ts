@@ -2,7 +2,7 @@ import { shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { cardName } from '@/lib/box/display-name'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 開盒配卡、定價共用的品項清單：一個品項一行，只帶張數統計，不帶卡圖與號碼牌明細
@@ -10,7 +10,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 // - ?empty=1：無人訂購的品項（頁面展開時才載入）
 export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const { code } = await params

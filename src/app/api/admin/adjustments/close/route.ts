@@ -1,7 +1,7 @@
 import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 管理員一次結清同一位玩家、同一盒的多筆調整  body: { ids: number[], note }
@@ -11,7 +11,7 @@ class CloseConflict extends Error {}
 
 export async function POST(request: Request) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))

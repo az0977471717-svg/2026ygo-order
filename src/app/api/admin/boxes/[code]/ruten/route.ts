@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import iconv from 'iconv-lite'
 import { prisma } from '@/lib/core/prisma'
 import { cardName } from '@/lib/box/display-name'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { getLeftovers } from '@/lib/order/leftover'
 import { groupIdsBy } from '@/lib/core/group-ids'
 import {
@@ -17,7 +17,7 @@ import {
 } from '@/lib/ruten/ruten'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
-// 導出露天批量上架，兩種卡盒可以導出：
+// 導出露天批量上架（管理員與助手都可以；群內剩卡停售開關另外只有管理員能用），兩種卡盒可以導出：
 // - 開團後的剩卡（已公布配卡）：數量 = 剩餘張數（開出張數 − 已配到與排隊中的張數）
 // - 不開團、只上露天（準備中，沒有公開給群友）：群友不能下單、也沒有人訂過，數量 = 開出張數
 //   （同一個剩卡公式，沒有訂購時結果就是開出張數）
@@ -98,7 +98,7 @@ async function loadItems(box: { id: number; name: string }): Promise<RutenItem[]
 
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const found = await findBox((await params).code)
@@ -129,7 +129,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))
@@ -216,7 +216,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))
@@ -273,7 +273,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))

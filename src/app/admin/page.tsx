@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { getBoxStatusBadge } from '@/lib/box/box-status'
 import { loadMe, logout, type Me } from '@/lib/core/me'
+import { isAdmin, isStaff } from '@/lib/core/roles'
 import LoginButton from '@/app/login-button'
 import AdminHeader from '@/app/admin/_components/admin-header'
 import BoxPicker from '@/app/admin/_components/box-picker'
@@ -65,12 +66,12 @@ export default function AdminPage() {
     // 統計連同卡盒代號一起存，代號不同就代表還在載入新卡盒
     const [statsState, setStatsState] = useState<{ code: string; data: Stats | null } | null>(null)
 
-    // 先確認是管理員，再載入總覽；網址帶 ?box= 時（從子頁面返回）選回原本的卡盒
+    // 先確認是管理員或助手，再載入總覽；網址帶 ?box= 時（從子頁面返回）選回原本的卡盒
     useEffect(() => {
         const init = async () => {
             const user = await loadMe()
             setMe(user)
-            if (user?.role === 'ADMIN' && user.status === 'APPROVED') {
+            if (isStaff(user)) {
                 const ov = await loadOverview()
                 setOverview(ov)
                 const wanted = new URLSearchParams(window.location.search).get('box')
@@ -96,10 +97,10 @@ export default function AdminPage() {
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入管理後台中...</div>
 
-    if (me?.role !== 'ADMIN' || me.status !== 'APPROVED') {
+    if (!isStaff(me)) {
         return (
             <div className="p-8 text-center space-y-4">
-                <p className="text-gray-600">{me ? '您沒有管理員權限。' : '請先登入管理員帳號。'}</p>
+                <p className="text-gray-600">{me ? '您沒有後台權限。' : '請先登入管理員或助手帳號。'}</p>
                 <div className="flex justify-center gap-3 text-sm">
                     {me ? (
                         <button onClick={logout} className="underline text-gray-500">登出</button>
@@ -121,11 +122,13 @@ export default function AdminPage() {
     const enc = encodeURIComponent(selectedCode)
     const badge = box ? getBoxStatusBadge(box, undefined, { forAdmin: true }) : null
     const stats = statsState?.code === selectedCode ? statsState.data : null
+    // 助手：看不到卡盒設定、新增卡盒、維護模式（只有管理員能做，見 lib/core/roles.ts）
+    const admin = isAdmin(me)
 
     // 依流程順序：卡盒設定 → 訂購明細 / 分卡 → 開盒配卡 → 定價 → 露天；退卡申請隨時處理，放最後
     const actions = box
         ? [
-              { href: `/admin/settings/${enc}`, icon: '🗂️', label: '卡盒設定', hint: '預購時間・匯入卡表' },
+              ...(admin ? [{ href: `/admin/settings/${enc}`, icon: '🗂️', label: '卡盒設定', hint: '預購時間・匯入卡表' }] : []),
               {
                   href: `/admin/orders/${enc}`,
                   icon: '📋',
@@ -246,9 +249,11 @@ export default function AdminPage() {
                     {boxes.length === 0 ? (
                         <div className="flex items-center justify-between gap-2">
                             <p className="text-xs text-gray-400">尚無卡盒。</p>
-                            <Link href="/admin/boxes/new" className="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold">
-                                ＋ 新增卡盒
-                            </Link>
+                            {admin && (
+                                <Link href="/admin/boxes/new" className="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold">
+                                    ＋ 新增卡盒
+                                </Link>
+                            )}
                         </div>
                     ) : (
                         <>
@@ -266,12 +271,14 @@ export default function AdminPage() {
                                         }`,
                                     }))}
                                 />
-                                <Link
-                                    href="/admin/boxes/new"
-                                    className="shrink-0 text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-900"
-                                >
-                                    ＋ 新增
-                                </Link>
+                                {admin && (
+                                    <Link
+                                        href="/admin/boxes/new"
+                                        className="shrink-0 text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-900"
+                                    >
+                                        ＋ 新增
+                                    </Link>
+                                )}
                             </div>
                             {box && badge && (
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
@@ -317,7 +324,7 @@ export default function AdminPage() {
                 )}
 
                 {/* 系統維護：緊急煞車，發現異常、部署新版本、直接修資料時讓玩家暫時無法使用 */}
-                <MaintenanceToggle />
+                {admin && <MaintenanceToggle />}
             </div>
         </main>
     )

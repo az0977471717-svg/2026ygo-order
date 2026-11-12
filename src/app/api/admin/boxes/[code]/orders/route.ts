@@ -1,7 +1,7 @@
 import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { cardName, memberDisplayName } from '@/lib/box/display-name'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -35,7 +35,7 @@ type Member = {
 
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const { code } = await params

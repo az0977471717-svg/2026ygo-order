@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/core/prisma'
 import { MAX_MAINTENANCE_MESSAGE } from '@/lib/core/maintenance-status'
 import { getCurrentShopId } from '@/lib/core/shop'
+import { isStaff } from '@/lib/core/roles'
 
 // 系統維護模式（只在伺服器端使用）
 // - 狀態存在 shop_settings（每家店一列），管理員在後台首頁切換
@@ -27,7 +28,7 @@ export async function getMaintenance(): Promise<MaintenanceState> {
     return value
 }
 
-// 維護期間可以使用的人：這家店已核准的管理員
+// 維護期間可以使用的人：這家店已核准的管理員與助手（開盒配卡時可能正開著維護）
 export async function canBypassMaintenance(userId: string | null): Promise<boolean> {
     if (!userId) return false
     const cached = adminCache.get(userId)
@@ -37,7 +38,7 @@ export async function canBypassMaintenance(userId: string | null): Promise<boole
         where: { shopId_userId: { shopId, userId } },
         select: { role: true, status: true },
     })
-    const value = member?.role === 'ADMIN' && member.status === 'APPROVED'
+    const value = isStaff(member)
     // 只在維護期間查詢，人數不多；太多時整個清掉，避免無限成長
     if (adminCache.size > 1000) adminCache.clear()
     adminCache.set(userId, { value, at: Date.now() })

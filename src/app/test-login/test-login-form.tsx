@@ -6,7 +6,10 @@ import Link from 'next/link'
 // 測試登入表單：選身分（群友 / 管理員）並輸入暱稱，同暱稱 + 身分就是同一個帳號
 // 最近用過的帳號記在這台裝置的瀏覽器，下次一鍵登入
 
-type Recent = { nickname: string; role: 'ADMIN' | 'PLAYER' }
+type TestRole = 'ADMIN' | 'ASSISTANT' | 'PLAYER'
+type Recent = { nickname: string; role: TestRole }
+const ROLE_ICON: Record<TestRole, string> = { ADMIN: '⚙️', ASSISTANT: '🧰', PLAYER: '🃏' }
+const ROLE_NAME: Record<TestRole, string> = { ADMIN: '管理員', ASSISTANT: '助手', PLAYER: '群友' }
 const RECENT_KEY = 'test-login-recent'
 
 function readRecent(): Recent[] {
@@ -28,7 +31,7 @@ function saveRecent(item: Recent) {
 
 export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: boolean }) {
     const [nickname, setNickname] = useState('')
-    const [role, setRole] = useState<'PLAYER' | 'ADMIN'>('PLAYER')
+    const [role, setRole] = useState<TestRole>('PLAYER')
     const [status, setStatus] = useState<'APPROVED' | 'PENDING'>('APPROVED')
     const [passcode, setPasscode] = useState('')
     const [showPasscode, setShowPasscode] = useState(false)
@@ -62,7 +65,7 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
             }
             saveRecent({ nickname: item.nickname, role: item.role })
             // 整頁導向，讓各頁重新讀取登入狀態
-            window.location.assign(item.role === 'ADMIN' ? '/admin' : '/')
+            window.location.assign(item.role === 'PLAYER' ? '/' : '/admin')
         } catch (e) {
             console.error(e)
             setError('登入失敗，請確認網路狀態')
@@ -94,7 +97,7 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
                                     disabled={busy || (passcodeRequired && !passcode)}
                                     className="text-sm border rounded-full px-3 py-1 bg-gray-50 disabled:opacity-40"
                                 >
-                                    {r.role === 'ADMIN' ? '⚙️' : '🃏'} {r.nickname}
+                                    {ROLE_ICON[r.role] ?? '🃏'} {r.nickname}
                                 </button>
                             ))}
                         </div>
@@ -108,6 +111,9 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
                         <div className="flex gap-2">
                             <button onClick={() => setRole('PLAYER')} className={choice(role === 'PLAYER')}>
                                 🃏 群友
+                            </button>
+                            <button onClick={() => setRole('ASSISTANT')} className={choice(role === 'ASSISTANT')}>
+                                🧰 助手
                             </button>
                             <button onClick={() => setRole('ADMIN')} className={choice(role === 'ADMIN')}>
                                 ⚙️ 管理員
@@ -178,7 +184,7 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
                         disabled={busy || !nickname.trim() || (passcodeRequired && !passcode)}
                         className="w-full bg-amber-500 text-white py-2.5 rounded-lg font-bold disabled:opacity-40"
                     >
-                        {busy ? '登入中...' : `以${role === 'ADMIN' ? '管理員' : '群友'}「${nickname.trim() || '…'}」登入`}
+                        {busy ? '登入中...' : `以${ROLE_NAME[role]}「${nickname.trim() || '…'}」登入`}
                     </button>
                 </section>
 

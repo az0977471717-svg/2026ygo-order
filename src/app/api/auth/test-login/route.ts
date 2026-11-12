@@ -11,7 +11,7 @@ import {
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 測試登入（只在 TEST_LOGIN=true 的測試部署開放）
-// body: { nickname, role: 'ADMIN' | 'PLAYER', status?: 'APPROVED' | 'PENDING', passcode? }
+// body: { nickname, role: 'ADMIN' | 'ASSISTANT' | 'PLAYER', status?: 'APPROVED' | 'PENDING', passcode? }
 // - 同一個暱稱 + 身分就是同一個測試帳號，朋友各自用自己的暱稱，就能模擬多人
 // - 群友可選「待審核」來測管理員審核流程；只在第一次建立帳號時套用，之後登入保留目前狀態（例如已被核准）
 // - 通行碼：部署後一律必填（沒設時整個停用）；本機開發有設才要（見 lib/core/login-mode）
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
         if (!nickname || [...nickname].length > NICKNAME_MAX) {
             return NextResponse.json({ success: false, error: `請輸入暱稱（限 ${NICKNAME_MAX} 字）` }, { status: 400 })
         }
-        const role = body?.role === 'ADMIN' ? 'ADMIN' : 'PLAYER'
+        const role = body?.role === 'ADMIN' || body?.role === 'ASSISTANT' ? body.role : 'PLAYER'
         const initialStatus = role === 'PLAYER' && body?.status === 'PENDING' ? 'PENDING' : 'APPROVED'
 
         // 已存在：只確保身分正確，狀態保留（例如管理員已核准或停用）

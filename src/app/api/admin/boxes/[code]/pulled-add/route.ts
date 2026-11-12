@@ -2,7 +2,7 @@ import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { fillAfterIncrease } from '@/lib/order/leftover'
@@ -26,7 +26,7 @@ const MAX_ITEMS = 300
 
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))

@@ -1,43 +1,35 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { isConfiguredAdmin, requireAdmin } from '@/lib/core/current-user'
+import { isConfiguredAdmin, requireAdmin, requireStaff } from '@/lib/core/current-user'
+import { checkMemberUpdate, isStaffRole, type MemberUpdate } from '@/lib/core/roles'
 import { isAnonymized, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 const STATUSES = ['PENDING', 'APPROVED', 'DISABLED']
 
-// 審核會員（核准 / 停用）、設定群組暱稱、取消管理員（role: 'PLAYER'）；改的是這位會員在這家店的成員資料
-// 取消管理員：控制管理員人數用；不能取消自己；寫在環境變數 ADMIN_LINE_USER_IDS 的帳號每次登入會自動恢復，
-// 要先從環境變數移除。取消後就是一般會員，可以照一般規則停用（有後台操作紀錄的不能刪除）
+// 審核會員（核准 / 停用）、設定群組暱稱、設定角色（PLAYER / ASSISTANT / ADMIN）；改的是這位會員在這家店的成員資料
+// 誰能改什麼見 lib/core/roles.ts checkMemberUpdate：
+// - 助手：只能核准待審核的會員、改暱稱；不能改任何人的角色（包含自己）
+// - 管理員：審核、暱稱、角色都可以；不能停用自己、不能改自己的角色
+// - 寫在環境變數 ADMIN_LINE_USER_IDS 的帳號每次登入會自動恢復管理員，要先從環境變數移除才能改
+// 改回一般會員後，可以照一般規則停用（有後台操作紀錄的不能刪除）
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
         const shopId = auth.user.shopId
 
         const { id } = await params
         const body = await request.json()
-        const data: { status?: string; groupNickname?: string | null; role?: string } = {}
+        const data: MemberUpdate = {}
 
         if (body?.status !== undefined) {
             if (!STATUSES.includes(body.status)) {
                 return NextResponse.json({ success: false, error: '狀態值錯誤' }, { status: 400 })
             }
-            // 避免管理員把自己停用後被鎖在後台外
-            if (id === auth.user.id && body.status !== 'APPROVED') {
-                return NextResponse.json({ success: false, error: '不能停用自己的帳號' }, { status: 400 })
-            }
             data.status = body.status
         }
-        if (body?.role !== undefined) {
-            if (body.role !== 'PLAYER') {
-                return NextResponse.json({ success: false, error: '只能取消管理員（改為一般會員）' }, { status: 400 })
-            }
-            if (id === auth.user.id) {
-                return NextResponse.json({ success: false, error: '不能取消自己的管理員身分' }, { status: 400 })
-            }
-            data.role = 'PLAYER'
-        }
+        if (body?.role !== undefined) data.role = String(body.role)
         if (body?.groupNickname !== undefined) {
             const nickname = typeof body.groupNickname === 'string' ? body.groupNickname.trim() : ''
             data.groupNickname = nickname || null
@@ -55,14 +47,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             return NextResponse.json({ success: false, error: '此會員已清除個資，無法修改' }, { status: 409 })
         }
 
-        if (data.role && isConfiguredAdmin(target.user.lineUserId)) {
-            return NextResponse.json(
-                {
-                    success: false,
-                    error: '這個帳號寫在環境變數 ADMIN_LINE_USER_IDS，下次登入會自動恢復管理員。請先從 Vercel 的環境變數移除，再回來取消',
-                },
-                { status: 409 }
-            )
+        const denied = checkMemberUpdate(
+            auth.user,
+            { id, role: target.role, status: target.status, configuredAdmin: isConfiguredAdmin(target.user.lineUserId) },
+            data
+        )
+        if (denied) {
+            // 權限不足回 403，其他（例如要先核准）回 409
+            const forbidden = denied.startsWith('只有管理員') || denied.startsWith('助手只能')
+            return NextResponse.json({ success: false, error: denied }, { status: forbidden ? 403 : 409 })
         }
 
         const member = await prisma.shopMember.update({
@@ -122,8 +115,8 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
                 select: { role: true },
             })
             if (!target) return { status: 404, error: '找不到此會員' }
-            if (target.role === 'ADMIN') {
-                return { status: 409, error: '這位是管理員，請先「取消管理員」再刪除' }
+            if (isStaffRole(target.role)) {
+                return { status: 409, error: '這位是管理員或助手，請先改回一般會員再刪除' }
             }
             if ((await tx.order.count({ where: { userId: id, box: { shopId } } })) > 0) {
                 return { status: 409, error: '這位會員下過單，不能刪除，請改用「清除個資」（會保留訂單與帳務紀錄）' }

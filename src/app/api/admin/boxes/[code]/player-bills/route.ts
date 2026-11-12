@@ -1,7 +1,7 @@
 import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { requireAdmin } from '@/lib/core/current-user'
+import { requireStaff } from '@/lib/core/current-user'
 import { computeBill } from '@/lib/order/bill'
 import { memberDisplayName } from '@/lib/box/display-name'
 import { serverErrorMessage } from '@/lib/core/api-error'
@@ -12,7 +12,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 // 計算方式與玩家前台相同（lib/order/bill.ts）：配卡公布前以所有有效卡預估，公布後只算配到的卡
 export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
-        const auth = await requireAdmin()
+        const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const { code } = await params

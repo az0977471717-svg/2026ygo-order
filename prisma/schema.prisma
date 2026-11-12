@@ -39,7 +39,7 @@ model ShopMember {
   shopId        String   @map("shop_id")
   userId        String   @map("user_id")
   groupNickname String?  @map("group_nickname")
-  role          String   @default("PLAYER") // PLAYER, ADMIN
+  role          String   @default("PLAYER") // PLAYER, ASSISTANT（助手）, ADMIN；權限規則見 src/lib/core/roles.ts
   status        String   @default("PENDING") // PENDING, APPROVED, DISABLED
   createdAt     DateTime @default(now()) @map("created_at") // 加入這家店的時間
   shop          Shop     @relation(fields: [shopId], references: [id])

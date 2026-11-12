@@ -1,0 +1,56 @@
+import { NextResponse } from 'next/server'
+import { timingSafeEqual } from 'crypto'
+import { prisma } from '@/lib/core/prisma'
+import { SYSTEM_ACTOR } from '@/lib/audit/actions'
+import { KEEP_ACTIONS, cleanupCutoff, retentionDays } from '@/lib/audit/retention'
+import { serverErrorMessage } from '@/lib/core/api-error'
+
+// 定期清除過期的操作紀錄：Vercel Cron 每天呼叫一次（vercel.json）
+// - 只接受帶正確 CRON_SECRET 的請求（Vercel 會自動帶 Authorization: Bearer <CRON_SECRET>）；沒設定時一律拒絕
+// - 刪除超過保留期限（lib/audit/retention.ts）的紀錄，KEEP_ACTIONS（計算會用到的）不刪
+// - 每家店有刪到紀錄時寫一筆 AUDIT_CLEANUP（操作人為 SYSTEM），後台操作紀錄頁顯示「上次清除」
+// 刪除前不另外備份：管理員可在到期前一個月從後台看到提醒並下載 CSV
+
+function authorized(request: Request) {
+    const secret = process.env.CRON_SECRET
+    if (!secret) return false
+    const a = Buffer.from(request.headers.get('authorization') ?? '')
+    const b = Buffer.from(`Bearer ${secret}`)
+    return a.length === b.length && timingSafeEqual(a, b)
+}
+
+export async function GET(request: Request) {
+    if (!authorized(request)) {
+        return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+    }
+    try {
+        const days = retentionDays()
+        const cutoff = cleanupCutoff(new Date(), days)
+        const where = { createdAt: { lt: cutoff }, actionType: { notIn: KEEP_ACTIONS } }
+
+        // 依店家分組，各自記一筆清除紀錄
+        const groups = await prisma.auditLog.groupBy({ by: ['shopId'], where, _count: { _all: true } })
+        const results: { shopId: string; deleted: number }[] = []
+        for (const g of groups) {
+            const deleted = await prisma.$transaction(async (tx) => {
+                const { count } = await tx.auditLog.deleteMany({ where: { ...where, shopId: g.shopId } })
+                if (count > 0) {
+                    await tx.auditLog.create({
+                        data: {
+                            shopId: g.shopId,
+                            actorUserId: SYSTEM_ACTOR,
+                            actionType: 'AUDIT_CLEANUP',
+                            afterVal: { deleted: count, before: cutoff.toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' }), retentionDays: days },
+                        },
+                    })
+                }
+                return count
+            })
+            results.push({ shopId: g.shopId, deleted })
+        }
+
+        return NextResponse.json({ success: true, retentionDays: days, cutoff: cutoff.toISOString(), results })
+    } catch (error) {
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
+    }
+}

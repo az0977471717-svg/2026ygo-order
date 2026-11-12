@@ -4,6 +4,8 @@ import { requireStaff } from '@/lib/core/current-user'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { findStale } from '@/lib/order/overdue'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { isAdmin } from '@/lib/core/roles'
+import { retentionStatus } from '@/lib/audit/query'
 
 // 後台首頁用的總覽：卡盒清單（只帶基本欄位）、各盒待審核退卡數、待審核會員數
 // 詳細資料（需求明細、退卡清單、會員清單）由各功能頁自己載入
@@ -49,6 +51,8 @@ export async function GET() {
             pendingMembers,
             openAdjustments,
             stale: { unpaid: stale.unpaid.length, adjustments: stale.adjustments.length },
+            // 一個月內會被定期清除的操作紀錄筆數（只有管理員，提醒先下載）
+            auditExpiring: isAdmin(auth.user) ? (await retentionStatus(shopId)).expiringCount : 0,
             // 已封存的排到最後
             boxes: boxes
                 .map(({ id, ...b }) => ({ ...b, pendingReturns: returnsByBox.get(id) ?? 0 }))

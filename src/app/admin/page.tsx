@@ -15,7 +15,13 @@ import BoxProgress from '@/app/admin/_components/box-progress'
 // - 會員審核、訂購明細 / 分卡清單、卡盒設定、退卡申請、開盒配卡、定價與費用都在各自的頁面
 // - 這頁只載入總覽與所選卡盒的統計數字
 
-type Overview = { pendingMembers: number; openAdjustments: number; stale: { unpaid: number; adjustments: number }; boxes: any[] }
+type Overview = {
+    pendingMembers: number
+    openAdjustments: number
+    stale: { unpaid: number; adjustments: number }
+    auditExpiring: number
+    boxes: any[]
+}
 type Stats = {
     cardCount: number
     orderedSkuCount: number
@@ -30,7 +36,13 @@ async function loadOverview(): Promise<Overview | null> {
         const res = await fetch('/api/admin/overview')
         const data = await res.json()
         return data.success
-            ? { pendingMembers: data.pendingMembers, openAdjustments: data.openAdjustments, stale: data.stale, boxes: data.boxes }
+            ? {
+                  pendingMembers: data.pendingMembers,
+                  openAdjustments: data.openAdjustments,
+                  stale: data.stale,
+                  auditExpiring: data.auditExpiring ?? 0,
+                  boxes: data.boxes,
+              }
             : null
     } catch (e) {
         console.error(e)
@@ -178,6 +190,12 @@ export default function AdminPage() {
                     💵 財務
                     <CountBadge n={overview?.openAdjustments ?? 0} />
                 </Link>
+                {/* 操作紀錄：只有管理員 */}
+                {admin && (
+                    <Link href="/admin/logs" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
+                        📜 操作紀錄
+                    </Link>
+                )}
                 <Link href="/help#admin" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
                     ❓ 說明
                 </Link>
@@ -222,6 +240,18 @@ export default function AdminPage() {
                                 .flatMap((el, i) => (i === 0 ? [el] : ['；', el]))}
                         </span>
                         <span className="shrink-0 text-xs font-bold">查看名單 →</span>
+                    </Link>
+                )}
+                {/* 操作紀錄一個月內會被定期清除：提醒需要的話先下載 */}
+                {admin && (overview?.auditExpiring ?? 0) > 0 && (
+                    <Link
+                        href="/admin/logs"
+                        className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-300 text-slate-700 text-sm px-3 py-2 rounded-lg"
+                    >
+                        <span>
+                            📜 有 <strong>{overview?.auditExpiring}</strong> 筆操作紀錄一個月內會超過保留期限被清除，需要的話先下載
+                        </span>
+                        <span className="shrink-0 text-xs font-bold">前往下載 →</span>
                     </Link>
                 )}
                 {/* 所有卡盒的退卡申請：不用切換卡盒就看得到哪一盒有人申請，點了直接進該盒的審核頁 */}

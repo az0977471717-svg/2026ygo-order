@@ -1,0 +1,220 @@
+// 操作紀錄（audit_logs）的動作類型：中文名稱、分類、是否為群友自己的操作、摘要
+// 後台「操作紀錄」頁與下載 CSV 共用；此檔不可 import prisma（瀏覽器端也會用到分類清單）
+// 新增 actionType 時要在 ACTIONS 補上，測試會掃描程式碼確認每一種都有中文名稱
+
+export type AuditCategory = 'BOX' | 'CARDS' | 'OPENING' | 'PRICE' | 'ORDERS' | 'FINANCE' | 'RUTEN' | 'MEMBERS' | 'SYSTEM'
+
+export const CATEGORY_LABELS: Record<AuditCategory, string> = {
+    BOX: '卡盒設定',
+    CARDS: '卡表',
+    OPENING: '開盒配卡',
+    PRICE: '定價',
+    ORDERS: '訂單與退卡',
+    FINANCE: '帳務',
+    RUTEN: '露天',
+    MEMBERS: '會員',
+    SYSTEM: '系統',
+}
+
+// player：群友自己做的操作（結帳、申請退卡…）；後台預設不顯示，勾「包含群友的操作」才列出
+type ActionInfo = { label: string; category: AuditCategory; player?: boolean }
+
+export const ACTIONS: Record<string, ActionInfo> = {
+    BOX_CREATE: { label: '新增卡盒', category: 'BOX' },
+    BOX_UPDATE: { label: '修改卡盒設定', category: 'BOX' },
+    BOX_DELETE: { label: '刪除卡盒', category: 'BOX' },
+    BOX_PUBLISH: { label: '公開卡盒', category: 'BOX' },
+    BOX_UNPUBLISH: { label: '取消公開', category: 'BOX' },
+    BOX_ARCHIVE: { label: '封存結團', category: 'BOX' },
+    BOX_UNARCHIVE: { label: '重新開團', category: 'BOX' },
+    LEFTOVER_SALE_CLOSE: { label: '剩卡群內停售', category: 'BOX' },
+    LEFTOVER_SALE_OPEN: { label: '剩卡群內重新開放', category: 'BOX' },
+
+    CARD_IMPORT: { label: '匯入卡表', category: 'CARDS' },
+    CARD_CREATE: { label: '新增卡片', category: 'CARDS' },
+    CARD_UPDATE: { label: '修改卡片', category: 'CARDS' },
+    CARD_DELETE: { label: '刪除卡片', category: 'CARDS' },
+    CARD_BATCH_DELETE: { label: '批次刪除卡片', category: 'CARDS' },
+
+    PULLED_QTY_ADD: { label: '追加開盒', category: 'OPENING' },
+    PULLED_QTY_DECREASE: { label: '調低開出張數', category: 'OPENING' },
+    PULLED_QTY_INCREASE_FILL: { label: '調高開出張數（遞補）', category: 'OPENING' },
+    PULLED_QTY_PREFILL_CONFIRM_ALL: { label: '確認全部預填張數', category: 'OPENING' },
+    ALLOCATION_PUBLISH: { label: '公布配卡', category: 'OPENING' },
+    PICK_LINKS_CREATE: { label: '建立分卡連結', category: 'OPENING' },
+    PICK_LINKS_REVOKE: { label: '刪除分卡連結', category: 'OPENING' },
+
+    SKU_PRICE_UPDATE: { label: '設定價格', category: 'PRICE' },
+    SKU_REPRICE_LOCKED: { label: '定版後改價', category: 'PRICE' },
+    PRICE_LOCK: { label: '價格定版', category: 'PRICE' },
+    PRICE_UNLOCK: { label: '解除定版', category: 'PRICE' },
+
+    LEFTOVER_PURCHASE: { label: '買剩卡', category: 'ORDERS', player: true },
+    TICKET_CANCEL: { label: '取消明細', category: 'ORDERS', player: true },
+    TICKET_RETURN_REQUEST: { label: '申請退卡', category: 'ORDERS', player: true },
+    TICKET_RETURN_WITHDRAW: { label: '撤回退卡申請', category: 'ORDERS', player: true },
+    TICKET_RETURN_APPROVE: { label: '核准退卡', category: 'ORDERS' },
+    TICKET_RETURN_REJECT: { label: '駁回退卡', category: 'ORDERS' },
+    TICKET_RETURN_BY_ADMIN: { label: '代為退卡', category: 'ORDERS' },
+
+    ORDER_CHECKOUT: { label: '結帳', category: 'FINANCE', player: true },
+    ORDER_SUPPLEMENT_CHECKOUT: { label: '補結帳（剩卡）', category: 'FINANCE', player: true },
+    ADJUSTMENT_CREATE: { label: '開立退款 / 補收', category: 'FINANCE' },
+    ADJUSTMENT_CLOSE: { label: '結清退款 / 補收', category: 'FINANCE' },
+    ADJUSTMENT_CONFIRM: { label: '確認已收到退款', category: 'FINANCE', player: true },
+
+    RUTEN_EXPORT: { label: '露天導出', category: 'RUTEN' },
+    RUTEN_EXPORT_CLEAR: { label: '清除露天導出標記', category: 'RUTEN' },
+    RUTEN_QTY_ADJUSTED: { label: '露天數量已調整', category: 'RUTEN' },
+    RUTEN_PRICE_UPDATE: { label: '設定露天價', category: 'RUTEN' },
+    RUTEN_IMAGE_UPDATE: { label: '更新露天照片', category: 'RUTEN' },
+
+    USER_UPDATE: { label: '修改會員', category: 'MEMBERS' },
+    USER_DELETE: { label: '刪除會員', category: 'MEMBERS' },
+    USER_ANONYMIZE: { label: '清除個資', category: 'MEMBERS' },
+    USER_CLEANUP: { label: '批次清除會員', category: 'MEMBERS' },
+
+    MAINTENANCE_ON: { label: '開啟維護模式', category: 'SYSTEM' },
+    MAINTENANCE_OFF: { label: '關閉維護模式', category: 'SYSTEM' },
+    AUDIT_CLEANUP: { label: '清除過期操作紀錄', category: 'SYSTEM' },
+}
+
+// 系統自動執行的操作（定期清除）沒有登入者，操作人記這個值
+export const SYSTEM_ACTOR = 'SYSTEM'
+
+export const actionLabel = (type: string) => ACTIONS[type]?.label ?? type
+export const actionCategory = (type: string): AuditCategory => ACTIONS[type]?.category ?? 'SYSTEM'
+export const isPlayerAction = (type: string) => ACTIONS[type]?.player === true
+
+// 某分類（與是否包含群友操作）對應的動作類型，給資料庫查詢用
+export function actionTypesFor(category: AuditCategory | null, includePlayer: boolean): string[] {
+    return Object.entries(ACTIONS)
+        .filter(([, info]) => (category === null || info.category === category) && (includePlayer || !info.player))
+        .map(([type]) => type)
+}
+
+// ---------- 摘要 ----------
+
+export type AuditLogLike = {
+    actionType: string
+    skuId: number | null
+    beforeVal: unknown
+    afterVal: unknown
+    ticketIds: number[]
+}
+
+// 查詢端提供：品項（卡號 + 稀有度）與會員名稱；查不到時回傳 null
+export type SummaryContext = {
+    sku: (skuId: number) => string | null
+    user: (userId: string) => string | null
+}
+
+type Obj = Record<string, unknown>
+const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {})
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+const money = (v: unknown) => (num(v) === null ? '未定價' : `$${num(v)}`)
+const count = (v: unknown) => (v && typeof v === 'object' ? Object.keys(v as object).length : 0)
+const sumValues = (v: unknown) => Object.values(obj(v)).reduce<number>((s, x) => s + (num(x) ?? 0), 0)
+
+const ROLE_NAMES: Record<string, string> = { PLAYER: '一般會員', ASSISTANT: '助手', ADMIN: '管理員' }
+const STATUS_NAMES: Record<string, string> = { PENDING: '待審核', APPROVED: '已核准', DISABLED: '已停用' }
+
+// 一句話說明這筆紀錄做了什麼（不含操作人、卡盒、對象，那些另有欄位）；沒有特別寫的回傳空字串
+export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
+    const before = obj(log.beforeVal)
+    const after = obj(log.afterVal)
+    const sku = log.skuId !== null ? ctx.sku(log.skuId) ?? `品項 #${log.skuId}` : null
+    const withSku = (text: string) => (sku ? `${sku}：${text}` : text)
+
+    switch (log.actionType) {
+        case 'BOX_CREATE':
+            return `${str(after.code) ?? ''} ${str(after.name) ?? ''}`.trim()
+        case 'BOX_UPDATE':
+            return `修改：${Object.keys(after).join('、') || '—'}`
+        case 'CARD_IMPORT':
+            return `匯入 ${num(after.cardCount) ?? 0} 張卡，新增 ${num(after.createdSkus) ?? 0} 個品項`
+        case 'CARD_BATCH_DELETE':
+            return `刪除 ${Array.isArray(before.cards) ? before.cards.length : 0} 張卡`
+        case 'CARD_CREATE':
+        case 'CARD_DELETE': {
+            const card = log.actionType === 'CARD_CREATE' ? after : before
+            return `${str(card.cardNumber) ?? ''} ${str(card.nameZh) ?? str(card.name) ?? ''}`.trim()
+        }
+        case 'PULLED_QTY_DECREASE':
+            return withSku(`開出 ${num(before.pulledQty) ?? '—'} → ${num(after.pulledQty) ?? '—'} 張${str(after.reason) ? `（${str(after.reason)}）` : ''}`)
+        case 'PULLED_QTY_ADD':
+            return `追加 ${count(after.add)} 個品項、共 ${sumValues(after.add)} 張`
+        case 'PULLED_QTY_INCREASE_FILL':
+            return `調高 ${count(after.increased)} 個品項，遞補 ${log.ticketIds.length} 張`
+        case 'PULLED_QTY_PREFILL_CONFIRM_ALL':
+            return `確認 ${num(after.confirmed) ?? 0} 項`
+        case 'ALLOCATION_PUBLISH':
+            return `需求 ${num(after.demand) ?? '—'} 張，配到 ${num(after.allocated) ?? log.ticketIds.length} 張`
+        case 'PICK_LINKS_CREATE':
+            return `${num(after.groups) ?? 0} 組、${num(after.members) ?? 0} 人`
+        case 'PICK_LINKS_REVOKE':
+            return `刪除 ${num(after.removed) ?? 0} 個連結`
+        case 'SKU_PRICE_UPDATE': {
+            const n = count(after)
+            if (n !== 1) return `${n} 個品項`
+            const [id, price] = Object.entries(after)[0]
+            return `${ctx.sku(Number(id)) ?? `品項 #${id}`}：${money(obj(before)[id])} → ${money(price)}`
+        }
+        case 'SKU_REPRICE_LOCKED': {
+            const kind = after.kind === 'CORRECTION' ? '修正價格' : after.kind === 'MARKET' ? '行情調整' : ''
+            const why = [kind, str(after.reason)].filter(Boolean).join('：')
+            return withSku(`${money(before.price)} → ${money(after.price)}${why ? `（${why}）` : ''}`)
+        }
+        case 'LEFTOVER_PURCHASE':
+            return `${Array.isArray(after.items) ? after.items.length : 0} 個品項${after.byAdmin ? '（管理員代加）' : ''}`
+        case 'TICKET_CANCEL':
+            return withSku(after.byAdmin ? '後台取消' : '本人取消')
+        case 'TICKET_RETURN_REQUEST':
+        case 'TICKET_RETURN_WITHDRAW':
+        case 'TICKET_RETURN_REJECT':
+            return sku ?? ''
+        case 'TICKET_RETURN_APPROVE':
+        case 'TICKET_RETURN_BY_ADMIN': {
+            const promoted = str(after.promotedUserId)
+            const fill = promoted
+                ? `遞補給 ${ctx.user(promoted) ?? '已刪除會員'}`
+                : after.backfill === false
+                  ? '轉成剩卡'
+                  : before.isAllocated
+                    ? '沒有人可遞補'
+                    : ''
+            return withSku([fill, str(after.reason)].filter(Boolean).join('・'))
+        }
+        case 'ORDER_CHECKOUT':
+        case 'ORDER_SUPPLEMENT_CHECKOUT':
+            return `${log.ticketIds.length} 張・${money(after.total)}`
+        case 'ADJUSTMENT_CREATE': {
+            const amount = num(after.amount) ?? 0
+            return `${amount < 0 ? '退款' : '補收'} $${Math.abs(amount)}${str(after.reason) ? `（${str(after.reason)}）` : ''}`
+        }
+        case 'ADJUSTMENT_CLOSE':
+            return str(after.closeNote) ?? ''
+        case 'RUTEN_EXPORT':
+            return `${num(after.rows) ?? 0} 項、${num(after.qty) ?? 0} 張`
+        case 'RUTEN_PRICE_UPDATE':
+            return `${Array.isArray(after.items) ? after.items.length : 0} 個品項`
+        case 'RUTEN_IMAGE_UPDATE':
+            return withSku(after.rutenImageUrl ? '上傳照片' : '移除照片')
+        case 'USER_UPDATE': {
+            const changes: string[] = []
+            if (before.role !== after.role) changes.push(`角色 ${ROLE_NAMES[String(before.role)] ?? before.role} → ${ROLE_NAMES[String(after.role)] ?? after.role}`)
+            if (before.status !== after.status) changes.push(`${STATUS_NAMES[String(before.status)] ?? before.status} → ${STATUS_NAMES[String(after.status)] ?? after.status}`)
+            if (before.groupNickname !== after.groupNickname) changes.push(`暱稱 ${str(before.groupNickname) ?? '（無）'} → ${str(after.groupNickname) ?? '（無）'}`)
+            return changes.join('、')
+        }
+        case 'USER_CLEANUP':
+            return `刪除 ${num(after.deleted) ?? 0} 個帳號`
+        case 'MAINTENANCE_ON':
+            return str(after.message) ?? ''
+        case 'AUDIT_CLEANUP':
+            return `刪除 ${num(after.deleted) ?? 0} 筆（${str(after.before) ?? ''} 以前）`
+        default:
+            return ''
+    }
+}

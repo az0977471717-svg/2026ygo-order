@@ -1,4 +1,4 @@
-import { shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -18,6 +18,7 @@ type ImportCard = { cardNumber: string; name: string; nameZh: string | null; ima
 //   預覽已經帶出原本的中文名、讓管理員決定保留或覆蓋，所以送來的就是最後要的值
 // - 沒有 zhMode（直接呼叫 API）：中文名空白時保留原本的
 // - 稀有度：卡上已有同一種稀有度（寫法不同，例如 Secret 與 SER）時沿用既有品項，不另建
+// - 寫入操作紀錄（CARD_IMPORT）：誰、何時匯入、影響哪些卡號、新增幾個品項，卡表被改時查得到來源
 export async function POST(request: Request) {
     try {
         const auth = await requireAdmin()
@@ -123,7 +124,8 @@ export async function POST(request: Request) {
             )
         }
 
-        // 3. 批次寫入：不論幾張卡都只有 3 次資料庫查詢，避免逐筆查詢在遠端資料庫上逾時
+        // 3. 批次寫入：卡片與品項各一次批次查詢，加上操作紀錄，避免逐筆查詢在遠端資料庫上逾時
+        const shopId = await getCurrentShopId()
         await prisma.$transaction(async (tx) => {
             // 一條 SQL 新增或更新所有卡片；卡圖沒提供時保留既有的
             // 中文名：exactZh 時照送來的值寫入（可清除），否則沒提供時保留既有的（例如之前手動補的中文名）
@@ -160,9 +162,24 @@ export async function POST(request: Request) {
                     .filter((rarity) => !existing.includes(rarity))
                     .map((rarity) => ({ cardId, rarity }))
             })
-            if (skuData.length > 0) {
-                await tx.cardSku.createMany({ data: skuData, skipDuplicates: true })
-            }
+            const createdSkus = skuData.length > 0 ? (await tx.cardSku.createMany({ data: skuData, skipDuplicates: true })).count : 0
+
+            await tx.auditLog.create({
+                data: {
+                    shopId,
+                    boxId: box.id,
+                    actorUserId: auth.user.id,
+                    actionType: 'CARD_IMPORT',
+                    afterVal: {
+                        cardCount: cards.length,
+                        cardNumbers: cards.map((c) => c.cardNumber),
+                        createdSkus,
+                        zhMode: exactZh ? 'exact' : 'keep',
+                        skippedInvalid: skippedCount,
+                        skippedNoRarity: noRarity.map((c) => c.cardNumber),
+                    },
+                },
+            })
         })
 
         // 卡表變了，清除卡盒頁快取

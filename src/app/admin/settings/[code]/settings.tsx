@@ -1,16 +1,60 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { getBoxStatusBadge } from '@/lib/box/box-status'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import { ask, notify } from '@/app/_components/dialog'
 import CardManager from './card-manager'
 import CardImporter from './card-importer'
 import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
 
-// 區塊錨點（後台首頁流程進度會連過來）：#publish、#import、#leftover、#archive
-// 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、封存 / 重新開團、刪除卡盒
+// 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#import、#leftover、#archive、#delete
+// 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、結團與進階操作（剩卡加購 / 封存 / 刪除）
 // 新增的卡盒是「準備中」，玩家看不到，準備好後按「公開給玩家」
+// 分兩個分頁：⚙️ 卡盒設定（公開、卡盒資料、結團與進階操作）/ 🃏 卡表（匯入卡表、卡片管理）
+// - 網址 #cards、#import 開卡表分頁，其他錨點開卡盒設定；沒有錨點時，還沒有卡片的卡盒先開卡表
+// 依卡盒狀態決定哪些區塊展開，其他收成一行摘要（點開才看得到內容）：
+// - 卡盒資料：準備中展開（最常改），其他狀態收起
+// - 匯入卡表：還沒有卡片時展開，有卡片後收起
+// - 結團與進階操作：封存後展開（要找「重新開團」），其他狀態收起
+// - 網址帶錨點進來（例如 #archive）時，展開對應的區塊再捲過去
+
+// 收合區塊：標題列一直顯示（附摘要），點標題列展開 / 收起
+function Fold({
+    id,
+    title,
+    summary,
+    open,
+    onToggle,
+    tone = 'slate',
+    children,
+}: {
+    id?: string
+    title: React.ReactNode
+    summary?: React.ReactNode
+    open: boolean
+    onToggle: () => void
+    tone?: 'slate' | 'red'
+    children: React.ReactNode
+}) {
+    return (
+        <section id={id} className={`scroll-mt-32 bg-white rounded-xl shadow-sm border ${tone === 'red' ? 'border-red-200' : 'border-slate-200'}`}>
+            <button onClick={onToggle} aria-expanded={open} className="w-full flex items-start gap-2 px-5 py-4 text-left">
+                <span className="flex-1 min-w-0">
+                    <span className={`block font-bold text-sm ${tone === 'red' ? 'text-red-700' : 'text-slate-700'}`}>{title}</span>
+                    {!open && summary && <span className="block mt-0.5 text-xs text-gray-500">{summary}</span>}
+                </span>
+                <span className="shrink-0 text-xs text-gray-400">{open ? '收合 ▲' : '展開 ▼'}</span>
+            </button>
+            {open && <div className="border-t px-5 py-4 space-y-3">{children}</div>}
+        </section>
+    )
+}
+
+type Tab = 'settings' | 'cards'
+const ADVANCED_ANCHORS = ['leftover', 'archive', 'delete']
+const CARDS_ANCHORS = ['cards', 'import']
 
 // Date → <input type="datetime-local"> 需要的本地時間字串（YYYY-MM-DDTHH:mm）
 function toLocalInput(value: string | Date) {
@@ -46,9 +90,31 @@ export default function Settings() {
     // 匯入後讓卡片管理重新載入
     const [cardsVersion, setCardsVersion] = useState(0)
     const [deleteConfirm, setDeleteConfirm] = useState('')
+    // 區塊展開狀態：第一次載入時依卡盒狀態與網址錨點決定，之後重新載入不動
+    const [infoOpen, setInfoOpen] = useState(false)
+    const [importOpen, setImportOpen] = useState(false)
+    const [advancedOpen, setAdvancedOpen] = useState(false)
+    // 分頁：卡盒設定（公開、卡盒資料、結團與進階操作）/ 卡表（匯入卡表、卡片管理）
+    const [tab, setTab] = useState<Tab>('settings')
+    const initialized = useRef(false)
+
+    // 切分頁時把分頁記在網址（#cards），重新整理後停在同一頁
+    const switchTab = (t: Tab) => {
+        setTab(t)
+        window.history.replaceState(null, '', t === 'cards' ? '#cards' : window.location.pathname + window.location.search)
+    }
 
     const apply = (result: Awaited<ReturnType<typeof loadBox>>) => {
         const b = result.box
+        if (b && !initialized.current) {
+            initialized.current = true
+            const anchor = decodeURIComponent(window.location.hash.slice(1))
+            // 網址錨點決定分頁；沒有錨點時，還沒有卡片就先到卡表分頁
+            setTab(CARDS_ANCHORS.includes(anchor) || (!anchor && b.cardCount === 0) ? 'cards' : 'settings')
+            setInfoOpen(b.status === 'DRAFT' || anchor === 'info')
+            setImportOpen(b.cardCount === 0 || anchor === 'import')
+            setAdvancedOpen(b.status === 'ARCHIVED' || ADVANCED_ANCHORS.includes(anchor))
+        }
         setBox(b)
         setError(result.error)
         setNameInput(b?.name ?? '')
@@ -84,14 +150,14 @@ export default function Settings() {
             const res = await request()
             const data = await res.json()
             if (!data.success) {
-                alert(`${failLabel}: ${data.error}`)
+                await notify(data.error, { title: failLabel })
                 return null
             }
-            if (data.message) alert(data.message)
+            if (data.message) await notify(data.message)
             return data
         } catch (e) {
             console.error(e)
-            alert(`${failLabel}，請確認伺服器狀態`)
+            await notify('請確認網路或伺服器狀態', { title: failLabel })
             return null
         } finally {
             setBusy(false)
@@ -100,17 +166,24 @@ export default function Settings() {
 
     const handleSaveInfo = async () => {
         if (!nameInput.trim() || !releaseInput || !openAtInput || (!closeAtInput && !closeNow)) {
-            alert('請填寫名稱、發售日、開放與截止時間！')
+            await notify('請填寫名稱、發售日、開放與截止時間！')
             return
         }
         // datetime-local 是瀏覽器本地時間，轉成含時區的 ISO 字串再送出
         const openAt = new Date(openAtInput)
         const closeAt = closeNow ? new Date() : new Date(closeAtInput)
         if (openAt >= closeAt) {
-            alert(closeNow ? '還沒到開放時間，不能設為現在截止！' : '截止時間必須晚於開放時間！')
+            await notify(closeNow ? '還沒到開放時間，不能設為現在截止！' : '截止時間必須晚於開放時間！')
             return
         }
-        if (closeNow && !confirm(`確定現在就截止預購？\n儲存後立即截單，之後送出的是加購（號碼牌排在預購之後）。`)) return
+        if (
+            closeNow &&
+            !(await ask(`確定現在就截止預購？\n儲存後立即截單，之後送出的是加購（號碼牌排在預購之後）。`, {
+                danger: true,
+                confirmText: '立即截單',
+            }))
+        )
+            return
         // 時間只送有改的（輸入框只到分鐘，原樣送回會被當成修改，有人下單後會被擋下）
         const openChanged = openAtInput !== toLocalInput(box.openAt)
         const closeChanged = closeNow || closeAtInput !== toLocalInput(box.closeAt)
@@ -130,7 +203,8 @@ export default function Settings() {
             '更新失敗'
         )
         if (ok) {
-            alert('卡盒資料已更新！')
+            await notify('卡盒資料已更新！')
+            setInfoOpen(false)
             await reload()
         }
     }
@@ -141,11 +215,12 @@ export default function Settings() {
         const exported = publish ? box.rutenExport : null
         if (
             exported &&
-            !confirm(
+            !(await ask(
                 `⚠️ 這盒在 ${new Date(exported.at).toLocaleString()} 曾直接導出露天上架（${exported.rows} 項、${exported.qty} 張）。\n\n` +
                     `公開後群友就能預購，開盒配卡會用目前的「開出張數」分配，露天已經賣掉的卡可能被配給群友。\n\n` +
-                    `請先到「開盒配卡」確認開出張數，把露天賣掉的張數扣掉。\n\n已經確認過張數了嗎？`
-            )
+                    `請先到「開盒配卡」確認開出張數，把露天賣掉的張數扣掉。\n\n已經確認過張數了嗎？`,
+                { danger: true, confirmText: '已確認' }
+            ))
         ) {
             return
         }
@@ -154,7 +229,7 @@ export default function Settings() {
                 ? `確定公開 ${code} 給玩家？\n還沒到開放時間：玩家在 ${opens} 開放後才會在大廳看到此卡盒並下單，開放前看不到。`
                 : `確定公開 ${code} 給玩家？\n玩家會在大廳看到此卡盒，現在就可以下單。`
             : `確定取消公開 ${code}？\n玩家會看不到此卡盒（目前還沒有人下單）。`
-        if (!confirm(msg)) return
+        if (!(await ask(msg, { confirmText: publish ? '公開' : '取消公開' }))) return
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}/publish`, {
@@ -171,7 +246,7 @@ export default function Settings() {
         const msg = archive
             ? `確定封存 ${code}？\n封存後玩家只能結帳，不能再下單、取消或退卡，大廳也不再顯示此卡盒。之後可以重新開團。`
             : `確定重新開團 ${code}？\n會恢復成封存前的狀態，玩家可以依開放 / 截止時間再次下單。`
-        if (!confirm(msg)) return
+        if (!(await ask(msg, { danger: archive, confirmText: archive ? '封存' : '重新開團' }))) return
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}/archive`, {
@@ -217,6 +292,14 @@ export default function Settings() {
     const hasOrders = box.orderCount > 0
     const openLocked = hasOrders
     const closeLocked = hasOrders && (closePassed || !!box.allocatedAt)
+    const short = (v: string) => new Date(v).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    const advancedSummary = [
+        box.status === 'ALLOCATING' && box.allocatedAt && `剩卡加購：${box.leftoverClosedAt ? '已停售' : '開放中'}`,
+        isArchived ? '已封存，可重新開團' : '封存（結團）',
+        '刪除卡盒',
+    ]
+        .filter(Boolean)
+        .join('・')
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
@@ -225,16 +308,45 @@ export default function Settings() {
             <div className="max-w-2xl mx-auto p-4 space-y-4">
                 {isArchived && (
                     <div className="bg-gray-200 border border-gray-300 text-gray-700 text-sm p-3 rounded-lg">
-                        此卡盒已封存（已結團）：玩家只能結帳，大廳不顯示。可在下方「重新開團」。
+                        此卡盒已封存（已結團）：玩家只能結帳，大廳不顯示。可在「卡盒設定」分頁下方「重新開團」。
                     </div>
                 )}
 
+                {/* 分頁：卡盒設定 / 卡表 */}
+                <div role="tablist" className="flex gap-1 bg-slate-200 p-1 rounded-xl">
+                    {(
+                        [
+                            ['settings', '⚙️ 卡盒設定'],
+                            ['cards', `🃏 卡表（${box.cardCount} 張）`],
+                        ] as const
+                    ).map(([t, label]) => (
+                        <button
+                            key={t}
+                            role="tab"
+                            aria-selected={tab === t}
+                            onClick={() => switchTab(t)}
+                            className={`flex-1 py-2 rounded-lg text-sm font-bold ${tab === t ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500'}`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+
+                {tab === 'settings' && (
+                <>
                 {/* 公開給玩家 */}
                 {isDraft ? (
                     <section id="publish" className="scroll-mt-32 bg-sky-50 p-5 rounded-xl shadow-sm space-y-3 border border-sky-300">
                         <h2 className="font-bold text-sm text-sky-800">🚀 準備中：玩家還看不到此卡盒</h2>
                         <ul className="text-xs text-sky-900 space-y-0.5">
-                            <li>{box.cardCount > 0 ? '✅' : '⬜'} 卡片：{box.cardCount} 張{box.cardCount === 0 && '（請先匯入或新增卡片）'}</li>
+                            <li>
+                                {box.cardCount > 0 ? '✅' : '⬜'} 卡片：{box.cardCount} 張
+                                {box.cardCount === 0 && (
+                                    <button onClick={() => switchTab('cards')} className="ml-1 underline font-bold">
+                                        到「卡表」分頁匯入
+                                    </button>
+                                )}
+                            </li>
                             <li>
                                 🕒 開放時間：{new Date(box.openAt).toLocaleString()}
                                 {new Date() >= new Date(box.openAt) ? '（公開後馬上可以下單）' : '（公開後，到開放時間玩家才會在大廳看到）'}
@@ -261,12 +373,22 @@ export default function Settings() {
                     )
                 )}
 
-                {/* 卡盒資料 */}
-                <section className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
-                    <div className="flex items-center justify-between">
-                        <h2 className="font-bold text-sm text-slate-700">📝 卡盒資料</h2>
-                        <span className={`${badge.className} text-xs font-semibold px-2.5 py-0.5 rounded`}>{badge.label}</span>
-                    </div>
+                {/* 卡盒資料（收起時顯示時間摘要；收起 = 放棄沒儲存的修改） */}
+                <Fold
+                    id="info"
+                    title={
+                        <span className="flex items-center gap-2">
+                            📝 卡盒資料
+                            <span className={`${badge.className} text-xs font-semibold px-2.5 py-0.5 rounded`}>{badge.label}</span>
+                        </span>
+                    }
+                    summary={`開放 ${short(box.openAt)}・截止 ${short(box.closeAt)}・發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
+                    open={infoOpen}
+                    onToggle={() => {
+                        if (infoOpen) apply({ box, error: '' })
+                        setInfoOpen(!infoOpen)
+                    }}
+                >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
                         <label className="space-y-1">
                             <span>卡盒名稱</span>
@@ -327,35 +449,60 @@ export default function Settings() {
                     >
                         💾 儲存卡盒資料
                     </button>
-                </section>
+                </Fold>
+                </>
+                )}
 
-                {/* 匯入卡表（wiki 網址 / 貼上文字 / JSON，預覽後匯入） */}
-                <div id="import" className="scroll-mt-32">
+                {tab === 'cards' && (
+                <>
+                {/* 匯入卡表（wiki 網址 / 複製 wiki 文字 / AI 整理 JSON，預覽後匯入）；匯入成功後收起 */}
+                <Fold
+                    id="import"
+                    title="📦 匯入卡表"
+                    summary={
+                        box.cardCount > 0
+                            ? `目前 ${box.cardCount} 張卡；要補匯入或重新讀取時再展開`
+                            : '還沒有卡片，請先匯入'
+                    }
+                    open={importOpen}
+                    onToggle={() => setImportOpen(!importOpen)}
+                >
                     <CardImporter
                         code={code}
                         onImported={() => {
                             setCardsVersion((v) => v + 1)
+                            setImportOpen(false)
                             reload()
                         }}
                     />
-                </div>
+                </Fold>
 
                 {/* 卡片管理（展開才載入） */}
                 <CardManager key={cardsVersion} code={code} onChanged={reload} />
+                </>
+                )}
 
+                {/* 結團與進階操作：剩卡加購、封存 / 重新開團、刪除卡盒（平常少用，預設收起） */}
+                {tab === 'settings' && (
+                <Fold
+                    title="⚙️ 結團與進階操作"
+                    summary={advancedSummary}
+                    open={advancedOpen}
+                    onToggle={() => setAdvancedOpen(!advancedOpen)}
+                >
                 {/* 公布配卡後：群內剩卡加購開關（剩卡轉露天時關閉） */}
                 {box.status === 'ALLOCATING' && box.allocatedAt && (
-                    <section id="leftover" className="scroll-mt-32 bg-white p-5 rounded-xl shadow-sm space-y-2 border border-slate-200">
+                    <div id="leftover" className="scroll-mt-32 space-y-2">
                         <h2 className="font-bold text-sm text-slate-700">🛍️ 群內剩卡加購</h2>
                         <p className="text-xs text-gray-500">
                             剩卡要轉上露天時可以先關閉，避免群內和露天重複賣出同一張卡；之後可以重新開放。管理員代加不受影響。
                         </p>
                         <LeftoverSaleToggle code={code} closedAt={box.leftoverClosedAt} onChange={reload} />
-                    </section>
+                    </div>
                 )}
 
                 {/* 封存 / 重新開團 */}
-                <section id="archive" className="scroll-mt-32 bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
+                <div id="archive" className="scroll-mt-32 space-y-3 pt-3 first:pt-0 border-t first:border-t-0">
                     <h2 className="font-bold text-sm text-slate-700">📁 {isArchived ? '重新開團' : '封存（結團）'}</h2>
                     {isArchived ? (
                         <>
@@ -390,10 +537,10 @@ export default function Settings() {
                             </button>
                         </>
                     )}
-                </section>
+                </div>
 
                 {/* 刪除卡盒 */}
-                <section className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-red-200">
+                <div id="delete" className="scroll-mt-32 space-y-3 pt-3 border-t border-red-100">
                     <h2 className="font-bold text-sm text-red-700">🗑️ 刪除卡盒</h2>
                     {box.orderCount > 0 ? (
                         <p className="text-xs text-gray-500">
@@ -422,7 +569,9 @@ export default function Settings() {
                             </div>
                         </>
                     )}
-                </section>
+                </div>
+                </Fold>
+                )}
             </div>
         </main>
     )

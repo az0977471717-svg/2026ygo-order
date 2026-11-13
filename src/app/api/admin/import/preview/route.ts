@@ -34,14 +34,17 @@ export async function POST(request: Request) {
         if (!box) return NextResponse.json({ success: false, error: '找不到指定的卡盒代號' }, { status: 404 })
 
         const source = url ? await fetchWikiText(url) : text
-        const parsed = parseCardText(source)
+        const { rows: parsed, skipped, jsonError } = parseCardText(source)
         if (parsed.length === 0) {
+            const example = skipped.length > 0 ? `\n\n沒認出來的例如：\n${skipped.slice(0, 3).join('\n')}` : ''
             return NextResponse.json(
                 {
                     success: false,
-                    error: url
-                        ? '在這個頁面找不到卡表（需要「卡號 《卡名》 稀有度」這種格式的收錄卡片清單）'
-                        : '找不到卡片資料。請貼上 wiki 的收錄卡片清單，或 JSON 陣列',
+                    error:
+                        jsonError ??
+                        (url
+                            ? '在這個頁面找不到卡表（需要「卡號 《卡名》 稀有度」這種格式的收錄卡片清單）'
+                            : '找不到卡片資料。wiki 文字每行要是「卡號 《卡名》 稀有度」；JSON 要是陣列，每張卡有 cardNumber、name') + example,
                 },
                 { status: 400 }
             )
@@ -65,6 +68,7 @@ export async function POST(request: Request) {
         return NextResponse.json({
             success: true,
             rows,
+            skipped,
             zhLookupFailed: failed,
         })
     } catch (error: any) {

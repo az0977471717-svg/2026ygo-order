@@ -82,7 +82,28 @@ describe('parseJsonCards', () => {
 
 describe('parseCardText', () => {
     it('有 JSON 陣列用 JSON，否則當 wiki 文字', () => {
-        expect(parseCardText('[{"cardNumber":"AAAA-JP001","name":"X","rarity":["SR"]}]')[0].rarities).toEqual(['SR'])
-        expect(parseCardText('AAAA-JP001 《X》 Ultra')[0].rarities).toEqual(['UR'])
+        expect(parseCardText('[{"cardNumber":"AAAA-JP001","name":"X","rarity":["SR"]}]').rows[0].rarities).toEqual(['SR'])
+        expect(parseCardText('AAAA-JP001 《X》 Ultra').rows[0].rarities).toEqual(['UR'])
+    })
+
+    it('像卡片但格式不對的行列在 skipped；Token、標題不算', () => {
+        const r = parseCardText(['収録カードリスト', 'AAAA-JP001 《X》 Ultra', 'AAAA-JP002 Y Super', 'AAAA-JPT01 《トークン》'].join('\n'))
+        expect(r.rows.map((x) => x.cardNumber)).toEqual(['AAAA-JP001'])
+        expect(r.skipped).toEqual(['AAAA-JP002 Y Super'])
+        expect(r.jsonError).toBeNull()
+    })
+
+    it('JSON 缺卡號或卡名的列在 skipped', () => {
+        const r = parseCardText('[{"cardNumber":"AAAA-JP001","name":"X"},{"cardNumber":"AAAA-JP002"}]')
+        expect(r.rows).toHaveLength(1)
+        expect(r.skipped[0]).toContain('第 2 筆缺少日文卡名')
+    })
+
+    it('JSON 格式錯誤回報第幾行、沒複製完整另外說明', () => {
+        const broken = '```json\n[\n  {"cardNumber":"AAAA-JP001","name":"X"}\n  {"cardNumber":"AAAA-JP002","name":"Y"}\n]\n```'
+        const r = parseCardText(broken)
+        expect(r.rows).toEqual([])
+        expect(r.jsonError).toContain('第 4 行附近')
+        expect(parseCardText('[{"cardNumber":"AAAA-JP001","name":"X"},').jsonError).toContain('沒有複製到最後')
     })
 })

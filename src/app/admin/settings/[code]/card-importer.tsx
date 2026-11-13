@@ -2,18 +2,70 @@
 
 import { useState } from 'react'
 import type { PreviewRow } from '@/lib/box/card-import'
+import { ask, notify } from '@/app/_components/dialog'
 
-// 卡盒設定頁的「匯入卡表」
-// 1. 貼上遊戯王カードWiki 的卡盒網址按「讀取」，或貼上卡表文字 / JSON 按「解析」
+// 卡盒設定頁的「匯入卡表」（外框與標題由卡盒設定頁提供，這裡只有內容）
+// 1. 三種來源，各自有步驟說明與範例：
+//    - wiki 網址：貼上遊戯王カードWiki 的卡盒網址按「讀取」
+//    - 複製 wiki 文字：網址讀取失敗時，按按鈕在新分頁打開 wiki，複製「収録カードリスト」貼上
+//    - AI 整理 JSON：先找到卡表網頁（貼網址）或改用截圖 → 複製提示語（網址直接寫在提示語裡）
+//      → 貼給 Gemini / ChatGPT → 把回覆的 JSON 貼回來；沒給來源前不能複製提示語，避免忘了附
+//    （貼上的內容由伺服器自動判斷是 wiki 文字或 JSON，選錯分頁也能解析）
 // 2. 伺服器解析卡號、日文卡名、稀有度，並向百鴿查中文卡名（轉繁體）
-// 3. 預覽：可修改中文名；不認得的稀有度以黃色提醒、沒有中文名以灰字提醒
+// 3. 預覽：可修改中文名；不認得的稀有度以黃色提醒、沒有中文名以灰字提醒；
+//    看起來是卡片但沒認出來的行另外列出（避免漏卡沒發現）
 //    卡盒裡已有中文名的卡，預設保留原本的中文名（讀取前可勾選「改用這次讀到的」）；
 //    和這次讀到的不同時列出來，可以全部或逐張切換
 // 4. 確認後按「匯入」：確認視窗列出會被覆蓋 / 清除的中文名；同卡號會更新卡名、補上新的稀有度，不會刪除既有的卡或稀有度
 //    預覽裡的中文名就是匯入後的值（清空 = 清除中文名）
 
+type Mode = 'url' | 'wiki' | 'json'
+
 const WIKI_EXAMPLE = 'https://yugioh-wiki.net/?IMMORTAL%20PHOENIX'
 const CHANGE_LIST_MAX = 8
+const SKIPPED_SHOW_MAX = 50
+
+const WIKI_TEXT_EXAMPLE = [
+    'IMPH-JP001 《太陽神の詩詠者－ヘルポエマー》 Rare',
+    'IMPH-JP002 《太陽神の処刑人－マキュラ》 Super,Secret,Prismatic Secret',
+    'IMPH-JP003 《太陽神の殺戮機－ギル・ガース》',
+].join('\n')
+
+const JSON_EXAMPLE = `[
+  { "cardNumber": "IMPH-JP001", "name": "太陽神の詩詠者－ヘルポエマー", "nameZh": "", "rarities": ["R"] },
+  { "cardNumber": "IMPH-JP002", "name": "太陽神の処刑人－マキュラ", "nameZh": "", "rarities": ["SR", "SER", "PSER"] }
+]`
+
+const WIKI_HOME = 'https://yugioh-wiki.net/'
+const isHttpUrl = (s: string) => /^https?:\/\/\S+$/i.test(s.trim())
+
+// 給 AI 的提示語：指定好欄位與稀有度縮寫，回覆可以直接貼回來；卡表來源（網址或截圖）直接寫進提示語，不會忘了附
+const buildPrompt = (source: { url: string } | 'screenshot') => `請把下面這個遊戲王卡盒的收錄卡片清單整理成 JSON 陣列，只輸出 JSON，不要任何說明文字。
+每張卡一個物件，欄位：
+- cardNumber：卡號，例如 IMPH-JP001
+- name：日文卡名
+- nameZh：繁體中文卡名，不確定就填空字串 ""
+- rarities：稀有度陣列，用這些縮寫：N、NR、R、SR、UR、UTR、SER、PSER、QCSER、HR、CR、GR、ESR、UPR、OF（Overframe），例如 ["SR","SER"]
+
+規則：
+- 同一張卡有多種稀有度時，放在同一個物件的 rarities 裡，不要拆成多筆
+- 沒有標稀有度的卡是 ["N"]
+- Token 不要列進去
+- 卡片一張都不要漏，最後確認總數和來源一致
+
+輸出格式範例：
+${JSON_EXAMPLE}
+
+卡表來源：${source === 'screenshot' ? '我附上的截圖（有多張的話，每一張的卡都要整理）' : source.url.trim()}`
+
+// 在新分頁打開外部網頁（wiki）：文字本身就是連結
+function OpenLink({ href, children }: { href: string; children: React.ReactNode }) {
+    return (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="text-indigo-700 font-bold underline underline-offset-2">
+            {children} ↗
+        </a>
+    )
+}
 
 // 卡盒裡已有中文名、且和這次讀到的不同
 const isZhConflict = (r: PreviewRow) => !!r.existing?.zh && !!r.incomingZh && r.existing.zh !== r.incomingZh
@@ -21,14 +73,30 @@ const isZhConflict = (r: PreviewRow) => !!r.existing?.zh && !!r.incomingZh && r.
 const isZhChanged = (r: PreviewRow) => !!r.existing?.zh && r.existing.zh !== r.nameZh
 
 export default function CardImporter({ code, onImported }: { code: string; onImported: () => void }) {
-    const [mode, setMode] = useState<'url' | 'text'>('url')
+    const [mode, setMode] = useState<Mode>('url')
     const [url, setUrl] = useState('')
     const [text, setText] = useState('')
     const [rows, setRows] = useState<PreviewRow[] | null>(null)
+    const [skipped, setSkipped] = useState<string[]>([])
     // 讀取前的選擇：已有中文名的卡要不要直接改用這次讀到的（預設保留原本的）
     const [overwriteZh, setOverwriteZh] = useState(false)
     const [zhFailed, setZhFailed] = useState(false)
     const [busy, setBusy] = useState(false)
+    const [copied, setCopied] = useState(false)
+    // AI 整理 JSON：卡表來源用截圖（不勾 = 用上面的網址）
+    const [useScreenshot, setUseScreenshot] = useState(false)
+    const sourceReady = useScreenshot || isHttpUrl(url)
+
+    const copyPrompt = async () => {
+        const prompt = buildPrompt(useScreenshot ? 'screenshot' : { url })
+        try {
+            await navigator.clipboard.writeText(prompt)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 2000)
+        } catch {
+            await notify(`無法自動複製，請手動選取下面的文字複製：\n\n${prompt}`, { title: '複製失敗' })
+        }
+    }
 
     const preview = async () => {
         setBusy(true)
@@ -40,15 +108,16 @@ export default function CardImporter({ code, onImported }: { code: string; onImp
             })
             const data = await res.json()
             if (!data.success) {
-                alert('讀取失敗: ' + data.error)
+                await notify(data.error, { title: '讀取失敗' })
                 return
             }
             const previewRows: PreviewRow[] = data.rows
             setRows(overwriteZh ? previewRows.map((r) => (isZhConflict(r) ? { ...r, nameZh: r.incomingZh } : r)) : previewRows)
+            setSkipped(data.skipped ?? [])
             setZhFailed(!!data.zhLookupFailed)
         } catch (e) {
             console.error(e)
-            alert('讀取請求失敗，請確認網路狀態')
+            await notify('讀取請求失敗，請確認網路狀態', { title: '讀取失敗' })
         } finally {
             setBusy(false)
         }
@@ -63,6 +132,7 @@ export default function CardImporter({ code, onImported }: { code: string; onImp
         const list = (items: string[]) => items.slice(0, CHANGE_LIST_MAX).join('\n') + (items.length > CHANGE_LIST_MAX ? '\n…' : '')
         const msg =
             `確定匯入 ${rows.length} 張卡？` +
+            (skipped.length > 0 ? `\n\n⚠️ 有 ${skipped.length} 行沒認出來，不會匯入。` : '') +
             (overwritten.length > 0
                 ? `\n\n⚠️ 會覆蓋 ${overwritten.length} 張卡原本的中文名：\n` +
                   list(overwritten.map((r) => `${r.cardNumber} ${r.existing!.zh} → ${r.nameZh}`))
@@ -72,7 +142,7 @@ export default function CardImporter({ code, onImported }: { code: string; onImp
                   list(cleared.map((r) => `${r.cardNumber} ${r.existing!.zh}`))
                 : '') +
             (unknown.length > 0 ? `\n\n⚠️ 有不認得的稀有度會照原文建立：${unknown.join('、')}` : '')
-        if (!confirm(msg)) return
+        if (!(await ask(msg, { title: '匯入卡表', confirmText: '匯入' }))) return
         setBusy(true)
         try {
             const res = await fetch('/api/admin/import', {
@@ -92,16 +162,19 @@ export default function CardImporter({ code, onImported }: { code: string; onImp
                 }),
             })
             const data = await res.json()
-            alert(data.success ? data.message : '匯入失敗: ' + data.error)
-            if (data.success) {
-                setRows(null)
-                setUrl('')
-                setText('')
-                onImported()
+            if (!data.success) {
+                await notify(data.error, { title: '匯入失敗' })
+                return
             }
+            await notify(data.message)
+            setRows(null)
+            setSkipped([])
+            setUrl('')
+            setText('')
+            onImported()
         } catch (e) {
             console.error(e)
-            alert('匯入請求失敗，請確認網路狀態')
+            await notify('匯入請求失敗，請確認網路狀態', { title: '匯入失敗' })
         } finally {
             setBusy(false)
         }
@@ -119,9 +192,11 @@ export default function CardImporter({ code, onImported }: { code: string; onImp
 
     const missingZh = rows?.filter((r) => !r.nameZh).length ?? 0
     const unknownRarities = [...new Set(rows?.flatMap((r) => r.unknownRarities) ?? [])]
-    const tab = (m: 'url' | 'text', label: string) => (
+    const lineCount = text.trim() ? text.trim().split(/\r?\n/).length : 0
+    const tab = (m: Mode, label: string) => (
         <button
             onClick={() => setMode(m)}
+            aria-pressed={mode === m}
             className={`flex-1 text-xs py-1.5 rounded-lg font-bold border ${
                 mode === m ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'
             }`}
@@ -129,157 +204,261 @@ export default function CardImporter({ code, onImported }: { code: string; onImp
             {label}
         </button>
     )
+    const step = (n: number, body: React.ReactNode) => (
+        <li className="flex gap-2">
+            <span className="shrink-0 w-4 h-4 rounded-full bg-slate-700 text-white text-[10px] leading-4 text-center font-bold">{n}</span>
+            <span className="min-w-0">{body}</span>
+        </li>
+    )
+
+    if (!rows) {
+        return (
+            <div className="space-y-3">
+                <div className="flex gap-2">
+                    {tab('url', '🔗 wiki 網址')}
+                    {tab('wiki', '📄 複製 wiki 文字')}
+                    {tab('json', '🤖 AI 整理 JSON')}
+                </div>
+
+                {mode === 'url' && (
+                    <>
+                        <input
+                            value={url}
+                            onChange={(e) => setUrl(e.target.value)}
+                            placeholder={WIKI_EXAMPLE}
+                            aria-label="遊戯王カードWiki 卡盒網址"
+                            className="w-full text-sm border rounded-lg px-3 py-2 bg-gray-50"
+                        />
+                        <p className="text-[11px] text-gray-500">
+                            貼上遊戯王カードWiki（yugioh-wiki.net）的卡盒頁面網址，會讀取「収録カードリスト」。
+                            ＋1 再錄卡一起匯入、Token 不匯入；Overframe 當成獨立稀有度 OF。讀取失敗時改用「複製 wiki 文字」。
+                        </p>
+                    </>
+                )}
+
+                {mode === 'wiki' && (
+                    <ol className="text-[11px] text-gray-600 space-y-1.5">
+                        {step(
+                            1,
+                            isHttpUrl(url) ? (
+                                <>
+                                    <OpenLink href={url.trim()}>打開剛剛貼的 wiki 卡盒頁面</OpenLink>
+                                    （不是這頁的話，<OpenLink href={WIKI_HOME}>到 wiki 首頁找</OpenLink>）
+                                </>
+                            ) : (
+                                <OpenLink href={WIKI_HOME}>打開 wiki，找到這個卡盒的頁面</OpenLink>
+                            )
+                        )}
+                        {step(2, <>找到「収録カードリスト」，從第一張卡選到最後一張，複製</>)}
+                        {step(3, <>回到這裡貼到下面。每行長得像下面灰字的範例就對了，前後多複製到標題也沒關係</>)}
+                    </ol>
+                )}
+
+                {mode === 'json' && (
+                    <>
+                        <ol className="text-[11px] text-gray-600 space-y-2">
+                            {step(
+                                1,
+                                <span className="space-y-1 block">
+                                    <span className="block">
+                                        先找到有卡表的網頁（建議 <OpenLink href={WIKI_HOME}>wiki 的卡盒頁面</OpenLink>），把網址貼在這裡；網頁打不開的話改用截圖
+                                    </span>
+                                    {!useScreenshot && (
+                                        <input
+                                            value={url}
+                                            onChange={(e) => setUrl(e.target.value)}
+                                            placeholder={WIKI_EXAMPLE}
+                                            aria-label="卡表網址"
+                                            className="w-full text-xs border rounded-lg px-2 py-1.5 bg-gray-50"
+                                        />
+                                    )}
+                                    <label className="flex items-center gap-1.5">
+                                        <input type="checkbox" checked={useScreenshot} onChange={(e) => setUseScreenshot(e.target.checked)} />
+                                        改用截圖（等一下要把截圖一起貼給 AI）
+                                    </label>
+                                </span>
+                            )}
+                            {step(
+                                2,
+                                <span className="space-y-1 block">
+                                    <button
+                                        onClick={copyPrompt}
+                                        disabled={!sourceReady}
+                                        className="text-xs bg-indigo-600 text-white px-2 py-0.5 rounded font-bold disabled:opacity-40"
+                                    >
+                                        {copied ? '✓ 已複製' : '📋 複製提示語'}
+                                    </button>
+                                    <span className="block text-gray-500">
+                                        {sourceReady
+                                            ? useScreenshot
+                                                ? '提示語會寫明「看附上的截圖」'
+                                                : '網址已經寫在提示語裡，不用另外貼'
+                                            : '先完成第 1 步（貼網址或勾選截圖）才能複製'}
+                                    </span>
+                                </span>
+                            )}
+                            {step(
+                                3,
+                                <>
+                                    貼到 Gemini 或 ChatGPT 送出
+                                    {useScreenshot && <strong className="text-amber-700">，記得把截圖一起附上</strong>}
+                                </>
+                            )}
+                            {step(4, <>把 AI 回覆的 JSON 整段複製，貼到下面（前後有說明文字、```json 標記都沒關係）</>)}
+                        </ol>
+                        <details className="text-[11px] text-gray-500">
+                            <summary className="cursor-pointer">JSON 格式說明</summary>
+                            <ul className="mt-1 ml-4 list-disc space-y-0.5">
+                                <li>
+                                    <code>cardNumber</code>：卡號（必填）
+                                </li>
+                                <li>
+                                    <code>name</code>：日文卡名（必填）
+                                </li>
+                                <li>
+                                    <code>nameZh</code>：中文卡名（可留空，系統會自動查）
+                                </li>
+                                <li>
+                                    <code>rarities</code>：稀有度陣列，例如 <code>[&quot;SR&quot;,&quot;SER&quot;]</code>；英文全名、日文寫法也認得
+                                </li>
+                            </ul>
+                        </details>
+                    </>
+                )}
+
+                {mode !== 'url' && (
+                    <div className="space-y-1">
+                        <textarea
+                            rows={10}
+                            value={text}
+                            onChange={(e) => setText(e.target.value)}
+                            placeholder={mode === 'json' ? JSON_EXAMPLE : WIKI_TEXT_EXAMPLE}
+                            aria-label={mode === 'json' ? 'AI 整理的卡表 JSON' : 'wiki 卡表文字'}
+                            className="w-full text-xs font-mono p-3 border rounded-lg bg-gray-50"
+                        />
+                        <p className="text-[10px] text-gray-400 text-right">{lineCount > 0 ? `已貼上 ${lineCount} 行` : '上面灰字是範例'}</p>
+                    </div>
+                )}
+
+                <label className="flex items-start gap-2 text-[11px] text-gray-600">
+                    <input type="checkbox" checked={overwriteZh} onChange={(e) => setOverwriteZh(e.target.checked)} className="mt-0.5" />
+                    <span>已有中文名的卡，改用這次讀到的中文名（不勾 = 保留原本的，例如手動修正過的譯名）。預覽時仍可逐張調整。</span>
+                </label>
+                <button
+                    onClick={preview}
+                    disabled={busy || (mode === 'url' ? !url.trim() : !text.trim())}
+                    className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-50"
+                >
+                    {busy ? '讀取中（含查詢中文卡名）...' : mode === 'url' ? '🔍 讀取並預覽' : '🔍 解析並預覽'}
+                </button>
+            </div>
+        )
+    }
 
     return (
-        <section className="bg-white p-5 rounded-xl shadow-sm space-y-3 border border-slate-200">
-            <h2 className="font-bold text-sm text-slate-700">📦 匯入卡表</h2>
-
-            {!rows ? (
-                <>
-                    <div className="flex gap-2">
-                        {tab('url', '🔗 wiki 網址')}
-                        {tab('text', '📋 貼上文字 / JSON')}
+        <div className="space-y-3">
+            {/* 預覽 */}
+            <div className="text-xs text-gray-600 space-y-1">
+                <p>
+                    共 <strong className="text-gray-800">{rows.length}</strong> 張卡
+                    {missingZh > 0 && <span className="text-gray-500">・{missingZh} 張沒有中文名（會顯示日文名，可在下方或之後補上）</span>}
+                </p>
+                {skipped.length > 0 && (
+                    <details className="bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 text-amber-800">
+                        <summary className="cursor-pointer font-bold">⚠️ 有 {skipped.length} 行看起來是卡片但沒認出來，不會匯入（點開查看）</summary>
+                        <ul className="mt-1 space-y-0.5 font-mono text-[10px] break-all">
+                            {skipped.slice(0, SKIPPED_SHOW_MAX).map((s, i) => (
+                                <li key={i}>{s}</li>
+                            ))}
+                            {skipped.length > SKIPPED_SHOW_MAX && <li>…</li>}
+                        </ul>
+                        <p className="mt-1 text-[11px]">確認是否漏卡；需要的話修正後重新讀取，或匯入後在「卡片管理」手動新增。</p>
+                    </details>
+                )}
+                {zhFailed && <p className="text-amber-700">⚠️ 中文卡名查詢失敗（百鴿暫時無法連線），可以稍後重新讀取，或直接匯入之後再補。</p>}
+                {conflictCount > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 text-amber-800">
+                        <span className="flex-1 min-w-0">{conflictCount} 張卡已有中文名，和這次讀到的不同（下方黃底）</span>
+                        <button onClick={() => setAllConflicts(false)} className="underline shrink-0">
+                            全部保留原本
+                        </button>
+                        <button onClick={() => setAllConflicts(true)} className="underline shrink-0">
+                            全部改用讀到的
+                        </button>
                     </div>
-                    {mode === 'url' ? (
-                        <>
-                            <input
-                                value={url}
-                                onChange={(e) => setUrl(e.target.value)}
-                                placeholder={WIKI_EXAMPLE}
-                                aria-label="遊戯王カードWiki 卡盒網址"
-                                className="w-full text-sm border rounded-lg px-3 py-2 bg-gray-50"
-                            />
-                            <p className="text-[11px] text-gray-500">
-                                貼上遊戯王カードWiki（yugioh-wiki.net）的卡盒頁面網址，會讀取「収録カードリスト」。
-                                ＋1 再錄卡一起匯入、Token 不匯入；Overframe 當成獨立稀有度 OF。
-                            </p>
-                        </>
-                    ) : (
-                        <>
-                            <textarea
-                                rows={6}
-                                value={text}
-                                onChange={(e) => setText(e.target.value)}
-                                placeholder={'IMPH-JP001 《太陽神の詩詠者－ヘルポエマー》 Rare\nIMPH-JP002 《太陽神の処刑人－マキュラ》 Super,Secret,Prismatic Secret'}
-                                aria-label="卡表文字或 JSON"
-                                className="w-full text-xs font-mono p-3 border rounded-lg bg-gray-50"
-                            />
-                            <p className="text-[11px] text-gray-500">
-                                讀取網址失敗時，在瀏覽器打開 wiki 頁面，把收錄卡片清單複製貼上。也可以貼 JSON 陣列（例如 Gemini 整理的），
-                                欄位名稱、稀有度寫法（Ultra、UR/SER…）會自動對應。
-                            </p>
-                        </>
-                    )}
-                    <label className="flex items-start gap-2 text-[11px] text-gray-600">
-                        <input
-                            type="checkbox"
-                            checked={overwriteZh}
-                            onChange={(e) => setOverwriteZh(e.target.checked)}
-                            className="mt-0.5"
-                        />
-                        <span>
-                            已有中文名的卡，改用這次讀到的中文名（不勾 = 保留原本的，例如手動修正過的譯名）。預覽時仍可逐張調整。
-                        </span>
-                    </label>
-                    <button
-                        onClick={preview}
-                        disabled={busy || (mode === 'url' ? !url.trim() : !text.trim())}
-                        className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-50"
-                    >
-                        {busy ? '讀取中（含查詢中文卡名）...' : mode === 'url' ? '🔍 讀取並預覽' : '🔍 解析並預覽'}
-                    </button>
-                </>
-            ) : (
-                <>
-                    {/* 預覽 */}
-                    <div className="text-xs text-gray-600 space-y-1">
-                        <p>
-                            共 <strong className="text-gray-800">{rows.length}</strong> 張卡
-                            {missingZh > 0 && <span className="text-gray-500">・{missingZh} 張沒有中文名（會顯示日文名，可在下方或之後補上）</span>}
-                        </p>
-                        {zhFailed && <p className="text-amber-700">⚠️ 中文卡名查詢失敗（百鴿暫時無法連線），可以稍後重新讀取，或直接匯入之後再補。</p>}
-                        {conflictCount > 0 && (
-                            <div className="flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 text-amber-800">
-                                <span className="flex-1 min-w-0">{conflictCount} 張卡已有中文名，和這次讀到的不同（下方黃底）</span>
-                                <button onClick={() => setAllConflicts(false)} className="underline shrink-0">
-                                    全部保留原本
-                                </button>
-                                <button onClick={() => setAllConflicts(true)} className="underline shrink-0">
-                                    全部改用讀到的
-                                </button>
-                            </div>
-                        )}
-                        {unknownRarities.length > 0 && (
-                            <p className="text-amber-700">⚠️ 不認得的稀有度（黃色）：{unknownRarities.join('、')}，會照原文建立，請確認是否正確。</p>
-                        )}
-                    </div>
-                    <div className="max-h-96 overflow-y-auto border rounded-lg divide-y text-xs">
-                        {rows.map((r) => (
-                            <div key={r.cardNumber} className={`px-2 py-1.5 space-y-1 ${isZhConflict(r) ? 'bg-amber-50' : ''}`}>
-                                <div className="flex items-center gap-2">
-                                    <span className="text-gray-400 w-24 shrink-0">{r.cardNumber}</span>
-                                    <span className="flex-1 min-w-0 scroll-line">{r.name}</span>
-                                    <span className="flex flex-wrap gap-0.5 shrink-0 justify-end max-w-[40%]">
-                                        {r.rarities.map((x) => (
-                                            <span
-                                                key={x}
-                                                className={`px-1 rounded ${
-                                                    r.unknownRarities.includes(x) ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
-                                                }`}
-                                            >
-                                                {x}
-                                            </span>
-                                        ))}
+                )}
+                {unknownRarities.length > 0 && (
+                    <p className="text-amber-700">⚠️ 不認得的稀有度（黃色）：{unknownRarities.join('、')}，會照原文建立，請確認是否正確。</p>
+                )}
+            </div>
+            <div className="max-h-96 overflow-y-auto border rounded-lg divide-y text-xs">
+                {rows.map((r) => (
+                    <div key={r.cardNumber} className={`px-2 py-1.5 space-y-1 ${isZhConflict(r) ? 'bg-amber-50' : ''}`}>
+                        <div className="flex items-center gap-2">
+                            <span className="text-gray-400 w-24 shrink-0">{r.cardNumber}</span>
+                            <span className="flex-1 min-w-0 scroll-line">{r.name}</span>
+                            <span className="flex flex-wrap gap-0.5 shrink-0 justify-end max-w-[40%]">
+                                {r.rarities.map((x) => (
+                                    <span
+                                        key={x}
+                                        className={`px-1 rounded ${
+                                            r.unknownRarities.includes(x) ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                                        }`}
+                                    >
+                                        {x}
                                     </span>
-                                </div>
-                                <input
-                                    value={r.nameZh ?? ''}
-                                    onChange={(e) => setZh(r.cardNumber, e.target.value)}
-                                    placeholder="中文卡名（沒有時顯示日文名）"
-                                    aria-label={`${r.cardNumber} 中文卡名`}
-                                    className={`w-full border rounded px-2 py-1 ${r.nameZh ? 'bg-white' : 'bg-gray-50'}`}
-                                />
-                                {isZhConflict(r) && (
-                                    <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-amber-800">
-                                        <span>原本：{r.existing!.zh}</span>
-                                        <span>讀到：{r.incomingZh}</span>
-                                        {r.nameZh !== r.existing!.zh && (
-                                            <button onClick={() => setZh(r.cardNumber, r.existing!.zh)} className="underline">
-                                                改回原本
-                                            </button>
-                                        )}
-                                        {r.nameZh !== r.incomingZh && (
-                                            <button onClick={() => setZh(r.cardNumber, r.incomingZh)} className="underline">
-                                                改用讀到的
-                                            </button>
-                                        )}
-                                    </div>
+                                ))}
+                            </span>
+                        </div>
+                        <input
+                            value={r.nameZh ?? ''}
+                            onChange={(e) => setZh(r.cardNumber, e.target.value)}
+                            placeholder="中文卡名（沒有時顯示日文名）"
+                            aria-label={`${r.cardNumber} 中文卡名`}
+                            className={`w-full border rounded px-2 py-1 ${r.nameZh ? 'bg-white' : 'bg-gray-50'}`}
+                        />
+                        {isZhConflict(r) && (
+                            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-amber-800">
+                                <span>原本：{r.existing!.zh}</span>
+                                <span>讀到：{r.incomingZh}</span>
+                                {r.nameZh !== r.existing!.zh && (
+                                    <button onClick={() => setZh(r.cardNumber, r.existing!.zh)} className="underline">
+                                        改回原本
+                                    </button>
+                                )}
+                                {r.nameZh !== r.incomingZh && (
+                                    <button onClick={() => setZh(r.cardNumber, r.incomingZh)} className="underline">
+                                        改用讀到的
+                                    </button>
                                 )}
                             </div>
-                        ))}
+                        )}
                     </div>
-                    <div className="flex gap-2">
-                        <button
-                            onClick={() => setRows(null)}
-                            disabled={busy}
-                            className="flex-1 bg-slate-200 text-slate-800 py-2 rounded-lg font-bold text-xs disabled:opacity-50"
-                        >
-                            重新讀取
-                        </button>
-                        <button
-                            onClick={handleImport}
-                            disabled={busy}
-                            className="flex-1 bg-slate-800 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-50"
-                        >
-                            {busy ? '匯入中...' : `🚀 匯入 ${rows.length} 張卡`}
-                        </button>
-                    </div>
-                    <p className="text-[10px] text-gray-400">
-                        同卡號會更新卡名、補上新的稀有度（同一種稀有度換了寫法會沿用既有品項）；不會刪除既有的卡或稀有度。
-                        中文名會照上方填的寫入，清空 = 改顯示日文名。
-                    </p>
-                </>
-            )}
-        </section>
+                ))}
+            </div>
+            <div className="flex gap-2">
+                <button
+                    onClick={() => {
+                        setRows(null)
+                        setSkipped([])
+                    }}
+                    disabled={busy}
+                    className="flex-1 bg-slate-200 text-slate-800 py-2 rounded-lg font-bold text-xs disabled:opacity-50"
+                >
+                    重新讀取
+                </button>
+                <button
+                    onClick={handleImport}
+                    disabled={busy}
+                    className="flex-1 bg-slate-800 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-50"
+                >
+                    {busy ? '匯入中...' : `🚀 匯入 ${rows.length} 張卡`}
+                </button>
+            </div>
+            <p className="text-[10px] text-gray-400">
+                同卡號會更新卡名、補上新的稀有度（同一種稀有度換了寫法會沿用既有品項）；不會刪除既有的卡或稀有度。
+                中文名會照上方填的寫入，清空 = 改顯示日文名。
+            </p>
+        </div>
     )
 }

@@ -1,10 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import RarityPicker from './rarity-picker'
 import { cardName, cardNameMatches } from '@/lib/box/display-name'
+import { ask, notify } from '@/app/_components/dialog'
 
-// 卡盒設定頁的卡片管理：展開才載入卡片清單
+// 卡盒設定頁「卡表」分頁的卡片管理：切到分頁時才載入卡片清單
+// - 清單固定高度、框內捲動；快速篩選「無中文名」「無卡圖」找出要補的卡
 // - 新增一張卡、編輯卡號 / 卡名 / 卡圖 / 稀有度、刪除卡
 // - 批次刪除（例如匯錯卡表）：勾選卡片，或搜尋後「全選目前列表」，再按「刪除已選」
 // - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除（也不能勾選），伺服器也會再檢查
@@ -15,6 +17,10 @@ type Card = { id: number; cardNumber: string; name: string; nameZh: string | nul
 type Form = { cardNumber: string; name: string; nameZh: string; imageUrl: string; rarities: string[] }
 
 const emptyForm: Form = { cardNumber: '', name: '', nameZh: '', imageUrl: '', rarities: [] }
+
+// 快速篩選：找出還要補中文名 / 卡圖的卡
+type Filter = 'all' | 'noZh' | 'noImg'
+const FILTER_LABELS: Record<Filter, string> = { all: '全部', noZh: '無中文名', noImg: '無卡圖' }
 
 
 async function loadCards(code: string): Promise<Card[] | null> {
@@ -29,9 +35,9 @@ async function loadCards(code: string): Promise<Card[] | null> {
 }
 
 export default function CardManager({ code, onChanged }: { code: string; onChanged: () => void }) {
-    const [open, setOpen] = useState(false)
     const [cards, setCards] = useState<Card[] | null | undefined>(undefined) // undefined = 還沒載入
     const [keyword, setKeyword] = useState('')
+    const [filter, setFilter] = useState<Filter>('all')
     const [adding, setAdding] = useState<Form | null>(null)
     const [editing, setEditing] = useState<{ id: number; form: Form } | null>(null)
     const [busy, setBusy] = useState(false)
@@ -59,7 +65,13 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
             .slice(0, 10)
             .map((c) => `${c.cardNumber} ${cardName(c)}`)
             .join('\n')
-        if (!confirm(`確定刪除已選的 ${picked.length} 張卡？\n\n${preview}${picked.length > 10 ? `\n…等 ${picked.length} 張` : ''}\n\n刪除後無法復原。`)) return
+        if (
+            !(await ask(`確定刪除已選的 ${picked.length} 張卡？\n\n${preview}${picked.length > 10 ? `\n…等 ${picked.length} 張` : ''}\n\n刪除後無法復原。`, {
+                danger: true,
+                confirmText: '刪除',
+            }))
+        )
+            return
         setBusy(true)
         try {
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/cards/batch-delete`, {
@@ -68,21 +80,25 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                 body: JSON.stringify({ cardIds: picked.map((c) => c.id) }),
             })
             const data = await res.json()
-            alert(data.success ? data.message : '刪除失敗: ' + data.error)
+            await notify(data.success ? data.message : data.error, data.success ? {} : { title: '刪除失敗' })
             await reload()
         } catch (e) {
             console.error(e)
-            alert('刪除請求失敗，請確認網路狀態')
+            await notify('刪除請求失敗，請確認網路狀態', { title: '刪除失敗' })
         } finally {
             setBusy(false)
         }
     }
 
-    const toggle = async () => {
-        const next = !open
-        setOpen(next)
-        if (next && cards === undefined) setCards(await loadCards(code))
-    }
+    useEffect(() => {
+        let ignore = false
+        loadCards(code).then((c) => {
+            if (!ignore) setCards(c)
+        })
+        return () => {
+            ignore = true
+        }
+    }, [code])
 
     const send = async (url: string, method: string, body?: object) => {
         setBusy(true)
@@ -94,14 +110,14 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
             })
             const data = await res.json()
             if (!data.success) {
-                alert('操作失敗: ' + data.error)
+                await notify(data.error, { title: '操作失敗' })
                 return false
             }
             await reload()
             return true
         } catch (e) {
             console.error(e)
-            alert('請求失敗，請確認伺服器狀態')
+            await notify('請求失敗，請確認網路或伺服器狀態', { title: '操作失敗' })
             return false
         } finally {
             setBusy(false)
@@ -127,14 +143,20 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
     }
 
     const handleDelete = async (c: Card) => {
-        if (!confirm(`確定刪除 ${c.cardNumber} ${cardName(c)}？`)) return
+        if (!(await ask(`確定刪除 ${c.cardNumber} ${cardName(c)}？`, { danger: true, confirmText: '刪除' }))) return
         await send(`/api/admin/cards/${c.id}`, 'DELETE')
     }
 
     const kw = keyword.trim().toLowerCase()
+    const matchesFilter = (c: Card) => (filter === 'noZh' ? !c.nameZh : filter === 'noImg' ? !c.imageUrl : true)
     const list = (cards ?? []).filter(
-        (c) => !kw || c.cardNumber.toLowerCase().includes(kw) || cardNameMatches(c, kw)
+        (c) => matchesFilter(c) && (!kw || c.cardNumber.toLowerCase().includes(kw) || cardNameMatches(c, kw))
     )
+    const filterCounts: Record<Filter, number> = {
+        all: cards?.length ?? 0,
+        noZh: (cards ?? []).filter((c) => !c.nameZh).length,
+        noImg: (cards ?? []).filter((c) => !c.imageUrl).length,
+    }
     const field = 'w-full text-sm border rounded-lg px-2 py-1 bg-gray-50'
     const isUsed = (c: Card) => c.skus.some((s) => s.ticketCount > 0)
     // 目前列表中可以刪除的卡（沒有訂購紀錄）
@@ -191,11 +213,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
 
     return (
         <section className="bg-white rounded-xl shadow-sm border border-slate-200">
-            <button onClick={toggle} aria-expanded={open} className="w-full flex justify-between px-5 py-4 text-sm font-bold text-slate-700">
-                <span>🃏 卡片管理（新增 / 編輯 / 刪除單張卡）</span>
-                <span className="text-xs text-gray-400 font-normal">{open ? '收合 ▲' : '展開 ▼'}</span>
-            </button>
-            {open && (
+            <h2 className="px-5 py-4 text-sm font-bold text-slate-700">🃏 卡片管理（新增 / 編輯 / 刪除單張卡）</h2>
                 <div className="border-t px-5 py-4 space-y-3">
                     {cards === undefined ? (
                         <p className="text-xs text-gray-400">載入卡片中...</p>
@@ -240,8 +258,25 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                 </div>
                             )}
 
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                <span className="text-gray-500">篩選：</span>
+                                {(Object.keys(FILTER_LABELS) as Filter[]).map((f) => (
+                                    <button
+                                        key={f}
+                                        onClick={() => setFilter(f)}
+                                        aria-pressed={filter === f}
+                                        disabled={f !== 'all' && filterCounts[f] === 0 && filter !== f}
+                                        className={`px-2 py-0.5 rounded-full border disabled:opacity-40 ${
+                                            filter === f ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'
+                                        }`}
+                                    >
+                                        {FILTER_LABELS[f]} {filterCounts[f]}
+                                    </button>
+                                ))}
+                            </div>
+
                             <p className="text-[10px] text-gray-400">
-                                共 {cards.length} 張卡{kw && `，符合 ${list.length} 張`}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。
+                                共 {cards.length} 張卡{(kw || filter !== 'all') && `，符合 ${list.length} 張`}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。
                             </p>
 
                             {/* 批次刪除：搜尋卡號開頭（例：BETB-）後全選目前列表，再刪除 */}
@@ -270,7 +305,9 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                     )}
                                 </div>
                             )}
-                            <div className="divide-y divide-gray-100 border-y border-gray-100 text-xs">
+                            {/* 清單固定高度、框內捲動：搜尋與新增一直留在上面，頁面不會被拉長 */}
+                            <div className="max-h-[60vh] overflow-y-auto divide-y divide-gray-100 border rounded-lg px-2 text-xs">
+                                {list.length === 0 && <p className="py-6 text-center text-gray-400">沒有符合的卡片。</p>}
                                 {list.map((c) => {
                                     const used = isUsed(c)
                                     const isEditing = editing?.id === c.id
@@ -366,7 +403,6 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                         </>
                     )}
                 </div>
-            )}
         </section>
     )
 }

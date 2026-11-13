@@ -154,12 +154,24 @@ function mergeRows(rows: ImportRow[]): ImportRow[] {
 
 // wiki 卡表的一行：卡號（JP 或 JPS，不含 Token 的 JPT）＋《卡名》＋稀有度（可省略 = Normal）
 const WIKI_LINE = /([A-Z0-9]{2,8}-JPS?\d{2,4})\s*《(.+)》\s*(.*)$/
+// 看起來像卡號的行（用來找出「像卡片但格式不對」的行）；Token 是刻意不匯入，不算
+const CARD_NUMBER_LIKE = /[A-Za-z0-9]{2,8}-[A-Za-z]{2,3}\d{2,4}/
+const TOKEN_LINE = /-JPT\d/i
+const SKIPPED_TEXT_MAX = 100
 
-export function parseWikiText(text: string): ImportRow[] {
+// 解析結果：rows = 認出來的卡；skipped = 看起來是卡片但沒認出來的行（預覽時列出，避免漏卡沒發現）
+// jsonError = 貼的是 JSON 但格式有錯（例如少逗號、沒複製完整）
+export type ParseResult = { rows: ImportRow[]; skipped: string[]; jsonError: string | null }
+
+function readWikiText(text: string): { rows: ImportRow[]; skipped: string[] } {
     const rows: ImportRow[] = []
+    const skipped: string[] = []
     for (const line of text.split(/\r?\n/)) {
         const m = line.match(WIKI_LINE)
-        if (!m) continue
+        if (!m) {
+            if (CARD_NUMBER_LIKE.test(line) && !TOKEN_LINE.test(line)) skipped.push(line.trim().slice(0, SKIPPED_TEXT_MAX))
+            continue
+        }
         const [, cardNumber, name, rest] = m
         const parsed = parseRarities(rest.trim())
         rows.push({
@@ -172,7 +184,11 @@ export function parseWikiText(text: string): ImportRow[] {
             unknownRarities: parsed.unknown,
         })
     }
-    return mergeRows(rows)
+    return { rows: mergeRows(rows), skipped }
+}
+
+export function parseWikiText(text: string): ImportRow[] {
+    return readWikiText(text).rows
 }
 
 // JSON 欄位的常見別名
@@ -182,26 +198,44 @@ const pick = (item: Record<string, unknown>, keys: string[]) => {
 }
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
 
-export function parseJsonCards(text: string): ImportRow[] | null {
+// JSON.parse 的錯誤 → 中文說明（盡量指出第幾行）
+function jsonErrorMessage(error: unknown, text: string, offset: number): string {
+    const raw = error instanceof Error ? error.message : ''
+    if (/end of (JSON )?input|Unterminated/i.test(raw)) return 'JSON 不完整，可能沒有複製到最後（結尾應該是 ]）'
+    const pos = raw.match(/position (\d+)/)
+    if (pos) {
+        const line = text.slice(0, offset + Number(pos[1])).split(/\n/).length
+        return `JSON 格式有錯（第 ${line} 行附近），請確認 AI 回覆的內容有完整複製，或請 AI 重新輸出一次`
+    }
+    return 'JSON 格式有錯，請確認 AI 回覆的內容有完整複製，或請 AI 重新輸出一次'
+}
+
+function readJsonCards(text: string): { rows: ImportRow[]; skipped: string[] } | { error: string } | null {
     // 去掉 ```json 區塊標記與前後說明文字，取第一個 [ 到最後一個 ]
     const start = text.indexOf('[')
     const end = text.lastIndexOf(']')
-    if (start === -1 || end <= start) return null
+    if (start === -1) return null
+    if (end <= start) return { error: 'JSON 不完整，可能沒有複製到最後（結尾應該是 ]）' }
     let data: unknown
     try {
         data = JSON.parse(text.slice(start, end + 1))
-    } catch {
-        return null
+    } catch (e) {
+        return { error: jsonErrorMessage(e, text, start) }
     }
     if (!Array.isArray(data)) return null
 
     const rows: ImportRow[] = []
-    for (const raw of data) {
-        if (!raw || typeof raw !== 'object') continue
+    const skipped: string[] = []
+    data.forEach((raw, i) => {
+        if (!raw || typeof raw !== 'object') return
         const item = raw as Record<string, unknown>
         const cardNumber = str(pick(item, ['cardNumber', 'card_number', 'number', 'code', '卡號', 'カード番号']))
         const name = str(pick(item, ['name', 'jpName', 'jp_name', 'nameJp', '日文名', '卡名', 'カード名']))
-        if (!cardNumber || !name) continue
+        if (!cardNumber || !name) {
+            const missing = [!cardNumber && '卡號', !name && '日文卡名'].filter(Boolean).join('、')
+            skipped.push(`第 ${i + 1} 筆缺少${missing}：${JSON.stringify(item).slice(0, SKIPPED_TEXT_MAX)}`)
+            return
+        }
         const parsed = parseRarities(pick(item, ['rarities', 'rarity', '稀有度', 'レアリティ']))
         rows.push({
             cardNumber,
@@ -211,15 +245,26 @@ export function parseJsonCards(text: string): ImportRow[] | null {
             rarities: parsed.rarities,
             unknownRarities: parsed.unknown,
         })
-    }
-    return mergeRows(rows)
+    })
+    return { rows: mergeRows(rows), skipped }
 }
 
-// 自動判斷：內容裡有 JSON 陣列（[ { ... } ]，前後可以有說明文字）就用 JSON 解析，否則當成 wiki 卡表文字
-export function parseCardText(text: string): ImportRow[] {
-    if (/\[\s*\{/.test(text)) {
-        const rows = parseJsonCards(text)
-        if (rows && rows.length > 0) return rows
+export function parseJsonCards(text: string): ImportRow[] | null {
+    const result = readJsonCards(text)
+    return result && 'rows' in result ? result.rows : null
+}
+
+// 自動判斷：內容像 JSON 陣列（[ { ... } ]，前後可以有說明文字、```json 標記）就用 JSON 解析，否則當成 wiki 卡表文字
+// JSON 格式有錯時也試試 wiki 文字；都認不出來才回報 JSON 的錯誤
+export function parseCardText(text: string): ParseResult {
+    const looksLikeJson = /\[\s*\{/.test(text) || /^\s*(```(json)?\s*)?\[/i.test(text)
+    if (looksLikeJson) {
+        const json = readJsonCards(text)
+        if (json && 'rows' in json && (json.rows.length > 0 || json.skipped.length > 0)) return { ...json, jsonError: null }
+        if (json && 'error' in json) {
+            const wiki = readWikiText(text)
+            return wiki.rows.length > 0 ? { ...wiki, jsonError: null } : { rows: [], skipped: [], jsonError: json.error }
+        }
     }
-    return parseWikiText(text)
+    return { ...readWikiText(text), jsonError: null }
 }

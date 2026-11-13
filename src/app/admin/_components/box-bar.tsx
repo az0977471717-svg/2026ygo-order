@@ -17,48 +17,36 @@ export function currentBoxColor(box: BoxInfo | null | undefined) {
     return box ? getBoxStatusBadge(box, undefined, { forAdmin: true }).className : 'bg-slate-100 text-slate-800'
 }
 
-// 精簡版（一行）：大字代號、狀態、名稱（太長可左右滑）
-function CompactBox({ code, box }: { code: string; box: BoxInfo | null | undefined }) {
-    const badge = box ? getBoxStatusBadge(box, undefined, { forAdmin: true }) : null
-    return (
-        <span className="flex flex-1 min-w-0 items-center gap-2">
-            <span className="text-lg font-black tracking-wide leading-tight">{code}</span>
-            {badge && <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/70">{badge.label}</span>}
-            <span className="min-w-0 text-xs font-medium scroll-line opacity-80">{box?.name}</span>
-        </span>
-    )
-}
-
 // 「目前卡盒」面板的內容：小字「目前卡盒」、大字代號、狀態、名稱，children 接在名稱下面（後台首頁放截單時間與訂購統計）
 // 卡盒功能頁頁首（BoxBar）與後台首頁共用；外框與底色（currentBoxColor）由呼叫端決定。全部用 span，才能放在按鈕裡
 // box：undefined = 載入中、null = 找不到
+// 在頁首裡會跟著捲動逐步收合（--p，見 globals.css 的 scroll-collapse）：「目前卡盒」與名稱那一行收起來、代號縮小，
+// 名稱改接在狀態後面（scroll-reveal）；後台首頁沒有 --p，維持完整的樣子
 export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo | null | undefined; children?: ReactNode }) {
     const badge = box ? getBoxStatusBadge(box, undefined, { forAdmin: true }) : null
+    const name = box ? box.name : box === null ? '找不到此卡盒' : ' '
     return (
         <span className="block flex-1 min-w-0">
-            <span className="block text-[10px] font-bold opacity-70">目前卡盒</span>
-            <span className="flex items-center gap-2">
-                <span className="text-3xl font-black tracking-wide leading-tight">{code}</span>
-                {badge && <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-white/70">{badge.label}</span>}
+            <span data-collapse className="block text-[10px] font-bold opacity-70 scroll-collapse">
+                目前卡盒
             </span>
-            <span className="block text-sm font-medium scroll-line">{box ? box.name : box === null ? '找不到此卡盒' : ' '}</span>
+            <span className="flex items-center gap-2 min-w-0">
+                <span className="font-black tracking-wide leading-tight" style={{ fontSize: 'calc(30px - 12px * var(--p, 0))' }}>
+                    {code}
+                </span>
+                {badge && <span className="shrink-0 text-xs font-bold px-1.5 py-0.5 rounded bg-white/70">{badge.label}</span>}
+                <span className="min-w-0 text-xs font-medium scroll-reveal">{name}</span>
+            </span>
+            <span data-collapse className="block text-sm font-medium scroll-line scroll-collapse">
+                {name}
+            </span>
             {children}
         </span>
     )
 }
 
-// compact：頁首往下捲、完整面板捲出畫面後，固定在上方的那一行（代號・狀態・名稱・切換），點了一樣能切換卡盒
-export default function BoxBar({
-    code,
-    seg,
-    box,
-    compact = false,
-}: {
-    code: string
-    seg: string
-    box: BoxInfo | null | undefined
-    compact?: boolean
-}) {
+// 頁首往下捲時面板逐步變成一行（代號・狀態・名稱・切換），任何時候點了都能切換卡盒
+export default function BoxBar({ code, seg, box }: { code: string; seg: string; box: BoxInfo | null | undefined }) {
     const router = useRouter()
     const [open, setOpen] = useState(false)
     const [boxes, setBoxes] = useState<BoxSummary[] | null>(null)
@@ -103,11 +91,14 @@ export default function BoxBar({
                 aria-expanded={open}
                 aria-haspopup="listbox"
                 title="點一下切換卡盒"
-                className={`w-full flex items-center text-left ring-white/60 hover:ring-white ${currentBoxColor(box)} ${
-                    compact ? 'gap-2 rounded-lg px-2.5 py-1 ring-1' : 'gap-3 rounded-xl px-3 py-2 ring-2'
-                }`}
+                className={`w-full flex items-center gap-3 text-left ring-2 ring-white/60 hover:ring-white ${currentBoxColor(box)}`}
+                // 內距與圓角跟著收合進度縮小
+                style={{
+                    padding: 'calc(8px - 4px * var(--p, 0)) calc(12px - 2px * var(--p, 0))',
+                    borderRadius: 'calc(12px - 4px * var(--p, 0))',
+                }}
             >
-                {compact ? <CompactBox code={code} box={box} /> : <CurrentBox code={code} box={box} />}
+                <CurrentBox code={code} box={box} />
                 <span className="shrink-0 text-xs font-bold bg-white/70 rounded px-2 py-1">
                     切換 <span className={`inline-block transition-transform ${open ? 'rotate-180' : ''}`}>▼</span>
                 </span>

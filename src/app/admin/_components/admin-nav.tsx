@@ -112,13 +112,6 @@ function GridNav({ label, items }: { label: string; items: GridItem[] }) {
     )
 }
 
-// 這一排有幾格（卡盒功能頁的頁首第一行也用同樣的欄數，右上角的按鈕剛好對齊最後一格）
-// 卡盒功能頁：6 格（助手看不到設定，5 格）；店的頁面：4 個分頁 + 說明 + 返回 = 6 格（助手 5 格）
-export function navColumnCount(pathname: string, admin: boolean | null) {
-    const full = admin === true
-    return boxPageOf(pathname) ? BOX_TABS.length - (full ? 0 : 1) : (full ? 4 : 3) + 2
-}
-
 // trailing：店的頁面接在分頁後面的格子（說明、← 前台 / 後台；卡盒功能頁放在頁首右上角，不在這一排）
 export default function AdminNav({ pathname, counts, trailing = [] }: { pathname: string; counts: NavData | null; trailing?: GridItem[] }) {
     const admin = useIsAdmin()

@@ -46,11 +46,30 @@ body {
 }
 
 /* 手機打字中（鍵盤跳出來）：<html data-typing>，由 _components/typing-watcher 設定
-   固定的頁首加 typing-static（改成跟著內容捲走）、固定的底部按鈕列加 typing-hidden（暫時隱藏），
+   固定的頁首加 typing-static / typing-absolute（改成跟著內容捲走）、固定的底部按鈕列加 typing-hidden（暫時隱藏），
    避免輸入框被鍵盤和上下兩條夾住。寫在 Tailwind 的 layer 外面，蓋過 sticky / fixed 等 class */
 [data-typing] .typing-static {
   position: static;
 }
+[data-typing] .typing-absolute {
+  position: absolute;
+}
 [data-typing] .typing-hidden {
   display: none;
+}
+
+/* 捲動時逐步收合的後台頁首（admin/_components/admin-header）
+   --p：收合進度，0 = 完整、1 = 精簡，由頁首依捲動距離設定；沒有設定（例如後台首頁的卡盒面板）時當成 0
+   scroll-collapse：高度與透明度跟著收起來；--h 是自然高度（頁首量好後設定），收合時高度跟捲動距離同步
+   scroll-reveal：反過來，收合後才出現（精簡版那一行裡的卡盒名稱） */
+.scroll-collapse {
+  overflow: hidden;
+  max-height: calc((1 - var(--p, 0)) * var(--h, 200px));
+  opacity: calc(1 - var(--p, 0) * 1.6);
+}
+.scroll-reveal {
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: calc(var(--p, 0) * 60vw);
+  opacity: calc(var(--p, 0) * 2 - 1);
 }

@@ -64,7 +64,7 @@ export default function OrdersPage() {
 
     return (
         <main className="min-h-screen bg-gray-50 pb-12 text-gray-800">
-            <header className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10">
+            <header className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
                 <div>
                     <h1 className="text-lg font-bold scroll-line">🛒 我的訂單</h1>
                     <p className="text-xs text-emerald-100 scroll-line">依卡盒查看與修改我的預購與加購</p>

@@ -25,18 +25,6 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
-/* 走馬燈：文字太長時來回平移顯示完整內容；位移量 --marquee-shift 由元件量測後設定 */
-@keyframes marquee-slide {
-  0%, 15% { transform: translateX(0); }
-  85%, 100% { transform: translateX(var(--marquee-shift, 0px)); }
-}
-@utility marquee-run {
-  animation: marquee-slide var(--marquee-duration, 6s) ease-in-out infinite alternate;
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
-
 /* 單行文字：不換行，太長時左右滑動（隱藏捲軸），用在頁首標題等次要文字，避免撐高版面 */
 @utility scroll-line {
   white-space: nowrap;
@@ -55,4 +43,14 @@ body {
   textarea {
     font-size: 16px !important;
   }
+}
+
+/* 手機打字中（鍵盤跳出來）：<html data-typing>，由 _components/typing-watcher 設定
+   固定的頁首加 typing-static（改成跟著內容捲走）、固定的底部按鈕列加 typing-hidden（暫時隱藏），
+   避免輸入框被鍵盤和上下兩條夾住。寫在 Tailwind 的 layer 外面，蓋過 sticky / fixed 等 class */
+[data-typing] .typing-static {
+  position: static;
+}
+[data-typing] .typing-hidden {
+  display: none;
 }

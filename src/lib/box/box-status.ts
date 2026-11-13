@@ -64,22 +64,30 @@ const STATUS_LABELS: Record<string, string> = {
     ARCHIVED: '已結團',
 }
 
-// 回傳標籤文字與 Tailwind 顏色樣式
+// 回傳標籤文字與 Tailwind 顏色樣式；stripe 是同一個狀態的實心色（後台卡盒清單左邊的色條）
 // 群內剩卡停售（剩卡可能轉上露天）只在後台標出（forAdmin）；群友那邊一律顯示中性的「已配卡」
 export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date(), { forAdmin = false }: { forAdmin?: boolean } = {}) {
     switch (getBoxPhase(box, now)) {
         case 'OPEN':
-            return { label: '預購中', className: 'bg-emerald-100 text-emerald-800' }
+            return { label: '預購中', className: 'bg-emerald-100 text-emerald-800', stripe: 'bg-emerald-500' }
         case 'ADDON':
-            return { label: '加購中', className: 'bg-yellow-100 text-yellow-800' }
+            return { label: '加購中', className: 'bg-yellow-100 text-yellow-800', stripe: 'bg-yellow-400' }
         case 'LEFTOVER':
             return box.leftoverClosedAt
-                ? { label: forAdmin ? '剩卡停售' : '已配卡', className: 'bg-gray-100 text-gray-700' }
-                : { label: '剩卡加購', className: 'bg-orange-100 text-orange-800' }
+                ? { label: forAdmin ? '剩卡停售' : '已配卡', className: 'bg-gray-100 text-gray-700', stripe: 'bg-gray-400' }
+                : { label: '剩卡加購', className: 'bg-orange-100 text-orange-800', stripe: 'bg-orange-500' }
         case 'NOT_YET':
-            return { label: '尚未開放', className: 'bg-sky-100 text-sky-700' }
+            return { label: '尚未開放', className: 'bg-sky-100 text-sky-700', stripe: 'bg-sky-500' }
         default:
-            return { label: STATUS_LABELS[box.status] ?? box.status, className: 'bg-gray-100 text-gray-700' }
+            // 配卡中（截單後、還沒公布配卡）：後台用紫色跟其他灰色狀態分開；群友那邊維持灰色
+            if (box.status === 'ALLOCATING' && forAdmin) {
+                return { label: STATUS_LABELS.ALLOCATING, className: 'bg-violet-100 text-violet-800', stripe: 'bg-violet-500' }
+            }
+            return {
+                label: STATUS_LABELS[box.status] ?? box.status,
+                className: 'bg-gray-100 text-gray-700',
+                stripe: box.status === 'ARCHIVED' ? 'bg-gray-300' : 'bg-slate-500',
+            }
     }
 }
 

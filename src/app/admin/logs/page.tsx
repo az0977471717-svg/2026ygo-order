@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react'
 import AdminHeader from '@/app/admin/_components/admin-header'
 import AdminOnly from '@/app/admin/_components/admin-only'
+import SystemTabs from '@/app/admin/_components/system-tabs'
 import { notify } from '@/app/_components/dialog'
 
-// 操作紀錄（只有管理員）：誰、什麼時候、在哪個卡盒做了什麼
+// 操作紀錄（只有管理員）：誰、什麼時候、在哪個卡盒做了什麼；在頁首「系統」分頁底下（system-tabs）
 // - 預設只列後台操作（管理員、助手）；勾「包含群友的操作」才列出結帳、申請退卡等
 // - 篩選：卡盒、操作人、分類；一次 50 筆，「載入更多」往下讀
 // - 每筆可展開看原始的變更前 / 後資料
@@ -165,6 +166,7 @@ function Logs() {
             <AdminHeader title="📜 操作紀錄" subtitle="誰、什麼時候、在哪個卡盒做了什麼" backHref="/admin" />
 
             <div className="max-w-2xl mx-auto p-4 space-y-3">
+                <SystemTabs />
                 {retention && (
                     <div className="bg-white border border-slate-200 rounded-xl p-3 text-xs text-gray-600 space-y-1">
                         <p>

@@ -284,7 +284,7 @@ export default function Opening() {
     return (
         <main className={`min-h-screen bg-gray-100 text-gray-800 ${needReason ? 'pb-48' : 'pb-28'}`}>
             <AdminHeader
-                title={`🎴 ${box.code} 開盒配卡`}
+                title="🎴 開盒配卡"
                 subtitle={`有人訂購 ${demandRows.length} 項・共 ${totalDemand} 張・已填 ${filledCount}/${demandRows.length}`}
                 backHref={adminHome(code)}
             />

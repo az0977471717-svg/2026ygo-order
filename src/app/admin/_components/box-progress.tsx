@@ -1,8 +1,10 @@
 import Link from 'next/link'
 
 // 後台首頁的流程進度：告訴管理員這個卡盒做到哪、下一步要按哪裡
-// 流程：匯入卡表 → 公開預購 → 截單 → 開盒配卡（公布）→ 分卡 / 定價定版（截單後都可做，不分先後）
-//      → 剩卡（群內加購、露天，可選）→ 封存結團（不再販賣時才做，可選）
+// - 下一步：大字標題 + 一句說明 + 按鈕（只挑一個最該做的）
+// - 主線（必做，依序）：匯入卡表 → 公開預購 → 截單 → 開盒配卡（公布）→ 定價定版，畫成進度條
+//   定價在截單後、配卡前就可以先做（標「可先做」），配卡公布後才是目前這一步
+// - 分卡、剩卡・露天、封存結團是選用的、沒有「做完」的紀錄，不放進主線（從下方功能按鈕進入）
 // - 全部用現有資料判斷，不另外記錄進度
 // - 定價定版完成 = 已定版且有人訂的品項都有價格（定版後才有人訂到的品項會再提醒）
 // - 不開團（只上露天）：卡盒維持準備中，直接到開盒配卡填開出張數再導出露天
@@ -21,19 +23,12 @@ export type ProgressStats = {
     unpricedOrderedSkuCount: number
 }
 
-type StepState = 'done' | 'current' | 'warn' | 'todo' | 'optional'
+// done 完成、current 目前這一步、warn 完成過但又有問題、early 還沒輪到但可以先做、todo 還沒輪到
+type StepState = 'done' | 'current' | 'warn' | 'early' | 'todo'
+type Step = { key: string; label: string; href: string; state: StepState }
 
-type Step = { key: string; label: string; detail?: string; href: string; state: StepState }
-
-type Next = { text: string; href?: string; action?: string }
-
-const STATE_STYLE: Record<StepState, { icon: string; className: string }> = {
-    done: { icon: '✅', className: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
-    current: { icon: '👉', className: 'bg-sky-50 border-sky-400 text-sky-900 font-bold ring-1 ring-sky-300' },
-    warn: { icon: '⚠️', className: 'bg-amber-50 border-amber-300 text-amber-900 font-bold' },
-    todo: { icon: '⚪', className: 'bg-white border-slate-200 text-gray-400' },
-    optional: { icon: '◌', className: 'bg-white border-dashed border-slate-300 text-gray-500' },
-}
+type Tone = 'info' | 'warn' | 'done' | 'archived'
+type Next = { title: string; text: string; href: string; action: string; tone: Tone }
 
 const fmt = (iso: string) =>
     new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -52,58 +47,40 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
 
     // 下一步（只挑一個最該做的）
     let next: Next
-    if (isArchived) next = { text: '已封存（結團）：玩家只能結帳，大廳不顯示。要重新開放請到卡盒設定「重新開團」。', href: `${settings}#archive`, action: '卡盒設定' }
-    else if (!hasCards) next = { text: '先匯入卡表（wiki 網址或貼上文字）。', href: `${settings}#import`, action: '匯入卡表' }
+    if (isArchived)
+        next = { title: '已封存（結團）', text: '玩家只能結帳，要重新開放到卡盒設定', href: `${settings}#archive`, action: '卡盒設定', tone: 'archived' }
+    else if (!hasCards) next = { title: '匯入卡表', text: '貼 wiki 網址或文字', href: `${settings}#import`, action: '匯入卡表', tone: 'info' }
     else if (isDraft)
-        next = {
-            text: '卡表準備好了：要開團就「公開給玩家」；不開團、只上露天的話，直接到開盒配卡填開出張數再導出露天。',
-            href: `${settings}#publish`,
-            action: '公開給玩家',
-        }
-    else if (!closed) next = { text: `預購中，${fmt(box.closeAt)} 截單。截單後到「開盒配卡」填開出張數；價格可以先填，截單後再定版。`, href: `/admin/orders/${enc}`, action: '看訂購明細' }
-    else if (!allocated) next = { text: '已截單：開盒後到「開盒配卡」填開出張數並公布配卡。價格也可以先定版。', href: `/admin/opening/${enc}`, action: '開盒配卡' }
+        next = { title: '公開給玩家', text: '不開團的話直接到開盒配卡填張數', href: `${settings}#publish`, action: '公開', tone: 'info' }
+    else if (!closed)
+        next = { title: '等待截單', text: `${fmt(box.closeAt)} 截單，價格可以先填`, href: `/admin/orders/${enc}`, action: '訂購明細', tone: 'info' }
+    else if (!allocated) next = { title: '開盒配卡', text: '填開出張數並公布', href: `/admin/opening/${enc}`, action: '開盒配卡', tone: 'info' }
     else if (!priced)
-        next = {
-            text: locked
-                ? `有 ${unpriced} 個品項有人訂到但還沒定價，玩家結不了這些卡的帳。`
-                : '配卡已公布：照分卡清單分卡，並把有人訂的品項都定價、定版，玩家才能結帳（分卡、定價不分先後）。',
-            href: `/admin/bills/${enc}`,
-            action: locked ? '去定價' : '定價與費用',
-        }
+        next = locked
+            ? { title: `⚠️ ${unpriced} 個品項未定價`, text: '這些卡玩家結不了帳', href: `/admin/bills/${enc}`, action: '去定價', tone: 'warn' }
+            : { title: '定價定版', text: '有人訂的品項都定價、定版後才能結帳', href: `/admin/bills/${enc}`, action: '去定價', tone: 'info' }
     else
         next = {
-            text: box.leftoverClosedAt
-                ? '主要流程完成，群內剩卡已停售。剩卡可上露天；確定不再販賣時再到卡盒設定封存（結團）。'
-                : '主要流程完成，群內剩卡加購中。剩卡要轉露天時先關閉群內加購；確定不再販賣時再封存（結團）。',
+            title: '主要流程完成',
+            text: '剩卡可上露天，不再販賣時再封存',
             href: `/admin/ruten/${enc}`,
-            action: '露天批量上架',
+            action: '露天上架',
+            tone: 'done',
         }
 
     const steps: Step[] = [
-        { key: 'import', label: '匯入卡表', detail: hasCards ? `${stats.cardCount} 張` : undefined, href: `${settings}#import`, state: hasCards ? 'done' : 'todo' },
-        { key: 'publish', label: '公開預購', detail: isDraft ? '或不開團' : undefined, href: `${settings}#publish`, state: isDraft ? 'todo' : 'done' },
-        { key: 'close', label: '截單', detail: fmt(box.closeAt), href: `/admin/orders/${enc}`, state: closed ? 'done' : 'todo' },
-        { key: 'allocate', label: '開盒配卡', detail: allocated ? '已公布' : undefined, href: `/admin/opening/${enc}`, state: allocated ? 'done' : 'todo' },
-        // 分卡沒有「分完」的紀錄，公布配卡後一直可點
-        { key: 'pick', label: '分卡', href: `/admin/orders/${enc}`, state: allocated ? 'optional' : 'todo' },
+        { key: 'import', label: '匯入卡表', href: `${settings}#import`, state: hasCards ? 'done' : 'todo' },
+        { key: 'publish', label: '公開預購', href: `${settings}#publish`, state: isDraft ? 'todo' : 'done' },
+        { key: 'close', label: '截單', href: `/admin/orders/${enc}`, state: closed ? 'done' : 'todo' },
+        { key: 'allocate', label: '開盒配卡', href: `/admin/opening/${enc}`, state: allocated ? 'done' : 'todo' },
         {
             key: 'price',
             label: '定價定版',
-            detail: priced ? '已定版' : locked ? `${unpriced} 項未定價` : undefined,
             href: `/admin/bills/${enc}`,
-            // 截單後、配卡前也可以先定價：標成可做（虛線），配卡後才是必經的下一步
-            state: priced ? 'done' : locked ? 'warn' : closed && !allocated ? 'optional' : 'todo',
+            state: priced ? 'done' : locked ? 'warn' : closed && !allocated ? 'early' : 'todo',
         },
-        {
-            key: 'leftover',
-            label: '剩卡・露天',
-            detail: allocated ? (box.leftoverClosedAt ? '群內停售' : '群內加購中') : '可選',
-            href: `/admin/ruten/${enc}`,
-            state: 'optional',
-        },
-        { key: 'archive', label: '封存結團', detail: isArchived ? '已封存' : '不再販賣時', href: `${settings}#archive`, state: isArchived ? 'done' : 'optional' },
     ]
-    // 第一個還沒完成的步驟就是目前階段（預購中時是「截單」）
+    // 第一個還沒完成的步驟就是目前這一步（預購中時是「截單」）
     if (!isArchived) {
         const first = steps.find((s) => s.state === 'todo')
         if (first) first.state = 'current'
@@ -112,32 +89,69 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
     return { steps, next }
 }
 
+const TONE: Record<Tone, { box: string; button: string }> = {
+    info: { box: 'bg-sky-50 border-sky-200 text-sky-900', button: 'bg-sky-600 hover:bg-sky-700' },
+    warn: { box: 'bg-amber-50 border-amber-300 text-amber-900', button: 'bg-amber-600 hover:bg-amber-700' },
+    done: { box: 'bg-emerald-50 border-emerald-200 text-emerald-900', button: 'bg-emerald-600 hover:bg-emerald-700' },
+    archived: { box: 'bg-gray-50 border-gray-200 text-gray-700', button: 'bg-gray-600 hover:bg-gray-700' },
+}
+
+const DOT: Record<StepState, string> = {
+    done: 'bg-emerald-500 border-emerald-500 text-white',
+    current: 'bg-sky-600 border-sky-600 text-white ring-4 ring-sky-200',
+    warn: 'bg-amber-400 border-amber-400 text-white ring-4 ring-amber-100',
+    early: 'bg-white border-sky-400 border-dashed text-sky-600',
+    todo: 'bg-white border-slate-300 text-slate-400',
+}
+
 export default function BoxProgress({ box, stats }: { box: ProgressBox; stats: ProgressStats }) {
     const { steps, next } = buildProgress(box, stats)
+    const tone = TONE[next.tone]
     return (
-        <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
-            <div className="flex items-start justify-between gap-3 bg-sky-50 border border-sky-200 rounded-lg p-3">
-                <p className="text-xs text-sky-900 leading-relaxed">
-                    <span className="font-bold">下一步：</span>
-                    {next.text}
-                </p>
-                {next.href && next.action && (
-                    <Link href={next.href} className="shrink-0 text-xs bg-sky-600 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-sky-700">
-                        {next.action} →
-                    </Link>
-                )}
+        <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-4">
+            {/* 下一步 */}
+            <div className={`flex items-center justify-between gap-3 border rounded-lg px-3 py-2.5 ${tone.box}`}>
+                <div className="min-w-0">
+                    <p className="text-[10px] font-bold opacity-60">下一步</p>
+                    <p className="text-base font-black leading-snug">{next.title}</p>
+                    <p className="text-xs opacity-80">{next.text}</p>
+                </div>
+                <Link href={next.href} className={`shrink-0 text-xs text-white px-3 py-2 rounded-lg font-bold ${tone.button}`}>
+                    {next.action} →
+                </Link>
             </div>
-            <ol className="flex flex-wrap gap-1.5">
+
+            {/* 主線進度條 */}
+            <ol className="flex">
                 {steps.map((s, i) => {
-                    const st = STATE_STYLE[s.state]
+                    const last = i === steps.length - 1
                     return (
-                        <li key={s.key}>
-                            <Link href={s.href} className={`flex items-center gap-1 border rounded-full px-2.5 py-1 text-[11px] hover:shadow-sm ${st.className}`}>
-                                <span aria-hidden>{st.icon}</span>
-                                <span>
-                                    {i + 1}. {s.label}
+                        <li key={s.key} className="relative flex-1 min-w-0">
+                            {/* 跟下一步之間的連接線：這一步做完就是綠色 */}
+                            {!last && (
+                                <span
+                                    aria-hidden
+                                    className={`absolute top-3.5 left-1/2 w-full h-0.5 ${s.state === 'done' ? 'bg-emerald-400' : 'bg-slate-200'}`}
+                                />
+                            )}
+                            <Link href={s.href} className="relative flex flex-col items-center gap-1 group">
+                                <span
+                                    className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-bold group-hover:scale-110 transition-transform ${DOT[s.state]}`}
+                                >
+                                    {s.state === 'done' ? '✓' : s.state === 'warn' ? '!' : i + 1}
                                 </span>
-                                {s.detail && <span className="font-normal opacity-70">・{s.detail}</span>}
+                                <span
+                                    className={`text-[11px] text-center leading-tight ${
+                                        s.state === 'current' || s.state === 'warn'
+                                            ? 'font-bold text-slate-800'
+                                            : s.state === 'done'
+                                              ? 'text-emerald-700'
+                                              : 'text-slate-400'
+                                    }`}
+                                >
+                                    {s.label}
+                                    {s.state === 'early' && <span className="block text-[10px] text-sky-600">可先做</span>}
+                                </span>
                             </Link>
                         </li>
                     )

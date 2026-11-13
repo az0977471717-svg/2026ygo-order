@@ -41,8 +41,6 @@ export default function RutenExport() {
     // 個別露天價的草稿：'' = 清除（改回公式）
     const [drafts, setDrafts] = useState<Record<number, string>>({})
     const [busy, setBusy] = useState(false)
-    // 手機（觸控）上正在輸入：隱藏底部導出列，避免和鍵盤一起蓋住輸入格
-    const [typingOnTouch, setTypingOnTouch] = useState(false)
     // 群內剩卡加購還開著時，導出前的選擇視窗
     const [choiceOpen, setChoiceOpen] = useState(false)
     // 勾選要導出的品項：沒改過的依預設（沒導出過的勾選）
@@ -330,7 +328,7 @@ export default function RutenExport() {
         <main className={`min-h-screen bg-gray-100 text-gray-800 ${lastZip ? 'pb-36' : 'pb-28'}`}>
             <AdminHeader
                 title="🛒 導出露天批量上架工具"
-                subtitle={`${preview.box.code}・${preview.box.direct ? '不開團' : '剩卡'} ${items.filter((i) => i.qty > 0).length} 項`}
+                subtitle={`${preview.box.direct ? '不開團' : '剩卡'} ${items.filter((i) => i.qty > 0).length} 項`}
                 backHref={adminHome(code)}
             />
 
@@ -421,15 +419,7 @@ export default function RutenExport() {
                 <ListingSettingsSection settings={settings} update={update} />
 
                 {/* 預覽與個別露天價 */}
-                <section
-                    className="bg-white rounded-xl shadow-sm border border-slate-200"
-                    onFocus={(e) => {
-                        if (e.target instanceof HTMLInputElement && window.matchMedia('(pointer: coarse)').matches) {
-                            setTypingOnTouch(true)
-                        }
-                    }}
-                    onBlur={() => setTypingOnTouch(false)}
-                >
+                <section className="bg-white rounded-xl shadow-sm border border-slate-200">
                     <div className="flex items-center justify-between px-4 pt-4 pb-2">
                         <h2 className="font-bold text-sm text-slate-700">
                             👀 匯出預覽（勾選 {selected.length} / {exportable.length} 項）
@@ -510,7 +500,8 @@ export default function RutenExport() {
             </div>
 
             {/* 底部：導出按鈕（手機輸入時先隱藏，收起鍵盤後出現） */}
-            <div className={`fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3 ${typingOnTouch ? 'hidden' : ''}`}>
+            {/* 手機打字時隱藏（typing-hidden，見 _components/typing-watcher），避免和鍵盤一起蓋住輸入格 */}
+            <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3 typing-hidden">
                 {lastZip && (
                     <div className="max-w-2xl mx-auto mb-2 flex items-center gap-2 text-[11px] text-gray-500">
                         <span className="flex-1">剛才導出的圖片 ZIP（{lastZip.count} 張）沒下載到？</span>

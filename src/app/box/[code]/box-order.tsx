@@ -196,7 +196,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     return (
         <main className="min-h-screen bg-gray-50 pb-28 text-gray-800">
             <header
-                className={`${isAddon ? 'bg-yellow-600' : 'bg-emerald-600'} text-white shadow-md sticky top-0 z-10`}
+                className={`${isAddon ? 'bg-yellow-600' : 'bg-emerald-600'} text-white shadow-md sticky top-0 z-10 typing-static`}
             >
                 <div className="p-4 pb-2">
                 <div>
@@ -402,7 +402,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
 
             {/* 底部送出列 */}
             {canOrder && (
-                <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-4">
+                <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-4 typing-hidden">
                     <div className="max-w-md mx-auto flex items-center gap-3">
                         <span className="text-sm text-gray-600 flex-1">已選 {totalQty} 張</span>
                         <button

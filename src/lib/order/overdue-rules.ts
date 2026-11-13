@@ -9,6 +9,12 @@ export const STALE_DAYS = 7
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
+// 「放太久」的分界時間：在這之前（含）開始的就算超過 STALE_DAYS 天
+// 資料庫直接用這個時間篩選（lib/order/overdue），結果跟 daysSince(from) >= STALE_DAYS 一致
+export function staleCutoff(now: Date = new Date()) {
+    return new Date(now.getTime() - STALE_DAYS * DAY_MS)
+}
+
 // 經過幾天（滿 24 小時算一天）
 export function daysSince(from: string | Date, now: Date = new Date()) {
     return Math.max(0, Math.floor((now.getTime() - new Date(from).getTime()) / DAY_MS))

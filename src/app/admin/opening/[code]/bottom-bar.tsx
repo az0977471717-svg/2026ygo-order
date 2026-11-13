@@ -36,7 +36,7 @@ export default function BottomBar({
     const reasonMissing = decreased.length > 0 && !reason.trim()
 
     return (
-        <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3">
+        <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3 typing-hidden">
             {decreased.length > 0 && (
                 <div className="max-w-md mx-auto mb-2 space-y-1">
                     <label className="block text-xs font-bold text-amber-800">

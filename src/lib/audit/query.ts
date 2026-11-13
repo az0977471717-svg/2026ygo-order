@@ -153,10 +153,11 @@ export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogR
 export async function logFilterOptions(shopId: string) {
     const [staff, pastActors, boxes] = await Promise.all([
         prisma.shopMember.findMany({ where: { shopId, role: { in: ['ADMIN', 'ASSISTANT'] } }, select: { userId: true } }),
-        prisma.auditLog.findMany({
+        // 做過後台操作的人：在資料庫分組（GROUP BY），只回傳不重複的 id；
+        // 不用 findMany 的 distinct，那會把符合的紀錄全部讀回來再去重複，紀錄越多越慢
+        prisma.auditLog.groupBy({
+            by: ['actorUserId'],
             where: logWhere(shopId, { box: null, actor: null, category: null, includePlayer: false }),
-            distinct: ['actorUserId'],
-            select: { actorUserId: true },
         }),
         prisma.box.findMany({ where: { shopId }, orderBy: { releaseDate: 'desc' }, select: { id: true, code: true, name: true } }),
     ])

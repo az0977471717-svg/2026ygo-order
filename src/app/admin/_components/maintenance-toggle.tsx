@@ -3,12 +3,11 @@
 import { useEffect, useState } from 'react'
 import { MAX_MAINTENANCE_MESSAGE, loadMaintenance, type MaintenanceStatus } from '@/lib/core/maintenance-status'
 import { MAINTENANCE_CHANGED_EVENT } from './maintenance-banner'
+import { ask, notify } from '@/app/_components/dialog'
 
-// 後台首頁的「系統維護」開關（緊急煞車：發現異常、部署新版本、直接修資料時才開；一般配卡、改價不需要）
+// 系統分頁（/admin/system）的「系統維護」開關（緊急煞車：發現異常、部署新版本、直接修資料時才開；一般配卡、改價不需要）
 // 開啟後只有已核准的管理員能使用，其他人每一頁都看到「系統維護中」、無法下單 / 結帳 / 退卡
 // 事前公告（幾點到幾點）在群組發；這裡的說明會顯示在維護畫面上
-// 區塊的 id 給維護中橫幅的「前往關閉」連結跳過來（/admin#maintenance）
-export const MAINTENANCE_SECTION_ID = 'maintenance'
 
 export default function MaintenanceToggle() {
     const [status, setStatus] = useState<MaintenanceStatus | null>(null)
@@ -16,13 +15,7 @@ export default function MaintenanceToggle() {
     const [busy, setBusy] = useState(false)
 
     useEffect(() => {
-        loadMaintenance().then((s) => {
-            setStatus(s)
-            // 從橫幅的「前往關閉」過來：區塊要等狀態載入後才出現，出現後再捲過去
-            if (window.location.hash === `#${MAINTENANCE_SECTION_ID}`) {
-                requestAnimationFrame(() => document.getElementById(MAINTENANCE_SECTION_ID)?.scrollIntoView({ block: 'center' }))
-            }
-        })
+        loadMaintenance().then(setStatus)
     }, [])
 
     const toggle = async (on: boolean) => {
@@ -32,7 +25,7 @@ export default function MaintenanceToggle() {
               `\n已登入的會員不會被登出，維護結束後重新整理即可繼續使用。` +
               (text ? `\n\n維護說明：${text}` : '')
             : '確定關閉維護模式？\n關閉後所有會員可以正常使用。'
-        if (!confirm(confirmText)) return
+        if (!(await ask(confirmText, { title: '系統維護', danger: on, confirmText: on ? '開啟維護' : '結束維護' }))) return
         setBusy(true)
         try {
             const res = await fetch('/api/admin/maintenance', {
@@ -41,7 +34,7 @@ export default function MaintenanceToggle() {
                 body: JSON.stringify({ on, message: text }),
             })
             const data = await res.json()
-            alert(data.success ? data.message : '切換失敗: ' + data.error)
+            await notify(data.success ? data.message : data.error, data.success ? {} : { title: '切換失敗' })
             if (data.success) {
                 setMessage('')
                 setStatus(await loadMaintenance())
@@ -49,7 +42,7 @@ export default function MaintenanceToggle() {
             }
         } catch (e) {
             console.error(e)
-            alert('切換請求失敗，請確認網路狀態')
+            await notify('切換請求失敗，請確認網路狀態', { title: '切換失敗' })
         } finally {
             setBusy(false)
         }
@@ -59,8 +52,7 @@ export default function MaintenanceToggle() {
 
     return (
         <section
-            id={MAINTENANCE_SECTION_ID}
-            className={`p-4 rounded-xl border space-y-2 scroll-mt-20 ${status.maintenance ? 'bg-amber-50 border-amber-300' : 'bg-white border-slate-200'}`}
+            className={`p-4 rounded-xl border space-y-2 ${status.maintenance ? 'bg-amber-50 border-amber-300' : 'bg-white border-slate-200'}`}
         >
             <div className="flex items-center justify-between gap-2">
                 <h2 className="font-bold text-sm text-slate-700">🛠️ 系統維護</h2>

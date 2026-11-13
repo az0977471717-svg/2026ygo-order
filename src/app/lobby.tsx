@@ -74,7 +74,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
 
     return (
         <main className="min-h-screen bg-gray-50 pb-12 text-gray-800">
-            <header ref={headerRef} className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10">
+            <header ref={headerRef} className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
                 <div>
                     <h1 className="text-lg font-bold scroll-line">🃏 遊戲王群組團購大廳</h1>
                     <p className="text-xs text-emerald-100 scroll-line">選擇卡盒進行預購・截單後可加購</p>

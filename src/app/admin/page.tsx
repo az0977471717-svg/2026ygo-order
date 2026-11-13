@@ -2,25 +2,21 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { getBoxStatusBadge } from '@/lib/box/box-status'
 import { loadMe, logout, type Me } from '@/lib/core/me'
 import { isAdmin, isStaff } from '@/lib/core/roles'
 import LoginButton from '@/app/login-button'
 import AdminHeader from '@/app/admin/_components/admin-header'
-import BoxPicker from '@/app/admin/_components/box-picker'
-import MaintenanceToggle from '@/app/admin/_components/maintenance-toggle'
+import BoxList, { type BoxSummary } from '@/app/admin/_components/box-list'
+import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress from '@/app/admin/_components/box-progress'
 
-// 後台首頁：選卡盒 → 流程進度與「下一步」→ 點功能按鈕進入各功能頁（按鈕依流程順序排列）
-// - 會員審核、訂購明細 / 分卡清單、卡盒設定、退卡申請、開盒配卡、定價與費用都在各自的頁面
+// 後台首頁：選卡盒（可搜尋、依進行中 / 已結束 / 已封存分組，見 box-list）→ 流程進度與「下一步」→ 點功能按鈕進入各功能頁（按鈕依流程順序排列）
+// - 會員管理、訂購明細 / 分卡清單、卡盒設定、退卡申請、開盒配卡、定價與費用都在各自的頁面；系統維護在「系統」分頁
 // - 這頁只載入總覽與所選卡盒的統計數字
 
 type Overview = {
-    pendingMembers: number
-    openAdjustments: number
-    stale: { unpaid: number; adjustments: number }
     auditExpiring: number
-    boxes: any[]
+    boxes: BoxSummary[]
 }
 type Stats = {
     cardCount: number
@@ -37,9 +33,6 @@ async function loadOverview(): Promise<Overview | null> {
         const data = await res.json()
         return data.success
             ? {
-                  pendingMembers: data.pendingMembers,
-                  openAdjustments: data.openAdjustments,
-                  stale: data.stale,
                   auditExpiring: data.auditExpiring ?? 0,
                   boxes: data.boxes,
               }
@@ -129,12 +122,9 @@ export default function AdminPage() {
 
     const boxes = overview?.boxes ?? []
     const box = boxes.find((b) => b.code === selectedCode)
-    const pendingMembers = overview?.pendingMembers ?? 0
-    const returnBoxes = boxes.filter((b) => b.pendingReturns > 0)
     const enc = encodeURIComponent(selectedCode)
-    const badge = box ? getBoxStatusBadge(box, undefined, { forAdmin: true }) : null
     const stats = statsState?.code === selectedCode ? statsState.data : null
-    // 助手：看不到卡盒設定、新增卡盒、維護模式（只有管理員能做，見 lib/core/roles.ts）
+    // 助手：看不到卡盒設定、新增卡盒（只有管理員能做，見 lib/core/roles.ts）
     const admin = isAdmin(me)
 
     // 依流程順序：卡盒設定 → 訂購明細 / 分卡 → 開盒配卡 → 定價 → 露天；退卡申請隨時處理，放最後
@@ -174,55 +164,18 @@ export default function AdminPage() {
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
-            {/* 會員管理、財務、操作紀錄、說明在頁首導覽（admin-nav）；右上角放回前台，跟其他頁的「← 後台」同一個位置 */}
+            {/* 會員管理、財務、系統、說明、← 前台在頁首導覽那一排（admin-nav） */}
             <AdminHeader
                 title="⚙️ 管理後台"
                 subtitle="選擇卡盒後點功能進入操作"
-                corner={
-                    // 整頁載入：管理員剛公開 / 修改卡盒後回前台，一定看到最新的大廳（刻意不用 Link，不沿用瀏覽器裡的舊頁面）
-                    // eslint-disable-next-line @next/next/no-html-link-for-pages
-                    <a href="/" className="block text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
-                        ← 前台 🃏
-                    </a>
-                }
+                // 回前台整頁載入：管理員剛公開 / 修改卡盒後回前台，一定看到最新的大廳（不沿用瀏覽器裡的舊頁面）
+                backHref="/"
+                backLabel="前台"
+                backFullReload
             />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
-                {pendingMembers > 0 && (
-                    <Link
-                        href="/admin/members"
-                        className="flex items-center justify-between bg-amber-50 border border-amber-300 text-amber-800 text-sm px-3 py-2 rounded-lg"
-                    >
-                        <span>👥 有 <strong>{pendingMembers}</strong> 位會員等待審核</span>
-                        <span className="text-xs font-bold">前往審核 →</span>
-                    </Link>
-                )}
-                {/* 放太久沒處理：定版超過 7 天沒結帳、退款 / 補收超過 7 天沒結清，名單在財務頁 */}
-                {overview && overview.stale.unpaid + overview.stale.adjustments > 0 && (
-                    <Link
-                        href={overview.stale.unpaid > 0 ? '/admin/finance#stale' : '/admin/finance#open'}
-                        className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-300 text-amber-800 text-sm px-3 py-2 rounded-lg"
-                    >
-                        <span>
-                            ⏰{' '}
-                            {[
-                                overview.stale.unpaid > 0 && (
-                                    <span key="u">
-                                        有 <strong>{overview.stale.unpaid}</strong> 位群友定版後超過 7 天還沒結帳
-                                    </span>
-                                ),
-                                overview.stale.adjustments > 0 && (
-                                    <span key="a">
-                                        <strong>{overview.stale.adjustments}</strong> 筆退款 / 補收超過 7 天沒結清
-                                    </span>
-                                ),
-                            ]
-                                .filter(Boolean)
-                                .flatMap((el, i) => (i === 0 ? [el] : ['；', el]))}
-                        </span>
-                        <span className="shrink-0 text-xs font-bold">查看名單 →</span>
-                    </Link>
-                )}
+                {/* 待審核會員、放太久沒結帳、退款 / 補收標在頁首分頁上（admin-nav）；退卡申請標在卡盒清單上（box-list） */}
                 {/* 操作紀錄一個月內會被定期清除：提醒需要的話先下載 */}
                 {admin && (overview?.auditExpiring ?? 0) > 0 && (
                     <Link
@@ -235,26 +188,6 @@ export default function AdminPage() {
                         <span className="shrink-0 text-xs font-bold">前往下載 →</span>
                     </Link>
                 )}
-                {/* 所有卡盒的退卡申請：不用切換卡盒就看得到哪一盒有人申請，點了直接進該盒的審核頁 */}
-                {returnBoxes.length > 0 && (
-                    <div className="bg-amber-50 border border-amber-300 text-amber-800 text-sm px-3 py-2 rounded-lg space-y-1.5">
-                        <p>
-                            ↩️ 有 <strong>{returnBoxes.reduce((sum, b) => sum + b.pendingReturns, 0)}</strong> 筆退卡申請待審核
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                            {returnBoxes.map((b) => (
-                                <Link
-                                    key={b.code}
-                                    href={`/admin/returns/${encodeURIComponent(b.code)}`}
-                                    className="text-xs font-bold bg-white border border-amber-300 px-2 py-1 rounded hover:bg-amber-100"
-                                >
-                                    {b.code} {b.name}（{b.pendingReturns}）→
-                                </Link>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
                 {/* 卡盒選擇與狀態 */}
                 <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
                     {boxes.length === 0 ? (
@@ -268,45 +201,42 @@ export default function AdminPage() {
                         </div>
                     ) : (
                         <>
-                            <div className="flex items-center gap-3">
-                                <label htmlFor="box-select" className="text-sm font-bold text-slate-700 shrink-0">卡盒</label>
-                                {/* 自訂下拉選單：文字單行，選中的太長時走馬燈、選項太長時可左右滑動 */}
-                                <BoxPicker
-                                    id="box-select"
-                                    value={selectedCode}
-                                    onChange={setSelectedCode}
-                                    options={boxes.map((b) => ({
-                                        value: b.code,
-                                        label: `${b.status === 'ARCHIVED' ? '📁 ' : ''}${b.code} - ${b.name}（${getBoxStatusBadge(b, undefined, { forAdmin: true }).label}）${
-                                            b.pendingReturns > 0 ? `・退卡 ${b.pendingReturns}` : ''
-                                        }`,
-                                    }))}
-                                />
-                                {admin && (
-                                    <Link
-                                        href="/admin/boxes/new"
-                                        className="shrink-0 text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-900"
-                                    >
-                                        ＋ 新增
-                                    </Link>
-                                )}
-                            </div>
-                            {box && badge && (
-                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
-                                    <span className={`${badge.className} font-semibold px-2 py-0.5 rounded`}>{badge.label}</span>
-                                    <span>截單 {new Date(box.closeAt).toLocaleString()}</span>
-                                    {stats && (
-                                        <span>
-                                            訂購 <strong className="text-gray-800">{stats.demandQty}</strong> 張・
-                                            <strong className="text-gray-800">{stats.userCount}</strong> 人・
-                                            {stats.orderedSkuCount} 個品項（卡表 {stats.cardCount} 張卡）
+                            {/* 目前卡盒：跟卡盒功能頁頁首同樣的面板（狀態色、大字代號），下面是截單時間與訂購統計 */}
+                            {box && (
+                                <div className={`flex rounded-xl px-3 py-2 ${currentBoxColor(box)}`}>
+                                    <CurrentBox code={box.code} box={box}>
+                                        <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs mt-1 opacity-90">
+                                            <span>截單 {new Date(box.closeAt).toLocaleString()}</span>
+                                            {stats && (
+                                                <span>
+                                                    訂購 <strong>{stats.demandQty}</strong> 張・<strong>{stats.userCount}</strong> 人・
+                                                    {stats.orderedSkuCount} 個品項（卡表 {stats.cardCount} 張卡）
+                                                </span>
+                                            )}
                                         </span>
-                                    )}
-                                    {stats?.cardCount === 0 && (
-                                        <span className="text-amber-700">尚未匯入卡表，請到「卡盒設定」匯入。</span>
-                                    )}
+                                        {stats?.cardCount === 0 && (
+                                            <span className="block text-xs font-bold mt-1">⚠️ 尚未匯入卡表，請到「卡盒設定」匯入。</span>
+                                        )}
+                                    </CurrentBox>
                                 </div>
                             )}
+                            {/* 卡盒清單：搜尋代號或名稱、依進行中 / 已結束 / 已封存分組；左邊色條是狀態色 */}
+                            <BoxList
+                                boxes={boxes}
+                                value={selectedCode}
+                                onSelect={setSelectedCode}
+                                listClassName="max-h-72"
+                                toolbar={
+                                    admin && (
+                                        <Link
+                                            href="/admin/boxes/new"
+                                            className="shrink-0 text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-900"
+                                        >
+                                            ＋ 新增
+                                        </Link>
+                                    )
+                                }
+                            />
                         </>
                     )}
                 </div>
@@ -334,8 +264,6 @@ export default function AdminPage() {
                     </div>
                 )}
 
-                {/* 系統維護：緊急煞車，發現異常、部署新版本、直接修資料時讓玩家暫時無法使用 */}
-                {admin && <MaintenanceToggle />}
             </div>
         </main>
     )

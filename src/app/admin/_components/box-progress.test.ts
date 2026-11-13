@@ -34,14 +34,18 @@ describe('buildProgress', () => {
         expect(states(box(), stats())).toMatchObject({ publish: 'done', close: 'current', price: 'todo' })
     })
 
+    it('主線只有必做的 5 步，分卡、露天、封存不在主線', () => {
+        expect(Object.keys(states(box(), stats()))).toEqual(['import', 'publish', 'close', 'allocate', 'price'])
+    })
+
     it('截單後配卡前：下一步開盒配卡，定價可以先做', () => {
-        expect(states(box({ closeAt: past }), stats())).toMatchObject({ close: 'done', allocate: 'current', price: 'optional' })
+        expect(states(box({ closeAt: past }), stats())).toMatchObject({ close: 'done', allocate: 'current', price: 'early' })
         expect(next(box({ closeAt: past }), stats()).href).toBe('/admin/opening/IMPH')
     })
 
-    it('公布配卡後：分卡可做、定價定版是下一步', () => {
+    it('公布配卡後：定價定版是下一步', () => {
         const b = box({ status: 'ALLOCATING', closeAt: past, allocatedAt: past })
-        expect(states(b, stats())).toMatchObject({ allocate: 'done', pick: 'optional', price: 'current' })
+        expect(states(b, stats())).toMatchObject({ allocate: 'done', price: 'current' })
         expect(next(b, stats()).href).toBe('/admin/bills/IMPH')
     })
 
@@ -49,20 +53,22 @@ describe('buildProgress', () => {
         const b = box({ status: 'ALLOCATING', closeAt: past, allocatedAt: past })
         const s = stats({ pricesLockedAt: past, unpricedOrderedSkuCount: 2 })
         expect(states(b, s).price).toBe('warn')
-        expect(next(b, s).text).toContain('2 個品項')
+        expect(next(b, s).title).toContain('2 個品項')
+        expect(next(b, s).tone).toBe('warn')
     })
 
-    it('全部完成：導向露天，封存維持可選', () => {
+    it('全部完成：主線全部打勾，導向露天', () => {
         const b = box({ status: 'ALLOCATING', closeAt: past, allocatedAt: past })
         const s = stats({ pricesLockedAt: past })
-        expect(states(b, s)).toMatchObject({ price: 'done', leftover: 'optional', archive: 'optional' })
+        expect(Object.values(states(b, s)).every((x) => x === 'done')).toBe(true)
         expect(Object.values(states(b, s))).not.toContain('current')
         expect(next(b, s).href).toBe('/admin/ruten/IMPH')
     })
 
-    it('封存：封存步驟完成，不標目前階段', () => {
-        const s = states(box({ status: 'ARCHIVED', closeAt: past, allocatedAt: past }), stats({ pricesLockedAt: past }))
-        expect(s.archive).toBe('done')
+    it('封存：不標目前這一步，下一步說明已封存', () => {
+        const b = box({ status: 'ARCHIVED', closeAt: past, allocatedAt: past })
+        const s = states(b, stats({ pricesLockedAt: past }))
         expect(Object.values(s)).not.toContain('current')
+        expect(next(b, stats({ pricesLockedAt: past })).tone).toBe('archived')
     })
 })

@@ -149,6 +149,9 @@ model OrderCardTicket {
   order             Order     @relation(fields: [orderId], references: [id])
   sku               CardSku   @relation(fields: [skuId], references: [id])
 
+  // 依訂單、依品項查明細（我的訂單、帳單、放太久沒結帳、需求張數、剩卡等）；外鍵不會自動建索引
+  @@index([orderId])
+  @@index([skuId])
   @@map("order_card_tickets")
 }
 
@@ -171,6 +174,7 @@ model OrderAdjustment {
   order     Order     @relation(fields: [orderId], references: [id])
 
   @@index([status])
+  @@index([orderId])
   @@map("order_adjustments")
 }
 

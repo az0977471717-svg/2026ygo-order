@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { PreviewRow } from '@/lib/box/card-import'
 import { ask, notify } from '@/app/_components/dialog'
+import { cardPrefixMismatch } from '@/lib/box/box-identity'
 
 // 卡盒設定頁的「匯入卡表」（外框與標題由卡盒設定頁提供，這裡只有內容）
 // 1. 三種來源，各自有步驟說明與範例：
@@ -16,7 +17,8 @@ import { ask, notify } from '@/app/_components/dialog'
 //    看起來是卡片但沒認出來的行另外列出（避免漏卡沒發現）
 //    卡盒裡已有中文名的卡，預設保留原本的中文名（讀取前可勾選「改用這次讀到的」）；
 //    和這次讀到的不同時列出來，可以全部或逐張切換
-// 4. 確認後按「匯入」：確認視窗列出會被覆蓋 / 清除的中文名；同卡號會更新卡名、補上新的稀有度，不會刪除既有的卡或稀有度
+// 4. 確認後按「匯入」：確認視窗開頭寫出要匯入到哪一盒（代號・名稱），卡號開頭跟卡盒代號都不同時用紅色警告（可能開錯卡盒）；
+//    再列出會被覆蓋 / 清除的中文名；同卡號會更新卡名、補上新的稀有度，不會刪除既有的卡或稀有度
 //    預覽裡的中文名就是匯入後的值（清空 = 清除中文名）
 
 type Mode = 'url' | 'wiki' | 'json'
@@ -72,7 +74,7 @@ const isZhConflict = (r: PreviewRow) => !!r.existing?.zh && !!r.incomingZh && r.
 // 匯入後中文名會變動（覆蓋或清除）的已有卡
 const isZhChanged = (r: PreviewRow) => !!r.existing?.zh && r.existing.zh !== r.nameZh
 
-export default function CardImporter({ code, onImported }: { code: string; onImported: () => void }) {
+export default function CardImporter({ code, boxName, onImported }: { code: string; boxName: string; onImported: () => void }) {
     const [mode, setMode] = useState<Mode>('url')
     const [url, setUrl] = useState('')
     const [text, setText] = useState('')
@@ -130,8 +132,17 @@ export default function CardImporter({ code, onImported }: { code: string; onImp
         const overwritten = changed.filter((r) => r.nameZh)
         const cleared = changed.filter((r) => !r.nameZh)
         const list = (items: string[]) => items.slice(0, CHANGE_LIST_MAX).join('\n') + (items.length > CHANGE_LIST_MAX ? '\n…' : '')
+        const mismatch = cardPrefixMismatch(code, rows.map((r) => r.cardNumber))
         const msg =
-            `確定匯入 ${rows.length} 張卡？` +
+            `匯入到：${code}　${boxName}` +
+            (mismatch
+                ? `
+
+🚨 這次的卡號開頭是 ${mismatch.join('、')}，跟這個卡盒的代號 ${code} 不一樣，請確認沒有開錯卡盒。`
+                : '') +
+            `
+
+確定匯入 ${rows.length} 張卡？` +
             (skipped.length > 0 ? `\n\n⚠️ 有 ${skipped.length} 行沒認出來，不會匯入。` : '') +
             (overwritten.length > 0
                 ? `\n\n⚠️ 會覆蓋 ${overwritten.length} 張卡原本的中文名：\n` +
@@ -142,7 +153,7 @@ export default function CardImporter({ code, onImported }: { code: string; onImp
                   list(cleared.map((r) => `${r.cardNumber} ${r.existing!.zh}`))
                 : '') +
             (unknown.length > 0 ? `\n\n⚠️ 有不認得的稀有度會照原文建立：${unknown.join('、')}` : '')
-        if (!(await ask(msg, { title: '匯入卡表', confirmText: '匯入' }))) return
+        if (!(await ask(msg, { title: `匯入卡表到 ${code}`, confirmText: mismatch ? '仍要匯入' : '匯入', danger: !!mismatch }))) return
         setBusy(true)
         try {
             const res = await fetch('/api/admin/import', {

@@ -161,7 +161,7 @@ export default function AdminOrders() {
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
             <AdminHeader
                 title={published ? '📋 分卡清單' : '📋 訂購明細'}
-                subtitle={`${result.box.code}・${memberCount} 位會員・${published ? '配到' : '訂購'} ${totalQty} 張`}
+                subtitle={`${memberCount} 位會員・${published ? '配到' : '訂購'} ${totalQty} 張`}
                 backHref={adminHome(code)}
             />
 

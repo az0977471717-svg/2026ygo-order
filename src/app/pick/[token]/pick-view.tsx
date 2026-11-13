@@ -52,7 +52,7 @@ export default function PickView() {
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
-            <header className="bg-slate-800 text-white p-4 shadow-md sticky top-0 z-10">
+            <header className="bg-slate-800 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
                 <h1 className="text-lg font-bold">
                     📋 {data.box?.code} 第 {data.groupNo} 組
                     <span className="text-sm font-normal text-slate-300">（共 {data.groupCount} 組）</span>

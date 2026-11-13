@@ -105,11 +105,7 @@ export default function Returns() {
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
-            <AdminHeader
-                title="↩️ 退卡申請"
-                subtitle={`${code}${result.box ? ` ${result.box.name}` : ''}`}
-                backHref={adminHome(code)}
-            />
+            <AdminHeader title="↩️ 退卡申請" backHref={adminHome(code)} />
 
             <div className="max-w-2xl mx-auto p-4 space-y-3">
                 {result.error ? (

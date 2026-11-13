@@ -71,6 +71,12 @@ describe('玩家自行取消', () => {
 })
 
 describe('getBoxStatusBadge', () => {
+    it('配卡中：後台紫色、群友那邊維持灰色', () => {
+        const allocating = box({ status: 'ALLOCATING' })
+        expect(getBoxStatusBadge(allocating, after, { forAdmin: true }).className).toContain('violet')
+        expect(getBoxStatusBadge(allocating, after).className).toContain('gray')
+        expect(getBoxStatusBadge(allocating, after).label).toBe('配卡中')
+    })
     it('依階段顯示標籤', () => {
         expect(getBoxStatusBadge(box(), during).label).toBe('預購中')
         expect(getBoxStatusBadge(box(), after).label).toBe('加購中')

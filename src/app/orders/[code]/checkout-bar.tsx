@@ -31,7 +31,7 @@ export function CheckoutBar({
 }) {
     const shown = supplement ? payBill : bill
     return (
-        <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3">
+        <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3 typing-hidden">
             <div className="max-w-md mx-auto flex items-center gap-3">
                 <div className="flex-1 min-w-0">
                     <div className="text-[11px] text-gray-500">
@@ -72,7 +72,7 @@ export function MultiReturnBar({
     onSubmit: () => void
 }) {
     return (
-        <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3">
+        <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3 typing-hidden">
             <div className="max-w-md mx-auto flex items-center gap-3">
                 <span className="flex-1 text-sm text-gray-600">
                     已選 {qty} 張{items > 0 && `（${items} 項）`}

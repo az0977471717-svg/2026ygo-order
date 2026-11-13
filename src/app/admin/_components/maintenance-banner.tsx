@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { loadMaintenance } from '@/lib/core/maintenance-status'
 
 // 後台每一頁頁首下方的「維護中」提醒，避免做完事忘了關閉維護模式
-// 開關在後台首頁（MaintenanceToggle）；切換後送出 maintenance-changed 事件，這裡立即更新
+// 開關在系統分頁（/admin/system 的 MaintenanceToggle）；切換後送出 maintenance-changed 事件，這裡立即更新
 export const MAINTENANCE_CHANGED_EVENT = 'maintenance-changed'
 
 const INTERVAL_MS = 30_000
@@ -36,8 +36,8 @@ export default function MaintenanceBanner() {
     return (
         <div role="status" className="bg-amber-400 text-amber-950 text-xs font-bold px-4 py-2 flex items-center justify-between gap-2">
             <span>🛠️ 系統維護中，玩家目前無法使用{message ? `（${message}）` : ''}。完成後請記得關閉。</span>
-            {/* 連到後台首頁的維護區塊（id 見 maintenance-toggle 的 MAINTENANCE_SECTION_ID） */}
-            <Link href="/admin#maintenance" className="shrink-0 underline underline-offset-2 hover:text-amber-800">
+            {/* 連到系統分頁的維護開關 */}
+            <Link href="/admin/system" className="shrink-0 underline underline-offset-2 hover:text-amber-800">
                 前往關閉 →
             </Link>
         </div>

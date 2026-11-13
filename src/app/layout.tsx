@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import MaintenanceWatcher from "./maintenance-watcher";
 import { DialogHost } from "./_components/dialog";
+import TypingWatcher from "./_components/typing-watcher";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -31,6 +32,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <MaintenanceWatcher />
         {/* 頁面自己畫的確認 / 提示視窗（取代瀏覽器內建視窗，不會顯示網址） */}
         <DialogHost />
+        {/* 手機打字時，固定的頁首與底部按鈕列讓出畫面（不被鍵盤和上下兩條夾住） */}
+        <TypingWatcher />
       </body>
     </html>
   );

@@ -3,32 +3,65 @@ import 'server-only'
 import { prisma } from '@/lib/core/prisma'
 import { userNameSelect } from '@/lib/core/shop'
 import { memberDisplayName } from '@/lib/box/display-name'
-import { daysSince, earliestPayable, STALE_DAYS } from '@/lib/order/overdue-rules'
+import { daysSince, earliestPayable, staleCutoff } from '@/lib/order/overdue-rules'
+import type { Prisma } from '@/generated/prisma/client'
 
-// 放太久沒處理的提醒（規則見 lib/order/overdue-rules）：後台首頁顯示筆數（/api/admin/overview），財務頁列出名單（/api/admin/overdue）
+// 放太久沒處理的提醒（規則見 lib/order/overdue-rules）：後台首頁顯示筆數（countStale），財務頁列出名單（findStale）
+// 「放太久」直接在資料庫篩選（staleCutoff 之前開始的），首頁只數筆數、不撈名單，資料再多也只查符合的那幾筆
 
-export async function findStale(shopId: string, now: Date = new Date()) {
-    const cutoff = new Date(now.getTime() - STALE_DAYS * 24 * 60 * 60 * 1000)
-    const [orders, adjustments] = await Promise.all([
-        // 定版超過 7 天、還有配到但沒結帳的卡（定版後才買的剩卡另外依購買時間判斷）
-        prisma.order.findMany({
-            where: {
-                box: { shopId, pricesLockedAt: { not: null, lte: cutoff } },
-                tickets: { some: { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: null } },
+// 配到、還沒結帳的卡
+const UNPAID_TICKET = { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: null } satisfies Prisma.OrderCardTicketWhereInput
+
+// 還沒結帳超過 7 天的訂單（一位群友在一盒）：
+// 從「定版」與「配到」較晚的時間起算（overdue-rules 的 payableSince）；兩個都要在分界時間之前，
+// 所以是「這盒定版在分界之前」而且「有一張待結帳的卡在分界之前配到」（舊資料沒有配到時間時用下單時間）
+function staleOrderWhere(shopId: string, cutoff: Date): Prisma.OrderWhereInput {
+    return {
+        box: { shopId, pricesLockedAt: { not: null, lte: cutoff } },
+        tickets: {
+            some: {
+                ...UNPAID_TICKET,
+                OR: [{ allocatedAt: { lte: cutoff } }, { allocatedAt: null, createdAt: { lte: cutoff } }],
             },
+        },
+    }
+}
+
+// 開立超過 7 天還沒結清的退款 / 補收
+function staleAdjustmentWhere(shopId: string, cutoff: Date): Prisma.OrderAdjustmentWhereInput {
+    return { status: 'OPEN', createdAt: { lte: cutoff }, order: { box: { shopId } } }
+}
+
+// 後台首頁的提醒：只要筆數
+export async function countStale(shopId: string, now: Date = new Date()) {
+    const cutoff = staleCutoff(now)
+    const [unpaid, adjustments] = await Promise.all([
+        prisma.order.count({ where: staleOrderWhere(shopId, cutoff) }),
+        prisma.orderAdjustment.count({ where: staleAdjustmentWhere(shopId, cutoff) }),
+    ])
+    return { unpaid, adjustments }
+}
+
+// 財務頁的名單
+export async function findStale(shopId: string, now: Date = new Date()) {
+    const cutoff = staleCutoff(now)
+    const [orders, adjustments] = await Promise.all([
+        prisma.order.findMany({
+            where: staleOrderWhere(shopId, cutoff),
             select: {
                 userId: true,
                 checkedOutAt: true,
                 user: { select: userNameSelect(shopId) },
                 box: { select: { code: true, name: true, pricesLockedAt: true } },
                 tickets: {
-                    where: { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: null },
+                    // 這盒所有待結帳的卡都列出（張數、金額要算全部，不只超過 7 天的那幾張）
+                    where: UNPAID_TICKET,
                     select: { createdAt: true, allocatedAt: true, returnRequestedAt: true, sku: { select: { referencePrice: true } } },
                 },
             },
         }),
         prisma.orderAdjustment.findMany({
-            where: { status: 'OPEN', createdAt: { lte: cutoff }, order: { box: { shopId } } },
+            where: staleAdjustmentWhere(shopId, cutoff),
             orderBy: { createdAt: 'asc' },
             select: {
                 id: true,
@@ -60,7 +93,6 @@ export async function findStale(shopId: string, now: Date = new Date()) {
                 days: since ? daysSince(since, now) : 0,
             }
         })
-        .filter((u) => u.days >= STALE_DAYS)
         .sort((a, b) => b.days - a.days)
 
     const staleAdjustments = adjustments.map((a) => ({

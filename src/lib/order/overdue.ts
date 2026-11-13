@@ -23,7 +23,7 @@ export async function findStale(shopId: string, now: Date = new Date()) {
                 box: { select: { code: true, name: true, pricesLockedAt: true } },
                 tickets: {
                     where: { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: null },
-                    select: { createdAt: true, allocatedAt: true, returnRequestedAt: true },
+                    select: { createdAt: true, allocatedAt: true, returnRequestedAt: true, sku: { select: { referencePrice: true } } },
                 },
             },
         }),
@@ -50,6 +50,8 @@ export async function findStale(shopId: string, now: Date = new Date()) {
                 boxCode: o.box.code,
                 boxName: o.box.name,
                 qty: o.tickets.length,
+                // 應付金額：照帳單的算法，還沒結帳的卡用定版價（只給後台看，群組提醒訊息不放金額）
+                amount: o.tickets.reduce((sum, t) => sum + (t.sku.referencePrice ?? 0), 0),
                 supplement: !!o.checkedOutAt, // 已結帳過，這些是之後買的剩卡（補結帳）
                 pendingReturn: o.tickets.some((t) => t.returnRequestedAt), // 有退卡申請審核中，審完才能結帳
                 since,

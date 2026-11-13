@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react'
 import { formatPrice, type BillLine } from '@/lib/order/bill'
+import { reminderMessage } from '@/lib/order/unpaid-reminder'
+import { notify } from '@/app/_components/dialog'
 
 // 定價頁「依玩家」分頁：每位玩家一行摘要（切到這個分頁才載入），點開才載入該玩家的單卡明細
 // 已結帳的玩家收在下方折疊區，展開後一樣點玩家才看明細
 // 上層改價後換 key 讓這裡的資料重設，下次切過來時重新載入
+// 定版後（reminderBox 有值）：「複製提醒」產生貼到 LINE 群組的訊息（lib/order/unpaid-reminder）
+// - 對象：還沒按結帳的人 + 已結帳但剩卡待補結帳的人；名單前面可取消勾選（已私下講好的）
+// - 訊息只列暱稱，不放張數金額；定版前價格還會變、群友也還不能結帳，所以不提供
 
 type Player = {
     userId: string
@@ -39,7 +44,18 @@ async function loadPlayerLines(code: string, userId: string): Promise<BillLine[]
     }
 }
 
-export default function PlayerBillsTab({ code, active }: { code: string; active: boolean }) {
+export default function PlayerBillsTab({
+    code,
+    active,
+    reminderBox,
+}: {
+    code: string
+    active: boolean
+    reminderBox: { boxCode: string; boxName: string } | null
+}) {
+    // 取消勾選（不放進提醒訊息）的玩家
+    const [excluded, setExcluded] = useState<Set<string>>(() => new Set())
+    const [copied, setCopied] = useState(false)
     // undefined = 還沒載入；null = 載入失敗
     const [playerData, setPlayerData] = useState<PlayersData | null | undefined>(undefined)
     // 已展開的玩家，與已載入的明細（null = 載入失敗）
@@ -79,16 +95,57 @@ export default function PlayerBillsTab({ code, active }: { code: string; active:
     const checkedOutTotal = checkedOut.reduce((sum, p) => sum + p.total, 0)
     const grandUnpriced = players.reduce((sum, p) => sum + p.unpricedQty, 0)
 
-    // 玩家一行摘要，點開才顯示（並載入）單卡明細
+    // 要提醒結帳的人：還沒按結帳 + 剩卡待補結帳
+    const needsReminder = (p: Player) => !p.checkedOutAt || p.supplementQty > 0
+    const reminding = reminderBox ? players.filter(needsReminder) : []
+    const picked = reminding.filter((p) => !excluded.has(p.userId))
+    const toggleExcluded = (userId: string) =>
+        setExcluded((prev) => {
+            const next = new Set(prev)
+            if (next.has(userId)) next.delete(userId)
+            else next.add(userId)
+            return next
+        })
+    const copyReminder = async () => {
+        if (!reminderBox || picked.length === 0) return
+        const msg = reminderMessage(
+            reminderBox,
+            {
+                pending: picked.filter((p) => !p.checkedOutAt).map((p) => p.name),
+                supplement: picked.filter((p) => p.checkedOutAt).map((p) => p.name),
+            },
+            `${window.location.origin}/orders`
+        )
+        try {
+            await navigator.clipboard.writeText(msg)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 2000)
+        } catch {
+            await notify(`無法自動複製，請手動選取下面的文字複製：\n\n${msg}`, { title: '複製失敗' })
+        }
+    }
+
+    // 玩家一行摘要，點開才顯示（並載入）單卡明細；定版後要提醒的人前面有勾選框
     const playerRow = (p: Player) => {
         const open = !!expanded[p.userId]
         const lines = playerLines[p.userId]
+        const checkable = !!reminderBox && needsReminder(p)
         return (
             <div key={p.userId}>
+                <div className="flex items-center hover:bg-gray-50">
+                {checkable && (
+                    <input
+                        type="checkbox"
+                        checked={!excluded.has(p.userId)}
+                        onChange={() => toggleExcluded(p.userId)}
+                        aria-label={`提醒 ${p.name}`}
+                        className="ml-4 shrink-0"
+                    />
+                )}
                 <button
                     onClick={() => togglePlayer(p.userId)}
                     aria-expanded={open}
-                    className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-gray-50"
+                    className={`flex-1 min-w-0 flex items-center gap-2 py-3 pr-4 text-left ${checkable ? 'pl-2' : 'pl-4'}`}
                 >
                     <span className="text-gray-400 text-xs w-3">{open ? '▾' : '▸'}</span>
                     <span className="flex-1 min-w-0">
@@ -111,6 +168,7 @@ export default function PlayerBillsTab({ code, active }: { code: string; active:
                     </span>
                     <span className="text-base font-black text-emerald-700 shrink-0">{formatPrice(p.total)}</span>
                 </button>
+                </div>
                 {open && (
                     <div className="px-4 pb-3 pl-9 text-xs">
                         {lines === undefined ? (
@@ -154,6 +212,27 @@ export default function PlayerBillsTab({ code, active }: { code: string; active:
                 )}
                 {grandUnpriced > 0 && <p className="text-xs text-amber-700">還有 {grandUnpriced} 張卡未定價，未計入金額。</p>}
             </div>
+            {reminding.length > 0 && (
+                <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl space-y-1.5">
+                    <div className="flex items-center gap-2">
+                        <span className="flex-1 min-w-0 text-xs text-amber-900">
+                            <strong>📣 提醒結帳</strong>：還沒按結帳 {reminding.filter((p) => !p.checkedOutAt).length} 位
+                            {reminding.some((p) => p.checkedOutAt) && `、剩卡待補結帳 ${reminding.filter((p) => p.checkedOutAt).length} 位`}
+                        </span>
+                        <button
+                            onClick={copyReminder}
+                            disabled={picked.length === 0}
+                            className="shrink-0 text-xs bg-amber-600 text-white px-2.5 py-1 rounded-lg font-bold disabled:opacity-40"
+                        >
+                            {copied ? '✓ 已複製' : `📋 複製提醒（${picked.length} 位）`}
+                        </button>
+                    </div>
+                    <p className="text-[11px] text-amber-800">
+                        貼到群組的訊息只列暱稱、不含張數金額。已經私下講好的人，在下方名單取消勾選就不會列進去
+                        {reminding.some((p) => p.checkedOutAt) && '（剩卡待補結帳的人在「已結帳」裡）'}。
+                    </p>
+                </div>
+            )}
             {players.length === 0 ? (
                 <p className="text-xs text-gray-400 text-center py-6">{published ? '沒有玩家配到卡。' : '目前沒有人訂購。'}</p>
             ) : (

@@ -299,7 +299,12 @@ export default function Bills() {
                     </>
                 )}
                 {/* 依玩家：切過來才載入；改價後換 key 重設 */}
-                <PlayerBillsTab key={playersVersion} code={code} active={tab === 'player'} />
+                <PlayerBillsTab
+                    key={playersVersion}
+                    code={code}
+                    active={tab === 'player'}
+                    reminderBox={isLocked ? { boxCode: box.code, boxName: box.name } : null}
+                />
             </div>
 
             {dirty && !readOnly && (

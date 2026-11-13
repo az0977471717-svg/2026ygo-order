@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { isConfiguredAdmin, requireAdmin, requireStaff } from '@/lib/core/current-user'
-import { checkMemberUpdate, isStaffRole, type MemberUpdate } from '@/lib/core/roles'
+import { isStaffRole, memberUpdateDenial, type MemberUpdate } from '@/lib/core/roles'
 import { isAnonymized, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 const STATUSES = ['PENDING', 'APPROVED', 'DISABLED']
 
 // 審核會員（核准 / 停用）、設定群組暱稱、設定角色（PLAYER / ASSISTANT / ADMIN）；改的是這位會員在這家店的成員資料
-// 誰能改什麼見 lib/core/roles.ts checkMemberUpdate：
+// 誰能改什麼見 lib/core/roles.ts memberUpdateDenial：
 // - 助手：只能核准待審核的會員、改暱稱；不能改任何人的角色（包含自己）
 // - 管理員：審核、暱稱、角色都可以；不能停用自己、不能改自己的角色
 // - 寫在環境變數 ADMIN_LINE_USER_IDS 的帳號每次登入會自動恢復管理員，要先從環境變數移除才能改
@@ -47,15 +47,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             return NextResponse.json({ success: false, error: '此會員已清除個資，無法修改' }, { status: 409 })
         }
 
-        const denied = checkMemberUpdate(
+        const denied = memberUpdateDenial(
             auth.user,
             { id, role: target.role, status: target.status, configuredAdmin: isConfiguredAdmin(target.user.lineUserId) },
             data
         )
         if (denied) {
             // 權限不足回 403，其他（例如要先核准）回 409
-            const forbidden = denied.startsWith('只有管理員') || denied.startsWith('助手只能')
-            return NextResponse.json({ success: false, error: denied }, { status: forbidden ? 403 : 409 })
+            return NextResponse.json({ success: false, error: denied.error }, { status: denied.forbidden ? 403 : 409 })
         }
 
         const member = await prisma.shopMember.update({

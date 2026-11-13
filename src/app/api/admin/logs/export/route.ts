@@ -30,7 +30,7 @@ export async function GET(request: Request) {
             )
         }
 
-        const rows: unknown[][] = [['時間', '操作人', '角色', '分類', '動作', '卡盒', '對象', '摘要', '動作代碼', '變更前', '變更後']]
+        const rows: unknown[][] = [['時間', '操作人', '角色（當時）', '分類', '動作', '卡盒', '對象', '摘要', '動作代碼', '變更前', '變更後']]
         // 分批讀取，一次查詢的名稱對照不會太大
         let cursor: number | null = null
         while (true) {

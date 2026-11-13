@@ -27,7 +27,7 @@ type LogRow = {
     afterVal: unknown
 }
 type Options = {
-    actors: { id: string; name: string; role: string }[]
+    actors: { id: string; name: string; role: string; pastRole: string | null }[]
     boxes: { id: number; code: string; name: string }[]
     categories: { value: string; label: string }[]
 }
@@ -199,7 +199,8 @@ function Logs() {
                             <option value="">全部操作人</option>
                             {options?.actors.map((a) => (
                                 <option key={a.id} value={a.id}>
-                                    {a.name}（{ROLE_NAMES[a.role] ?? a.role}）
+                                    {a.name}（{ROLE_NAMES[a.role] ?? a.role}
+                                    {a.pastRole && `・曾任${ROLE_NAMES[a.pastRole] ?? a.pastRole}`}）
                                 </option>
                             ))}
                         </select>

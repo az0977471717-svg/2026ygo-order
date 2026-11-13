@@ -74,4 +74,14 @@ describe('checkMemberUpdate：狀態與暱稱', () => {
         expect(checkMemberUpdate(admin, member({ role: 'ASSISTANT' }), { status: 'DISABLED', role: 'PLAYER' })).toBeNull()
         expect(checkMemberUpdate(admin, member(), { status: 'DISABLED' })).toBeNull()
     })
+
+    it('管理員或助手也不能改回待審核（不然助手核准時會帶著角色回來）', () => {
+        expect(checkMemberUpdate(admin, member({ role: 'ADMIN' }), { status: 'PENDING' })).toMatch('請先改回一般會員')
+        expect(checkMemberUpdate(admin, member({ role: 'ASSISTANT' }), { status: 'PENDING', role: 'PLAYER' })).toBeNull()
+    })
+
+    it('助手不能核准角色是管理員 / 助手的待審核帳號（例如舊資料）', () => {
+        expect(checkMemberUpdate(assistant, member({ role: 'ADMIN', status: 'PENDING' }), { status: 'APPROVED' })).toMatch('助手只能核准')
+        expect(checkMemberUpdate(assistant, member({ role: 'ASSISTANT', status: 'PENDING' }), { status: 'APPROVED' })).toMatch('助手只能核准')
+    })
 })

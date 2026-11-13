@@ -49,6 +49,12 @@ export default function HelpPage() {
                     <p className="text-xs text-emerald-100 scroll-line">常見問題與操作說明</p>
                 </div>
                 <div className="flex flex-wrap gap-2 mt-3">
+                    {/* 管理員、助手多一個回後台（從後台點「說明」進來時不用先繞回大廳） */}
+                    <AdminOnly>
+                        <Link href="/admin" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-800">
+                            ← 後台
+                        </Link>
+                    </AdminOnly>
                     <Link href="/" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
                         ← 大廳
                     </Link>

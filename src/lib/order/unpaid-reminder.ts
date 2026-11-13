@@ -9,21 +9,34 @@ export type UnpaidRow = {
     boxName: string
     qty: number
     amount: number
+    unpricedQty: number // 還沒定價、沒算進 amount 的張數
     supplement: boolean
     pendingReturn: boolean
     days: number
 }
 
-export type UnpaidBox = { boxCode: string; boxName: string; rows: UnpaidRow[]; qty: number; amount: number; maxDays: number }
+export type UnpaidBox = {
+    boxCode: string
+    boxName: string
+    rows: UnpaidRow[]
+    qty: number
+    amount: number
+    unpricedQty: number
+    maxDays: number
+}
+
+// 不重複的人數（同一個人可能在好幾盒都還沒結帳）
+export const countPeople = (rows: { userId: string }[]) => new Set(rows.map((r) => r.userId)).size
 
 // 依卡盒分組：卡盒依最久的天數由多到少，盒內依天數由多到少
 export function groupUnpaidByBox(rows: UnpaidRow[]): UnpaidBox[] {
     const map = new Map<string, UnpaidBox>()
     for (const r of rows) {
-        const g = map.get(r.boxCode) ?? { boxCode: r.boxCode, boxName: r.boxName, rows: [], qty: 0, amount: 0, maxDays: 0 }
+        const g = map.get(r.boxCode) ?? { boxCode: r.boxCode, boxName: r.boxName, rows: [], qty: 0, amount: 0, unpricedQty: 0, maxDays: 0 }
         g.rows.push(r)
         g.qty += r.qty
         g.amount += r.amount
+        g.unpricedQty += r.unpricedQty
         g.maxDays = Math.max(g.maxDays, r.days)
         map.set(r.boxCode, g)
     }

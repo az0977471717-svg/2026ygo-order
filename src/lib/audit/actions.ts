@@ -93,6 +93,13 @@ export function actionTypesFor(category: AuditCategory | null, includePlayer: bo
         .map(([type]) => type)
 }
 
+// 某分類裡「群友的操作」類型；其中後台代做的（afterVal.byAdmin，例如代加剩卡、後台取消）仍算後台操作，預設要列出
+export function playerActionTypesFor(category: AuditCategory | null): string[] {
+    return Object.entries(ACTIONS)
+        .filter(([, info]) => (category === null || info.category === category) && info.player)
+        .map(([type]) => type)
+}
+
 // ---------- 摘要 ----------
 
 export type AuditLogLike = {
@@ -167,7 +174,7 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return withSku(`${money(before.price)} → ${money(after.price)}${why ? `（${why}）` : ''}`)
         }
         case 'LEFTOVER_PURCHASE':
-            return `${Array.isArray(after.items) ? after.items.length : 0} 個品項${after.byAdmin ? '（管理員代加）' : ''}`
+            return `${Array.isArray(after.items) ? after.items.length : 0} 個品項${after.byAdmin ? '（後台代加）' : ''}`
         case 'TICKET_CANCEL':
             return withSku(after.byAdmin ? '後台取消' : '本人取消')
         case 'TICKET_RETURN_REQUEST':

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupUnpaidByBox, reminderMessage, type UnpaidRow } from './unpaid-reminder'
+import { countPeople, groupUnpaidByBox, reminderMessage, type UnpaidRow } from './unpaid-reminder'
 
 const row = (userName: string, boxCode: string, days: number, qty = 1, amount = 100): UnpaidRow => ({
     userId: userName,
@@ -8,6 +8,7 @@ const row = (userName: string, boxCode: string, days: number, qty = 1, amount = 
     boxName: `${boxCode} 名稱`,
     qty,
     amount,
+    unpricedQty: 0,
     supplement: false,
     pendingReturn: false,
     days,
@@ -19,6 +20,12 @@ describe('groupUnpaidByBox', () => {
         expect(groups.map((g) => g.boxCode)).toEqual(['BBB', 'AAA'])
         expect(groups[1]).toMatchObject({ qty: 5, amount: 800, maxDays: 12 })
         expect(groups[1].rows.map((r) => r.userName)).toEqual(['C', 'A'])
+    })
+})
+
+describe('countPeople', () => {
+    it('同一個人欠好幾盒只算一位', () => {
+        expect(countPeople([row('A', 'AAA', 8), row('A', 'BBB', 9), row('B', 'AAA', 10)])).toBe(2)
     })
 })
 

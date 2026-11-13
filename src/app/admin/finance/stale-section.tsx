@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { formatPrice } from '@/lib/order/bill'
-import { groupUnpaidByBox, reminderMessage, type UnpaidRow } from '@/lib/order/unpaid-reminder'
+import { countPeople, groupUnpaidByBox, reminderMessage, type UnpaidRow } from '@/lib/order/unpaid-reminder'
 import { notify } from '@/app/_components/dialog'
 
 // 財務頁「待處理」分頁最上面：定版超過 7 天還沒結帳的群友（包含結帳後買的剩卡還沒補結帳）
@@ -82,7 +82,7 @@ export default function StaleSection() {
 
     return (
         <section id="stale" className="bg-amber-50 rounded-xl border border-amber-300 scroll-mt-28">
-            <h2 className="px-4 pt-3 pb-1 font-bold text-sm text-amber-900">⏰ 定版後超過 7 天還沒結帳（{unpaid.length} 位）</h2>
+            <h2 className="px-4 pt-3 pb-1 font-bold text-sm text-amber-900">⏰ 定版後超過 7 天還沒結帳（{countPeople(unpaid)} 位）</h2>
             <p className="px-4 pb-2 text-[11px] text-amber-800">
                 只是提醒；系統只知道群友有沒有按「結帳」，有沒有付錢請自行確認。按「複製提醒」可以貼到群組，訊息只列暱稱、不含張數金額；
                 已經私下講好的人取消勾選就不會列進去。
@@ -110,6 +110,7 @@ export default function StaleSection() {
                                     </Link>
                                     <span className="block text-[11px] text-amber-800">
                                         {g.rows.length} 位・{g.qty} 張・{formatPrice(g.amount)}
+                                        {g.unpricedQty > 0 && `（${g.unpricedQty} 張未定價，未計入）`}
                                     </span>
                                 </span>
                                 <button
@@ -129,6 +130,7 @@ export default function StaleSection() {
                                         <span className="text-gray-500">
                                             {' '}
                                             {u.qty} 張・{formatPrice(u.amount)}
+                                            {u.unpricedQty > 0 && <span className="text-amber-700">（{u.unpricedQty} 張未定價）</span>}
                                             {u.supplement ? '（剩卡待補結帳）' : ''}
                                         </span>
                                     </span>

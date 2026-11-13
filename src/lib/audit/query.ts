@@ -4,7 +4,17 @@ import { prisma } from '@/lib/core/prisma'
 import { memberDisplayName } from '@/lib/box/display-name'
 import type { Prisma } from '@/generated/prisma/client'
 import { KEEP_ACTIONS, expiringRange, retentionDays } from './retention'
-import { CATEGORY_LABELS, SYSTEM_ACTOR, actionCategory, actionLabel, actionTypesFor, summarize, type AuditCategory } from './actions'
+import { pastStaffRole, roleAt, toRoleChange, type RoleChange } from './role-history'
+import {
+    CATEGORY_LABELS,
+    SYSTEM_ACTOR,
+    actionCategory,
+    actionLabel,
+    actionTypesFor,
+    playerActionTypesFor,
+    summarize,
+    type AuditCategory,
+} from './actions'
 
 // 後台「操作紀錄」查詢：頁面列表（/api/admin/logs）與下載 CSV（/api/admin/logs/export）共用
 // 篩選：卡盒（id，或 'none' = 跟卡盒無關的紀錄）、操作人、分類、是否包含群友自己的操作
@@ -34,7 +44,17 @@ export function logWhere(shopId: string, f: LogFilters): Prisma.AuditLogWhereInp
         ...(f.box === 'none' ? { boxId: null } : f.box !== null ? { boxId: f.box } : {}),
         ...(f.actor ? { actorUserId: f.actor } : {}),
         // 全部分類且包含群友操作時不篩動作類型（連未知的舊類型也列出）
-        ...(f.category === null && f.includePlayer ? {} : { actionType: { in: actionTypesFor(f.category, f.includePlayer) } }),
+        // 不含群友操作時：後台代做的群友類操作（byAdmin，例如助手代加剩卡、後台取消）仍列出
+        ...(f.category === null && f.includePlayer
+            ? {}
+            : f.includePlayer
+              ? { actionType: { in: actionTypesFor(f.category, true) } }
+              : {
+                    OR: [
+                        { actionType: { in: actionTypesFor(f.category, false) } },
+                        { actionType: { in: playerActionTypesFor(f.category) }, afterVal: { path: ['byAdmin'], equals: true } },
+                    ],
+                }),
     }
 }
 
@@ -55,6 +75,24 @@ export type LogRow = {
 
 type RawLog = Prisma.AuditLogGetPayload<object>
 
+// 這些會員的角色變更紀錄（依時間由舊到新），用來推算操作當時的角色（lib/audit/role-history）
+async function roleChangesOf(shopId: string, userIds: string[]): Promise<Map<string, RoleChange[]>> {
+    const logs = userIds.length
+        ? await prisma.auditLog.findMany({
+              where: { shopId, actionType: 'USER_UPDATE', targetUserId: { in: userIds } },
+              orderBy: { createdAt: 'asc' },
+              select: { targetUserId: true, createdAt: true, beforeVal: true, afterVal: true },
+          })
+        : []
+    const map = new Map<string, RoleChange[]>()
+    for (const l of logs) {
+        const change = toRoleChange(l.createdAt, l.beforeVal, l.afterVal)
+        if (!change || !l.targetUserId) continue
+        map.set(l.targetUserId, [...(map.get(l.targetUserId) ?? []), change])
+    }
+    return map
+}
+
 // 把資料庫的紀錄轉成畫面要的格式：一次查齊這批紀錄用到的會員、卡盒、品項
 export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogRow[]> {
     const userIds = new Set<string>()
@@ -71,13 +109,15 @@ export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogR
         if (l.boxId !== null) boxIds.add(l.boxId)
     }
 
-    const [users, skus, boxes] = await Promise.all([
+    const actorIds = [...new Set(logs.map((l) => l.actorUserId))].filter((id) => id !== SYSTEM_ACTOR)
+    const [users, skus, boxes, roleChanges] = await Promise.all([
         prisma.user.findMany({
             where: { id: { in: [...userIds] } },
             select: { id: true, lineDisplayName: true, memberships: { where: { shopId }, select: { groupNickname: true, role: true } } },
         }),
         prisma.cardSku.findMany({ where: { id: { in: [...skuIds] } }, select: { id: true, rarity: true, card: { select: { cardNumber: true } } } }),
         prisma.box.findMany({ where: { id: { in: [...boxIds] }, shopId }, select: { id: true, code: true, name: true } }),
+        roleChangesOf(shopId, actorIds),
     ])
     const userById = new Map(users.map((u) => [u.id, u]))
     const skuById = new Map(skus.map((s) => [s.id, `${s.card.cardNumber} ${s.rarity}`]))
@@ -96,7 +136,11 @@ export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogR
         action: actionLabel(l.actionType),
         category: CATEGORY_LABELS[actionCategory(l.actionType)],
         actorName: l.actorUserId === SYSTEM_ACTOR ? '系統' : (nameOf(l.actorUserId) ?? '已刪除會員'),
-        actorRole: l.actorUserId === SYSTEM_ACTOR ? null : (userById.get(l.actorUserId)?.memberships[0]?.role ?? null),
+        // 操作當時的角色（例如前助手改回一般會員後，以前的紀錄仍顯示助手）
+        actorRole:
+            l.actorUserId === SYSTEM_ACTOR
+                ? null
+                : roleAt(roleChanges.get(l.actorUserId) ?? [], l.createdAt, userById.get(l.actorUserId)?.memberships[0]?.role ?? null),
         targetName: l.targetUserId && l.targetUserId !== l.actorUserId ? (nameOf(l.targetUserId) ?? '已刪除會員') : null,
         box: l.boxId !== null ? (boxById.get(l.boxId) ?? null) : null,
         summary: summarize(l, ctx),
@@ -105,17 +149,36 @@ export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogR
     }))
 }
 
-// 篩選選單用：有紀錄的後台人員（管理員、助手，以及曾經操作過後台的人）與卡盒
+// 篩選選單用：目前的管理員、助手，加上曾經做過後台操作的人（例如已改回一般會員的前助手），與卡盒
 export async function logFilterOptions(shopId: string) {
-    const [staff, boxes] = await Promise.all([
-        prisma.shopMember.findMany({
-            where: { shopId, role: { in: ['ADMIN', 'ASSISTANT'] } },
-            select: { userId: true, role: true, groupNickname: true, user: { select: { lineDisplayName: true } } },
+    const [staff, pastActors, boxes] = await Promise.all([
+        prisma.shopMember.findMany({ where: { shopId, role: { in: ['ADMIN', 'ASSISTANT'] } }, select: { userId: true } }),
+        prisma.auditLog.findMany({
+            where: logWhere(shopId, { box: null, actor: null, category: null, includePlayer: false }),
+            distinct: ['actorUserId'],
+            select: { actorUserId: true },
         }),
         prisma.box.findMany({ where: { shopId }, orderBy: { releaseDate: 'desc' }, select: { id: true, code: true, name: true } }),
     ])
+    const ids = [...new Set([...staff.map((m) => m.userId), ...pastActors.map((l) => l.actorUserId)])].filter((id) => id !== SYSTEM_ACTOR)
+    const members = await prisma.shopMember.findMany({
+        where: { shopId, userId: { in: ids } },
+        select: { userId: true, role: true, groupNickname: true, user: { select: { lineDisplayName: true } } },
+    })
+    // 目前已不是後台人員的，標示以前當過什麼（例如「曾任助手」）
+    const formerIds = members.filter((m) => m.role !== 'ADMIN' && m.role !== 'ASSISTANT').map((m) => m.userId)
+    const roleChanges = await roleChangesOf(shopId, formerIds)
+    // 管理員、助手排前面，其他（以前的後台人員）排後面
+    const rank = (role: string) => (role === 'ADMIN' ? 0 : role === 'ASSISTANT' ? 1 : 2)
     return {
-        actors: staff.map((m) => ({ id: m.userId, name: m.groupNickname || m.user.lineDisplayName, role: m.role })),
+        actors: members
+            .sort((a, b) => rank(a.role) - rank(b.role))
+            .map((m) => ({
+                id: m.userId,
+                name: m.groupNickname || m.user.lineDisplayName,
+                role: m.role,
+                pastRole: roleChanges.has(m.userId) ? pastStaffRole(roleChanges.get(m.userId)!) : null,
+            })),
         boxes,
         categories: Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
     }

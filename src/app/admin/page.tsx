@@ -174,37 +174,18 @@ export default function AdminPage() {
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
-            <AdminHeader title="⚙️ 管理後台" subtitle="選擇卡盒後點功能進入操作">
-                <Link
-                    href="/admin/members"
-                    className="relative text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600"
-                >
-                    👥 會員審核
-                    <CountBadge n={pendingMembers} />
-                </Link>
-                {/* 財務：未結清的退款 / 補收筆數 */}
-                <Link
-                    href="/admin/finance"
-                    className="relative text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600"
-                >
-                    💵 財務
-                    <CountBadge n={overview?.openAdjustments ?? 0} />
-                </Link>
-                {/* 操作紀錄：只有管理員 */}
-                {admin && (
-                    <Link href="/admin/logs" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
-                        📜 操作紀錄
-                    </Link>
-                )}
-                <Link href="/help#admin" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
-                    ❓ 說明
-                </Link>
-                {/* 整頁載入：管理員剛公開 / 修改卡盒後回前台，一定看到最新的大廳（刻意不用 Link，不沿用瀏覽器裡的舊頁面） */}
-                {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-                <a href="/" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
-                    前台 🃏
-                </a>
-            </AdminHeader>
+            {/* 會員管理、財務、操作紀錄、說明在頁首導覽（admin-nav）；右上角放回前台，跟其他頁的「← 後台」同一個位置 */}
+            <AdminHeader
+                title="⚙️ 管理後台"
+                subtitle="選擇卡盒後點功能進入操作"
+                corner={
+                    // 整頁載入：管理員剛公開 / 修改卡盒後回前台，一定看到最新的大廳（刻意不用 Link，不沿用瀏覽器裡的舊頁面）
+                    // eslint-disable-next-line @next/next/no-html-link-for-pages
+                    <a href="/" className="block text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-600">
+                        ← 前台 🃏
+                    </a>
+                }
+            />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
                 {pendingMembers > 0 && (

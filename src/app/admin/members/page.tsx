@@ -185,7 +185,7 @@ export default function MembersPage() {
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
-            <AdminHeader title="👥 會員審核" subtitle="確認是群組成員再核准，只有已核准的會員能下單" backHref="/admin" />
+            <AdminHeader title="👥 會員管理" subtitle="審核新會員、暱稱、停用與角色；確認是群組成員再核准" backHref="/admin" />
 
             <div className="max-w-2xl mx-auto p-4 space-y-3">
                 {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}

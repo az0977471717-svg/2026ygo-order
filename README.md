@@ -9,7 +9,7 @@
 | 項目 | 使用的服務 / 套件 |
 |---|---|
 | 網站框架 | Next.js 16（React、TypeScript）、Tailwind CSS |
-| 資料庫 | PostgreSQL（Neon），以 Prisma 6 存取 |
+| 資料庫 | PostgreSQL（Neon），以 Prisma 7 存取 |
 | 部署 | Vercel |
 | 登入 | LINE Login |
 
@@ -51,6 +51,8 @@
 | `LINE_CHANNEL_ID` | 步驟 3 的 Channel ID |
 | `LINE_CHANNEL_SECRET` | 步驟 3 的 Channel secret |
 | `ADMIN_LINE_USER_IDS` | 管理員的 LINE userId，多位用逗號分隔；這些帳號登入時自動成為管理員 |
+| `CRON_SECRET` | 每天清除超過保留期限的操作紀錄用，隨機字串（產生方式同 `SESSION_SECRET`）；沒設時不會清除，不影響其他功能 |
+| `R2_*`（選用） | 露天商品照片上傳用的 Cloudflare R2，5 個變數見 `.env.example`；沒設時其他功能照常，只有上傳照片會提示尚未設定 |
 
 3. 部署前先完成步驟 5（建立資料表），否則第一次部署會失敗。
 4. 部署完成後，到 Project → Settings → Functions → **Function Region 改成 Singapore（sin1）**，再重新部署一次。預設的美國東岸離新加坡的資料庫太遠。
@@ -76,7 +78,7 @@ npx prisma db push
 
 ### 7. 第一次登入
 
-用 `ADMIN_LINE_USER_IDS` 裡的 LINE 帳號登入，會自動成為管理員，就能進後台建立卡盒。之後群友登入會是「待核准」，由管理員在後台的「會員審核」核准。
+用 `ADMIN_LINE_USER_IDS` 裡的 LINE 帳號登入，會自動成為管理員，就能進後台建立卡盒。之後群友登入會是「待核准」，由管理員在後台的「👥 會員」分頁核准。
 
 ## 自訂網站名稱
 
@@ -114,7 +116,7 @@ npx prisma db push
    - 順序很重要：程式用到資料庫還沒有的欄位時，Vercel 的部署會失敗。
 2. 推送到 `main`，Vercel 自動部署。
 
-有風險的更新可以先在後台首頁最下方開啟「系統維護」，部署完自己測過再關閉。
+有風險的更新可以先在後台的「🛠️ 系統」分頁開啟「系統維護」，部署完自己測過再關閉。
 
 ## 本機開發
 

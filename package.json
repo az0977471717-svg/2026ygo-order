@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:diff:prod": "node --env-file=.env.prod node_modules/prisma/build/index.js migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script",
-    "db:push:prod": "node --env-file=.env.prod node_modules/prisma/build/index.js db push"
+    "db:push:prod": "node --env-file=.env.prod node_modules/prisma/build/index.js db push",
+    "db:diff:friend": "node --env-file=.env.friend node_modules/prisma/build/index.js migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script",
+    "db:push:friend": "node --env-file=.env.friend node_modules/prisma/build/index.js db push"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

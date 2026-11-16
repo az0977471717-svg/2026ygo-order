@@ -1,5 +1,5 @@
 // 價格定版狀態：定版後玩家才能結帳；還沒有人結帳時可以解除定版
-// 定版條件：沒有未儲存的修改、有人訂購的品項都已定價
+// 定版條件：已截單（lib/box/price-lock-rules）、沒有未儲存的修改、有人訂購的品項都已定價
 // readOnly：助手只看定版狀態，不顯示定版 / 解除定版按鈕（只有管理員能做）
 
 export default function PriceLockBanner({
@@ -7,6 +7,7 @@ export default function PriceLockBanner({
     checkedOutCount,
     dirty,
     unpricedDemandRows,
+    lockDenial,
     busy,
     readOnly = false,
     onLock,
@@ -15,6 +16,7 @@ export default function PriceLockBanner({
     checkedOutCount: number
     dirty: boolean
     unpricedDemandRows: number
+    lockDenial: string | null // 不能定版的原因（例如還沒截單）
     busy: boolean
     readOnly?: boolean
     onLock: (lock: boolean) => void
@@ -46,7 +48,7 @@ export default function PriceLockBanner({
                 {!readOnly && (
                 <button
                     onClick={() => onLock(true)}
-                    disabled={busy || dirty || unpricedDemandRows > 0}
+                    disabled={busy || dirty || unpricedDemandRows > 0 || !!lockDenial}
                     className="shrink-0 bg-emerald-600 text-white px-4 py-1.5 rounded-lg font-bold text-sm disabled:opacity-40"
                 >
                     🔒 定版價格
@@ -56,6 +58,8 @@ export default function PriceLockBanner({
             <p className="text-[11px] text-gray-500">
                 {readOnly
                     ? '價格由管理員設定與定版；定版後玩家才能結帳。'
+                    : lockDenial
+                    ? `${lockDenial}。價格可以先填好儲存。`
                     : dirty
                     ? '有修改還沒儲存，請先儲存價格再定版。'
                     : unpricedDemandRows > 0

@@ -4,9 +4,10 @@ import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { priceLockDenial } from '@/lib/box/price-lock-rules'
 
 // 價格定版 / 解除定版  body: { lock: boolean }
-// - 定版：有人訂購的品項都必須已定價；定版後玩家才能結帳，管理員不能直接改價（要用「定版後改價」）
+// - 定版：必須已截單（lib/box/price-lock-rules）、有人訂購的品項都必須已定價；定版後玩家才能結帳，管理員不能直接改價（要用「定版後改價」）
 // - 解除定版：只限還沒有人結帳（有人結帳後整體改價對已結帳的人不公平，改用定版後改價 + 退款）
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
@@ -32,6 +33,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
             if (body.lock) {
                 if (current.pricesLockedAt) throw new BoxConflict('已經定版')
+                // 截單前不能定版（規則見 lib/box/price-lock-rules）
+                const denial = priceLockDenial(current)
+                if (denial) throw new BoxConflict(denial)
                 const unpriced = await tx.cardSku.findMany({
                     where: { card: { boxId: box.id }, referencePrice: null, tickets: { some: { status: 'ACTIVE' } } },
                     select: { rarity: true, card: { select: { cardNumber: true } } },

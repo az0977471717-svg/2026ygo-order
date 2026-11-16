@@ -11,6 +11,9 @@ import PriceSearchPanel from './price-search-panel'
 import BatchPriceForm from './batch-price-form'
 import PriceRow, { type Repricing } from './price-row'
 import PlayerBillsTab from './player-bills-tab'
+import { ask } from '@/app/_components/dialog'
+import { isEarlyLock, priceLockDenial } from '@/lib/box/price-lock-rules'
+import { formatReturnDeadline, returnDeadline } from '@/lib/returns/return-deadline'
 
 // 後台定價與費用頁
 // 1. 定價：為每個品項（卡 × 稀有度）設定單價；無人訂購的品項展開才載入
@@ -129,10 +132,20 @@ export default function Bills() {
     }
 
     const handleLock = async (lock: boolean) => {
-        const msg = lock
-            ? '確定定版價格？\n定版後玩家才能結帳，之後改價需要填原因，已結帳的玩家若多付會記一筆退款。'
-            : '確定解除定版？\n解除後可以自由改價，但玩家在重新定版前都不能結帳。'
-        if (!confirm(msg)) return
+        // 還沒公布配卡就定版：退卡期限從今天算，群友可能還沒看到配卡結果就過期，要講清楚
+        const early = lock && !!box && isEarlyLock(box)
+        const deadline = formatReturnDeadline(returnDeadline(new Date())!)
+        const msg = !lock
+            ? '確定解除定版？\n解除後可以自由改價，但玩家在重新定版前都不能結帳。'
+            : early
+              ? `還沒公布配卡，確定現在定版？\n退卡申請期限是定版當天，也就是 ${deadline}。群友可能還沒看到配卡結果就過了期限，建議公布配卡後再定版。`
+              : `確定定版價格？\n定版後玩家才能結帳，退卡申請期限是 ${deadline}。之後改價需要填原因，已結帳的玩家若多付會記一筆退款。`
+        const ok = await ask(msg, {
+            title: lock ? '定版價格' : '解除定版',
+            confirmText: early ? '仍要定版' : lock ? '定版' : '解除定版',
+            danger: early,
+        })
+        if (!ok) return
         await callApi(`/api/admin/boxes/${encodeURIComponent(code)}/price-lock`, { lock }, lock ? '定版失敗' : '解除定版失敗')
     }
 
@@ -232,6 +245,7 @@ export default function Bills() {
                             checkedOutCount={box.checkedOutCount}
                             dirty={dirty}
                             unpricedDemandRows={unpricedDemandRows}
+                            lockDenial={priceLockDenial(box)}
                             busy={busy}
                             readOnly={readOnly}
                             onLock={handleLock}

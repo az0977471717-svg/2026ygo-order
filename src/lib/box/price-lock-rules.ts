@@ -1,0 +1,22 @@
+// 價格定版的時間規則：前台（後台定價頁的按鈕與提示）與後端 API（/api/admin/boxes/[code]/price-lock）共用
+// 此檔不可 import prisma，因為瀏覽器端也會使用
+//
+// - 截單前不能定版：預購期間還會有人訂新的品項（定版後才訂的沒價格，結不了帳），
+//   而且退卡期限從定版當天起算（lib/returns/return-deadline），太早定版群友還沒下完單期限就過了
+// - 截單後、還沒公布配卡可以定版，但退卡期限一樣從定版當天起算，群友可能還沒看到配卡結果就過了期限，
+//   後台要先提醒（earlyLockWarning）
+
+type BoxForLock = { closeAt: string | Date; allocatedAt: string | Date | null }
+
+export const LOCK_BEFORE_CLOSE_MESSAGE = '還沒截單，不能定版：預購期間可能還有人訂新的品項，退卡期限也會從定版當天開始算'
+
+// 不能定版的原因；可以定版回傳 null（「有人訂購的品項都已定價」另外由 API 檢查）
+export function priceLockDenial(box: BoxForLock, now: Date = new Date()): string | null {
+    if (now <= new Date(box.closeAt)) return LOCK_BEFORE_CLOSE_MESSAGE
+    return null
+}
+
+// 截單後、還沒公布配卡就定版：要先提醒退卡期限
+export function isEarlyLock(box: BoxForLock, now: Date = new Date()) {
+    return priceLockDenial(box, now) === null && !box.allocatedAt
+}

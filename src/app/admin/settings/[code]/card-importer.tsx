@@ -4,10 +4,13 @@ import { useState } from 'react'
 import type { PreviewRow } from '@/lib/box/card-import'
 import { ask, notify } from '@/app/_components/dialog'
 import { cardPrefixMismatch } from '@/lib/box/box-identity'
+import type { WikiPack } from '@/lib/box/wiki-search'
 
 // 卡盒設定頁的「匯入卡表」（外框與標題由卡盒設定頁提供，這裡只有內容）
 // 1. 三種來源，各自有步驟說明與範例：
-//    - wiki 網址：貼上遊戯王カードWiki 的卡盒網址按「讀取」
+//    - wiki 網址：先用搜尋找卡盒頁面（卡號開頭例 IMPH，或卡盒英文 / 日文名稱），從結果點選，不用自己去 wiki 複製網址；
+//      搜尋框預先帶入卡盒代號（有英文字母時，通常就是卡號開頭）或卡盒名稱；只有一筆時自動選好；
+//      找不到時可以直接貼網址（手機的 LINE 內建瀏覽器常常複製不了網址，所以搜尋是主要的路）
 //    - 複製 wiki 文字：網址讀取失敗時，按按鈕在新分頁打開 wiki，複製「収録カードリスト」貼上
 //    - AI 整理 JSON：先找到卡表網頁（貼網址）或改用截圖 → 複製提示語（網址直接寫在提示語裡）
 //      → 貼給 Gemini / ChatGPT → 把回覆的 JSON 貼回來；沒給來源前不能複製提示語，避免忘了附
@@ -88,6 +91,36 @@ export default function CardImporter({ code, boxName, onImported }: { code: stri
     // AI 整理 JSON：卡表來源用截圖（不勾 = 用上面的網址）
     const [useScreenshot, setUseScreenshot] = useState(false)
     const sourceReady = useScreenshot || isHttpUrl(url)
+    // 找 wiki 卡盒頁面：代號有英文字母時通常就是卡號開頭（例：IMPH），否則先帶卡盒名稱
+    const [query, setQuery] = useState(/[a-z]/i.test(code) ? code : boxName)
+    const [packs, setPacks] = useState<WikiPack[] | null>(null)
+    const [searching, setSearching] = useState(false)
+    const pickedPack = packs?.find((p) => p.url === url.trim())
+
+    const searchWiki = async () => {
+        if (!query.trim()) return
+        setSearching(true)
+        try {
+            const res = await fetch('/api/admin/import/wiki-search', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query }),
+            })
+            const data = await res.json()
+            if (!data.success) {
+                await notify(data.error, { title: '搜尋失敗' })
+                return
+            }
+            const found: WikiPack[] = data.packs
+            setPacks(found)
+            if (found.length === 1) setUrl(found[0].url)
+        } catch (e) {
+            console.error(e)
+            await notify('搜尋請求失敗，請確認網路狀態', { title: '搜尋失敗' })
+        } finally {
+            setSearching(false)
+        }
+    }
 
     const copyPrompt = async () => {
         const prompt = buildPrompt(useScreenshot ? 'screenshot' : { url })
@@ -233,16 +266,74 @@ export default function CardImporter({ code, boxName, onImported }: { code: stri
 
                 {mode === 'url' && (
                     <>
-                        <input
-                            value={url}
-                            onChange={(e) => setUrl(e.target.value)}
-                            placeholder={WIKI_EXAMPLE}
-                            aria-label="遊戯王カードWiki 卡盒網址"
-                            className="w-full text-sm border rounded-lg px-3 py-2 bg-gray-50"
-                        />
+                        <div className="space-y-1.5">
+                            <p className="text-xs font-bold text-gray-700">找 wiki 卡盒頁面</p>
+                            <div className="flex gap-2">
+                                <input
+                                    value={query}
+                                    onChange={(e) => setQuery(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) searchWiki()
+                                    }}
+                                    placeholder="IMPH"
+                                    aria-label="卡號開頭或卡盒名稱"
+                                    className="flex-1 min-w-0 text-sm border rounded-lg px-3 py-2 bg-gray-50"
+                                />
+                                <button
+                                    onClick={searchWiki}
+                                    disabled={searching || !query.trim()}
+                                    className="shrink-0 bg-indigo-600 text-white px-3 rounded-lg font-bold text-xs disabled:opacity-50"
+                                >
+                                    {searching ? '搜尋中...' : '🔎 搜尋'}
+                                </button>
+                            </div>
+                            <p className="text-[11px] text-gray-500">
+                                輸入卡號「-」前面那段（例：卡號 IMPH-JP001 就輸入 IMPH）最準，也可以輸入卡盒的英文或日文名稱。
+                            </p>
+                            {packs &&
+                                (packs.length === 0 ? (
+                                    <p className="text-[11px] text-amber-700">
+                                        找不到。可以換個關鍵字，或在下面直接貼 wiki 網址；剛發售的卡盒 wiki 可能還沒有頁面。
+                                    </p>
+                                ) : (
+                                    <div className="space-y-1">
+                                        <p className="text-[11px] text-gray-500">{packs.length > 1 ? '點選這個卡盒的頁面：' : '找到：'}</p>
+                                        {packs.map((p) => {
+                                            const picked = p.url === url.trim()
+                                            return (
+                                                <button
+                                                    key={p.url}
+                                                    onClick={() => setUrl(p.url)}
+                                                    aria-pressed={picked}
+                                                    className={`w-full text-left text-xs px-3 py-2 rounded-lg border ${
+                                                        picked ? 'bg-indigo-50 border-indigo-400 text-indigo-900 font-bold' : 'bg-white border-slate-200 text-slate-700'
+                                                    }`}
+                                                >
+                                                    {picked ? '● ' : '○ '}
+                                                    {p.title}
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                ))}
+                            {pickedPack && (
+                                <p className="text-[11px] text-gray-600">
+                                    已選：<strong>{pickedPack.title}</strong>　<OpenLink href={pickedPack.url}>在 wiki 開啟確認</OpenLink>
+                                </p>
+                            )}
+                        </div>
+                        <details className="text-[11px] text-gray-500" open={!!url.trim() && !pickedPack}>
+                            <summary className="cursor-pointer">或直接貼 wiki 網址</summary>
+                            <input
+                                value={url}
+                                onChange={(e) => setUrl(e.target.value)}
+                                placeholder={WIKI_EXAMPLE}
+                                aria-label="遊戯王カードWiki 卡盒網址"
+                                className="mt-1 w-full text-sm border rounded-lg px-3 py-2 bg-gray-50"
+                            />
+                        </details>
                         <p className="text-[11px] text-gray-500">
-                            貼上遊戯王カードWiki（yugioh-wiki.net）的卡盒頁面網址，會讀取「収録カードリスト」。
-                            ＋1 再錄卡一起匯入、Token 不匯入；Overframe 當成獨立稀有度 OF。讀取失敗時改用「複製 wiki 文字」。
+                            會讀取卡盒頁面的「収録カードリスト」。＋1 再錄卡一起匯入、Token 不匯入；Overframe 當成獨立稀有度 OF。讀取失敗時改用「複製 wiki 文字」。
                         </p>
                     </>
                 )}

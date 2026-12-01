@@ -14,6 +14,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   /* config options here */
+  // 本機 dev server 用手機連（區網 IP）時要列進來，否則開發用的檔案被擋、頁面按鈕沒反應；只影響開發模式
+  // 例：PowerShell 先 $env:DEV_ORIGINS="192.168.8.176" 再 npm run dev（多個用逗號分隔）
+  allowedDevOrigins: process.env.DEV_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean),
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

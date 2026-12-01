@@ -78,6 +78,9 @@ function NewBoxForm() {
                         <label className="space-y-1">
                             <span>卡盒代號 *（例：IMPH、1307）</span>
                             <input value={code} onChange={(e) => setCode(e.target.value.trim())} className={field} />
+                            <span className="block text-[11px] text-gray-500">
+                                建議用卡號「-」前面那段（卡號 IMPH-JP001 → IMPH），匯入卡表時直接用代號就找得到 wiki 頁面。建立後不能修改。
+                            </span>
                         </label>
                         <label className="space-y-1">
                             <span>卡盒名稱 *</span>

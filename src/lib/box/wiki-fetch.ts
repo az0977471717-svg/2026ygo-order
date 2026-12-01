@@ -1,11 +1,12 @@
 import 'server-only'
 
 import iconv from 'iconv-lite'
+import { WIKI_ORIGIN, parseWikiSearchResults, pickWikiPacks, wikiSearchWords, type WikiPack } from './wiki-search'
 
-// 讀取遊戯王カードWiki（yugioh-wiki.net）的卡盒頁面，轉成純文字（只在伺服器端使用）
+// 讀取遊戯王カードWiki（yugioh-wiki.net）的卡盒頁面轉成純文字、用站內搜尋找卡盒頁面（只在伺服器端使用）
 // - 只允許 https://yugioh-wiki.net/ 的網址，避免被拿來讓伺服器去讀任意網址
-// - 只在管理員按「讀取」時讀一次，不定期抓取
-// - wiki 頁面是 EUC-JP 編碼，依回應的 charset 轉成 UTF-8
+// - 只在管理員按「讀取」「搜尋」時讀一次，不定期抓取
+// - 依回應的 charset 轉成 UTF-8（舊版 wiki 是 EUC-JP，2026 年改版後是 UTF-8）
 
 const ALLOWED_HOST = 'yugioh-wiki.net'
 const MAX_BYTES = 3 * 1024 * 1024
@@ -66,8 +67,25 @@ async function readLimited(res: Response): Promise<Buffer> {
     return Buffer.concat(chunks)
 }
 
+// 讀 wiki 卡盒頁面 → 純文字（給 parseCardText 解析卡表）
 export async function fetchWikiText(input: string): Promise<string> {
-    const url = checkWikiUrl(input)
+    return htmlToText(await fetchWikiHtml(checkWikiUrl(input)))
+}
+
+// 用 wiki 的站內搜尋找卡盒頁面（規則見 wiki-search）；前一個搜尋字找不到才試下一個
+export async function searchWikiPacks(query: string): Promise<WikiPack[]> {
+    for (const word of wikiSearchWords(query)) {
+        const url = new URL(`${WIKI_ORIGIN}/index.php`)
+        url.search = `cmd=search&type=AND&word=${encodeURIComponent(word)}`
+        const packs = pickWikiPacks(parseWikiSearchResults(await fetchWikiHtml(url)), word)
+        if (packs.length > 0) return packs
+    }
+    return []
+}
+
+// 讀 wiki 網頁（網址要先經過 checkWikiUrl 或自己組 WIKI_ORIGIN 的網址），依編碼轉成 UTF-8 的 HTML
+async function fetchWikiHtml(url: URL): Promise<string> {
+    if (url.protocol !== 'https:' || url.hostname !== ALLOWED_HOST) throw new WikiFetchError(`只支援 ${ALLOWED_HOST} 的網址`)
     let res: Response
     try {
         res = await fetch(url, {
@@ -89,6 +107,5 @@ export async function fetchWikiText(input: string): Promise<string> {
         res.headers.get('content-type')?.match(/charset=([\w-]+)/i)?.[1] ??
         head.match(/<meta[^>]+charset=["']?([\w-]+)/i)?.[1] ??
         'euc-jp'
-    const html = iconv.encodingExists(charset) ? iconv.decode(buffer, charset) : buffer.toString('utf8')
-    return htmlToText(html)
+    return iconv.encodingExists(charset) ? iconv.decode(buffer, charset) : buffer.toString('utf8')
 }

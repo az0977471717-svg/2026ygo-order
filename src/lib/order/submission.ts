@@ -24,6 +24,36 @@ export function submissionItemsKey(items: OrderItem[]): string {
         .join(',')
 }
 
+// 還沒確認成功的送出（存在 sessionStorage）：沒收到回應後玩家重新整理頁面，
+// 載入時用來判斷「其實已經送出」或「還原已選的卡與同一個 key」，再送出也不會重複
+// - lastTicketNo：送出前我最大的號碼牌；重新載入後有比它大的號碼牌 = 已經送出
+// - 只保留 1 小時：太久以前的不還原，以免把早就不要的選卡帶回來
+export type PendingSubmission = { key: string; qtyMap: Record<number, number>; lastTicketNo: number; savedAt: number }
+
+export const PENDING_TTL_MS = 60 * 60 * 1000
+
+export const pendingStorageKey = (boxCode: string) => `order-pending:${boxCode}`
+
+// 讀回來的內容可能被改過或是舊格式：格式不對、過期、沒有選卡都當作沒有
+export function parsePendingSubmission(raw: string | null, now: number = Date.now()): PendingSubmission | null {
+    if (!raw) return null
+    try {
+        const p = JSON.parse(raw)
+        if (typeof p?.key !== 'string' || parseSubmissionKey(p.key) == null) return null
+        if (!Number.isInteger(p.lastTicketNo) || p.lastTicketNo < 0) return null
+        if (typeof p.savedAt !== 'number' || now - p.savedAt > PENDING_TTL_MS || p.savedAt > now + 60_000) return null
+        if (!p.qtyMap || typeof p.qtyMap !== 'object') return null
+        const qtyMap: Record<number, number> = {}
+        for (const [skuId, qty] of Object.entries(p.qtyMap)) {
+            if (Number.isInteger(Number(skuId)) && Number.isInteger(qty) && (qty as number) > 0) qtyMap[Number(skuId)] = qty as number
+        }
+        if (Object.keys(qtyMap).length === 0) return null
+        return { key: p.key, qtyMap, lastTicketNo: p.lastTicketNo, savedAt: p.savedAt }
+    } catch {
+        return null
+    }
+}
+
 // randomUUID 只在 HTTPS / localhost 可用；手機用區網 IP 連本機 dev server（http）時改用 getRandomValues
 export function newSubmissionKey(): string {
     if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()

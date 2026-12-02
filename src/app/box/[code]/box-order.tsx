@@ -9,7 +9,7 @@ import { rarityRank } from '@/lib/box/rarity'
 import { cardName } from '@/lib/box/display-name'
 import MemberNotice from '../../member-notice'
 import { notify } from '../../_components/dialog'
-import { newSubmissionKey } from '@/lib/order/submission'
+import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type PendingSubmission } from '@/lib/order/submission'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前為加購，號碼牌接續預購往後排
 // 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
@@ -22,6 +22,8 @@ import { newSubmissionKey } from '@/lib/order/submission'
 // 尚未開放：不顯示卡表與下單區，只顯示開放時間（群友看到按不了會以為壞了）；開放時間到時自動重新載入
 // 送出不會重複下單：每次送出帶冪等鍵（lib/order/submission），沒收到回應時用同一個鍵自動重送一次；
 // 還是沒回應就重新載入明細，看到新的號碼牌就當作已送出（清空已選），沒看到則保留已選、再按送出也不會重複
+// 還沒確認成功的送出存在 sessionStorage：玩家沒收到回應就重新整理頁面時，載入後判斷已送出（提示去我的訂單），
+// 或還原已選的卡與同一個鍵（再按送出也不會重複）
 
 type Live = {
     box: { status: string; openAt: string; closeAt: string; allocatedAt: string | null; leftoverClosedAt: string | null }
@@ -42,6 +44,25 @@ async function postOrder(body: string): Promise<OrderResponse | null> {
         console.error(e)
         return null
     }
+}
+
+// sessionStorage 可能被停用（無痕模式等）：讀寫失敗就當作沒有，不影響下單
+function readPending(code: string): PendingSubmission | null {
+    try {
+        return parsePendingSubmission(sessionStorage.getItem(pendingStorageKey(code)))
+    } catch {
+        return null
+    }
+}
+function savePending(code: string, pending: PendingSubmission) {
+    try {
+        sessionStorage.setItem(pendingStorageKey(code), JSON.stringify(pending))
+    } catch {}
+}
+function clearPending(code: string) {
+    try {
+        sessionStorage.removeItem(pendingStorageKey(code))
+    } catch {}
 }
 
 async function loadLive(code: string): Promise<{ live: Live | null; error: string }> {
@@ -106,6 +127,17 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             if (ignore) return
             setMe(user)
             applyLive(result)
+            // 上次送出沒收到回應就離開或重新整理：已經送出就提示，否則還原已選的卡與同一個鍵
+            const pending = result.live ? readPending(code) : null
+            if (!result.live || !pending) return
+            if (result.live.tickets.some((t) => t.ticketNo > pending.lastTicketNo)) {
+                clearPending(code)
+                void notify('上次送出時網路不穩沒收到回應，但其實已經送出了。\n請到上方「我的訂單」確認張數。', { title: '已送出' })
+            } else {
+                submissionKey.current = pending.key
+                setQtyMap(pending.qtyMap)
+                void notify('上次送出時沒收到回應，已幫你還原選的卡。\n確認後再按送出即可，不會重複下單。', { title: '還原已選的卡' })
+            }
         })
         return () => {
             ignore = true
@@ -187,6 +219,9 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         submittingRef.current = true
         setSubmitting(true)
         submissionKey.current ??= newSubmissionKey()
+        // 送出前我最大的號碼牌：沒收到回應時，用來判斷這次是不是其實已經送出
+        const lastTicketNo = Math.max(0, ...tickets.map((t) => t.ticketNo))
+        savePending(code, { key: submissionKey.current, qtyMap, lastTicketNo, savedAt: Date.now() })
         const body = JSON.stringify({
             boxId: catalog.id,
             items: Object.entries(qtyMap)
@@ -194,8 +229,6 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 .map(([skuId, qty]) => ({ skuId: Number(skuId), qty })),
             submissionKey: submissionKey.current,
         })
-        // 送出前我最大的號碼牌：沒收到回應時，用來判斷這次是不是其實已經送出
-        const lastTicketNo = Math.max(0, ...tickets.map((t) => t.ticketNo))
         try {
             // 沒收到回應：用同一個鍵自動重送一次（伺服器同一個鍵只會建立一次號碼牌）
             const data = (await postOrder(body)) ?? (await postOrder(body))
@@ -204,6 +237,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 applyLive(result)
                 const sent = result.live?.tickets.filter((t) => t.ticketNo > lastTicketNo) ?? []
                 if (sent.length > 0) {
+                    clearPending(code)
                     submissionKey.current = null
                     setQtyMap({})
                     void notify(`網路不穩沒收到回應，但${kind}已經送出了（號碼牌 #${sent[0].ticketNo}）。\n請到上方「我的訂單」確認張數。`, {
@@ -217,6 +251,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 return
             }
             // 提示視窗不等關閉，背景同時重新載入即時資料
+            // 收到回應就確定結果了（失敗時伺服器整筆取消、沒有建立任何東西），不用再還原
+            clearPending(code)
             if (data.success) {
                 submissionKey.current = null
                 void notify(`${data.message}\n可在上方「我的訂單」查看與修改。`, { title: `${kind}完成` })

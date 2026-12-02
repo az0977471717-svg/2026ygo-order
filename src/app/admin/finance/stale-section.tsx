@@ -1,47 +1,35 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { formatPrice } from '@/lib/order/bill'
 import { countPeople, groupUnpaidByBox, reminderMessage, type UnpaidRow } from '@/lib/order/unpaid-reminder'
 import { notify } from '@/app/_components/dialog'
 
-// 財務頁「待處理」分頁最上面：定版超過 7 天還沒結帳的群友（包含結帳後買的剩卡還沒補結帳）
-// 資料：/api/admin/overdue（規則見 lib/order/overdue-rules）；超過 7 天的退款 / 補收直接在下方「未結清」標天數，不在這裡重複
+// 財務頁「催結帳」分頁：定版超過 7 天還沒結帳的群友（包含結帳後買的剩卡還沒補結帳）
+// 資料：/api/admin/overdue（規則見 lib/order/overdue-rules），由財務頁載入後傳進來（分頁標籤要顯示人數）
+// 超過 7 天的退款 / 補收在「退款・補收」分頁標天數，不在這裡重複
 // - 依卡盒分組，標題列是小計（人數、張數、金額）；每人一行（天數、張數、金額）
 // - 每盒「複製提醒」：產生貼到 LINE 群組的訊息，只點名暱稱、不放張數金額（lib/order/unpaid-reminder）
 //   已私下講好的人取消勾選，就不會出現在訊息裡
 // - 名單固定高度、框內捲動；可搜尋暱稱 / 卡盒
-// 只是提醒，不判逾期、不擋任何操作；沒有要提醒的就不顯示
+// 只是提醒，不判逾期、不擋任何操作
 
 const keyOf = (r: UnpaidRow) => `${r.boxCode}|${r.userId}`
 
-export default function StaleSection() {
-    const [unpaid, setUnpaid] = useState<UnpaidRow[] | null>(null)
+export default function StaleSection({ unpaid }: { unpaid: UnpaidRow[] }) {
     const [keyword, setKeyword] = useState('')
     // 取消勾選（不放進提醒訊息）的人
     const [excluded, setExcluded] = useState<Set<string>>(() => new Set())
     const [copied, setCopied] = useState<string | null>(null)
 
-    useEffect(() => {
-        let ignore = false
-        fetch('/api/admin/overdue')
-            .then((r) => r.json())
-            .then((d) => {
-                if (!ignore && d.success) setUnpaid(d.unpaid)
-            })
-            .catch((e) => console.error(e))
-        return () => {
-            ignore = true
-        }
-    }, [])
-
-    useEffect(() => {
-        // 從後台首頁的提醒點進來（/admin/finance#stale）：載入後捲到這裡
-        if (unpaid && window.location.hash === '#stale') document.getElementById('stale')?.scrollIntoView({ block: 'start' })
-    }, [unpaid])
-
-    if (!unpaid || unpaid.length === 0) return null
+    if (unpaid.length === 0)
+        return (
+            <section id="stale" className="bg-white rounded-xl shadow-sm border border-slate-200 px-4 py-6 text-center space-y-1">
+                <p className="text-sm text-gray-500">目前沒有定版後超過 7 天還沒結帳的群友。</p>
+                <p className="text-[11px] text-gray-400">還沒滿 7 天的待結帳人數與金額看「各卡盒」。</p>
+            </section>
+        )
 
     const kw = keyword.trim().toLowerCase()
     const groups = groupUnpaidByBox(

@@ -7,18 +7,21 @@ import AdminHeader from '@/app/admin/_components/admin-header'
 import { ask, notify } from '@/app/_components/dialog'
 import ClosedRecords from './closed-records'
 import StaleSection from './stale-section'
+import { countPeople, type UnpaidRow } from '@/lib/order/unpaid-reminder'
 
 // 財務（記帳本：系統只知道群友有沒有按「結帳」，實際收付款在系統外處理）
-// - 最上面三格：待結帳（已定版的卡盒）、待退給玩家、待玩家補繳
-// - 分頁「待處理」：定版超過 7 天還沒結帳的群友（stale-section），與未結清的退款 / 補收
-//   未結清依玩家列出「我們欠玩家」（退款）與「玩家欠我們」（補收），處理完按「結清」；開立超過 7 天的標天數
+// - 最上面三格：待結帳（已定版的卡盒，點了到「各卡盒」）、待退給玩家、待玩家補繳（點了到「退款・補收」）
+// - 分頁依「要做的事」分開（各自標數量）；預設開有事的那一頁，網址 #stale / #open 直接開催結帳 / 退款・補收
+// - 分頁「催結帳」：定版超過 7 天還沒結帳的群友（stale-section），只能複製提醒去群組催，群友要自己按結帳
+// - 分頁「退款・補收」：還沒交付的退款 / 補收（資料庫狀態 OPEN），錢交付後按「已退款 / 已收到」結清
+//   依玩家列出「我們欠玩家」（退款）與「玩家欠我們」（補收）；開立超過 7 天的標天數
 //   每位玩家預設收合成一行，展開後依卡盒分組；同一盒多筆且全是退款（或全是補收）時可以一次結清
 //   退款也可以由玩家在「我的訂單」按「已收到」自己結清
-//   新增調整：對某位玩家手動退款或補收（例如卡況折價、運費），在「未結清」標題旁的按鈕展開
+//   新增調整：對某位玩家手動退款或補收（例如卡況折價、運費），在標題旁的按鈕展開
 // - 分頁「各卡盒」：預設只列還有事要處理的（未公布配卡、有人待結帳、有未結清），其他收在「顯示全部」
 // - 分頁「已結清」：已結清紀錄（closed-records）
 
-type Tab = 'todo' | 'boxes' | 'closed'
+type Tab = 'remind' | 'adjust' | 'boxes' | 'closed'
 
 type BoxSummary = {
     code: string
@@ -65,6 +68,8 @@ async function getJson(url: string) {
 export default function FinancePage() {
     const [boxes, setBoxes] = useState<BoxSummary[] | null>(null)
     const [open, setOpen] = useState<Adjustment[] | null>(null)
+    // 定版超過 7 天還沒結帳（催結帳分頁）；載入失敗當作沒有，不擋其他分頁
+    const [unpaid, setUnpaid] = useState<UnpaidRow[] | null>(null)
     // 未結清有變動（結清、新增）時遞增，讓已結清紀錄重新載入
     const [refreshKey, setRefreshKey] = useState(0)
     const [error, setError] = useState('')
@@ -78,7 +83,8 @@ export default function FinancePage() {
     const [players, setPlayers] = useState<{ userId: string; name: string }[]>([])
     const [showForm, setShowForm] = useState(false)
     const [showAllBoxes, setShowAllBoxes] = useState(false)
-    const [tab, setTab] = useState<Tab>('todo')
+    // null = 還沒選：資料載入後依網址 # 或「哪一頁有事」決定（見下方 currentTab）
+    const [tab, setTab] = useState<Tab | null>(null)
 
     const load = async () => {
         const [f, a] = await Promise.all([getJson('/api/admin/finance'), getJson('/api/admin/adjustments?status=OPEN')])
@@ -90,22 +96,21 @@ export default function FinancePage() {
 
     useEffect(() => {
         let ignore = false
-        Promise.all([getJson('/api/admin/finance'), getJson('/api/admin/adjustments?status=OPEN')]).then(([f, a]) => {
+        Promise.all([
+            getJson('/api/admin/finance'),
+            getJson('/api/admin/adjustments?status=OPEN'),
+            getJson('/api/admin/overdue'),
+        ]).then(([f, a, o]) => {
             if (ignore) return
             if (!f || !a) setError('載入失敗，請確認是管理員帳號並稍後再試')
             setBoxes(f?.boxes ?? [])
             setOpen(a?.adjustments ?? [])
+            setUnpaid(o?.unpaid ?? [])
         })
         return () => {
             ignore = true
         }
     }, [])
-
-    // 從後台首頁的提醒點進來（/admin/finance#open）：載入後捲到「未結清」（#stale 由 stale-section 自己處理）
-    const loaded = !!open
-    useEffect(() => {
-        if (loaded && window.location.hash === '#open') document.getElementById('open')?.scrollIntoView({ block: 'start' })
-    }, [loaded])
 
     // 選卡盒後載入這盒有訂單的玩家（新增調整用）
     const chooseBox = async (boxCode: string) => {
@@ -180,7 +185,7 @@ export default function FinancePage() {
         }
     }
 
-    if (!boxes || !open) return <div className="p-8 text-center text-gray-500">載入財務資料中...</div>
+    if (!boxes || !open || !unpaid) return <div className="p-8 text-center text-gray-500">載入財務資料中...</div>
 
     // 未結清依玩家分組，玩家底下再依卡盒分組
     type BoxGroup = { boxCode: string; boxName: string; items: Adjustment[]; refund: number; charge: number }
@@ -223,6 +228,12 @@ export default function FinancePage() {
             {charge > 0 && <span className="text-red-600 font-bold">他欠 {formatPrice(charge)}</span>}
         </>
     )
+    // 目前分頁：選過就用選的；沒選過看網址（頁首 ⏰ 連到 #stale、提醒連到 #open），否則開有事的那一頁
+    const hash = typeof window === 'undefined' ? '' : window.location.hash
+    const currentTab: Tab =
+        tab ??
+        (hash === '#stale' ? 'remind' : hash === '#open' ? 'adjust' : unpaid.length > 0 ? 'remind' : open.length > 0 ? 'adjust' : 'boxes')
+    const unpaidPeople = countPeople(unpaid)
     const totalRefund = open.filter((a) => a.amount < 0).reduce((s, a) => s - a.amount, 0)
     const totalCharge = open.filter((a) => a.amount > 0).reduce((s, a) => s + a.amount, 0)
     // 待結帳：只算已定版的卡盒（未定版的價格還會變，另外列盒數）
@@ -261,46 +272,59 @@ export default function FinancePage() {
                             {unlockedPendingBoxes > 0 && `，另 ${unlockedPendingBoxes} 盒未定版`}
                         </div>
                     </button>
-                    <div className="bg-white rounded-xl shadow-sm p-2.5 border border-emerald-200">
+                    <button
+                        onClick={() => setTab('adjust')}
+                        className="text-left bg-white rounded-xl shadow-sm p-2.5 border border-emerald-200 hover:bg-emerald-50"
+                    >
                         <div className="text-[11px] text-gray-500">待退給玩家</div>
                         <div className="text-lg font-black text-emerald-700">{formatPrice(totalRefund)}</div>
                         <div className="text-[10px] text-gray-400">我們欠</div>
-                    </div>
-                    <div className="bg-white rounded-xl shadow-sm p-2.5 border border-red-200">
+                    </button>
+                    <button
+                        onClick={() => setTab('adjust')}
+                        className="text-left bg-white rounded-xl shadow-sm p-2.5 border border-red-200 hover:bg-red-50"
+                    >
                         <div className="text-[11px] text-gray-500">待玩家補繳</div>
                         <div className="text-lg font-black text-red-600">{formatPrice(totalCharge)}</div>
                         <div className="text-[10px] text-gray-400">玩家欠</div>
-                    </div>
+                    </button>
                 </div>
 
-                {/* 分頁 */}
-                <div role="tablist" className="grid grid-cols-3 bg-white rounded-xl shadow-sm border border-slate-200 p-1 text-sm">
+                {/* 分頁：依要做的事分開，有事的標數量 */}
+                <div role="tablist" className="grid grid-cols-4 bg-white rounded-xl shadow-sm border border-slate-200 p-1 text-sm">
                     {(
                         [
-                            ['todo', `待處理${open.length > 0 ? `（${open.length}）` : ''}`],
-                            ['boxes', '各卡盒'],
-                            ['closed', '已結清'],
+                            ['remind', '催結帳', unpaidPeople > 0 ? `${unpaidPeople} 位` : ''],
+                            ['adjust', '退款・補收', open.length > 0 ? `${open.length} 筆` : ''],
+                            ['boxes', '各卡盒', ''],
+                            ['closed', '已結清', ''],
                         ] as const
-                    ).map(([key, label]) => (
+                    ).map(([key, label, count]) => (
                         <button
                             key={key}
                             role="tab"
-                            aria-selected={tab === key}
+                            aria-selected={currentTab === key}
                             onClick={() => setTab(key)}
-                            className={`py-1.5 rounded-lg font-bold ${tab === key ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+                            className={`py-1.5 px-1 rounded-lg font-bold leading-tight ${
+                                currentTab === key ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'
+                            }`}
                         >
                             {label}
+                            {count && <span className="block text-[10px] font-normal opacity-80">{count}</span>}
                         </button>
                     ))}
                 </div>
 
-                {tab === 'todo' && <StaleSection />}
+                {currentTab === 'remind' && <StaleSection unpaid={unpaid} />}
 
-                {/* 未結清：依玩家 */}
-                {tab === 'todo' && (
+                {/* 退款・補收（還沒交付的）：依玩家 */}
+                {currentTab === 'adjust' && (
                 <section id="open" className="bg-white rounded-xl shadow-sm border border-slate-200 scroll-mt-28">
                     <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
-                        <h2 className="font-bold text-sm text-slate-700">🧾 未結清（{open.length} 筆）</h2>
+                        <div className="min-w-0">
+                            <h2 className="font-bold text-sm text-slate-700">🧾 待退款 / 待補收（{open.length} 筆）</h2>
+                            <p className="text-[11px] text-gray-500">錢交付後按「已退款」或「已收到」，就會移到「已結清」</p>
+                        </div>
                         <button
                             onClick={() => setShowForm((v) => !v)}
                             className={`shrink-0 text-xs font-bold px-2.5 py-1 rounded-lg border ${
@@ -387,7 +411,7 @@ export default function FinancePage() {
                     )}
 
                     {byPlayer.size === 0 ? (
-                        <p className="text-xs text-gray-400 text-center py-6">目前沒有未結清的退款或補收。</p>
+                        <p className="text-xs text-gray-400 text-center py-6">目前沒有待退款或待補收。</p>
                     ) : (
                         <div className="divide-y">
                             {openPlayers.map(([userId, p]) => {
@@ -496,7 +520,7 @@ export default function FinancePage() {
                 )}
 
                 {/* 各卡盒 */}
-                {tab === 'boxes' && (
+                {currentTab === 'boxes' && (
                 <section className="bg-white rounded-xl shadow-sm border border-slate-200">
                     <h2 className="font-bold text-sm text-slate-700 px-4 pt-4 pb-2">
                         📦 各卡盒
@@ -548,13 +572,13 @@ export default function FinancePage() {
                         </button>
                     )}
                     <p className="px-4 pb-3 pt-2 text-[10px] text-gray-400">
-                        淨額 = 已結帳金額 + 所有退款與補收（含未結清）；全部結清後就是這盒實際收到的金額。待結帳金額依目前定價計算。
+                        淨額 = 已結帳金額 + 所有退款與補收（含還沒交付的）；全部結清後就是這盒實際收到的金額。待結帳金額依目前定價計算。
                     </p>
                 </section>
                 )}
 
                 {/* 已結清紀錄（篩選、載入更多） */}
-                {tab === 'closed' && <ClosedRecords boxes={boxes} refreshKey={refreshKey} />}
+                {currentTab === 'closed' && <ClosedRecords boxes={boxes} refreshKey={refreshKey} />}
             </div>
         </main>
     )

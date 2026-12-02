@@ -5,7 +5,7 @@ const now = new Date('2026-11-10T12:00:00+08:00')
 const past = '2026-11-09T12:00:00+08:00'
 const future = '2026-11-15T20:00:00+08:00'
 
-const box = (over: Partial<ProgressBox> = {}): ProgressBox => ({ code: 'IMPH', status: 'OPEN', closeAt: future, allocatedAt: null, leftoverClosedAt: null, ...over })
+const box = (over: Partial<ProgressBox> = {}): ProgressBox => ({ code: 'IMPH', status: 'OPEN', openAt: past, closeAt: future, allocatedAt: null, leftoverClosedAt: null, ...over })
 const stats = (over: Partial<ProgressStats> = {}): ProgressStats => ({ cardCount: 120, pricesLockedAt: null, unpricedOrderedSkuCount: 0, ...over })
 
 // 步驟狀態縮寫成一個字串方便比對：key=state
@@ -32,6 +32,14 @@ describe('buildProgress', () => {
 
     it('預購中：目前階段是截單，定價還沒到', () => {
         expect(states(box(), stats())).toMatchObject({ publish: 'done', close: 'current', price: 'todo' })
+    })
+
+    it('已公開但還沒到開放時間：公開預購不打勾、標等待開放，下一步說明開放時間', () => {
+        const b = box({ openAt: '2026-11-12T20:00:00+08:00' })
+        expect(states(b, stats())).toMatchObject({ import: 'done', publish: 'scheduled', close: 'todo' })
+        expect(Object.values(states(b, stats()))).not.toContain('current')
+        expect(next(b, stats()).title).toBe('等待開放')
+        expect(next(b, stats()).text).toContain('11/12')
     })
 
     it('主線只有必做的 5 步，分卡、露天、封存不在主線', () => {

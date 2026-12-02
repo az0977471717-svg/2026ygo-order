@@ -12,6 +12,7 @@ import Link from 'next/link'
 export type ProgressBox = {
     code: string
     status: string
+    openAt: string
     closeAt: string
     allocatedAt: string | null
     leftoverClosedAt: string | null
@@ -24,7 +25,8 @@ export type ProgressStats = {
 }
 
 // done 完成、current 目前這一步、warn 完成過但又有問題、early 還沒輪到但可以先做、todo 還沒輪到
-type StepState = 'done' | 'current' | 'warn' | 'early' | 'todo'
+// scheduled 已公開但還沒到開放時間（群友還看不到，時間到自動開放）：算目前這一步，不打勾
+type StepState = 'done' | 'current' | 'scheduled' | 'warn' | 'early' | 'todo'
 type Step = { key: string; label: string; href: string; state: StepState }
 
 type Tone = 'info' | 'warn' | 'done' | 'archived'
@@ -38,6 +40,7 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
     const settings = `/admin/settings/${enc}`
     const isDraft = box.status === 'DRAFT'
     const isArchived = box.status === 'ARCHIVED'
+    const notYetOpen = box.status === 'OPEN' && now < new Date(box.openAt)
     const hasCards = stats.cardCount > 0
     const closed = !isDraft && now > new Date(box.closeAt)
     const allocated = !!box.allocatedAt
@@ -52,6 +55,14 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
     else if (!hasCards) next = { title: '匯入卡表', text: '貼 wiki 網址或文字', href: `${settings}#import`, action: '匯入卡表', tone: 'info' }
     else if (isDraft)
         next = { title: '公開給玩家', text: '不開團的話直接到開盒配卡填張數', href: `${settings}#publish`, action: '公開', tone: 'info' }
+    else if (notYetOpen)
+        next = {
+            title: '等待開放',
+            text: `已公開，${fmt(box.openAt)} 自動開放給群友（之前群友看不到）`,
+            href: `${settings}#publish`,
+            action: '卡盒設定',
+            tone: 'info',
+        }
     else if (!closed)
         next = { title: '等待截單', text: `${fmt(box.closeAt)} 截單，價格可以先填`, href: `/admin/orders/${enc}`, action: '訂購明細', tone: 'info' }
     else if (!allocated) next = { title: '開盒配卡', text: '填開出張數並公布', href: `/admin/opening/${enc}`, action: '開盒配卡', tone: 'info' }
@@ -70,7 +81,7 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
 
     const steps: Step[] = [
         { key: 'import', label: '匯入卡表', href: `${settings}#import`, state: hasCards ? 'done' : 'todo' },
-        { key: 'publish', label: '公開預購', href: `${settings}#publish`, state: isDraft ? 'todo' : 'done' },
+        { key: 'publish', label: '公開預購', href: `${settings}#publish`, state: isDraft ? 'todo' : notYetOpen ? 'scheduled' : 'done' },
         { key: 'close', label: '截單', href: `/admin/orders/${enc}`, state: closed ? 'done' : 'todo' },
         { key: 'allocate', label: '開盒配卡', href: `/admin/opening/${enc}`, state: allocated ? 'done' : 'todo' },
         {
@@ -80,8 +91,8 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
             state: priced ? 'done' : locked ? 'warn' : closed && !allocated ? 'early' : 'todo',
         },
     ]
-    // 第一個還沒完成的步驟就是目前這一步（預購中時是「截單」）
-    if (!isArchived) {
+    // 第一個還沒完成的步驟就是目前這一步（預購中時是「截單」）；等待開放時目前這一步就是「公開預購」
+    if (!isArchived && !notYetOpen) {
         const first = steps.find((s) => s.state === 'todo')
         if (first) first.state = 'current'
     }
@@ -99,6 +110,7 @@ const TONE: Record<Tone, { box: string; button: string }> = {
 const DOT: Record<StepState, string> = {
     done: 'bg-emerald-500 border-emerald-500 text-white',
     current: 'bg-sky-600 border-sky-600 text-white ring-4 ring-sky-200',
+    scheduled: 'bg-white border-sky-600 border-dashed text-sky-600 ring-4 ring-sky-100',
     warn: 'bg-amber-400 border-amber-400 text-white ring-4 ring-amber-100',
     early: 'bg-white border-sky-400 border-dashed text-sky-600',
     todo: 'bg-white border-slate-300 text-slate-400',
@@ -142,7 +154,7 @@ export default function BoxProgress({ box, stats }: { box: ProgressBox; stats: P
                                 </span>
                                 <span
                                     className={`text-[11px] text-center leading-tight ${
-                                        s.state === 'current' || s.state === 'warn'
+                                        s.state === 'current' || s.state === 'scheduled' || s.state === 'warn'
                                             ? 'font-bold text-slate-800'
                                             : s.state === 'done'
                                               ? 'text-emerald-700'
@@ -151,6 +163,7 @@ export default function BoxProgress({ box, stats }: { box: ProgressBox; stats: P
                                 >
                                     {s.label}
                                     {s.state === 'early' && <span className="block text-[10px] text-sky-600">可先做</span>}
+                                    {s.state === 'scheduled' && <span className="block text-[10px] text-sky-600">等待開放</span>}
                                 </span>
                             </Link>
                         </li>

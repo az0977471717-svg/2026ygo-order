@@ -91,6 +91,36 @@ export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date(), { forA
     }
 }
 
+// ---------- 後台：群友現在看到什麼 ----------
+// 狀態標籤是「卡盒階段」，管理員還要記得哪些階段群友看不到；這裡直接講群友端的結果（後台首頁「目前卡盒」面板）
+// visible：大廳看得到這盒；orderable：現在能下單
+// 規則跟大廳（lib/box/catalog 的 getLobbyBoxes、isNotYetOpen）與下單 API（isBoxOrderable）一致
+
+export type PlayerAccess = { visible: boolean; orderable: boolean; icon: string; text: string }
+
+const fmtTime = (d: string | Date) =>
+    new Date(d).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+
+export function getPlayerAccess(box: BoxTiming, now: Date = new Date()): PlayerAccess {
+    switch (getBoxPhase(box, now)) {
+        case 'NOT_YET':
+            return { visible: false, orderable: false, icon: '🔵', text: `群友還看不到，${fmtTime(box.openAt)} 自動開放` }
+        case 'OPEN':
+            return { visible: true, orderable: true, icon: '🟢', text: `群友可以預購，${fmtTime(box.closeAt)} 截單` }
+        case 'ADDON':
+            return { visible: true, orderable: true, icon: '🟢', text: '群友可以加購（已截單，號碼牌接在預購後面）' }
+        case 'LEFTOVER':
+            return box.leftoverClosedAt
+                ? { visible: false, orderable: false, icon: '⚪', text: '群內剩卡已停售，大廳不顯示（群友仍可看訂單、結帳）' }
+                : { visible: true, orderable: true, icon: '🟠', text: '群友可以買剩卡（先搶先得）' }
+    }
+    if (box.status === 'DRAFT') return { visible: false, orderable: false, icon: '⚪', text: '群友看不到：還沒公開' }
+    if (box.status === 'ALLOCATING')
+        return { visible: true, orderable: false, icon: '🟣', text: '群友看得到但不能下單，公布配卡後開放剩卡加購' }
+    if (box.status === 'ARCHIVED') return { visible: false, orderable: false, icon: '⚪', text: '已結團，大廳不顯示（群友仍可看訂單、結帳）' }
+    return { visible: false, orderable: false, icon: '⚪', text: '群友看不到、不能下單' }
+}
+
 // ---------- 尚未開放的卡盒前台不顯示 ----------
 // 大廳不列出、卡盒頁不顯示卡表，開放時間一到自動出現（避免群友以為下單壞了）
 

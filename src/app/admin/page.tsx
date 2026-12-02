@@ -9,6 +9,7 @@ import AdminHeader from '@/app/admin/_components/admin-header'
 import BoxList, { type BoxSummary } from '@/app/admin/_components/box-list'
 import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress from '@/app/admin/_components/box-progress'
+import { getPlayerAccess } from '@/lib/box/box-status'
 
 // 後台首頁：選卡盒（可搜尋、依進行中 / 已結束 / 已封存分組，見 box-list）→ 流程進度與「下一步」→ 點功能按鈕進入各功能頁（按鈕依流程順序排列）
 // - 會員管理、訂購明細 / 分卡清單、卡盒設定、退卡申請、開盒配卡、定價與費用都在各自的頁面；系統維護在「系統」分頁
@@ -124,6 +125,7 @@ export default function AdminPage() {
     const box = boxes.find((b) => b.code === selectedCode)
     const enc = encodeURIComponent(selectedCode)
     const stats = statsState?.code === selectedCode ? statsState.data : null
+    const access = box ? getPlayerAccess(box) : null
     // 助手：看不到卡盒設定、新增卡盒（只有管理員能做，見 lib/core/roles.ts）
     const admin = isAdmin(me)
 
@@ -205,7 +207,15 @@ export default function AdminPage() {
                             {box && (
                                 <div className={`flex rounded-xl px-3 py-2 ${currentBoxColor(box)}`}>
                                     <CurrentBox code={box.code} box={box}>
+                                        {/* 群友現在看到什麼：看不看得到、能不能下單（狀態標籤是階段名稱，這行直接講結果） */}
+                                        {access && (
+                                            <span className="flex items-center gap-1.5 text-sm font-bold mt-1.5 bg-white/70 rounded px-2 py-1">
+                                                <span aria-hidden>{access.icon}</span>
+                                                <span>{access.text}</span>
+                                            </span>
+                                        )}
                                         <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs mt-1 opacity-90">
+                                            <span>開放 {new Date(box.openAt).toLocaleString()}</span>
                                             <span>截單 {new Date(box.closeAt).toLocaleString()}</span>
                                             {stats && (
                                                 <span>

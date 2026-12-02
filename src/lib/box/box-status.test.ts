@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canPlayerCancelTicket, getBoxPhase, getBoxStatusBadge, isAddonTicket, isBoxOrderable, isNotYetOpen, isPreorderOpen, MAX_PHASE_WAIT_MS, msUntilNextPhaseChange } from './box-status'
+import { canPlayerCancelTicket, getBoxPhase, getPlayerAccess, getBoxStatusBadge, isAddonTicket, isBoxOrderable, isNotYetOpen, isPreorderOpen, MAX_PHASE_WAIT_MS, msUntilNextPhaseChange } from './box-status'
 
 const openAt = '2026-11-01T12:00:00+08:00'
 const closeAt = '2026-11-10T20:00:00+08:00'
@@ -127,5 +127,44 @@ describe('msUntilNextPhaseChange', () => {
     it('太遠的時間最多等 24 小時再重算', () => {
         expect(msUntilNextPhaseChange([box()], new Date('2026-10-01T12:00:00+08:00'))).toBe(MAX_PHASE_WAIT_MS)
         expect(msUntilNextPhaseChange([box()], during)).toBe(MAX_PHASE_WAIT_MS)
+    })
+})
+
+describe('getPlayerAccess', () => {
+    const access = (over: Record<string, unknown>, now: Date) => {
+        const a = getPlayerAccess(box(over), now)
+        return [a.visible, a.orderable]
+    }
+
+    it('準備中、尚未開放：群友看不到', () => {
+        expect(access({ status: 'DRAFT' }, during)).toEqual([false, false])
+        expect(access({}, before)).toEqual([false, false])
+        expect(getPlayerAccess(box(), before).text).toContain('自動開放')
+    })
+
+    it('預購、加購期間：看得到也能下單', () => {
+        expect(access({}, during)).toEqual([true, true])
+        expect(access({}, after)).toEqual([true, true])
+    })
+
+    it('配卡中（未公布）：看得到但不能下單', () => {
+        expect(access({ status: 'ALLOCATING' }, after)).toEqual([true, false])
+    })
+
+    it('剩卡加購開放時能下單，停售後大廳不顯示', () => {
+        expect(access({ status: 'ALLOCATING', allocatedAt: after }, after)).toEqual([true, true])
+        expect(access({ status: 'ALLOCATING', allocatedAt: after, leftoverClosedAt: after }, after)).toEqual([false, false])
+    })
+
+    it('已結團：看不到', () => {
+        expect(access({ status: 'ARCHIVED' }, after)).toEqual([false, false])
+    })
+
+    it('能下單的判斷跟下單 API 一致', () => {
+        for (const over of [{}, { status: 'DRAFT' }, { status: 'ALLOCATING' }, { status: 'ALLOCATING', allocatedAt: after }, { status: 'ARCHIVED' }]) {
+            for (const now of [before, during, after]) {
+                expect(getPlayerAccess(box(over), now).orderable).toBe(isBoxOrderable(box(over), now))
+            }
+        }
     })
 })

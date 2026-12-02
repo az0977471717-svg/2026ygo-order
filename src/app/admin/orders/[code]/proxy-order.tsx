@@ -1,7 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cardNameMatches } from '@/lib/box/display-name'
+import { ask, notify } from '@/app/_components/dialog'
+import { newSubmissionKey } from '@/lib/order/submission'
 
 // 分卡清單頁的「代加剩卡」（公布配卡後）：開盒現場有人要多買剩卡，管理員直接幫他加，不用請他打開系統
 // 規則與群友自己買剩卡相同：只能選還有剩的卡；定版後未定價的不能買；已結帳的群友會變成一筆補結帳
@@ -31,6 +33,9 @@ export default function ProxyOrder({
     const [cardQuery, setCardQuery] = useState('')
     const [cart, setCart] = useState<Record<number, number>>({})
     const [busy, setBusy] = useState(false)
+    const busyRef = useRef(false)
+    // 這次要送出的內容（群友 + 品項）與它的冪等鍵；內容變了就換新的鍵
+    const submission = useRef<{ for: string; key: string } | null>(null)
 
     const load = async () => {
         const [u, l] = await Promise.all([
@@ -94,25 +99,38 @@ export default function ProxyOrder({
             })
             .join('\n')
         const closedWarn = leftoverClosed ? '\n\n⚠️ 群內剩卡加購已關閉，剩卡可能已經上露天，請確認這些卡還在手上。' : ''
-        if (!confirm(`確定替「${user.name}」加入這些剩卡？\n\n${lines}\n\n會寫入操作紀錄，群友在「我的訂單」看得到。${closedWarn}`)) return
+        const ok = await ask(`確定替「${user.name}」加入這些剩卡？\n\n${lines}\n\n會寫入操作紀錄，群友在「我的訂單」看得到。${closedWarn}`, {
+            title: '代加剩卡',
+            confirmText: '加入',
+            danger: true,
+        })
+        if (!ok || busyRef.current) return
+        busyRef.current = true
         setBusy(true)
+        // 冪等鍵：同一位群友、同樣的卡重送時沿用，沒收到回應再按一次也不會重複加
+        const keyFor = JSON.stringify([user.id, items])
+        if (submission.current?.for !== keyFor) submission.current = { for: keyFor, key: newSubmissionKey() }
         try {
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/proxy-order`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userId: user.id, items }),
+                body: JSON.stringify({ userId: user.id, items, submissionKey: submission.current.key }),
             })
             const d = await res.json()
-            alert(d.success ? d.message : '代加失敗: ' + d.error)
             if (d.success) {
+                submission.current = null
                 setCart({})
                 onDone()
             }
+            void notify(d.success ? d.message : '代加失敗: ' + d.error, { title: d.success ? '代加完成' : '操作失敗' })
             await load()
         } catch (e) {
             console.error(e)
-            alert('請求失敗，請確認網路狀態')
+            void notify('沒收到伺服器回應，請確認網路狀態。\n可以直接再按一次「加入」，不會重複代加；或重新整理看分卡清單是否已加入。', {
+                title: '操作失敗',
+            })
         } finally {
+            busyRef.current = false
             setBusy(false)
         }
     }

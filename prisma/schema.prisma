@@ -11,10 +11,10 @@ datasource db {
 //    目前每套部署只有一家店（slug = default，見 src/lib/shop.ts）；
 //    之後整合成多店平台時，各店的卡盒、成員、設定、操作紀錄都依 shop_id 區分
 model Shop {
-  id        String        @id @default(uuid())
-  slug      String        @unique // 網址用的代號，例：default
+  id        String       @id @default(uuid())
+  slug      String       @unique // 網址用的代號，例：default
   name      String
-  createdAt DateTime      @default(now()) @map("created_at")
+  createdAt DateTime     @default(now()) @map("created_at")
   members   ShopMember[]
   boxes     Box[]
   setting   ShopSetting?
@@ -52,23 +52,23 @@ model ShopMember {
 
 // 2. 盒/期數表
 model Box {
-  id          Int      @id @default(autoincrement())
-  shopId      String   @map("shop_id")
-  code        String   // 例: IMPH；同一家店內不重複
-  name        String
-  releaseDate DateTime @map("release_date")
-  openAt      DateTime @map("open_at")
-  closeAt     DateTime @map("close_at")
-  boxPrice    Int?     @map("box_price")
-  status      String   @default("DRAFT") // DRAFT, OPEN, ALLOCATING, SETTLED, ARCHIVED
-  statusBeforeArchive String? @map("status_before_archive") // 封存前的狀態，重新開團時恢復；未封存為 null
-  allocatedAt DateTime? @map("allocated_at") // 公布配卡結果的時間；有值時玩家才看得到配卡結果
-  ticketSeq   Int      @default(0) @map("ticket_seq") // 已發出的最大號碼牌；每次送出預購 +1
-  pricesLockedAt DateTime? @map("prices_locked_at") // 價格定版時間；定版後玩家才能結帳，管理員改價需走「定版後改價」
-  leftoverClosedAt DateTime? @map("leftover_closed_at") // 群內剩卡加購關閉的時間（例如剩卡轉上露天）；null = 開放。管理員代加不受影響
-  shop        Shop     @relation(fields: [shopId], references: [id])
-  cards       Card[]
-  orders      Order[]
+  id                  Int       @id @default(autoincrement())
+  shopId              String    @map("shop_id")
+  code                String // 例: IMPH；同一家店內不重複
+  name                String
+  releaseDate         DateTime  @map("release_date")
+  openAt              DateTime  @map("open_at")
+  closeAt             DateTime  @map("close_at")
+  boxPrice            Int?      @map("box_price")
+  status              String    @default("DRAFT") // DRAFT, OPEN, ALLOCATING, SETTLED, ARCHIVED
+  statusBeforeArchive String?   @map("status_before_archive") // 封存前的狀態，重新開團時恢復；未封存為 null
+  allocatedAt         DateTime? @map("allocated_at") // 公布配卡結果的時間；有值時玩家才看得到配卡結果
+  ticketSeq           Int       @default(0) @map("ticket_seq") // 已發出的最大號碼牌；每次送出預購 +1
+  pricesLockedAt      DateTime? @map("prices_locked_at") // 價格定版時間；定版後玩家才能結帳，管理員改價需走「定版後改價」
+  leftoverClosedAt    DateTime? @map("leftover_closed_at") // 群內剩卡加購關閉的時間（例如剩卡轉上露天）；null = 開放。管理員代加不受影響
+  shop                Shop      @relation(fields: [shopId], references: [id])
+  cards               Card[]
+  orders              Order[]
 
   @@unique([shopId, code])
   @@map("boxes")
@@ -79,7 +79,7 @@ model Card {
   id         Int       @id @default(autoincrement())
   boxId      Int       @map("box_id")
   cardNumber String    @map("card_number") // 例: IMPH-JP001
-  name       String    // 日文卡名（官方名稱，與 wiki / 官網比對用）
+  name       String // 日文卡名（官方名稱，與 wiki / 官網比對用）
   nameZh     String?   @map("name_zh") // 中文卡名（繁體，匯入時從百鴿 cn_name 轉換，可手動修改）；null = 沒有中文名，顯示日文名
   imageUrl   String?   @map("image_url")
   box        Box       @relation(fields: [boxId], references: [id])
@@ -91,20 +91,20 @@ model Card {
 
 // 4. 可訂購品項 (卡片 x 稀有度)
 model CardSku {
-  id             Int               @id @default(autoincrement())
-  cardId         Int               @map("card_id")
-  rarity         String            // N, R, SR, UR, SER, QCSER
-  referencePrice Int?              @map("reference_price")
-  priceUpdatedAt DateTime?         @map("price_updated_at")
-  stockQty       Int               @default(0) @map("stock_qty")
-  pulledQty      Int?              @map("pulled_qty") // 開盒實際開出張數；null = 尚未填寫
-  pulledQtyPrefilled Boolean       @default(false) @map("pulled_qty_prefilled") // 開出張數是一鍵預填（需求張數 / 依稀有度批次）、還沒確認；露天導出前會提醒
-  rutenPrice     Int?              @map("ruten_price") // 露天上架價個別指定；null = 依匯出設定的公式從群友價計算
-  rutenImageUrl  String?           @map("ruten_image_url") // 露天主圖：這個稀有度的實卡照片（R2 網址）；導出時放進 images.zip
-  rutenExportedAt DateTime?        @map("ruten_exported_at") // 最後一次導出露天的時間；null = 沒導出過（下次導出預設不勾已導出的，避免重複刊登）
-  rutenExportedQty Int?            @map("ruten_exported_qty") // 最後一次導出時的張數；剩卡張數變了要到露天手動調整
-  card           Card              @relation(fields: [cardId], references: [id])
-  tickets        OrderCardTicket[]
+  id                 Int               @id @default(autoincrement())
+  cardId             Int               @map("card_id")
+  rarity             String // N, R, SR, UR, SER, QCSER
+  referencePrice     Int?              @map("reference_price")
+  priceUpdatedAt     DateTime?         @map("price_updated_at")
+  stockQty           Int               @default(0) @map("stock_qty")
+  pulledQty          Int?              @map("pulled_qty") // 開盒實際開出張數；null = 尚未填寫
+  pulledQtyPrefilled Boolean           @default(false) @map("pulled_qty_prefilled") // 開出張數是一鍵預填（需求張數 / 依稀有度批次）、還沒確認；露天導出前會提醒
+  rutenPrice         Int?              @map("ruten_price") // 露天上架價個別指定；null = 依匯出設定的公式從群友價計算
+  rutenImageUrl      String?           @map("ruten_image_url") // 露天主圖：這個稀有度的實卡照片（R2 網址）；導出時放進 images.zip
+  rutenExportedAt    DateTime?         @map("ruten_exported_at") // 最後一次導出露天的時間；null = 沒導出過（下次導出預設不勾已導出的，避免重複刊登）
+  rutenExportedQty   Int?              @map("ruten_exported_qty") // 最後一次導出時的張數；剩卡張數變了要到露天手動調整
+  card               Card              @relation(fields: [cardId], references: [id])
+  tickets            OrderCardTicket[]
 
   @@unique([cardId, rarity])
   @@map("card_skus")
@@ -127,9 +127,28 @@ model Order {
   user                 User              @relation(fields: [userId], references: [id])
   tickets              OrderCardTicket[]
   adjustments          OrderAdjustment[]
+  submissions          OrderSubmission[]
 
   @@unique([boxId, userId])
   @@map("orders")
+}
+
+// 下單送出紀錄（冪等鍵）：前端每次送出帶一個隨機 key，網路斷線重送時沿用同一個
+// 同一個 key 只會建立一次號碼牌，重送直接回傳第一次的結果，不會重複下單（lib/order/place-order）
+model OrderSubmission {
+  id            Int      @id @default(autoincrement())
+  key           String   @unique
+  orderId       Int      @map("order_id")
+  itemsKey      String   @map("items_key") // 送出的品項（排序後的「skuId:張數」），同一個 key 內容不同時拒絕
+  phase         String // 送出當時的階段：OPEN / ADDON / LEFTOVER
+  ticketNo      Int      @map("ticket_no")
+  ticketCount   Int      @map("ticket_count")
+  afterCheckout Boolean  @default(false) @map("after_checkout")
+  createdAt     DateTime @default(now()) @map("created_at")
+  order         Order    @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+  @@map("order_submissions")
 }
 
 // 6. 單卡預購明細 (1張 = 1筆 Row)

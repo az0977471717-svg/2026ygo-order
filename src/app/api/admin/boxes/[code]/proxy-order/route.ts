@@ -5,12 +5,13 @@ import { requireStaff } from '@/lib/core/current-user'
 import { displayName } from '@/lib/box/display-name'
 import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/order/place-order'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { parseSubmissionKey } from '@/lib/order/submission'
 
 // 管理員代加剩卡（開盒現場有人要多買剩卡，不用請他自己打開系統）
 // - 只限公布配卡後的剩卡加購：剩卡先搶先得、沒有號碼牌先後的問題；公布前代下單等於替人搶號碼牌，不開放
 // - 規則與群友自己買剩卡完全相同（lib/order/place-order）：只能買有剩的張數、定版後未定價的不能買、已結帳的變成補結帳
 // - 操作紀錄記下是哪位管理員代加（LEFTOVER_PURCHASE，byAdmin），群友在「我的訂單」看得到這些卡
-// body: { userId, items: [{ skuId, qty }] }
+// body: { userId, items: [{ skuId, qty }], submissionKey }（submissionKey：冪等鍵，重送時沿用，見 lib/order/submission）
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireStaff()
@@ -21,6 +22,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (!userId) return NextResponse.json({ success: false, error: '請選擇群友' }, { status: 400 })
         const parsed = parseOrderItems(body?.items)
         if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
+        const submissionKey = parseSubmissionKey(body?.submissionKey)
+        if (submissionKey === undefined) {
+            return NextResponse.json({ success: false, error: '缺少必要參數或格式錯誤' }, { status: 400 })
+        }
 
         const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
@@ -39,6 +44,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             actorUserId: auth.user.id,
             leftoverOnly: true,
             byAdmin: true,
+            submissionKey,
         })
 
         return NextResponse.json({

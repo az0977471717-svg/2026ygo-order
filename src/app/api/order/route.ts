@@ -2,12 +2,14 @@ import { NextResponse } from 'next/server'
 import { getCurrentUser } from '@/lib/core/current-user'
 import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/order/place-order'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { parseSubmissionKey } from '@/lib/order/submission'
 
 // 群友下單：預購、加購、剩卡加購（規則在 lib/order/place-order，與管理員代加剩卡共用）
 export async function POST(request: Request) {
     try {
         const body = await request.json()
-        const { boxId, items } = body // items 格式: [{ skuId: number, qty: number }]
+        // items 格式: [{ skuId: number, qty: number }]；submissionKey：冪等鍵，重送時沿用（lib/order/submission）
+        const { boxId, items } = body
 
         // 1. 參數驗證
         const boxIdNum = Number(boxId)
@@ -16,6 +18,10 @@ export async function POST(request: Request) {
         }
         const parsed = parseOrderItems(items)
         if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
+        const submissionKey = parseSubmissionKey(body.submissionKey)
+        if (submissionKey === undefined) {
+            return NextResponse.json({ success: false, error: '缺少必要參數或格式錯誤' }, { status: 400 })
+        }
 
         // 2. 玩家身分由登入 cookie 決定，且必須是管理員核准過的群組成員
         const user = await getCurrentUser()
@@ -32,6 +38,7 @@ export async function POST(request: Request) {
             boxId: boxIdNum,
             items: parsed.items,
             actorUserId: user.id,
+            submissionKey,
         })
 
         const kind = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' ? '剩卡加購' : '加購'

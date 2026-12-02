@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isNotYetOpen, isPreorderOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
 import { loadMe, type Me } from '@/lib/core/me'
@@ -9,6 +9,7 @@ import { rarityRank } from '@/lib/box/rarity'
 import { cardName } from '@/lib/box/display-name'
 import MemberNotice from '../../member-notice'
 import { notify } from '../../_components/dialog'
+import { newSubmissionKey } from '@/lib/order/submission'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前為加購，號碼牌接續預購往後排
 // 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
@@ -19,6 +20,8 @@ import { notify } from '../../_components/dialog'
 // 稀有度 tag（固定在頁首）：可複選，只顯示有該稀有度的卡、且卡片裡只列出該稀有度；切換 tag 時已選的張數會保留
 // 依「現在時間」判斷的狀態與日期顯示也等即時資料載入後才算，避免伺服器與瀏覽器渲染結果不同
 // 尚未開放：不顯示卡表與下單區，只顯示開放時間（群友看到按不了會以為壞了）；開放時間到時自動重新載入
+// 送出不會重複下單：每次送出帶冪等鍵（lib/order/submission），沒收到回應時用同一個鍵自動重送一次；
+// 還是沒回應就重新載入明細，看到新的號碼牌就當作已送出（清空已選），沒看到則保留已選、再按送出也不會重複
 
 type Live = {
     box: { status: string; openAt: string; closeAt: string; allocatedAt: string | null; leftoverClosedAt: string | null }
@@ -26,6 +29,19 @@ type Live = {
     leftovers: Record<string, number> | null
     // 價格定版後還沒定價的剩卡：顯示但不能買
     unpricedLeftovers: number[]
+}
+
+type OrderResponse = { success: boolean; message?: string; error?: string }
+
+// 送出下單；斷線或回應不是 JSON（例如逾時的錯誤頁）回傳 null，代表不知道伺服器有沒有收到
+async function postOrder(body: string): Promise<OrderResponse | null> {
+    try {
+        const res = await fetch('/api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })
+        return await res.json()
+    } catch (e) {
+        console.error(e)
+        return null
+    }
 }
 
 async function loadLive(code: string): Promise<{ live: Live | null; error: string }> {
@@ -56,6 +72,10 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const [liveError, setLiveError] = useState('')
     const [qtyMap, setQtyMap] = useState<Record<number, number>>({})
     const [submitting, setSubmitting] = useState(false)
+    // 同一時間只送出一次（state 要等重新渲染才生效，用 ref 擋住極快的連點）
+    const submittingRef = useRef(false)
+    // 冪等鍵：同一份已選內容重送時沿用；送出成功或改了張數就換新的
+    const submissionKey = useRef<string | null>(null)
     const [me, setMe] = useState<Me | null>(null)
     // 選中的稀有度 tag；空陣列 = 全部
     const [rarityFilter, setRarityFilter] = useState<string[]>([])
@@ -94,6 +114,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
 
     // max：剩卡加購時為剩餘張數，其餘為 99
     const changeQty = (skuId: number, delta: number, max = 99) => {
+        submissionKey.current = null
         setQtyMap((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(max, (prev[skuId] || 0) + delta)) }))
     }
 
@@ -162,22 +183,42 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const notYet = box ? isNotYetOpen(box) : catalog.notYetWhenCached
 
     const handleSubmit = async () => {
-        if (totalQty === 0) return
+        if (totalQty === 0 || submittingRef.current) return
+        submittingRef.current = true
         setSubmitting(true)
+        submissionKey.current ??= newSubmissionKey()
+        const body = JSON.stringify({
+            boxId: catalog.id,
+            items: Object.entries(qtyMap)
+                .filter(([, qty]) => qty > 0)
+                .map(([skuId, qty]) => ({ skuId: Number(skuId), qty })),
+            submissionKey: submissionKey.current,
+        })
+        // 送出前我最大的號碼牌：沒收到回應時，用來判斷這次是不是其實已經送出
+        const lastTicketNo = Math.max(0, ...tickets.map((t) => t.ticketNo))
         try {
-            const res = await fetch('/api/order', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    boxId: catalog.id,
-                    items: Object.entries(qtyMap)
-                        .filter(([, qty]) => qty > 0)
-                        .map(([skuId, qty]) => ({ skuId: Number(skuId), qty })),
-                }),
-            })
-            const data = await res.json()
+            // 沒收到回應：用同一個鍵自動重送一次（伺服器同一個鍵只會建立一次號碼牌）
+            const data = (await postOrder(body)) ?? (await postOrder(body))
+            if (!data) {
+                const result = await loadLive(code)
+                applyLive(result)
+                const sent = result.live?.tickets.filter((t) => t.ticketNo > lastTicketNo) ?? []
+                if (sent.length > 0) {
+                    submissionKey.current = null
+                    setQtyMap({})
+                    void notify(`網路不穩沒收到回應，但${kind}已經送出了（號碼牌 #${sent[0].ticketNo}）。\n請到上方「我的訂單」確認張數。`, {
+                        title: `${kind}完成`,
+                    })
+                } else {
+                    void notify(`網路不穩，沒收到伺服器回應。\n選的卡都還在，請確認網路後再按一次送出（不會重複${kind}）。`, {
+                        title: '操作失敗',
+                    })
+                }
+                return
+            }
             // 提示視窗不等關閉，背景同時重新載入即時資料
             if (data.success) {
+                submissionKey.current = null
                 void notify(`${data.message}\n可在上方「我的訂單」查看與修改。`, { title: `${kind}完成` })
                 setQtyMap({})
             } else {
@@ -185,10 +226,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             }
             // 成功或失敗（例如剩卡被搶走）都重新載入即時資料
             applyLive(await loadLive(code))
-        } catch (e) {
-            console.error(e)
-            void notify(`${kind}請求失敗，請確認網路狀態`, { title: '操作失敗' })
         } finally {
+            submittingRef.current = false
             setSubmitting(false)
         }
     }

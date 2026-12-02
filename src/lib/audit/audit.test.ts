@@ -125,3 +125,30 @@ describe('toCsv', () => {
         expect(csv).toBe('﻿時間,摘要\r\n"a,b","他說""好"""\r\n\'=SUM(1),\r\n')
     })
 })
+
+describe('下單紀錄摘要', () => {
+    const ctx: SummaryContext = { sku: () => null, user: () => null }
+    const log = (actionType: string, afterVal: unknown): AuditLogLike => ({ actionType, skuId: null, beforeVal: null, afterVal, ticketIds: [] })
+    const items = [
+        { skuId: 1, qty: 2 },
+        { skuId: 2, qty: 1 },
+    ]
+
+    it('預購 / 加購顯示階段、號碼牌、品項與張數', () => {
+        expect(summarize(log('ORDER_PLACE', { ticketNo: 12, phase: 'OPEN', items }), ctx)).toBe('預購 #12・2 個品項 3 張')
+        expect(summarize(log('ORDER_PLACE', { ticketNo: 30, phase: 'ADDON', items }), ctx)).toBe('加購 #30・2 個品項 3 張')
+    })
+
+    it('買剩卡：舊紀錄沒有號碼牌也能顯示', () => {
+        expect(summarize(log('LEFTOVER_PURCHASE', { ticketNo: 13, items, byAdmin: true }), ctx)).toBe('#13・2 個品項 3 張（後台代加）')
+        expect(summarize(log('LEFTOVER_PURCHASE', { items }), ctx)).toBe('2 個品項 3 張')
+    })
+
+    it('重送', () => {
+        expect(summarize(log('ORDER_RESUBMIT', { ticketNo: 12, phase: 'OPEN' }), ctx)).toBe('網路重送，沿用號碼牌 #12，沒有重複建立')
+    })
+
+    it('下單紀錄永久保留', () => {
+        expect(KEEP_ACTIONS).toContain('ORDER_PLACE')
+    })
+})

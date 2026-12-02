@@ -17,12 +17,14 @@ import {
 } from './actions'
 
 // 後台「操作紀錄」查詢：頁面列表（/api/admin/logs）與下載 CSV（/api/admin/logs/export）共用
-// 篩選：卡盒（id，或 'none' = 跟卡盒無關的紀錄）、操作人、分類、是否包含群友自己的操作
+// 篩選：卡盒（id，或 'none' = 跟卡盒無關的紀錄）、操作人、群友、分類、是否包含群友自己的操作
+// 群友（member）：這位會員自己做的、或別人對他做的（下單、取消、退卡、結帳、代為退卡…）；選了群友一定包含群友的操作
 // 每筆附上中文動作、操作人名稱與角色、對象名稱、卡盒、摘要
 
 export type LogFilters = {
     box: number | 'none' | null
     actor: string | null
+    member: string | null
     category: AuditCategory | null
     includePlayer: boolean
 }
@@ -33,21 +35,24 @@ export function parseLogFilters(params: URLSearchParams): LogFilters {
     return {
         box: box === 'none' ? 'none' : box && /^\d+$/.test(box) ? Number(box) : null,
         actor: params.get('actor') || null,
+        member: params.get('member') || null,
         category: category && category in CATEGORY_LABELS ? (category as AuditCategory) : null,
         includePlayer: params.get('players') === '1',
     }
 }
 
 export function logWhere(shopId: string, f: LogFilters): Prisma.AuditLogWhereInput {
+    const includePlayer = f.includePlayer || f.member !== null
     return {
         shopId,
         ...(f.box === 'none' ? { boxId: null } : f.box !== null ? { boxId: f.box } : {}),
         ...(f.actor ? { actorUserId: f.actor } : {}),
+        ...(f.member ? { AND: [{ OR: [{ actorUserId: f.member }, { targetUserId: f.member }] }] } : {}),
         // 全部分類且包含群友操作時不篩動作類型（連未知的舊類型也列出）
         // 不含群友操作時：後台代做的群友類操作（byAdmin，例如助手代加剩卡、後台取消）仍列出
-        ...(f.category === null && f.includePlayer
+        ...(f.category === null && includePlayer
             ? {}
-            : f.includePlayer
+            : includePlayer
               ? { actionType: { in: actionTypesFor(f.category, true) } }
               : {
                     OR: [
@@ -157,10 +162,15 @@ export async function logFilterOptions(shopId: string) {
         // 不用 findMany 的 distinct，那會把符合的紀錄全部讀回來再去重複，紀錄越多越慢
         prisma.auditLog.groupBy({
             by: ['actorUserId'],
-            where: logWhere(shopId, { box: null, actor: null, category: null, includePlayer: false }),
+            where: logWhere(shopId, { box: null, actor: null, member: null, category: null, includePlayer: false }),
         }),
         prisma.box.findMany({ where: { shopId }, orderBy: { releaseDate: 'desc' }, select: { id: true, code: true, name: true } }),
     ])
+    // 群友篩選：這家店所有會員（含待審核、停用），依名稱排序
+    const allMembers = await prisma.shopMember.findMany({
+        where: { shopId },
+        select: { userId: true, groupNickname: true, user: { select: { lineDisplayName: true } } },
+    })
     const ids = [...new Set([...staff.map((m) => m.userId), ...pastActors.map((l) => l.actorUserId)])].filter((id) => id !== SYSTEM_ACTOR)
     const members = await prisma.shopMember.findMany({
         where: { shopId, userId: { in: ids } },
@@ -180,6 +190,9 @@ export async function logFilterOptions(shopId: string) {
                 role: m.role,
                 pastRole: roleChanges.has(m.userId) ? pastStaffRole(roleChanges.get(m.userId)!) : null,
             })),
+        members: allMembers
+            .map((m) => ({ id: m.userId, name: m.groupNickname || m.user.lineDisplayName }))
+            .sort((a, b) => a.name.localeCompare(b.name, 'zh-TW')),
         boxes,
         categories: Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
     }

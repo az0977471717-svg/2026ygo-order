@@ -49,6 +49,8 @@ export const ACTIONS: Record<string, ActionInfo> = {
     PRICE_LOCK: { label: '價格定版', category: 'PRICE' },
     PRICE_UNLOCK: { label: '解除定版', category: 'PRICE' },
 
+    ORDER_PLACE: { label: '下單', category: 'ORDERS', player: true },
+    ORDER_RESUBMIT: { label: '重送下單（未重複建立）', category: 'ORDERS', player: true },
     LEFTOVER_PURCHASE: { label: '買剩卡', category: 'ORDERS', player: true },
     TICKET_CANCEL: { label: '取消明細', category: 'ORDERS', player: true },
     TICKET_RETURN_REQUEST: { label: '申請退卡', category: 'ORDERS', player: true },
@@ -125,6 +127,14 @@ const count = (v: unknown) => (v && typeof v === 'object' ? Object.keys(v as obj
 const sumValues = (v: unknown) => Object.values(obj(v)).reduce<number>((s, x) => s + (num(x) ?? 0), 0)
 
 const ROLE_NAMES: Record<string, string> = { PLAYER: '一般會員', ASSISTANT: '助手', ADMIN: '管理員' }
+const PHASE_NAMES: Record<string, string> = { OPEN: '預購', ADDON: '加購', LEFTOVER: '剩卡加購' }
+
+// 下單的品項 [{ skuId, qty }]：「2 個品項 3 張」
+function orderItemsText(items: unknown): string {
+    const list = Array.isArray(items) ? items.map(obj) : []
+    const cards = list.reduce((s, i) => s + (num(i.qty) ?? 0), 0)
+    return `${list.length} 個品項 ${cards} 張`
+}
 const STATUS_NAMES: Record<string, string> = { PENDING: '待審核', APPROVED: '已核准', DISABLED: '已停用' }
 
 // 一句話說明這筆紀錄做了什麼（不含操作人、卡盒、對象，那些另有欄位）；沒有特別寫的回傳空字串
@@ -173,8 +183,14 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             const why = [kind, str(after.reason)].filter(Boolean).join('：')
             return withSku(`${money(before.price)} → ${money(after.price)}${why ? `（${why}）` : ''}`)
         }
-        case 'LEFTOVER_PURCHASE':
-            return `${Array.isArray(after.items) ? after.items.length : 0} 個品項${after.byAdmin ? '（後台代加）' : ''}`
+        case 'ORDER_PLACE':
+        case 'LEFTOVER_PURCHASE': {
+            const kind = log.actionType === 'LEFTOVER_PURCHASE' ? '' : `${PHASE_NAMES[str(after.phase) ?? ''] ?? '下單'} `
+            const ticket = num(after.ticketNo) === null ? '' : `#${num(after.ticketNo)}・`
+            return `${kind}${ticket}${orderItemsText(after.items)}${after.byAdmin ? '（後台代加）' : ''}`
+        }
+        case 'ORDER_RESUBMIT':
+            return `網路重送，沿用號碼牌 #${num(after.ticketNo) ?? '—'}，沒有重複建立${after.byAdmin ? '（後台代加）' : ''}`
         case 'TICKET_CANCEL':
             return withSku(after.byAdmin ? '後台取消' : '本人取消')
         case 'TICKET_RETURN_REQUEST':

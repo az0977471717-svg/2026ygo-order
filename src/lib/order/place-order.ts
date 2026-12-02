@@ -47,19 +47,36 @@ export async function placeOrder(input: {
         submissionKey ? findSubmission(tx, submissionKey, { userId, boxId, itemsKey }) : Promise.resolve(null)
 
     // 重送：第一次已經成功，直接回傳當時的結果（不再檢查卡盒階段，第一次送出時已經檢查過）
-    const previous = await replay(prisma)
-    if (previous) return previous
-
-    try {
-        return await createOrder()
-    } catch (error) {
-        // 同一個 key 同時送出兩次：後到的那筆寫入 key 時撞到唯一鍵、整筆交易取消，改回傳先完成的那筆
-        if (submissionKey && isUniqueViolation(error)) {
-            const winner = await replay(prisma)
-            if (winner) return winner
+    let result = await replay(prisma)
+    if (!result) {
+        try {
+            result = await createOrder()
+        } catch (error) {
+            // 同一個 key 同時送出兩次：後到的那筆寫入 key 時撞到唯一鍵、整筆交易取消，改回傳先完成的那筆
+            const winner = submissionKey && isUniqueViolation(error) ? await replay(prisma) : null
+            if (!winner) throw error
+            result = winner
         }
-        throw error
     }
+    // 重送也記一筆（可以看出誰的網路常斷、冪等擋了幾次）；記錄失敗不影響回傳結果
+    if (result.replayed) {
+        const { ticketNo, phase } = result
+        await getCurrentShopId()
+            .then((shopId) =>
+                prisma.auditLog.create({
+                    data: {
+                        shopId,
+                        boxId,
+                        actorUserId,
+                        targetUserId: userId,
+                        actionType: 'ORDER_RESUBMIT',
+                        afterVal: { ticketNo, phase, submissionKey, byAdmin },
+                    },
+                })
+            )
+            .catch((e) => console.error('記錄重送下單失敗', e))
+    }
+    return result
 
     async function createOrder(): Promise<PlaceOrderResult> {
         // 只能下目前這家店的卡盒
@@ -152,18 +169,19 @@ export async function placeOrder(input: {
             // 已結帳的玩家買剩卡：原本的結帳維持不變（已付的卡仍鎖定、不能退），
             // 新買的剩卡另外「補結帳」（/api/box/[code]/checkout），金額記成一筆補繳
             const afterCheckout = isLeftover && !!order.checkedOutAt
-            if (isLeftover) {
-                await tx.auditLog.create({
-                    data: {
-                        shopId: await getCurrentShopId(),
-                        boxId: box.id,
-                        actorUserId,
-                        targetUserId: userId,
-                        actionType: 'LEFTOVER_PURCHASE',
-                        afterVal: { ticketNo: ticketSeq, items, afterCheckout, byAdmin },
-                    },
-                })
-            }
+            // 每次下單都記一筆（預購 / 加購記「下單」，剩卡記「買剩卡」），兩種都永久保留（lib/audit/retention）
+            await tx.auditLog.create({
+                data: {
+                    shopId: box.shopId,
+                    boxId: box.id,
+                    actorUserId,
+                    targetUserId: userId,
+                    actionType: isLeftover ? 'LEFTOVER_PURCHASE' : 'ORDER_PLACE',
+                    afterVal: isLeftover
+                        ? { ticketNo: ticketSeq, items, afterCheckout, byAdmin, submissionKey }
+                        : { ticketNo: ticketSeq, phase, items, submissionKey },
+                },
+            })
             if (submissionKey) {
                 await tx.orderSubmission.create({
                     data: { key: submissionKey, orderId: order.id, itemsKey, phase, ticketNo: ticketSeq, ticketCount: result.count, afterCheckout },

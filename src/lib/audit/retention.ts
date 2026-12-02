@@ -1,7 +1,8 @@
 // 操作紀錄的保留期限與定期清除規則（清除本身見 app/api/cron/audit-cleanup）
 // - 超過保留期限（預設 365 天，環境變數 AUDIT_RETENTION_DAYS 可調，最少 30 天）的紀錄每天自動刪除
 // - KEEP_ACTIONS 不刪：程式的計算會讀這些紀錄（剩卡張數、遞補排除退過卡的人、改價說明、
-//   調低開出張數的通知、公開前的露天導出提醒），封存的卡盒也可能重新開團，刪了會算錯
+//   調低開出張數的通知、公開前的露天導出提醒），封存的卡盒也可能重新開團，刪了會算錯；
+//   下單（ORDER_PLACE）也不刪：誰、什麼時候下了什麼單，日後有爭議時要查得到
 // - 到期前 EXPIRING_NOTICE_DAYS 天開始在後台提醒，需要的話先下載 CSV
 // 此檔不可 import prisma
 
@@ -13,6 +14,7 @@ export const EXPIRING_NOTICE_DAYS = 30
 
 export const KEEP_ACTIONS = [
     'ALLOCATION_PUBLISH',
+    'ORDER_PLACE',
     'LEFTOVER_PURCHASE',
     'TICKET_RETURN_APPROVE',
     'TICKET_RETURN_BY_ADMIN',

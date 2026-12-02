@@ -8,10 +8,11 @@ import { notify } from '@/app/_components/dialog'
 
 // 操作紀錄（只有管理員）：誰、什麼時候、在哪個卡盒做了什麼；在頁首「系統」分頁底下（system-tabs）
 // - 預設只列後台操作（管理員、助手）；勾「包含群友的操作」才列出結帳、申請退卡等
-// - 篩選：卡盒、操作人、分類；一次 50 筆，「載入更多」往下讀
+// - 篩選：卡盒、操作人、群友、分類；一次 50 筆，「載入更多」往下讀
+// - 群友：追蹤某位會員的下單、重送、取消、退卡、結帳等（他自己做的與別人對他做的），選了一定包含群友的操作
 // - 每筆可展開看原始的變更前 / 後資料
 // - 下載 CSV：依目前的篩選條件
-// - 超過保留期限（預設 1 年）的紀錄每天自動清除，計算會用到的類型不刪（lib/audit/retention.ts）
+// - 超過保留期限（預設 1 年）的紀錄每天自動清除，計算會用到的類型與下單紀錄不刪（lib/audit/retention.ts）
 
 type LogRow = {
     id: number
@@ -29,6 +30,7 @@ type LogRow = {
 }
 type Options = {
     actors: { id: string; name: string; role: string; pastRole: string | null }[]
+    members: { id: string; name: string }[]
     boxes: { id: number; code: string; name: string }[]
     categories: { value: string; label: string }[]
 }
@@ -39,15 +41,16 @@ type Retention = {
     expiringCount: number
     expiringBefore: string
 }
-type Filters = { box: string; actor: string; category: string; players: boolean }
+type Filters = { box: string; actor: string; member: string; category: string; players: boolean }
 
 const ROLE_NAMES: Record<string, string> = { ADMIN: '管理員', ASSISTANT: '助手', PLAYER: '群友' }
-const EMPTY_FILTERS: Filters = { box: '', actor: '', category: '', players: false }
+const EMPTY_FILTERS: Filters = { box: '', actor: '', member: '', category: '', players: false }
 
 function queryOf(f: Filters, cursor?: number) {
     const q = new URLSearchParams()
     if (f.box) q.set('box', f.box)
     if (f.actor) q.set('actor', f.actor)
+    if (f.member) q.set('member', f.member)
     if (f.category) q.set('category', f.category)
     if (f.players) q.set('players', '1')
     if (cursor) q.set('cursor', String(cursor))
@@ -176,7 +179,7 @@ function Logs() {
                                 : '（目前還沒有清除過）'}
                             。
                         </p>
-                        <p className="text-[11px] text-gray-400">計算會用到的紀錄不會清除：{retention.keepActions.join('、')}。</p>
+                        <p className="text-[11px] text-gray-400">計算會用到的紀錄與下單紀錄不會清除：{retention.keepActions.join('、')}。</p>
                         {retention.expiringCount > 0 && (
                             <p className="text-amber-700 font-bold">
                                 ⚠️ 有 {retention.expiringCount} 筆紀錄一個月內會被清除，需要的話請先下載（選「全部」並勾「包含群友的操作」可下載全部）。
@@ -187,7 +190,7 @@ function Logs() {
 
                 {/* 篩選與下載 */}
                 <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <select value={filters.box} onChange={(e) => update({ box: e.target.value })} aria-label="卡盒" className={field}>
                             <option value="">全部卡盒</option>
                             <option value="none">跟卡盒無關的</option>
@@ -206,6 +209,14 @@ function Logs() {
                                 </option>
                             ))}
                         </select>
+                        <select value={filters.member} onChange={(e) => update({ member: e.target.value })} aria-label="群友" className={field}>
+                            <option value="">全部群友</option>
+                            {options?.members.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                    {m.name}
+                                </option>
+                            ))}
+                        </select>
                         <select value={filters.category} onChange={(e) => update({ category: e.target.value })} aria-label="分類" className={field}>
                             <option value="">全部分類</option>
                             {options?.categories.map((c) => (
@@ -217,8 +228,13 @@ function Logs() {
                     </div>
                     <div className="flex items-center justify-between gap-2">
                         <label className="flex items-center gap-1.5 text-xs text-gray-600">
-                            <input type="checkbox" checked={filters.players} onChange={(e) => update({ players: e.target.checked })} />
-                            包含群友的操作（結帳、申請退卡等）
+                            <input
+                                type="checkbox"
+                                checked={filters.players || !!filters.member}
+                                disabled={!!filters.member}
+                                onChange={(e) => update({ players: e.target.checked })}
+                            />
+                            包含群友的操作（下單、結帳、申請退卡等）
                         </label>
                         <button
                             onClick={download}

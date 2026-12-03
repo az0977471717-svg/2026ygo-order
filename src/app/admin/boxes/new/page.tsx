@@ -6,10 +6,13 @@ import AdminHeader from '@/app/admin/_components/admin-header'
 import AdminOnly from '@/app/admin/_components/admin-only'
 import { notify } from '@/app/_components/dialog'
 import type { WikiPack } from '@/lib/box/wiki-search'
+import { parseOfficialUrl } from '@/lib/box/official-url'
+import OfficialUrlField from '@/app/admin/_components/official-url-field'
 
 // 新增卡盒：建立後是「準備中」（玩家看不到），直接進入卡盒設定頁匯入卡片，準備好再按「公開給玩家」
 // 可以先從 wiki 找卡盒（選填）：打卡號開頭（例 RV02）或卡盒名稱搜尋 → 點選卡盒
-// - 自動帶入卡盒代號（wiki 寫的略號）、發售日、卡盒名稱（wiki 頁名），都可以再改
+// - 自動帶入卡盒代號（wiki 寫的略號）、發售日、卡盒名稱（wiki 頁名）、官方商品頁（確認存在才帶入），都可以再改
+//   官方商品頁：空白或還是上一次帶入的網址時換成新的；找不到時清掉上一次帶入的
 //   名稱：空白或還是上一次帶入的 wiki 頁名時換成新的；自己打過的名稱保留，提示並可按「改用 wiki 名稱」
 // - 建立後進卡盒設定頁時帶著 wiki 網址（?wiki=），匯入卡表自動讀取並顯示預覽，檢查後按匯入
 
@@ -31,6 +34,7 @@ function NewBoxForm() {
     const [releaseDate, setReleaseDate] = useState('')
     const [openAt, setOpenAt] = useState('')
     const [closeAt, setCloseAt] = useState('')
+    const [officialUrl, setOfficialUrl] = useState('')
     const [saving, setSaving] = useState(false)
     // 從 wiki 找卡盒
     const [query, setQuery] = useState('')
@@ -41,6 +45,7 @@ function NewBoxForm() {
     const [filled, setFilled] = useState<string | null>(null)
     // 上一次自動帶入的名稱：名稱還是它（沒自己改過）時，換卡盒就跟著換
     const [autoName, setAutoName] = useState('')
+    const [autoOfficial, setAutoOfficial] = useState('')
 
     const searchWiki = async () => {
         if (!query.trim()) return
@@ -96,6 +101,11 @@ function NewBoxForm() {
                 setReleaseDate(data.releaseDate)
                 got.push(`發售日 ${data.releaseDate}`)
             }
+            if (!officialUrl.trim() || officialUrl === autoOfficial) {
+                setOfficialUrl(data.officialUrl ?? '')
+                setAutoOfficial(data.officialUrl ?? '')
+            }
+            if (data.officialUrl) got.push('官方商品頁')
             setFilled(got.length > 0 ? `已帶入${got.join('、')}，請確認` : 'wiki 頁面沒寫略號和發售日，請自己填')
         } catch (e) {
             console.error(e)
@@ -117,7 +127,8 @@ function NewBoxForm() {
           : openAt && closeAt && new Date(openAt) >= new Date(closeAt)
             ? '截止時間必須晚於開放時間'
             : ''
-    const ready = code && name.trim() && releaseDate && openAt && closeAt && !error
+    const official = parseOfficialUrl(officialUrl)
+    const ready = code && name.trim() && releaseDate && openAt && closeAt && !error && official.ok
 
     const handleCreate = async () => {
         if (!ready) return
@@ -133,6 +144,7 @@ function NewBoxForm() {
                     releaseDate: new Date(`${releaseDate}T00:00`).toISOString(),
                     openAt: new Date(openAt).toISOString(),
                     closeAt: new Date(closeAt).toISOString(),
+                    officialUrl: official.ok ? (official.url ?? '') : '',
                 }),
             })
             const data = await res.json()
@@ -256,6 +268,7 @@ function NewBoxForm() {
                             <span>預購截止時間 *</span>
                             <input type="datetime-local" value={closeAt} onChange={(e) => setCloseAt(e.target.value)} className={field} />
                         </label>
+                        <OfficialUrlField value={officialUrl} onChange={setOfficialUrl} className={field} />
                     </div>
                     {error && <p className="text-xs text-amber-700">{error}</p>}
                     <p className="text-[10px] text-gray-400">

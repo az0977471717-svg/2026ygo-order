@@ -9,6 +9,8 @@ import CardManager from './card-manager'
 import CardImporter from './card-importer'
 import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
 import { WIKI_ORIGIN } from '@/lib/box/wiki-search'
+import { parseOfficialUrl } from '@/lib/box/official-url'
+import OfficialUrlField from '@/app/admin/_components/official-url-field'
 
 // 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#import、#leftover、#archive、#delete
 // 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、結團與進階操作（剩卡加購 / 封存 / 刪除）
@@ -84,6 +86,7 @@ export default function Settings() {
     const [loading, setLoading] = useState(true)
     const [nameInput, setNameInput] = useState('')
     const [releaseInput, setReleaseInput] = useState('')
+    const [officialInput, setOfficialInput] = useState('')
     const [openAtInput, setOpenAtInput] = useState('')
     const [closeAtInput, setCloseAtInput] = useState('')
     // 「設為現在」：不用手動對分鐘；儲存時送 closeNow，截止時間由伺服器用收到時自己的時間
@@ -126,6 +129,7 @@ export default function Settings() {
         setBox(b)
         setError(result.error)
         setNameInput(b?.name ?? '')
+        setOfficialInput(b?.officialUrl ?? '')
         setReleaseInput(b ? toLocalInput(b.releaseDate).slice(0, 10) : '')
         setOpenAtInput(b ? toLocalInput(b.openAt) : '')
         setCloseAtInput(b ? toLocalInput(b.closeAt) : '')
@@ -177,6 +181,11 @@ export default function Settings() {
             await notify('請填寫名稱、發售日、開放與截止時間！')
             return
         }
+        const official = parseOfficialUrl(officialInput)
+        if (!official.ok) {
+            await notify(official.error)
+            return
+        }
         // datetime-local 是瀏覽器本地時間，轉成含時區的 ISO 字串再送出
         const openAt = new Date(openAtInput)
         const closeAt = closeNow ? new Date() : new Date(closeAtInput)
@@ -203,6 +212,7 @@ export default function Settings() {
                     body: JSON.stringify({
                         name: nameInput.trim(),
                         releaseDate: new Date(`${releaseInput}T00:00`).toISOString(),
+                        officialUrl: official.url ?? '',
                         ...(openChanged ? { openAt: openAt.toISOString() } : {}),
                         // 設為現在：送 closeNow，由伺服器用收到時自己的時間（不受這台電腦的時鐘快慢影響）
                         ...(closeNow ? { closeNow: true } : closeChanged ? { closeAt: closeAt.toISOString() } : {}),
@@ -406,6 +416,7 @@ export default function Settings() {
                             <span>發售日</span>
                             <input type="date" value={releaseInput} onChange={(e) => setReleaseInput(e.target.value)} className={field} />
                         </label>
+                        <OfficialUrlField value={officialInput} onChange={setOfficialInput} className={field} />
                         <label className="space-y-1">
                             <span>預購開放時間{openLocked && '（已有人下單，不能修改）'}</span>
                             <input

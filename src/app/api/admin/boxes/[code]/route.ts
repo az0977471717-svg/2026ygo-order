@@ -7,6 +7,7 @@ import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
+import { parseOfficialUrl } from '@/lib/box/official-url'
 
 // 卡盒設定頁用的基本資料（不含卡片與明細），以及刪除 / 封存需要知道的數字
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -28,6 +29,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 closeAt: true,
                 allocatedAt: true,
                 leftoverClosedAt: true,
+                officialUrl: true,
                 _count: { select: { cards: true, orders: true } },
             },
         })
@@ -69,7 +71,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 // 「立即截單」容許的誤差：datetime-local 只到分鐘，選「現在這一分鐘」可能比現在早幾十秒
 const CLOSE_NOW_TOLERANCE_MS = 60_000
 
-// 修改卡盒名稱、發售日、預購開放 / 截止時間（有傳的欄位才更新）
+// 修改卡盒名稱、發售日、官方商品頁、預購開放 / 截止時間（有傳的欄位才更新）
 // 預購 / 加購是用「號碼牌建立時間 vs 截單時間」判斷的，改時間會讓已下的單被重新分類，因此有人下單後：
 // - 名稱、發售日：隨時可改
 // - 開放時間：不能改
@@ -89,13 +91,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
 
-        const data: { name?: string; releaseDate?: Date; openAt?: Date; closeAt?: Date } = {}
+        const data: { name?: string; releaseDate?: Date; openAt?: Date; closeAt?: Date; officialUrl?: string | null } = {}
         if (body?.name !== undefined) {
             const name = typeof body.name === 'string' ? body.name.trim() : ''
             if (!name || name.length > 100) {
                 return NextResponse.json({ success: false, error: '請填寫卡盒名稱（限 100 字）' }, { status: 400 })
             }
             data.name = name
+        }
+        // 官方商品頁：隨時可改，空白 = 拿掉
+        if (body?.officialUrl !== undefined) {
+            const official = parseOfficialUrl(body.officialUrl)
+            if (!official.ok) return NextResponse.json({ success: false, error: official.error }, { status: 400 })
+            data.officialUrl = official.url
         }
         // 前端傳 ISO 字串（含時區），避免伺服器與瀏覽器時區不同造成時間偏移
         for (const key of ['releaseDate', 'openAt', 'closeAt'] as const) {

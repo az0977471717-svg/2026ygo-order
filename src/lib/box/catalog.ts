@@ -49,6 +49,7 @@ export type LobbyBox = {
 }
 
 export type BoxCatalog = LobbyBox & {
+    officialUrl: string | null // 官方商品頁（卡盒頁放連結給群友看官方已公開的卡圖）
     // name：日文官方卡名；nameZh：中文卡名（沒有時為 null，顯示日文名）
     cards: {
         id: number
@@ -125,6 +126,7 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
         where: { shopId_code: { shopId, code } },
         select: {
             ...boxFields,
+            officialUrl: true,
             cards: {
                 orderBy: { cardNumber: 'asc' },
                 select: {
@@ -142,11 +144,11 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
         cacheLife(CATALOG_CACHE_LIFE)
         return null
     }
-    const { cards, ...info } = box
+    const { cards, officialUrl, ...info } = box
     const now = new Date()
     const lobbyBox = toLobbyBox(info, now)
     cacheLife(catalogCacheLife([lobbyBox], now))
-    return { ...lobbyBox, cards }
+    return { ...lobbyBox, officialUrl, cards }
 }
 
 // 預先渲染的卡盒：還能下單的（預購 / 加購 / 剩卡加購）

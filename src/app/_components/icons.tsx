@@ -94,3 +94,17 @@ export const ChevronLeftIcon = (p: P) => (
         <path d="m15 18-6-6 6-6" />
     </Icon>
 )
+export const ImageIcon = (p: P) => (
+    <Icon {...p}>
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <circle cx="9" cy="10" r="1.8" />
+        <path d="m21 16-5-5-9 9" />
+    </Icon>
+)
+export const ExternalLinkIcon = (p: P) => (
+    <Icon {...p}>
+        <path d="M14 4h6v6" />
+        <path d="M20 4 11 13" />
+        <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </Icon>
+)

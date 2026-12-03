@@ -9,7 +9,7 @@ import { rarityRank } from '@/lib/box/rarity'
 import { cardName } from '@/lib/box/display-name'
 import MemberNotice from '../../member-notice'
 import { notify } from '../../_components/dialog'
-import { ChevronLeftIcon, UserIcon } from '../../_components/icons'
+import { ChevronLeftIcon, ExternalLinkIcon, ImageIcon, UserIcon } from '../../_components/icons'
 import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type PendingSubmission } from '@/lib/order/submission'
 import { buildDraft, draftStorageKey, restoreDraft } from '@/lib/order/order-draft'
 
@@ -397,6 +397,22 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     </div>
                 ) : (
                     <p className="text-xs text-gray-400">{liveError || '載入卡盒狀態中...'}</p>
+                )}
+                {/* 官方商品頁：預購時新卡在官方資料庫還查不到，官方商品頁會陸續公開卡圖 */}
+                {catalog.officialUrl && (
+                    <a
+                        href={catalog.officialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-3 bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm hover:bg-gray-50"
+                    >
+                        <ImageIcon size={22} className="shrink-0 text-emerald-700" />
+                        <span className="flex-1 min-w-0">
+                            <span className="block font-bold text-gray-800">看官方卡圖</span>
+                            <span className="block text-xs text-gray-500">官方商品頁，已公開的收錄卡會陸續放上去</span>
+                        </span>
+                        <ExternalLinkIcon size={16} className="shrink-0 text-gray-400" />
+                    </a>
                 )}
                 {notYet && (
                     <div className="bg-sky-50 border border-sky-200 text-sky-800 p-4 rounded-xl text-center space-y-1">

@@ -5,6 +5,7 @@ import { requireAdmin, requireStaff } from '@/lib/core/current-user'
 import { isValidBoxCode, revalidateBox } from '@/lib/box/catalog'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { listAdminBoxes } from '@/lib/box/admin-boxes'
+import { parseOfficialUrl } from '@/lib/box/official-url'
 
 // 卡盒清單（卡盒功能頁頁首的切換卡盒，點開時才載入）
 export async function GET() {
@@ -17,7 +18,7 @@ export async function GET() {
     }
 }
 
-// 新增卡盒  body: { code, name, releaseDate, openAt, closeAt }（日期為含時區的 ISO 字串）
+// 新增卡盒  body: { code, name, releaseDate, openAt, closeAt, officialUrl? }（日期為含時區的 ISO 字串；officialUrl 選填，只接受官方網站）
 // 建立後狀態為 DRAFT（準備中）：玩家看不到；匯入卡表後在卡盒設定頁按「公開給玩家」才變成 OPEN
 export async function POST(request: Request) {
     try {
@@ -42,6 +43,9 @@ export async function POST(request: Request) {
         if (openAt >= closeAt) {
             return NextResponse.json({ success: false, error: '截止時間必須晚於開放時間' }, { status: 400 })
         }
+        const official = parseOfficialUrl(body?.officialUrl)
+        if (!official.ok) return NextResponse.json({ success: false, error: official.error }, { status: 400 })
+        const officialUrl = official.url
 
         const exists = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
         if (exists) {
@@ -49,7 +53,7 @@ export async function POST(request: Request) {
         }
 
         const box = await prisma.box.create({
-            data: { shopId: auth.user.shopId, code, name, releaseDate, openAt, closeAt, status: 'DRAFT' },
+            data: { shopId: auth.user.shopId, code, name, releaseDate, openAt, closeAt, officialUrl, status: 'DRAFT' },
             select: { id: true, code: true },
         })
         await prisma.auditLog.create({
@@ -58,7 +62,7 @@ export async function POST(request: Request) {
                 boxId: box.id,
                 actorUserId: auth.user.id,
                 actionType: 'BOX_CREATE',
-                afterVal: { code, name, releaseDate, openAt, closeAt },
+                afterVal: { code, name, releaseDate, openAt, closeAt, officialUrl },
             },
         })
 

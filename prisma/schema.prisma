@@ -66,6 +66,7 @@ model Box {
   ticketSeq           Int       @default(0) @map("ticket_seq") // 已發出的最大號碼牌；每次送出預購 +1
   pricesLockedAt      DateTime? @map("prices_locked_at") // 價格定版時間；定版後玩家才能結帳，管理員改價需走「定版後改價」
   leftoverClosedAt    DateTime? @map("leftover_closed_at") // 群內剩卡加購關閉的時間（例如剩卡轉上露天）；null = 開放。管理員代加不受影響
+  officialUrl         String?   @map("official_url") // 官方商品頁（yugioh-card.com），卡盒頁給群友看官方已公開的卡圖；null = 不顯示
   shop                Shop      @relation(fields: [shopId], references: [id])
   cards               Card[]
   orders              Order[]

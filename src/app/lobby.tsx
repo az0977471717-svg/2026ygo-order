@@ -4,12 +4,15 @@ import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { isNotYetOpen } from '@/lib/box/box-status'
 import { isAdmin, isStaff } from '@/lib/core/roles'
+import { summarizeTodo, type MyOrderRow } from '@/lib/order/my-todo'
+import PlayerNav from './_components/player-nav'
 import { loadMe, type Me } from '@/lib/core/me'
 import type { LobbyBox } from '@/lib/box/catalog'
 import MemberNotice from './member-notice'
 import { closingSoonText, groupLobbyBoxes, msUntilLobbyRefresh, type LobbySectionKey } from './lobby-sections'
 
 // 卡盒依群友能做什麼分區（預購 / 截單後加購 / 剩卡加購 / 配卡中），有兩區以上時標題列有快速跳轉
+// 說明、我的訂單、後台在底部導覽（player-nav）；已核准的會員資料與登出在「我的訂單」
 
 // 大廳：卡盒列表由伺服器預先渲染並快取（page.tsx），打開就看得到
 // 登入狀態、我訂了幾張，以及依「現在時間」判斷的狀態與日期，等瀏覽器載入後才顯示，
@@ -17,31 +20,44 @@ import { closingSoonText, groupLobbyBoxes, msUntilLobbyRefresh, type LobbySectio
 // 尚未開放的卡盒不列出（群友看到按不了會以為壞了）：載入前依快取當下判斷，載入後依現在時間，
 // 開放時間一到自動出現（不用重新整理）
 
-// 我在各卡盒已訂購的張數（未登入回傳空物件），用來在卡盒卡片上顯示
-async function loadMyOrderCounts(): Promise<Record<string, number>> {
+// 我的訂單：各卡盒已訂購的張數（卡盒卡片上顯示），與要動手的卡盒數（底部導覽「我的訂單」上的紅色數字）
+async function loadMyOrders(): Promise<{ counts: Record<string, number>; actionBoxes: number }> {
     try {
         const res = await fetch('/api/my/orders')
         const data = await res.json()
-        if (!data.success) return {}
-        return Object.fromEntries(data.orders.map((o: any) => [o.box.code, o.orderedQty]))
+        if (!data.success) return { counts: {}, actionBoxes: 0 }
+        const orders: MyOrderRow[] = data.orders
+        return {
+            counts: Object.fromEntries(orders.map((o) => [o.box.code, o.orderedQty])),
+            actionBoxes: summarizeTodo(orders).actionBoxes,
+        }
     } catch (e) {
         console.error(e)
-        return {}
+        return { counts: {}, actionBoxes: 0 }
     }
 }
+
+// 截單時間（依瀏覽器時區）：12/10 23:59
+const fmtClose = (iso: string) =>
+    new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
 export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
     const [ready, setReady] = useState(false)
     const [me, setMe] = useState<Me | null>(null)
     const [loginError, setLoginError] = useState<string | null>(null)
     const [myCounts, setMyCounts] = useState<Record<string, number>>({})
+    const [actionBoxes, setActionBoxes] = useState(0)
     // 判斷階段用的現在時間；瀏覽器載入後才有，開放 / 截單時間到時更新
     const [now, setNow] = useState<Date | null>(null)
 
     useEffect(() => {
         loadMe().then(async (user) => {
             setMe(user)
-            if (user) setMyCounts(await loadMyOrderCounts())
+            if (user) {
+                const mine = await loadMyOrders()
+                setMyCounts(mine.counts)
+                setActionBoxes(mine.actionBoxes)
+            }
             // LINE 登入失敗時，callback 會帶 ?loginError=原因 導回大廳
             setLoginError(new URLSearchParams(window.location.search).get('loginError'))
             setNow(new Date())
@@ -73,50 +89,36 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
     }
 
     return (
-        <main className="min-h-screen bg-gray-50 pb-12 text-gray-800">
-            <header ref={headerRef} className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
-                <div>
-                    <h1 className="text-lg font-bold scroll-line">🃏 遊戲王群組團購大廳</h1>
-                    <p className="text-xs text-emerald-100 scroll-line">選擇卡盒進行預購・截單後可加購</p>
-                </div>
-                {/* 標題與按鈕分兩行，避免手機上擠在一起 */}
-                <div className="flex flex-wrap gap-2 mt-3">
-                    <Link href="/help" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
-                        ❓ 說明
-                    </Link>
-                    {me && (
-                        <Link href="/orders" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
-                            🛒 我的訂單
-                        </Link>
+        <main className="min-h-screen bg-gray-100 pb-24 text-gray-800">
+            {/* 頁首只留標題與分區跳轉；說明、我的訂單、後台在底部導覽 */}
+            <header ref={headerRef} className="bg-white border-b border-gray-200 px-4 pt-4 pb-3 sticky top-0 z-10 typing-static">
+                <div className="max-w-md mx-auto">
+                    <h1 className="text-lg font-black scroll-line">遊戲王群組團購大廳</h1>
+                    <p className="text-xs text-gray-600 scroll-line">選擇卡盒預購・截單後可加購</p>
+                    {sections.length > 1 && (
+                        <nav className="flex gap-2 mt-3 overflow-x-auto" aria-label="跳到分區">
+                            {sections.map((s) => (
+                                <button
+                                    key={s.key}
+                                    type="button"
+                                    onClick={() => jumpTo(s.key)}
+                                    className="shrink-0 flex items-center gap-1.5 text-xs bg-gray-100 text-gray-700 px-3 py-1.5 rounded-full font-medium hover:bg-gray-200"
+                                >
+                                    <span className={`w-2 h-2 rounded-full ${s.dot}`} />
+                                    {s.short} {s.boxes.length}
+                                </button>
+                            ))}
+                        </nav>
                     )}
-                    {isStaff(me) && (
-                        <Link href="/admin" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
-                            後台 ⚙️
-                        </Link>
-                    )}
                 </div>
-                {sections.length > 1 && (
-                    <nav className="flex gap-2 mt-3 overflow-x-auto" aria-label="跳到分區">
-                        {sections.map((s) => (
-                            <button
-                                key={s.key}
-                                type="button"
-                                onClick={() => jumpTo(s.key)}
-                                className="shrink-0 flex items-center gap-1.5 text-xs bg-white text-gray-700 px-3 py-1.5 rounded-full font-medium hover:bg-emerald-50"
-                            >
-                                <span className={`w-2 h-2 rounded-full ${s.dot}`} />
-                                {s.short} {s.boxes.length}
-                            </button>
-                        ))}
-                    </nav>
-                )}
             </header>
 
             <div className="max-w-md mx-auto p-4 space-y-4">
                 {loginError && (
                     <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{loginError}</div>
                 )}
-                {ready && <MemberNotice me={me} />}
+                {/* 未登入、待審核、停用才提示；已核准的會員資料在「我的訂單」 */}
+                {ready && me?.status !== 'APPROVED' && <MemberNotice me={me} />}
                 {visibleBoxes.length === 0 ? (
                     <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-4">
                         <p className="text-sm text-gray-600">目前尚無開放中的卡盒資料。</p>
@@ -133,73 +135,60 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                 ) : (
                     sections.map((section) => (
                         <section key={section.key} id={`section-${section.key}`} className="space-y-3">
-                            <h2 className="flex items-center gap-2 text-sm font-bold text-gray-600 pt-2">
+                            <h2 className="flex items-center gap-2 text-sm font-bold text-gray-700 pt-2 px-1">
                                 <span className={`w-2.5 h-2.5 rounded-full ${section.dot}`} />
                                 {section.title}
-                                <span className="text-xs font-normal text-gray-400">{section.boxes.length}</span>
+                                <span className="text-xs font-normal text-gray-600">{section.boxes.length}</span>
                             </h2>
                             {section.boxes.map((box) => {
+                                const isOpen = section.key === 'OPEN'
                                 const isLeftover = section.key === 'LEFTOVER'
                                 const isPaused = section.key === 'PAUSED'
-                                // 截單後加購與剩卡加購，卡片改用土黃色
-                                const isAddon = section.key === 'ADDON' || isLeftover
+                                const soon = isOpen && now ? closingSoonText(box, now) : null
+                                // 狀態小標籤：預購中標截單時間（快截單變紅）；日期依瀏覽器時區，載入後才顯示
+                                const tag = isOpen
+                                    ? {
+                                          text: soon ?? (ready ? `${fmtClose(box.closeAt)} 截單` : '預購中'),
+                                          className: soon ? 'bg-red-100 text-red-700' : 'bg-emerald-50 text-emerald-700',
+                                      }
+                                    : isLeftover
+                                      ? { text: '已配卡・剩卡加購', className: 'bg-orange-100 text-orange-800' }
+                                      : isPaused
+                                        ? { text: '已截單・等待配卡公布', className: 'bg-gray-100 text-gray-600' }
+                                        : { text: '已截單・開放加購', className: 'bg-amber-100 text-amber-800' }
                                 return (
-                                    <div
-                                        key={box.id}
-                                        className={`p-5 rounded-xl shadow-sm border space-y-3 ${
-                                            isAddon ? 'bg-yellow-50 border-yellow-300' : 'bg-white border-gray-100'
-                                        }`}
-                                    >
-                                        <div>
-                                            <div className="text-xs text-gray-500 min-h-4">
-                                                {isLeftover
-                                                    ? '已配卡，剩卡開放加購'
-                                                    : isAddon
-                                                      ? '已截單，開放加購'
-                                                      : isPaused
-                                                        ? '已截單，等待配卡公布'
-                                                        : // 日期依瀏覽器時區顯示，載入後才算
-                                                          ready && (
-                                                              <>
-                                                                  截單：{new Date(box.closeAt).toLocaleString()}
-                                                                  {now && closingSoonText(box, now) && (
-                                                                      <strong className="ml-2 text-red-600">⏰ {closingSoonText(box, now)}</strong>
-                                                                  )}
-                                                              </>
-                                                          )}
-                                            </div>
-                                            <h3 className="text-lg font-bold mt-1">{box.name}</h3>
-                                            <p className="text-xs text-gray-400 mt-0.5">盒號代碼: {box.code}</p>
+                                    <div key={box.id} className="bg-white p-4 rounded-2xl shadow-sm space-y-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${tag.className}`}>{tag.text}</span>
+                                            <span className="text-[11px] text-gray-600">{box.code}</span>
                                         </div>
+                                        <h3 className="text-lg font-bold leading-snug">{box.name}</h3>
                                         {myCounts[box.code] > 0 && (
                                             <Link
                                                 href={`/orders/${encodeURIComponent(box.code)}`}
-                                                className="flex items-center justify-between bg-blue-50 border border-blue-200 text-blue-800 text-sm px-3 py-2 rounded-lg"
+                                                className="flex items-center justify-between bg-gray-50 text-sm px-3 py-2 rounded-lg hover:bg-gray-100"
                                             >
-                                                <span>🛒 我已訂購 <strong>{myCounts[box.code]}</strong> 張</span>
+                                                <span>
+                                                    我已訂 <strong>{myCounts[box.code]}</strong> 張
+                                                </span>
                                                 {/* 預購、截單後加購還能自己取消或加訂；配卡後只能查看（退卡另外申請） */}
-                                                <span className="text-xs font-bold">
+                                                <span className="text-xs font-bold text-emerald-700">
                                                     {section.key === 'OPEN' || section.key === 'ADDON' ? '查看 / 修改 →' : '查看 →'}
                                                 </span>
                                             </Link>
                                         )}
+                                        {/* 預購用實心按鈕；加購、剩卡用外框；配卡中灰色 */}
                                         <Link
                                             href={`/box/${encodeURIComponent(box.code)}`}
-                                            className={`block text-center text-white py-2 rounded-lg font-bold text-sm shadow-sm ${
-                                                isAddon
-                                                    ? 'bg-yellow-600 hover:bg-yellow-700'
+                                            className={`block text-center py-2.5 rounded-xl font-bold text-sm ${
+                                                isOpen
+                                                    ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                                                     : isPaused
-                                                      ? 'bg-gray-500 hover:bg-gray-600'
-                                                      : 'bg-emerald-600 hover:bg-emerald-700'
+                                                      ? 'border-2 border-gray-300 text-gray-600 hover:bg-gray-50'
+                                                      : 'border-2 border-emerald-700 text-emerald-700 hover:bg-emerald-50'
                                             }`}
                                         >
-                                            {isLeftover
-                                                ? '進入剩卡加購 ➔'
-                                                : isAddon
-                                                  ? '進入加購頁面 ➔'
-                                                  : isPaused
-                                                    ? '進入卡盒 ➔'
-                                                    : '進入預購頁面 ➔'}
+                                            {isLeftover ? '進入剩卡加購' : isPaused ? '進入卡盒' : isOpen ? '進入預購' : '進入加購'}
                                         </Link>
                                     </div>
                                 )
@@ -209,10 +198,11 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                 )}
             </div>
 
-            <footer className="text-center text-xs text-gray-400 space-x-3">
+            <footer className="text-center text-xs text-gray-600 space-x-3">
                 <Link href="/privacy" className="hover:underline">隱私權政策</Link>
                 <Link href="/terms" className="hover:underline">使用條款</Link>
             </footer>
+            <PlayerNav active="lobby" staff={isStaff(me)} badge={actionBoxes} />
         </main>
     )
 }

@@ -1,15 +1,23 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { getBoxPhase, getBoxStatusBadge } from '@/lib/box/box-status'
-import { loadMe, type Me } from '@/lib/core/me'
+import { loadMe, logout, type Me } from '@/lib/core/me'
+import { isStaff, isStaffRole, ROLE_LABELS, type Role } from '@/lib/core/roles'
+import { displayName } from '@/lib/box/display-name'
 import { formatPrice } from '@/lib/order/bill'
+import { canEditOrder, matchesTodo, needsCheckout, orderProgress, summarizeTodo, type MyOrderRow, type ProgressTone, type TodoKey } from '@/lib/order/my-todo'
 import MemberNotice from '../member-notice'
+import PlayerNav from '../_components/player-nav'
+import { ClockIcon, ReceiptIcon, RefundIcon, WalletIcon } from '../_components/icons'
 
-// 我的訂單（購物車）：依卡盒列出我的訂單（含預購與加購），點進去查看與修改
+// 我的訂單（群友的「我的」頁）：
+// - 身分列：暱稱、會員身分、登出
+// - 要處理的事：待結帳（盒）、待補繳、待退款、退卡審核中（規則見 lib/order/my-todo）；點一格只列出那些卡盒，再點一次取消
+// - 我的卡盒：依卡盒列出訂單（含預購與加購），點進去查看與修改；要結帳的直接標「去結帳」
+// - 底部導覽（player-nav）
 
-async function loadOrders(): Promise<any[]> {
+async function loadOrders(): Promise<MyOrderRow[]> {
     try {
         const res = await fetch('/api/my/orders')
         const data = await res.json()
@@ -20,31 +28,56 @@ async function loadOrders(): Promise<any[]> {
     }
 }
 
-// 訂單目前的進度文字
-function progressLabel(o: any) {
-    if (o.checkedOutAt && o.supplementQty > 0) return { text: '剩卡待補結帳', className: 'bg-amber-100 text-amber-800' }
-    if (o.checkedOutAt) return { text: '已結帳', className: 'bg-emerald-100 text-emerald-800' }
-    if (o.box.allocatedAt) {
-        if (o.allocatedQty === 0) return { text: '沒有配到卡', className: 'bg-gray-100 text-gray-500' }
-        return o.box.pricesLockedAt
-            ? { text: '待結帳', className: 'bg-amber-100 text-amber-800' }
-            : { text: '等待定版', className: 'bg-gray-100 text-gray-600' }
-    }
-    const phase = getBoxPhase(o.box)
-    if (phase === 'OPEN') return { text: '可修改', className: 'bg-blue-100 text-blue-700' }
-    if (phase === 'ADDON') return { text: '可加購', className: 'bg-yellow-100 text-yellow-800' }
-    return { text: '等待配卡', className: 'bg-gray-100 text-gray-600' }
+const TONE: Record<ProgressTone, string> = {
+    action: 'bg-amber-100 text-amber-800',
+    open: 'bg-emerald-50 text-emerald-700',
+    done: 'bg-gray-100 text-gray-600',
+    wait: 'bg-gray-100 text-gray-600',
 }
 
-const canEdit = (o: any) => {
-    const phase = getBoxPhase(o.box)
-    return phase === 'OPEN' || phase === 'ADDON'
+function TodoTile({
+    icon,
+    value,
+    label,
+    color,
+    dot,
+    selected,
+    disabled,
+    onClick,
+}: {
+    icon: ReactNode
+    value: string
+    label: string
+    color: string
+    dot?: boolean
+    selected: boolean
+    disabled: boolean
+    onClick: () => void
+}) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            disabled={disabled}
+            aria-pressed={selected}
+            className={`relative flex flex-col items-center gap-1 py-2 px-0.5 rounded-xl min-h-11 disabled:opacity-40 ${
+                selected ? 'bg-gray-100 ring-2 ring-gray-300' : 'hover:bg-gray-50'
+            }`}
+        >
+            {dot && <span aria-hidden className="absolute top-1.5 right-3 w-2 h-2 rounded-full bg-red-600" />}
+            <span className={color}>{icon}</span>
+            <span className={`text-base font-black leading-tight ${disabled ? 'text-gray-500' : color}`}>{value}</span>
+            <span className="text-[11px] text-gray-600">{label}</span>
+        </button>
+    )
 }
 
 export default function OrdersPage() {
     const [me, setMe] = useState<Me | null>(null)
-    const [orders, setOrders] = useState<any[]>([])
+    const [orders, setOrders] = useState<MyOrderRow[]>([])
     const [loading, setLoading] = useState(true)
+    // 點「要處理的事」其中一格：只列出符合的卡盒
+    const [filter, setFilter] = useState<TodoKey | null>(null)
 
     useEffect(() => {
         let ignore = false
@@ -62,82 +95,170 @@ export default function OrdersPage() {
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入我的訂單中...</div>
 
-    return (
-        <main className="min-h-screen bg-gray-50 pb-12 text-gray-800">
-            <header className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
-                <div>
-                    <h1 className="text-lg font-bold scroll-line">🛒 我的訂單</h1>
-                    <p className="text-xs text-emerald-100 scroll-line">依卡盒查看與修改我的預購與加購</p>
-                </div>
-                <div className="flex flex-wrap gap-2 mt-3">
-                    <Link href="/" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
-                        ← 大廳
-                    </Link>
-                </div>
-            </header>
+    const todo = summarizeTodo(orders)
+    const shown = filter ? orders.filter((o) => matchesTodo(o, filter)) : orders
+    const toggle = (key: TodoKey) => setFilter((f) => (f === key ? null : key))
+    const approved = me?.status === 'APPROVED'
+    const name = me ? displayName(me) : ''
+    const FILTER_LABEL: Record<TodoKey, string> = { checkout: '待結帳', charge: '待補繳', refund: '待退款', returns: '退卡審核中' }
 
-            <div className="max-w-md mx-auto p-4 space-y-3">
-                {!me ? (
+    return (
+        <main className="min-h-screen bg-gray-100 pb-24 text-gray-800">
+            <div className="max-w-md mx-auto p-4 space-y-4">
+                <h1 className="sr-only">我的訂單</h1>
+                {!approved ? (
                     <MemberNotice me={me} />
-                ) : orders.length === 0 ? (
-                    <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-3">
-                        <p className="text-sm text-gray-500">目前沒有訂單。</p>
-                        <Link href="/" className="text-sm text-emerald-700 underline">到大廳選擇卡盒 →</Link>
-                    </div>
                 ) : (
-                    orders.map((o) => {
-                        const status = getBoxStatusBadge(o.box)
-                        const progress = progressLabel(o)
-                        return (
-                            <Link
-                                key={o.box.code}
-                                href={`/orders/${encodeURIComponent(o.box.code)}`}
-                                className="block bg-white p-4 rounded-xl shadow-sm border border-gray-100 space-y-2 hover:border-emerald-300"
+                    <>
+                        {/* 身分列 */}
+                        <div className="flex items-center gap-3 px-0.5">
+                            <div
+                                aria-hidden
+                                className="w-12 h-12 shrink-0 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-xl font-black"
                             >
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className={`${status.className} text-xs font-semibold px-2 py-0.5 rounded`}>{status.label}</span>
-                                    <span className={`${progress.className} text-xs font-bold px-2 py-0.5 rounded`}>{progress.text}</span>
-                                </div>
-                                <div className="flex items-baseline justify-between gap-2">
-                                    <div className="min-w-0">
-                                        <h2 className="font-bold truncate">{o.box.name}</h2>
-                                        <p className="text-xs text-gray-500">
-                                            訂購 {o.orderedQty} 張
-                                            {o.allocatedQty !== null && `・配到 ${o.allocatedQty} 張`}
-                                            ・號碼牌 {o.ticketNos.map((n: number) => `#${n}`).join('、')}
-                                        </p>
-                                    </div>
-                                    {o.total === 0 && o.unpricedQty > 0 ? (
-                                        <span className="text-sm font-bold text-gray-400 shrink-0">尚未定價</span>
-                                    ) : (
-                                        <span className="text-lg font-black text-emerald-700 shrink-0">{formatPrice(o.total)}</span>
-                                    )}
-                                </div>
-                                {(o.unpricedQty > 0 || o.pendingReturns > 0) && (
-                                    <p className="text-[10px] text-amber-700">
-                                        {o.unpricedQty > 0 && `${o.unpricedQty} 張尚未定價（未計入金額）`}
-                                        {o.unpricedQty > 0 && o.pendingReturns > 0 && '・'}
-                                        {o.pendingReturns > 0 && `${o.pendingReturns} 張退卡審核中`}
-                                    </p>
-                                )}
-                                {(o.openRefund > 0 || o.openCharge > 0) && (
-                                    <p className="text-[11px] font-bold">
-                                        {o.openRefund > 0 && (
-                                            <span className="text-emerald-700">💵 待退款 {formatPrice(o.openRefund)}</span>
-                                        )}
-                                        {o.openRefund > 0 && o.openCharge > 0 && '・'}
-                                        {o.openCharge > 0 && <span className="text-red-600">待補繳 {formatPrice(o.openCharge)}</span>}
-                                    </p>
-                                )}
-                                {/* 預購、截單後加購還能自己取消或加訂；之後只能查看、結帳、申請退卡 */}
-                                <p className="text-xs text-emerald-700 text-right">
-                                    {canEdit(o) ? '查看與修改 →' : '查看 →'}
+                                {[...name][0] ?? '?'}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <p className="font-bold text-lg truncate">{name}</p>
+                                <p className="flex items-center gap-1.5 text-[11px] text-gray-600">
+                                    <span className="bg-emerald-50 text-emerald-700 font-bold px-1.5 py-px rounded">
+                                        {isStaffRole(me.role) ? ROLE_LABELS[me.role as Role] : '已核准會員'}
+                                    </span>
+                                    {me.lineDisplayName !== name && <span className="truncate">LINE：{me.lineDisplayName}</span>}
                                 </p>
-                            </Link>
-                        )
-                    })
+                            </div>
+                            <button onClick={logout} className="shrink-0 text-xs text-gray-600 underline px-2 py-3">
+                                登出
+                            </button>
+                        </div>
+
+                        {/* 要處理的事 */}
+                        <section className="bg-white rounded-2xl shadow-sm p-3 pb-2">
+                            <div className="flex items-baseline justify-between px-1 pb-2">
+                                <h2 className="font-bold text-sm">要處理的事</h2>
+                                <span className="text-[11px] text-gray-600">點一下只看那些卡盒</span>
+                            </div>
+                            <div className="grid grid-cols-4 gap-1">
+                                <TodoTile
+                                    icon={<ReceiptIcon />}
+                                    value={`${todo.checkout} 盒`}
+                                    label="待結帳"
+                                    color="text-amber-700"
+                                    dot={todo.checkout > 0}
+                                    selected={filter === 'checkout'}
+                                    disabled={todo.checkout === 0}
+                                    onClick={() => toggle('checkout')}
+                                />
+                                <TodoTile
+                                    icon={<WalletIcon />}
+                                    value={formatPrice(todo.charge)}
+                                    label="待補繳"
+                                    color="text-red-600"
+                                    dot={todo.charge > 0}
+                                    selected={filter === 'charge'}
+                                    disabled={todo.charge === 0}
+                                    onClick={() => toggle('charge')}
+                                />
+                                <TodoTile
+                                    icon={<RefundIcon />}
+                                    value={formatPrice(todo.refund)}
+                                    label="待退款"
+                                    color="text-emerald-700"
+                                    selected={filter === 'refund'}
+                                    disabled={todo.refund === 0}
+                                    onClick={() => toggle('refund')}
+                                />
+                                <TodoTile
+                                    icon={<ClockIcon />}
+                                    value={`${todo.returns} 張`}
+                                    label="退卡審核中"
+                                    color="text-gray-700"
+                                    selected={filter === 'returns'}
+                                    disabled={todo.returns === 0}
+                                    onClick={() => toggle('returns')}
+                                />
+                            </div>
+                        </section>
+
+                        {/* 我的卡盒 */}
+                        <div className="flex items-center justify-between px-1">
+                            <h2 className="font-bold text-sm">{filter ? `${FILTER_LABEL[filter]}的卡盒` : '我的卡盒'}</h2>
+                            {filter ? (
+                                <button onClick={() => setFilter(null)} className="text-xs text-emerald-700 font-bold py-1">
+                                    顯示全部 {orders.length} 盒
+                                </button>
+                            ) : (
+                                <span className="text-[11px] text-gray-600">{orders.length} 盒</span>
+                            )}
+                        </div>
+
+                        {orders.length === 0 ? (
+                            <div className="bg-white p-6 rounded-2xl shadow-sm text-center space-y-3">
+                                <p className="text-sm text-gray-600">目前沒有訂單。</p>
+                                <Link href="/" className="text-sm text-emerald-700 underline">
+                                    到大廳選擇卡盒 →
+                                </Link>
+                            </div>
+                        ) : (
+                            shown.map((o) => {
+                                const progress = orderProgress(o)
+                                const checkout = needsCheckout(o)
+                                return (
+                                    <Link
+                                        key={o.box.code}
+                                        href={`/orders/${encodeURIComponent(o.box.code)}`}
+                                        className="block bg-white p-4 rounded-2xl shadow-sm space-y-2 hover:ring-2 hover:ring-emerald-200"
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className={`${TONE[progress.tone]} text-[11px] font-bold px-2 py-0.5 rounded-full`}>{progress.text}</span>
+                                            <span className="text-[11px] text-gray-600">{o.box.code}</span>
+                                        </div>
+                                        <div className="flex items-end justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <h3 className="font-bold truncate">{o.box.name}</h3>
+                                                <p className="text-xs text-gray-600 mt-0.5">
+                                                    訂 {o.orderedQty} 張
+                                                    {o.allocatedQty !== null && `・配到 ${o.allocatedQty} 張`}
+                                                    ・{o.ticketNos.map((n) => `#${n}`).join('、')}
+                                                </p>
+                                            </div>
+                                            {o.total === 0 && o.unpricedQty > 0 ? (
+                                                <span className="text-sm font-bold text-gray-500 shrink-0">尚未定價</span>
+                                            ) : (
+                                                <span className="text-lg font-black shrink-0">{formatPrice(o.total)}</span>
+                                            )}
+                                        </div>
+                                        {(o.unpricedQty > 0 || o.pendingReturns > 0) && (
+                                            <p className="text-[11px] text-amber-800">
+                                                {o.unpricedQty > 0 && `${o.unpricedQty} 張尚未定價（未計入金額）`}
+                                                {o.unpricedQty > 0 && o.pendingReturns > 0 && '・'}
+                                                {o.pendingReturns > 0 && `${o.pendingReturns} 張退卡審核中`}
+                                            </p>
+                                        )}
+                                        <div className="flex items-center justify-between gap-2 border-t border-gray-100 pt-2">
+                                            <span className="text-xs font-bold">
+                                                {o.openCharge > 0 && <span className="text-red-600">待補繳 {formatPrice(o.openCharge)}</span>}
+                                                {o.openCharge > 0 && o.openRefund > 0 && '・'}
+                                                {o.openRefund > 0 && <span className="text-emerald-700">待退款 {formatPrice(o.openRefund)}</span>}
+                                            </span>
+                                            {checkout ? (
+                                                <span className="shrink-0 text-sm font-bold text-white bg-emerald-700 px-3.5 py-1.5 rounded-lg">
+                                                    {o.checkedOutAt ? '去補結帳' : '去結帳'}
+                                                </span>
+                                            ) : (
+                                                <span className="shrink-0 text-sm font-bold text-emerald-700">
+                                                    {canEditOrder(o) ? '查看與修改 →' : '查看 →'}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </Link>
+                                )
+                            })
+                        )}
+                    </>
                 )}
             </div>
+            <PlayerNav active="orders" staff={isStaff(me)} badge={todo.actionBoxes} />
         </main>
     )
 }

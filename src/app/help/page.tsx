@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import AdminOnly from './admin-only'
+import PlayerNav from '../_components/player-nav'
 
 // 使用說明：玩家常見問題 + 管理員操作流程（純靜態頁）
 // 管理員操作流程只在管理員帳號登入時顯示（AdminOnly 在瀏覽器確認身分）
@@ -42,7 +43,7 @@ const Warn = ({ children }: { children: ReactNode }) => <p className="text-amber
 
 export default function HelpPage() {
     return (
-        <main className="min-h-screen bg-gray-50 pb-12 text-gray-800">
+        <main className="min-h-screen bg-gray-50 pb-24 text-gray-800">
             <header className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
                 <div>
                     <h1 className="text-lg font-bold scroll-line">❓ 使用說明</h1>
@@ -102,7 +103,7 @@ export default function HelpPage() {
 
                     <Q q="想取消或退卡怎麼辦？">
                         <p>
-                            到右上角「我的訂單」，在那張卡按「退卡」，可以選張數。按鈕旁的小字會告訴你是「立即生效」還是「需審核」。同一張卡有多個號碼牌時，會先處理排在最後面的。
+                            到下方導覽的「我的訂單」，點進那個卡盒、在那張卡按「退卡」，可以選張數。按鈕旁的小字會告訴你是「立即生效」還是「需審核」。同一張卡有多個號碼牌時，會先處理排在最後面的。
                         </p>
                         <p>要退好幾種卡時，按上方的「申請退卡（多項）」，每一項選好張數後一次送出；審核中的申請也可以按「全部撤回」一次撤回。</p>
                         <ul className="list-disc pl-5 space-y-1">
@@ -431,6 +432,8 @@ export default function HelpPage() {
                     <Link href="/privacy" className="hover:underline">隱私權政策</Link>
                 </p>
             </div>
+            {/* 底部導覽（伺服器渲染的頁面不知道登入身分：不標紅色數字、不顯示後台，管理員從上方「← 後台」回去） */}
+            <PlayerNav active="help" />
         </main>
     )
 }

@@ -114,6 +114,6 @@ console.error(`✗ 部署沒有成功（${target.conclusion}）：${target.url}`
 if (tail) console.error(`\n--- 出錯步驟的日誌（最後 60 行）---\n${tail}`)
 console.error(
     '\n判斷方式：卡在「檢查 Secrets」或 vercel pull / deploy 出現 token、權限錯誤 → 朋友那邊的設定問題；' +
-        '卡在「建置」且是程式錯誤 → 我們這邊的問題（本機跑 npm run build 應該也會重現）。'
+        '卡在建置且是程式錯誤 → 我們這邊的問題（本機跑 npm run build 應該也會重現）。'
 )
 process.exit(1)

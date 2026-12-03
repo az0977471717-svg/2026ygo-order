@@ -10,8 +10,10 @@
 #   VERCEL_PROJECT_ID  Vercel 專案 Settings → General 的 Project ID
 # 並在 Vercel 專案 Settings → Git 中斷 Git 連結（Disconnect），避免每次推送多一筆「被擋」的部署。
 #
-# 建置過程與錯誤都在這個 repo 的 Actions 頁面，協作者看得到；本機可用 npm run deploy:friend 等結果。
-# 環境變數（DATABASE_URL 等）由 vercel pull 從朋友的 Vercel 專案取得，只存在這次執行的機器上，不會印出來。
+# 建置在 Vercel 那邊進行（上傳原始碼、不用 --prebuilt）：朋友的環境變數設成 Sensitive，vercel pull 拿到的是空值，
+# 在 GitHub 這邊建置會連不上資料庫；在 Vercel 建置才讀得到，連線字串也不會經過 GitHub 的機器。
+# --logs 把 Vercel 的建置日誌印在這裡：建置過程與錯誤都在這個 repo 的 Actions 頁面，協作者看得到；
+# 本機可用 npm run deploy:friend 等結果。
 
 name: Deploy to Vercel (friend)
 
@@ -54,11 +56,5 @@ jobs:
       - name: 安裝 Vercel CLI
         run: npm install --global vercel@latest
 
-      - name: 取得 Vercel 專案設定與正式環境變數
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-
-      - name: 建置
-        run: vercel build --prod --token="$VERCEL_TOKEN"
-
-      - name: 部署到正式站
-        run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+      - name: 在 Vercel 建置並部署到正式站
+        run: vercel deploy --prod --logs --yes --token="$VERCEL_TOKEN"

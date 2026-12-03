@@ -1,17 +1,22 @@
-// 觸發朋友站的 Vercel 部署（npm run deploy:friend）
-// 朋友的 Vercel 會擋下我們推的 commit（Deployment was blocked），所以改用朋友專案的 Deploy Hook 觸發：
+// 確認朋友站的部署結果（npm run deploy:friend；要手動重新部署加 -- --run）
+// 朋友的 Vercel 是免費方案，我們推的 commit 不管是 Git 整合或 Deploy Hook 都會被擋，
+// 所以改由朋友 repo 的 GitHub Actions（.github/workflows/deploy-friend.yml）用朋友的 Vercel token 部署：
+// git push friend main 之後就會自動部署，這個指令只負責：
 // 1. 確認朋友 repo 的 main 和本機 main 一致（忘了 git push friend main 就先停下）
-// 2. 呼叫 .env.friend 的 VERCEL_DEPLOY_HOOK（部署朋友 repo main 的最新版）
-// 3. 用 gh 查朋友 repo 那個 commit 的 Vercel 狀態，等到這次觸發後的結果（最多約 5 分鐘）
-// Deploy Hook 網址等同觸發部署的鑰匙：只放 .env.friend（不進 git），不要印出來
+// 2. 找到這個 commit 的部署執行（加 --run 時先手動觸發一次新的），等它跑完（最多約 15 分鐘）
+// 3. 失敗時印出出錯步驟的日誌，判斷是程式問題還是朋友那邊的設定問題
 
 import { execFileSync } from 'node:child_process'
 
 const FRIEND_REPO = 'az0977471717-svg/2026ygo-order'
+const WORKFLOW = 'deploy-friend.yml'
 const POLL_MS = 10_000
-const TIMEOUT_MS = 5 * 60_000
+const FIND_TIMEOUT_MS = 90_000
+const TIMEOUT_MS = 15 * 60_000
+const manual = process.argv.includes('--run')
 
-const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024 }).trim()
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const fail = (msg) => {
     console.error(`✗ ${msg}`)
     process.exit(1)
@@ -27,16 +32,19 @@ function findGh() {
     }
     return null
 }
-
-const hook = process.env.VERCEL_DEPLOY_HOOK?.trim()
-if (!hook) {
-    fail(
-        '.env.friend 還沒有 VERCEL_DEPLOY_HOOK。\n' +
-            '  請朋友到 Vercel 專案 Settings → Git → Deploy Hooks 建一個（Branch 填 main），\n' +
-            '  再把網址加到 .env.friend：VERCEL_DEPLOY_HOOK=https://api.vercel.com/v1/integrations/deploy/...'
-    )
+const gh = findGh()
+if (!gh) fail('找不到 gh（GitHub CLI），請先安裝並 gh auth login。')
+const ghJson = (args) => {
+    try {
+        return JSON.parse(run(gh, args))
+    } catch (e) {
+        const msg = e.stderr?.trim() || e.message
+        if (msg.includes('not found on the default branch')) {
+            fail(`朋友 repo 的 main 還沒有 .github/workflows/${WORKFLOW}：要等含這個檔案的版本發版、git push friend main 之後才會自動部署。`)
+        }
+        fail(`gh 查詢失敗：${msg}（gh 是否已登入？）`)
+    }
 }
-if (!hook.startsWith('https://api.vercel.com/')) fail('VERCEL_DEPLOY_HOOK 看起來不是 Vercel 的 Deploy Hook 網址，請確認。')
 
 // 1. 朋友 repo 的 main 要和本機 main 一致
 const remote = run('git', ['ls-remote', 'friend', 'refs/heads/main']).split(/\s+/)[0]
@@ -48,35 +56,64 @@ if (remote !== local) {
 const version = run('git', ['describe', '--tags', '--always', remote])
 console.log(`朋友 repo main：${remote.slice(0, 7)}（${version}）`)
 
-// 2. 觸發部署
+// 2. 找這個 commit 的部署執行
+const listRuns = () =>
+    ghJson([
+        'run', 'list', '-R', FRIEND_REPO, '--workflow', WORKFLOW, '--commit', remote, '--limit', '5',
+        '--json', 'databaseId,status,conclusion,url,event,createdAt',
+    ])
+
 const startedAt = Date.now()
-const res = await fetch(hook, { method: 'POST' })
-if (!res.ok) fail(`Deploy Hook 呼叫失敗（HTTP ${res.status}）。網址可能已被刪除，請朋友重建一個。`)
-const job = await res.json().catch(() => null)
-console.log(`✓ 已觸發部署${job?.job?.id ? `（job ${job.job.id}）` : ''}`)
+if (manual) {
+    try {
+        run(gh, ['workflow', 'run', WORKFLOW, '-R', FRIEND_REPO, '--ref', 'main'])
+    } catch (e) {
+        fail(`手動觸發失敗：${e.stderr?.trim() || e.message}\n  朋友 repo 的 main 可能還沒有 .github/workflows/${WORKFLOW}（要先發版推上去）。`)
+    }
+    console.log('✓ 已手動觸發部署')
+}
+
+let target = null
+while (!target) {
+    const runs = listRuns()
+    // 手動觸發時只看這次之後建立的；否則取最新一筆
+    target = manual ? runs.find((r) => r.event === 'workflow_dispatch' && Date.parse(r.createdAt) >= startedAt - 10_000) : runs[0]
+    if (target) break
+    if (Date.now() - startedAt > FIND_TIMEOUT_MS) {
+        fail(
+            `找不到這個 commit 的部署執行。可能原因：\n` +
+                `  - 朋友 repo 的 main 還沒有 .github/workflows/${WORKFLOW}（這版之後發版才會帶上去）\n` +
+                `  - 朋友 repo 的 Actions 被停用（repo Settings → Actions）\n` +
+                `  要重新部署同一版可以加 --run：npm run deploy:friend -- --run`
+        )
+    }
+    await sleep(POLL_MS)
+}
 
 // 3. 等部署結果
-const gh = findGh()
-if (!gh) {
-    console.log('找不到 gh，沒辦法自動確認結果；請到朋友的 Vercel Deployments 頁面查看。')
+console.log(`部署執行：${target.url}`)
+console.log('等待部署完成（最多約 15 分鐘）…')
+while (target.status !== 'completed') {
+    if (Date.now() - startedAt > TIMEOUT_MS) fail(`15 分鐘內沒跑完，請到這裡查看：${target.url}`)
+    await sleep(POLL_MS)
+    target = ghJson(['run', 'view', String(target.databaseId), '-R', FRIEND_REPO, '--json', 'databaseId,status,conclusion,url'])
+}
+
+if (target.conclusion === 'success') {
+    console.log(`✓ 部署成功（${version}）`)
     process.exit(0)
 }
-console.log('等待 Vercel 回報結果（最多約 5 分鐘）…')
-while (Date.now() - startedAt < TIMEOUT_MS) {
-    await new Promise((r) => setTimeout(r, POLL_MS))
-    let statuses
-    try {
-        statuses = JSON.parse(run(gh, ['api', `repos/${FRIEND_REPO}/commits/${remote}/statuses`]))
-    } catch (e) {
-        fail(`gh 查詢失敗：${e.stderr?.trim() || e.message}（gh 是否已登入？）`)
-    }
-    // 只看這次觸發後的 Vercel 狀態（之前被擋的那筆不算）
-    const latest = statuses.find((s) => s.context === 'Vercel' && Date.parse(s.created_at) >= startedAt - 5_000)
-    if (!latest || latest.state === 'pending') continue
-    if (latest.state === 'success') {
-        console.log(`✓ 部署成功：${latest.description}`)
-        process.exit(0)
-    }
-    fail(`部署沒有成功：${latest.state} ${latest.description}\n  詳細：${latest.target_url}`)
-}
-console.log('5 分鐘內沒等到結果（Deploy Hook 觸發的部署可能不會回報到 GitHub），請到朋友的 Vercel Deployments 頁面查看。')
+
+// 失敗：印出出錯步驟的日誌最後幾十行
+let log = ''
+try {
+    log = run(gh, ['run', 'view', String(target.databaseId), '-R', FRIEND_REPO, '--log-failed'])
+} catch {}
+const tail = log.split('\n').slice(-60).join('\n')
+console.error(`✗ 部署沒有成功（${target.conclusion}）：${target.url}`)
+if (tail) console.error(`\n--- 出錯步驟的日誌（最後 60 行）---\n${tail}`)
+console.error(
+    '\n判斷方式：卡在「檢查 Secrets」或 vercel pull / deploy 出現 token、權限錯誤 → 朋友那邊的設定問題；' +
+        '卡在「建置」且是程式錯誤 → 我們這邊的問題（本機跑 npm run build 應該也會重現）。'
+)
+process.exit(1)

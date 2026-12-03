@@ -1,7 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { loadMe } from '@/lib/core/me'
+import { isStaff } from '@/lib/core/roles'
+import { summarizeTodo, type MyOrderRow } from '@/lib/order/my-todo'
 import { BookIcon, GearIcon, HomeIcon, UserIcon } from './icons'
 
 // 前台底部導覽（大廳、我的訂單、說明；管理員 / 助手多一格後台）
@@ -52,4 +55,29 @@ export default function PlayerNav({ active, staff = false, badge = 0 }: { active
             </div>
         </nav>
     )
+}
+
+// 伺服器渲染、拿不到登入身分的頁面（使用說明）用這個：瀏覽器載入後自己確認身分，
+// 跟大廳、我的訂單一樣顯示後台分頁與紅色數字
+export function PlayerNavAuto({ active }: { active: PlayerTab }) {
+    const [state, setState] = useState<{ staff: boolean; badge: number }>({ staff: false, badge: 0 })
+    useEffect(() => {
+        let ignore = false
+        loadMe().then(async (me) => {
+            let badge = 0
+            if (me?.status === 'APPROVED') {
+                try {
+                    const data = await fetch('/api/my/orders').then((r) => r.json())
+                    if (data.success) badge = summarizeTodo(data.orders as MyOrderRow[]).actionBoxes
+                } catch (e) {
+                    console.error(e)
+                }
+            }
+            if (!ignore) setState({ staff: isStaff(me), badge })
+        })
+        return () => {
+            ignore = true
+        }
+    }, [])
+    return <PlayerNav active={active} staff={state.staff} badge={state.badge} />
 }

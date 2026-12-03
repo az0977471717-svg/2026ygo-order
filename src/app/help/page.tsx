@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import AdminOnly from './admin-only'
-import PlayerNav from '../_components/player-nav'
+import { PlayerNavAuto } from '../_components/player-nav'
 import { AlertIcon, ChevronDownIcon, MapPinIcon } from '../_components/icons'
 
 // 使用說明：玩家常見問題 + 管理員操作流程（純靜態頁）
@@ -55,17 +55,9 @@ export default function HelpPage() {
         <main className="min-h-screen bg-gray-100 pb-24 text-gray-800">
             {/* 跟大廳同樣的淺色頁首；回大廳在底部導覽 */}
             <header className="bg-white border-b border-gray-200 px-4 pt-4 pb-3 sticky top-0 z-10 typing-static">
-                <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                        <h1 className="text-lg font-black scroll-line">使用說明</h1>
-                        <p className="text-xs text-gray-600 scroll-line">常見問題與操作說明</p>
-                    </div>
-                    {/* 管理員、助手多一個回後台（從後台點「說明」進來時不用先繞回大廳） */}
-                    <AdminOnly>
-                        <Link href="/admin" className="shrink-0 text-xs font-bold text-white bg-slate-800 px-3 py-2 rounded-lg hover:bg-slate-900">
-                            ← 後台
-                        </Link>
-                    </AdminOnly>
+                <div className="max-w-2xl mx-auto">
+                    <h1 className="text-lg font-black scroll-line">使用說明</h1>
+                    <p className="text-xs text-gray-600 scroll-line">常見問題與操作說明</p>
                 </div>
             </header>
 
@@ -456,8 +448,8 @@ export default function HelpPage() {
                     <Link href="/privacy" className="hover:underline">隱私權政策</Link>
                 </p>
             </div>
-            {/* 底部導覽（伺服器渲染的頁面不知道登入身分：不標紅色數字、不顯示後台，管理員從上方「← 後台」回去） */}
-            <PlayerNav active="help" />
+            {/* 底部導覽：載入後自己確認身分，管理員 / 助手一樣有後台分頁 */}
+            <PlayerNavAuto active="help" />
         </main>
     )
 }

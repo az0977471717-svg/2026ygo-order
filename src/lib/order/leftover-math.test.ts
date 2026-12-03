@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { leftoverQty, queueRoom, remainingReleased } from './leftover-math'
+import { leftoverQty, pickBackfill, queueRoom, remainingReleased } from './leftover-math'
 
 describe('leftoverQty：剩卡張數', () => {
     it('沒有指定不遞補時與原本相同：沒人拿的卡先留給排隊的人', () => {
@@ -78,5 +78,40 @@ describe('remainingReleased：重播操作紀錄', () => {
         const left = remainingReleased([{ kind: 'release', skuId: 1 }, { kind: 'reset' }, { kind: 'release', skuId: 2 }])
         expect(left.has(1)).toBe(false)
         expect(left.get(2)).toBe(1)
+    })
+})
+
+describe('pickBackfill：公布後增加張數時挑要補的號碼牌', () => {
+    const t = (id: number, skuId: number, ticketNo: number, userId: string) => ({ id, skuId, ticketNo, userId })
+
+    it('依號碼牌先後挑，最多 take 位；同號碼牌依 id', () => {
+        const waiting = [t(4, 1, 3, 'c'), t(2, 1, 1, 'a'), t(5, 1, 2, 'b'), t(3, 1, 1, 'd')]
+        expect(pickBackfill(waiting, new Map([[1, 3]]), new Map())).toEqual([{ skuId: 1, ticketIds: [2, 3, 5] }])
+    })
+
+    it('跳過退過這張卡的玩家，由後面的人遞補；只排除該品項', () => {
+        const waiting = [t(1, 1, 1, 'a'), t(2, 1, 2, 'b'), t(3, 2, 1, 'a')]
+        const excluded = new Map([[1, new Set(['a'])]])
+        expect(pickBackfill(waiting, new Map([[1, 1], [2, 1]]), excluded)).toEqual([
+            { skuId: 1, ticketIds: [2] },
+            { skuId: 2, ticketIds: [3] },
+        ])
+    })
+
+    it('多品項混在一起各算各的，依 take 的品項順序回傳', () => {
+        const waiting = [t(1, 1, 1, 'a'), t(2, 2, 1, 'a'), t(3, 2, 2, 'b'), t(4, 1, 2, 'b'), t(5, 2, 3, 'c')]
+        expect(pickBackfill(waiting, new Map([[2, 2], [1, 1]]), new Map())).toEqual([
+            { skuId: 2, ticketIds: [2, 3] },
+            { skuId: 1, ticketIds: [1] },
+        ])
+    })
+
+    it('沒人排隊、take 為 0 或不在 take 裡的品項不列', () => {
+        const waiting = [t(1, 1, 1, 'a'), t(2, 3, 1, 'a')]
+        expect(pickBackfill(waiting, new Map([[1, 0], [2, 2]]), new Map())).toEqual([])
+    })
+
+    it('排隊人數少於 take 時全部補上', () => {
+        expect(pickBackfill([t(1, 1, 1, 'a')], new Map([[1, 5]]), new Map())).toEqual([{ skuId: 1, ticketIds: [1] }])
     })
 })

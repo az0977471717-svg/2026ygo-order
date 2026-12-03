@@ -1,7 +1,7 @@
 import 'server-only'
 
 import type { Prisma, PrismaClient } from '@/generated/prisma/client'
-import { leftoverQty, queueRoom, remainingReleased, type ReleaseEvent } from '@/lib/order/leftover-math'
+import { leftoverQty, pickBackfill, queueRoom, remainingReleased, type ReleaseEvent } from '@/lib/order/leftover-math'
 
 // 剩卡：公布配卡後，開出張數比「已配到 + 還有機會遞補的排隊」多出來的張數
 // 例：開出 5 張、配到 3 張、沒有人排隊 → 剩 2 張，開放玩家先搶先得（剩卡加購）
@@ -117,21 +117,35 @@ export async function fillAfterIncrease(tx: Prisma.TransactionClient, boxId: num
     ])
     const pulled = new Map(skus.map((s) => [s.id, s.pulledQty ?? 0]))
     const allocatedCount = new Map(allocated.map((a) => [a.skuId, a._count._all]))
-    const now = new Date()
+    const take = new Map<number, number>()
     for (const skuId of skuIds) {
         const room = queueRoom({
             pulled: pulled.get(skuId) ?? 0,
             allocated: allocatedCount.get(skuId) ?? 0,
             released: released.get(skuId) ?? 0,
         })
-        const take = Math.min(added.get(skuId) ?? 0, room)
-        if (take <= 0) continue
-        const waiting = await backfillCandidates(tx, boxId, skuId, take, returned.get(skuId) ?? [])
-        if (waiting.length === 0) continue
-        const ids = waiting.map((t) => t.id)
+        const n = Math.min(added.get(skuId) ?? 0, room)
+        if (n > 0) take.set(skuId, n)
+    }
+    if (take.size === 0) return promoted
+
+    // 一次撈出這些品項所有排隊的號碼牌，在程式裡依品項挑（lib/order/leftover-math pickBackfill），不逐品項查
+    const waiting = await tx.orderCardTicket.findMany({
+        where: waitingWhere(boxId, { in: [...take.keys()] }),
+        orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
+        select: { id: true, skuId: true, ticketNo: true, order: { select: { userId: true } } },
+    })
+    promoted.push(
+        ...pickBackfill(
+            waiting.map((t) => ({ id: t.id, skuId: t.skuId, ticketNo: t.ticketNo, userId: t.order.userId })),
+            take,
+            returned,
+        ),
+    )
+    const ids = promoted.flatMap((p) => p.ticketIds)
+    if (ids.length > 0) {
         // 記下配到的時間：分卡分組連結產生後才補到的卡，列在「後來加的」
-        await tx.orderCardTicket.updateMany({ where: { id: { in: ids } }, data: { isAllocated: true, allocatedAt: now } })
-        promoted.push({ skuId, ticketIds: ids })
+        await tx.orderCardTicket.updateMany({ where: { id: { in: ids } }, data: { isAllocated: true, allocatedAt: new Date() } })
     }
     return promoted
 }

@@ -44,3 +44,34 @@ export function remainingReleased(events: ReleaseEvent[]): Map<number, number> {
     }
     return left
 }
+
+// 公布後開出張數增加時，從排隊的號碼牌挑出要補的（lib/order/leftover fillAfterIncrease 一次撈出所有品項的排隊再交給這裡）
+// - take：品項 → 這次最多補幾位（已算好 min(增加張數, queueRoom)），依這個順序回傳
+// - excluded：品項 → 不遞補的玩家（退過這張已配到的卡）
+// - 每個品項依號碼牌、再依 id 先後挑，與單品項的 backfillCandidates 順序相同
+// 回傳每個品項挑到的號碼牌 id（沒挑到的品項不列）
+export type WaitingTicket = { id: number; skuId: number; ticketNo: number; userId: string }
+
+export function pickBackfill(
+    waiting: WaitingTicket[],
+    take: Map<number, number>,
+    excluded: Map<number, Set<string>>,
+): { skuId: number; ticketIds: number[] }[] {
+    const sorted = [...waiting].sort((a, b) => a.ticketNo - b.ticketNo || a.id - b.id)
+    const picked = new Map<number, number[]>()
+    for (const t of sorted) {
+        const limit = take.get(t.skuId) ?? 0
+        if (limit <= 0) continue
+        if (excluded.get(t.skuId)?.has(t.userId)) continue
+        const ids = picked.get(t.skuId) ?? []
+        if (ids.length >= limit) continue
+        ids.push(t.id)
+        picked.set(t.skuId, ids)
+    }
+    const result: { skuId: number; ticketIds: number[] }[] = []
+    for (const skuId of take.keys()) {
+        const ids = picked.get(skuId)
+        if (ids && ids.length > 0) result.push({ skuId, ticketIds: ids })
+    }
+    return result
+}

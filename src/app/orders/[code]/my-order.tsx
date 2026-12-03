@@ -281,7 +281,7 @@ export default function MyOrder() {
     const multiItems = multi ? Object.values(multi).filter((n) => n > 0).length : 0
 
     return (
-        <main className="min-h-screen bg-gray-50 pb-32 text-gray-800">
+        <main className="min-h-screen bg-gray-100 pb-32 text-gray-800">
             <header className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
                 <div className="min-w-0">
                     <h1 className="text-lg font-bold scroll-line">🛒 {box.name}</h1>

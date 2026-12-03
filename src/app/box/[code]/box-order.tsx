@@ -10,6 +10,7 @@ import { cardName } from '@/lib/box/display-name'
 import MemberNotice from '../../member-notice'
 import { notify } from '../../_components/dialog'
 import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type PendingSubmission } from '@/lib/order/submission'
+import { buildDraft, draftStorageKey, restoreDraft } from '@/lib/order/order-draft'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前為加購，號碼牌接續預購往後排
 // 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
@@ -22,6 +23,8 @@ import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type Pendi
 // 尚未開放：不顯示卡表與下單區，只顯示開放時間（群友看到按不了會以為壞了）；開放時間到時自動重新載入
 // 送出不會重複下單：每次送出帶冪等鍵（lib/order/submission），沒收到回應時用同一個鍵自動重送一次；
 // 還是沒回應就重新載入明細，看到新的號碼牌就當作已送出（清空已選），沒看到則保留已選、再按送出也不會重複
+// 選到一半的卡存在 localStorage（lib/order/order-draft）：頁面被關掉或重新載入後，重新打開同一盒自動帶回來
+// （送出沒收到回應的還原優先；同一階段、一天內才還原；送出成功或全部調成 0 就刪掉）
 // 還沒確認成功的送出存在 sessionStorage：玩家沒收到回應就重新整理頁面時，載入後判斷已送出（提示去我的訂單），
 // 或還原已選的卡與同一個鍵（再按送出也不會重複）
 
@@ -65,6 +68,36 @@ function clearPending(code: string) {
     } catch {}
 }
 
+// 選到一半的卡（localStorage 可能被停用：讀寫失敗就當作沒有）
+function readDraft(code: string): string | null {
+    try {
+        return localStorage.getItem(draftStorageKey(code))
+    } catch {
+        return null
+    }
+}
+function writeDraft(code: string, qtyMap: Record<number, number>, phase: string) {
+    try {
+        const draft = buildDraft(qtyMap, phase)
+        if (draft) localStorage.setItem(draftStorageKey(code), JSON.stringify(draft))
+        else localStorage.removeItem(draftStorageKey(code))
+    } catch {}
+}
+
+// 載入時要還原的「選到一半的卡」：同一階段、還能下單才還原；張數依現在的上限調低（剩卡可能被買走、卡表可能改過）
+function draftToRestore(code: string, catalog: BoxCatalog, l: Live): Record<number, number> | null {
+    const b = { ...catalog, ...l.box }
+    if (!isBoxOrderable(b)) return null
+    const phase = getBoxPhase(b)
+    const skuIds = new Set(catalog.cards.flatMap((c) => c.skus.map((sku) => sku.id)))
+    const maxOf = (skuId: number) => {
+        if (!skuIds.has(skuId)) return 0
+        if (phase !== 'LEFTOVER') return 99
+        return l.unpricedLeftovers.includes(skuId) ? 0 : (l.leftovers?.[skuId] ?? 0)
+    }
+    return restoreDraft(readDraft(code), phase, maxOf)
+}
+
 async function loadLive(code: string): Promise<{ live: Live | null; error: string }> {
     try {
         const res = await fetch(`/api/box/${encodeURIComponent(code)}`)
@@ -97,6 +130,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const submittingRef = useRef(false)
     // 冪等鍵：同一份已選內容重送時沿用；送出成功或改了張數就換新的
     const submissionKey = useRef<string | null>(null)
+    // 載入時的還原做完才開始存選到一半的卡（不然一開始的空白會把存好的刪掉）
+    const draftReady = useRef(false)
     const [me, setMe] = useState<Me | null>(null)
     // 選中的稀有度 tag；空陣列 = 全部
     const [rarityFilter, setRarityFilter] = useState<string[]>([])
@@ -129,7 +164,18 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             applyLive(result)
             // 上次送出沒收到回應就離開或重新整理：已經送出就提示，否則還原已選的卡與同一個鍵
             const pending = result.live ? readPending(code) : null
-            if (!result.live || !pending) return
+            if (!result.live || !pending) {
+                const restored = result.live && user?.status === 'APPROVED' ? draftToRestore(code, catalog, result.live) : null
+                if (restored) {
+                    setQtyMap(restored)
+                    const n = Object.values(restored).reduce((sum, q) => sum + q, 0)
+                    void notify(`已帶回上次選到一半的卡（${n} 張），確認後再按送出。
+不要的話把張數調回 0 即可。`, { title: '還原選到一半的卡' })
+                }
+                draftReady.current = true
+                return
+            }
+            draftReady.current = true
             if (result.live.tickets.some((t) => t.ticketNo > pending.lastTicketNo)) {
                 clearPending(code)
                 void notify('上次送出時網路不穩沒收到回應，但其實已經送出了。\n請到上方「我的訂單」確認張數。', { title: '已送出' })
@@ -142,7 +188,15 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         return () => {
             ignore = true
         }
-    }, [code])
+        // catalog 是伺服器傳進來的卡表，同一盒不會變
+    }, [code, catalog])
+
+    // 已選的卡一有變動就存起來（只存目前可下單的階段）
+    const draftPhase = live ? getBoxPhase({ ...catalog, ...live.box }) : null
+    useEffect(() => {
+        if (!draftReady.current || !draftPhase) return
+        writeDraft(code, qtyMap, draftPhase)
+    }, [code, qtyMap, draftPhase])
 
     // max：剩卡加購時為剩餘張數，其餘為 99
     const changeQty = (skuId: number, delta: number, max = 99) => {
@@ -269,7 +323,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     }
 
     return (
-        <main className="min-h-screen bg-gray-50 pb-28 text-gray-800">
+        <main className="min-h-screen bg-gray-100 pb-28 text-gray-800">
             <header
                 className={`${isAddon ? 'bg-yellow-600' : 'bg-emerald-600'} text-white shadow-md sticky top-0 z-10 typing-static`}
             >

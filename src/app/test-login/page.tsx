@@ -8,7 +8,7 @@ export default function TestLoginPage() {
     if (!TEST_LOGIN_ENABLED) notFound()
     if (TEST_LOGIN_MISCONFIGURED) {
         return (
-            <main className="min-h-screen bg-gray-50 p-6 text-gray-800">
+            <main className="min-h-screen bg-gray-100 p-6 text-gray-800">
                 <div className="max-w-md mx-auto bg-white rounded-xl shadow-sm border border-amber-300 p-5 space-y-2 text-sm">
                     <h1 className="font-bold text-amber-800">🔒 測試登入已停用</h1>
                     <p>

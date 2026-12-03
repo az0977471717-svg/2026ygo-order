@@ -10,11 +10,13 @@ import { canEditOrder, matchesTodo, needsCheckout, orderProgress, summarizeTodo,
 import MemberNotice from '../member-notice'
 import PlayerNav from '../_components/player-nav'
 import { ClockIcon, ReceiptIcon, RefundIcon, WalletIcon } from '../_components/icons'
+import { DarkModeToggle } from '../_components/player-theme'
 
 // 我的訂單（群友的「我的」頁）：
 // - 身分列：暱稱、會員身分、登出
 // - 要處理的事：待結帳（盒）、待補繳、待退款、退卡審核中（規則見 lib/order/my-todo）；點一格只列出那些卡盒，再點一次取消
 // - 我的卡盒：依卡盒列出訂單（含預購與加購），點進去查看與修改；要結帳的直接標「去結帳」
+// - 最下面：深色模式開關（只改這台裝置，見 lib/core/player-theme）
 // - 底部導覽（player-nav）
 
 async function loadOrders(): Promise<MyOrderRow[]> {
@@ -257,6 +259,9 @@ export default function OrdersPage() {
                         )}
                     </>
                 )}
+                <div className="pt-2">
+                    <DarkModeToggle />
+                </div>
             </div>
             <PlayerNav active="orders" staff={isStaff(me)} badge={todo.actionBoxes} />
         </main>

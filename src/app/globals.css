@@ -73,3 +73,91 @@ body {
   max-width: calc(var(--p, 0) * 60vw);
   opacity: calc(var(--p, 0) * 2 - 1);
 }
+
+/* ===== 群友端配色（lib/core/player-theme）=====
+   <html class="player-theme">：暖米色（配色 A）；再加 player-dark：深色
+   改寫 Tailwind 的顏色變數，頁面上的 bg-white / text-gray-600 等 class 不用改；後台沒有這個 class，維持原本的顏色 */
+html.player-theme {
+  --color-white: #faf7f1;
+  --color-gray-50: #f3eee4;
+  --color-gray-100: #ece6da;
+  --color-gray-200: #e2dacb;
+  --color-gray-300: #d3cab8;
+  --color-gray-400: #9a9284;
+  --color-gray-500: #6e685c;
+  --color-gray-600: #5f5a50;
+  --color-gray-700: #48443c;
+  --color-gray-800: #2b2924;
+  --color-gray-900: #1d1b18;
+  --color-slate-100: #ece6da;
+  --color-slate-200: #e2dacb;
+  --color-slate-300: #d3cab8;
+  --color-slate-500: #6e685c;
+  --color-slate-700: #48443c;
+  --color-slate-800: #2b2924;
+  --color-slate-900: #1d1b18;
+}
+html.player-theme body {
+  background: var(--color-gray-100);
+  color: var(--color-gray-800);
+}
+
+/* 深色：白色變卡片底色、灰階反過來；淡色底（50～300）換成深色調，深色字（600～900）在下面改成亮色 */
+html.player-theme.player-dark {
+  color-scheme: dark;
+  --color-white: #22262c;
+  --color-gray-50: #2a2f35;
+  --color-gray-100: #15181c;
+  --color-gray-200: #2f343b;
+  --color-gray-300: #3d434b;
+  --color-gray-400: #7d858f;
+  --color-gray-500: #98a0aa;
+  --color-gray-600: #aeb5be;
+  --color-gray-700: #c6ccd3;
+  --color-gray-800: #e8eaed;
+  --color-gray-900: #f3f4f6;
+  --color-slate-100: #2a2f35;
+  --color-slate-200: #2f343b;
+  --color-slate-300: #7d858f;
+  --color-slate-500: #98a0aa;
+  --color-slate-700: #3d434b;
+  --color-slate-800: #3d434b;
+  --color-slate-900: #2f343b;
+  --color-emerald-50: #11332a;
+  --color-emerald-100: #134436;
+  --color-emerald-200: #1c5b47;
+  --color-emerald-300: #237a5e;
+  --color-amber-50: #3a2d12;
+  --color-amber-100: #4a3914;
+  --color-amber-200: #5e4818;
+  --color-amber-300: #7a5d1e;
+  --color-yellow-50: #39331a;
+  --color-yellow-100: #4a4219;
+  --color-yellow-200: #5c521d;
+  --color-yellow-300: #786b24;
+  --color-orange-50: #3d2414;
+  --color-orange-100: #4e2c16;
+  --color-orange-200: #64381a;
+  --color-orange-300: #81461f;
+  --color-red-50: #3d1d1d;
+  --color-red-100: #4f2323;
+  --color-red-200: #662b2b;
+  --color-red-300: #833636;
+  --color-blue-50: #172a45;
+  --color-blue-100: #1c3557;
+  --color-blue-200: #22426c;
+  --color-sky-50: #12303d;
+  --color-sky-100: #163c4d;
+  --color-sky-200: #1c4c61;
+}
+/* 深色底上的彩色字改亮色（按鈕、頁首的底色 600 / 700 維持原色，白字照樣清楚）
+   寫在 layer 外面，蓋過 Tailwind 的 utilities */
+html.player-dark .text-white { color: #fff; }
+html.player-dark .text-white\/80 { color: rgb(255 255 255 / 0.8); }
+html.player-dark :is(.text-emerald-600, .text-emerald-700, .text-emerald-800) { color: #6ee7b7; }
+html.player-dark :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: #fcd34d; }
+html.player-dark :is(.text-yellow-700, .text-yellow-800) { color: #fde68a; }
+html.player-dark :is(.text-orange-700, .text-orange-800) { color: #fdba74; }
+html.player-dark :is(.text-red-600, .text-red-700) { color: #fca5a5; }
+html.player-dark :is(.text-blue-600, .text-blue-700, .text-blue-800) { color: #93c5fd; }
+html.player-dark :is(.text-sky-700, .text-sky-800) { color: #7dd3fc; }

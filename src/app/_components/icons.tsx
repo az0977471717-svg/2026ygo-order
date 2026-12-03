@@ -72,3 +72,20 @@ export const ClockIcon = (p: P) => (
         <path d="M12 7v5l3 2" />
     </Icon>
 )
+export const MapPinIcon = (p: P) => (
+    <Icon {...p}>
+        <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" />
+        <circle cx="12" cy="9.5" r="2.5" />
+    </Icon>
+)
+export const AlertIcon = (p: P) => (
+    <Icon {...p}>
+        <path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+        <path d="M12 9v4M12 17h.01" />
+    </Icon>
+)
+export const ChevronDownIcon = (p: P) => (
+    <Icon {...p}>
+        <path d="m6 9 6 6 6-6" />
+    </Icon>
+)

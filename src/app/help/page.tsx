@@ -3,6 +3,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import AdminOnly from './admin-only'
 import PlayerNav from '../_components/player-nav'
+import { AlertIcon, ChevronDownIcon, MapPinIcon } from '../_components/icons'
 
 // 使用說明：玩家常見問題 + 管理員操作流程（純靜態頁）
 // 管理員操作流程只在管理員帳號登入時顯示（AdminOnly 在瀏覽器確認身分）
@@ -14,10 +15,10 @@ export const metadata: Metadata = {
 
 function Q({ q, children }: { q: string; children: ReactNode }) {
     return (
-        <details className="group bg-white rounded-xl shadow-sm border border-gray-100">
-            <summary className="cursor-pointer list-none flex justify-between gap-2 px-4 py-3 font-bold text-sm">
+        <details className="group bg-white rounded-2xl shadow-sm">
+            <summary className="cursor-pointer list-none flex justify-between items-center gap-2 px-4 py-3.5 font-bold text-sm">
                 <span>{q}</span>
-                <span className="text-gray-400 group-open:rotate-180 transition-transform">▾</span>
+                <ChevronDownIcon size={18} className="shrink-0 text-gray-500 group-open:rotate-180 transition-transform" />
             </summary>
             <div className="px-4 pb-4 text-sm text-gray-700 space-y-2 leading-relaxed">{children}</div>
         </details>
@@ -26,62 +27,85 @@ function Q({ q, children }: { q: string; children: ReactNode }) {
 
 function Step({ n, title, where, children }: { n: number; title: string; where: string; children: ReactNode }) {
     return (
-        <li className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+        <li className="bg-white rounded-2xl shadow-sm p-4 space-y-2">
             <div className="flex items-baseline gap-2">
                 <span className="shrink-0 w-7 h-7 rounded-full bg-slate-800 text-white text-sm font-bold flex items-center justify-center">
                     {n}
                 </span>
                 <span className="font-bold">{title}</span>
             </div>
-            <p className="text-xs text-slate-500">📍 {where}</p>
+            <p className="flex items-start gap-1 text-xs text-gray-600">
+                <MapPinIcon size={14} className="shrink-0 mt-px" />
+                <span>{where}</span>
+            </p>
             <div className="text-sm text-gray-700 space-y-1 leading-relaxed">{children}</div>
         </li>
     )
 }
 
-const Warn = ({ children }: { children: ReactNode }) => <p className="text-amber-800 bg-amber-50 rounded px-2 py-1">⚠️ {children}</p>
+const Warn = ({ children }: { children: ReactNode }) => (
+    <p className="flex items-start gap-1.5 text-amber-800 bg-amber-50 rounded-lg px-2 py-1.5">
+        <AlertIcon size={16} className="shrink-0 mt-0.5" />
+        <span>{children}</span>
+    </p>
+)
 
 export default function HelpPage() {
     return (
-        <main className="min-h-screen bg-gray-50 pb-24 text-gray-800">
-            <header className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
-                <div>
-                    <h1 className="text-lg font-bold scroll-line">❓ 使用說明</h1>
-                    <p className="text-xs text-emerald-100 scroll-line">常見問題與操作說明</p>
-                </div>
-                <div className="flex flex-wrap gap-2 mt-3">
+        <main className="min-h-screen bg-gray-100 pb-24 text-gray-800">
+            {/* 跟大廳同樣的淺色頁首；回大廳在底部導覽 */}
+            <header className="bg-white border-b border-gray-200 px-4 pt-4 pb-3 sticky top-0 z-10 typing-static">
+                <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                        <h1 className="text-lg font-black scroll-line">使用說明</h1>
+                        <p className="text-xs text-gray-600 scroll-line">常見問題與操作說明</p>
+                    </div>
                     {/* 管理員、助手多一個回後台（從後台點「說明」進來時不用先繞回大廳） */}
                     <AdminOnly>
-                        <Link href="/admin" className="text-xs bg-slate-700 px-3 py-1.5 rounded font-medium hover:bg-slate-800">
+                        <Link href="/admin" className="shrink-0 text-xs font-bold text-white bg-slate-800 px-3 py-2 rounded-lg hover:bg-slate-900">
                             ← 後台
                         </Link>
                     </AdminOnly>
-                    <Link href="/" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
-                        ← 大廳
-                    </Link>
                 </div>
             </header>
 
             <div className="max-w-2xl mx-auto p-4 space-y-8">
                 <AdminOnly>
                     <nav className="grid grid-cols-2 gap-3 text-sm font-bold">
-                        <a href="#player" className="bg-white rounded-xl shadow-sm border border-gray-100 py-3 text-center">
-                            🃏 玩家常見問題
+                        <a href="#player" className="bg-white rounded-2xl shadow-sm py-3 text-center">
+                            玩家常見問題
                         </a>
-                        <a href="#admin" className="bg-white rounded-xl shadow-sm border border-gray-100 py-3 text-center">
-                            ⚙️ 管理員操作流程
+                        <a href="#admin" className="bg-white rounded-2xl shadow-sm py-3 text-center">
+                            管理員操作流程
                         </a>
                     </nav>
                 </AdminOnly>
 
                 {/* 玩家 */}
                 <section id="player" className="space-y-3 scroll-mt-24">
-                    <h2 className="text-lg font-bold">🃏 玩家常見問題</h2>
+                    <h2 className="text-lg font-bold px-1">玩家常見問題</h2>
 
                     <Q q="怎麼開始？">
                         <p>在大廳按「LINE 登入」，第一次登入後要等管理員核准，核准後就能下單。</p>
                         <p>等待核准時，大廳會顯示你的 LINE 名稱，請在群組告訴管理員這個名稱，方便管理員找到你的帳號。</p>
-                        <p>大廳列出目前開放的卡盒，點「進入預購頁面」選卡。</p>
+                        <p>大廳列出目前開放的卡盒，點「進入預購」選卡。</p>
+                    </Q>
+
+                    <Q q="為什麼從 LINE 點開會跳到 Safari？">
+                        <p>
+                            在 LINE 裡打開，一切回聊天室回訊息，畫面就會被關掉、選到一半的卡也會不見，所以會自動改用手機的瀏覽器（iPhone 是 Safari）打開。
+                        </p>
+                        <p>第一次在瀏覽器要登入：按「LINE 登入」後會跳到 LINE App，按一下「允許」就回來了，之後會記住。</p>
+                        <p>如果沒有自動跳過去，畫面上方會有提示，請點右下角「⋯」→「用預設瀏覽器開啟」。</p>
+                    </Q>
+
+                    <Q q="選到一半的卡會不見嗎？">
+                        <p>不會。還沒送出的卡會記在這台手機上，畫面被關掉或重新整理後，再打開同一盒會自動帶回來（一天內有效）。</p>
+                        <p>不要的話把張數調回 0 即可。截單、公布配卡等階段變了之後，之前選的不會帶回來。</p>
+                    </Q>
+
+                    <Q q="畫面太亮？可以換深色嗎？">
+                        <p>到下方「我的訂單」，最下面有「深色模式」開關，只會改這台手機。</p>
                     </Q>
 
                     <Q q="怎麼下單？號碼牌是什麼？">
@@ -94,7 +118,7 @@ export default function HelpPage() {
                             <strong>預購</strong>：截單前下的單。
                         </p>
                         <p>
-                            <strong>加購</strong>（卡片框是土黃色）：截單後到公布配卡前還能下單，號碼牌接在預購後面，配卡時排在所有預購之後。
+                            <strong>加購</strong>：截單後到公布配卡前還能下單，號碼牌接在預購後面，配卡時排在所有預購之後。
                         </p>
                         <p>
                             <strong>剩卡加購</strong>：公布配卡後，開出有剩的卡開放購買，先搶先得，買到就直接算配到。
@@ -180,8 +204,8 @@ export default function HelpPage() {
                 {/* 管理員（只有管理員帳號看得到） */}
                 <AdminOnly>
                     <section id="admin" className="space-y-3 scroll-mt-24">
-                        <h2 className="text-lg font-bold">⚙️ 管理員操作流程</h2>
-                        <p className="text-sm text-gray-600">一盒團購照下面的順序走。有些步驟做了之後就不能回頭，請留意 ⚠️。</p>
+                        <h2 className="text-lg font-bold px-1">管理員操作流程</h2>
+                        <p className="text-sm text-gray-600">一盒團購照下面的順序走。有些步驟做了之後就不能回頭，請留意黃色的注意事項。</p>
 
                         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 text-sm text-gray-700 space-y-2 leading-relaxed">
                             <p>

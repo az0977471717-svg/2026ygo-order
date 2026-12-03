@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PreviewRow } from '@/lib/box/card-import'
 import { ask, notify } from '@/app/_components/dialog'
 import { cardPrefixMismatch } from '@/lib/box/box-identity'
@@ -23,6 +23,7 @@ import type { WikiPack } from '@/lib/box/wiki-search'
 // 4. 確認後按「匯入」：確認視窗開頭寫出要匯入到哪一盒（代號・名稱），卡號開頭跟卡盒代號都不同時用紅色警告（可能開錯卡盒）；
 //    再列出會被覆蓋 / 清除的中文名；同卡號會更新卡名、補上新的稀有度，不會刪除既有的卡或稀有度
 //    預覽裡的中文名就是匯入後的值（清空 = 清除中文名）
+// 5. 從新增卡盒頁選了 wiki 卡盒進來（autoWikiUrl）：網址自動填好並讀取一次預覽，讀完通知卡盒設定頁（onAutoRead）不再重讀
 
 type Mode = 'url' | 'wiki' | 'json'
 
@@ -77,7 +78,19 @@ const isZhConflict = (r: PreviewRow) => !!r.existing?.zh && !!r.incomingZh && r.
 // 匯入後中文名會變動（覆蓋或清除）的已有卡
 const isZhChanged = (r: PreviewRow) => !!r.existing?.zh && r.existing.zh !== r.nameZh
 
-export default function CardImporter({ code, boxName, onImported }: { code: string; boxName: string; onImported: () => void }) {
+export default function CardImporter({
+    code,
+    boxName,
+    autoWikiUrl = null,
+    onAutoRead,
+    onImported,
+}: {
+    code: string
+    boxName: string
+    autoWikiUrl?: string | null
+    onAutoRead?: () => void
+    onImported: () => void
+}) {
     const [mode, setMode] = useState<Mode>('url')
     const [url, setUrl] = useState('')
     const [text, setText] = useState('')
@@ -133,13 +146,14 @@ export default function CardImporter({ code, boxName, onImported }: { code: stri
         }
     }
 
-    const preview = async () => {
+    // sourceUrl：自動讀取時直接給網址（state 還沒更新）
+    const preview = async (sourceUrl?: string) => {
         setBusy(true)
         try {
             const res = await fetch('/api/admin/import/preview', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(mode === 'url' ? { boxCode: code, url } : { boxCode: code, text }),
+                body: JSON.stringify(sourceUrl ? { boxCode: code, url: sourceUrl } : mode === 'url' ? { boxCode: code, url } : { boxCode: code, text }),
             })
             const data = await res.json()
             if (!data.success) {
@@ -157,6 +171,18 @@ export default function CardImporter({ code, boxName, onImported }: { code: stri
             setBusy(false)
         }
     }
+
+    // 新增卡盒時選的 wiki 卡盒：填好網址並自動讀取一次（開發模式 effect 會跑兩次，用 ref 擋掉重複讀取）
+    const autoStarted = useRef(false)
+    useEffect(() => {
+        if (!autoWikiUrl || autoStarted.current) return
+        autoStarted.current = true
+        setMode('url')
+        setUrl(autoWikiUrl)
+        onAutoRead?.()
+        preview(autoWikiUrl)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [autoWikiUrl])
 
     const handleImport = async () => {
         if (!rows) return
@@ -447,7 +473,7 @@ export default function CardImporter({ code, boxName, onImported }: { code: stri
                     <span>已有中文名的卡，改用這次讀到的中文名（不勾 = 保留原本的，例如手動修正過的譯名）。預覽時仍可逐張調整。</span>
                 </label>
                 <button
-                    onClick={preview}
+                    onClick={() => preview()}
                     disabled={busy || (mode === 'url' ? !url.trim() : !text.trim())}
                     className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-50"
                 >

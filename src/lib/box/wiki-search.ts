@@ -66,3 +66,23 @@ export function pickWikiPacks(packs: WikiPack[], query: string, max = WIKI_SEARC
     const matched = ranked.filter((x) => x.s < 2)
     return (matched.length > 0 ? matched : ranked).slice(0, max).map((x) => x.p)
 }
+
+// 卡盒頁開頭的說明（例：「2026年11月21日発売。　略号は「RV02」。」）→ 發售日與略號（卡號開頭）
+// 新增卡盒時從 wiki 選了卡盒，用來自動帶入發售日和卡盒代號；讀不到或格式不對就回 null，讓管理員自己填
+// 取頁面裡第一個「YYYY年M月D日発売」（後面的段落可能提到其他卡盒的發售日）；不存在的日期（例：2月30日）不算
+export type WikiPackInfo = { releaseDate: string | null; code: string | null }
+
+export function parseWikiPackInfo(text: string): WikiPackInfo {
+    const t = text.normalize('NFKC')
+    let releaseDate: string | null = null
+    const d = t.match(/(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日\s*発売/)
+    if (d) {
+        const [y, m, day] = [Number(d[1]), Number(d[2]), Number(d[3])]
+        const date = new Date(Date.UTC(y, m - 1, day))
+        if (date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === day) {
+            releaseDate = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+        }
+    }
+    const c = t.match(/略号は「([A-Za-z0-9]{1,32})」/)
+    return { releaseDate, code: c ? c[1].toUpperCase() : null }
+}

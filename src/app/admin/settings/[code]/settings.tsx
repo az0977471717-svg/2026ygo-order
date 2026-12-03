@@ -8,6 +8,7 @@ import { ask, notify } from '@/app/_components/dialog'
 import CardManager from './card-manager'
 import CardImporter from './card-importer'
 import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
+import { WIKI_ORIGIN } from '@/lib/box/wiki-search'
 
 // 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#import、#leftover、#archive、#delete
 // 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、結團與進階操作（剩卡加購 / 封存 / 刪除）
@@ -19,6 +20,7 @@ import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
 // - 匯入卡表：還沒有卡片時展開，有卡片後收起
 // - 結團與進階操作：封存後展開（要找「重新開團」），其他狀態收起
 // - 網址帶錨點進來（例如 #archive）時，展開對應的區塊再捲過去
+// - 從新增卡盒頁選了 wiki 卡盒進來（?wiki=網址）：開卡表分頁、展開匯入卡表並自動讀取預覽；網址參數用過就拿掉，重新整理不會再讀
 
 // 收合區塊：標題列一直顯示（附摘要），點標題列展開 / 收起
 function Fold({
@@ -96,6 +98,8 @@ export default function Settings() {
     const [advancedOpen, setAdvancedOpen] = useState(false)
     // 分頁：卡盒設定（公開、卡盒資料、結團與進階操作）/ 卡表（匯入卡表、卡片管理）
     const [tab, setTab] = useState<Tab>('settings')
+    // 新增卡盒時選的 wiki 卡盒頁面：匯入卡表自動讀取一次
+    const [autoWikiUrl, setAutoWikiUrl] = useState<string | null>(null)
     const initialized = useRef(false)
 
     // 切分頁時把分頁記在網址（#cards），重新整理後停在同一頁
@@ -109,10 +113,14 @@ export default function Settings() {
         if (b && !initialized.current) {
             initialized.current = true
             const anchor = decodeURIComponent(window.location.hash.slice(1))
+            const wiki = new URLSearchParams(window.location.search).get('wiki')
+            const autoWiki = wiki?.startsWith(`${WIKI_ORIGIN}/`) ? wiki : null
+            if (wiki !== null) window.history.replaceState(null, '', window.location.pathname + window.location.hash)
+            setAutoWikiUrl(autoWiki)
             // 網址錨點決定分頁；沒有錨點時，還沒有卡片就先到卡表分頁
-            setTab(CARDS_ANCHORS.includes(anchor) || (!anchor && b.cardCount === 0) ? 'cards' : 'settings')
+            setTab(autoWiki || CARDS_ANCHORS.includes(anchor) || (!anchor && b.cardCount === 0) ? 'cards' : 'settings')
             setInfoOpen(b.status === 'DRAFT' || anchor === 'info')
-            setImportOpen(b.cardCount === 0 || anchor === 'import')
+            setImportOpen(!!autoWiki || b.cardCount === 0 || anchor === 'import')
             setAdvancedOpen(b.status === 'ARCHIVED' || ADVANCED_ANCHORS.includes(anchor))
         }
         setBox(b)
@@ -470,6 +478,8 @@ export default function Settings() {
                     <CardImporter
                         code={code}
                         boxName={box.name}
+                        autoWikiUrl={autoWikiUrl}
+                        onAutoRead={() => setAutoWikiUrl(null)}
                         onImported={() => {
                             setCardsVersion((v) => v + 1)
                             setImportOpen(false)

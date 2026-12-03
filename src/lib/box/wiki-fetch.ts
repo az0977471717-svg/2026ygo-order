@@ -1,7 +1,7 @@
 import 'server-only'
 
 import iconv from 'iconv-lite'
-import { WIKI_ORIGIN, parseWikiSearchResults, pickWikiPacks, wikiSearchWords, type WikiPack } from './wiki-search'
+import { WIKI_ORIGIN, parseWikiPackInfo, parseWikiSearchResults, pickWikiPacks, wikiSearchWords, type WikiPack, type WikiPackInfo } from './wiki-search'
 
 // 讀取遊戯王カードWiki（yugioh-wiki.net）的卡盒頁面轉成純文字、用站內搜尋找卡盒頁面（只在伺服器端使用）
 // - 只允許 https://yugioh-wiki.net/ 的網址，避免被拿來讓伺服器去讀任意網址
@@ -70,6 +70,11 @@ async function readLimited(res: Response): Promise<Buffer> {
 // 讀 wiki 卡盒頁面 → 純文字（給 parseCardText 解析卡表）
 export async function fetchWikiText(input: string): Promise<string> {
     return htmlToText(await fetchWikiHtml(checkWikiUrl(input)))
+}
+
+// 讀 wiki 卡盒頁面的發售日與略號（新增卡盒時自動帶入，規則見 wiki-search 的 parseWikiPackInfo）
+export async function fetchWikiPackInfo(input: string): Promise<WikiPackInfo> {
+    return parseWikiPackInfo(await fetchWikiText(input))
 }
 
 // 用 wiki 的站內搜尋找卡盒頁面（規則見 wiki-search）；前一個搜尋字找不到才試下一個

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseWikiSearchResults, pickWikiPacks, wikiSearchWords } from './wiki-search'
+import { parseWikiPackInfo, parseWikiSearchResults, pickWikiPacks, wikiSearchWords } from './wiki-search'
 
 describe('wikiSearchWords', () => {
     it('卡號開頭先搜第一張卡，再搜開頭本身（轉大寫）', () => {
@@ -55,5 +55,22 @@ describe('pickWikiPacks', () => {
     it('都沒吻合（例：用卡號搜）時維持 wiki 的順序，最多取 max 筆', () => {
         const packs = [p('B'), p('A'), p('C')]
         expect(pickWikiPacks(packs, 'IMPH-JP001', 2).map((x) => x.title)).toEqual(['B', 'A'])
+    })
+})
+
+describe('parseWikiPackInfo', () => {
+    it('讀出發售日與略號', () => {
+        const text = 'PREV:IMMORTAL PHOENIX　NEXT:…\n2026年11月21日発売。　略号は「RV02」。（REVOLUTION BOOSTER）'
+        expect(parseWikiPackInfo(text)).toEqual({ releaseDate: '2026-11-21', code: 'RV02' })
+    })
+    it('月日補零、全形數字也讀得到、取第一個發售日', () => {
+        expect(parseWikiPackInfo('２０２６年３月１日発売。翌月発売の…2026年4月25日発売').releaseDate).toBe('2026-03-01')
+    })
+    it('不存在的日期、沒寫的欄位回 null', () => {
+        expect(parseWikiPackInfo('2026年2月30日発売。')).toEqual({ releaseDate: null, code: null })
+        expect(parseWikiPackInfo('収録カードリスト')).toEqual({ releaseDate: null, code: null })
+    })
+    it('略號轉大寫', () => {
+        expect(parseWikiPackInfo('略号は「imph」。').code).toBe('IMPH')
     })
 })

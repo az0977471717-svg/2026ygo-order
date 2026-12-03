@@ -6,6 +6,7 @@ import { DialogHost } from "./_components/dialog";
 import TypingWatcher from "./_components/typing-watcher";
 import LineBrowserNotice from "./_components/line-browser-notice";
 import Script from "next/script";
+import { Suspense } from "react";
 import { LINE_REDIRECT_SCRIPT } from "@/lib/core/line-browser";
 import { PLAYER_THEME_SCRIPT } from "@/lib/core/player-theme";
 import { PlayerThemeSync } from "./_components/player-theme";
@@ -42,7 +43,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Script id="player-theme" strategy="beforeInteractive">
           {PLAYER_THEME_SCRIPT}
         </Script>
-        <PlayerThemeSync />
+        {/* 讀目前網址（usePathname）的元件要包在 Suspense 裡，不然預先渲染（next build）會失敗 */}
+        <Suspense fallback={null}>
+          <PlayerThemeSync />
+        </Suspense>
         <LineBrowserNotice />
         {children}
         {/* 系統維護狀態檢查：進入 / 結束維護時自動重新整理 */}

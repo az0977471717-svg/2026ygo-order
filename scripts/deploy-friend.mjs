@@ -1,21 +1,17 @@
-// 確認朋友站的部署結果（npm run deploy:friend；要手動重新部署加 -- --run）
-// 朋友的 Vercel 是免費方案，我們推的 commit 不管是 Git 整合或 Deploy Hook 都會被擋，
-// 所以改由朋友 repo 的 GitHub Actions（.github/workflows/deploy-friend.yml）用朋友的 Vercel token 部署：
-// git push friend main 之後就會自動部署，這個指令只負責：
+// 確認朋友站的部署結果（npm run deploy:friend）
+// 朋友的 repo 已改為公開，Vercel 的 Git 整合會在 git push friend main 後自動部署
+// （Hobby 方案的私人 repo 只接受擁有者的 commit；公開 repo 依 Vercel 文件可以免費協作）。這個指令只負責：
 // 1. 確認朋友 repo 的 main 和本機 main 一致（忘了 git push friend main 就先停下）
-// 2. 找到這個 commit 的部署執行（加 --run 時先手動觸發一次新的），等它跑完（最多約 15 分鐘）
-// 3. 失敗時印出出錯步驟的日誌，判斷是程式問題還是朋友那邊的設定問題
+// 2. 等這個 commit 的 Vercel 部署狀態（GitHub commit status），最多約 10 分鐘
+// 3. 回報結果；失敗時提示怎麼判斷是程式問題還是朋友那邊的設定問題（建置日誌在朋友的 Vercel，只有朋友看得到）
 
 import { execFileSync } from 'node:child_process'
 
 const FRIEND_REPO = 'az0977471717-svg/2026ygo-order'
-const WORKFLOW = 'deploy-friend.yml'
 const POLL_MS = 10_000
-const FIND_TIMEOUT_MS = 90_000
-const TIMEOUT_MS = 15 * 60_000
-const manual = process.argv.includes('--run')
+const TIMEOUT_MS = 10 * 60_000
 
-const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024 }).trim()
+const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const fail = (msg) => {
     console.error(`✗ ${msg}`)
@@ -34,17 +30,6 @@ function findGh() {
 }
 const gh = findGh()
 if (!gh) fail('找不到 gh（GitHub CLI），請先安裝並 gh auth login。')
-const ghJson = (args) => {
-    try {
-        return JSON.parse(run(gh, args))
-    } catch (e) {
-        const msg = e.stderr?.trim() || e.message
-        if (msg.includes('not found on the default branch')) {
-            fail(`朋友 repo 的 main 還沒有 .github/workflows/${WORKFLOW}：要等含這個檔案的版本發版、git push friend main 之後才會自動部署。`)
-        }
-        fail(`gh 查詢失敗：${msg}（gh 是否已登入？）`)
-    }
-}
 
 // 1. 朋友 repo 的 main 要和本機 main 一致
 const remote = run('git', ['ls-remote', 'friend', 'refs/heads/main']).split(/\s+/)[0]
@@ -56,64 +41,29 @@ if (remote !== local) {
 const version = run('git', ['describe', '--tags', '--always', remote])
 console.log(`朋友 repo main：${remote.slice(0, 7)}（${version}）`)
 
-// 2. 找這個 commit 的部署執行
-const listRuns = () =>
-    ghJson([
-        'run', 'list', '-R', FRIEND_REPO, '--workflow', WORKFLOW, '--commit', remote, '--limit', '5',
-        '--json', 'databaseId,status,conclusion,url,event,createdAt',
-    ])
-
+// 2. 等 Vercel 回報這個 commit 的部署結果（同一個 commit 有多筆時看最新一筆）
+console.log('等待 Vercel 部署結果（最多約 10 分鐘）…')
 const startedAt = Date.now()
-if (manual) {
+while (Date.now() - startedAt < TIMEOUT_MS) {
+    let statuses
     try {
-        run(gh, ['workflow', 'run', WORKFLOW, '-R', FRIEND_REPO, '--ref', 'main'])
+        statuses = JSON.parse(run(gh, ['api', `repos/${FRIEND_REPO}/commits/${remote}/statuses`]))
     } catch (e) {
-        fail(`手動觸發失敗：${e.stderr?.trim() || e.message}\n  朋友 repo 的 main 可能還沒有 .github/workflows/${WORKFLOW}（要先發版推上去）。`)
+        fail(`gh 查詢失敗：${e.stderr?.trim() || e.message}（gh 是否已登入？）`)
     }
-    console.log('✓ 已手動觸發部署')
-}
-
-let target = null
-while (!target) {
-    const runs = listRuns()
-    // 手動觸發時只看這次之後建立的；否則取最新一筆
-    target = manual ? runs.find((r) => r.event === 'workflow_dispatch' && Date.parse(r.createdAt) >= startedAt - 10_000) : runs[0]
-    if (target) break
-    if (Date.now() - startedAt > FIND_TIMEOUT_MS) {
+    const latest = statuses.find((s) => s.context === 'Vercel')
+    if (latest && latest.state !== 'pending') {
+        if (latest.state === 'success') {
+            console.log(`✓ 部署成功（${version}）：${latest.description}`)
+            process.exit(0)
+        }
         fail(
-            `找不到這個 commit 的部署執行。可能原因：\n` +
-                `  - 朋友 repo 的 main 還沒有 .github/workflows/${WORKFLOW}（這版之後發版才會帶上去）\n` +
-                `  - 朋友 repo 的 Actions 被停用（repo Settings → Actions）\n` +
-                `  要重新部署同一版可以加 --run：npm run deploy:friend -- --run`
+            `部署沒有成功：${latest.description}\n  詳細（朋友登入 Vercel 才看得到）：${latest.target_url}\n` +
+                '  判斷方式：本機 npm run build 也失敗 → 程式問題，我們修；本機正常 → 朋友 Vercel 的設定或環境變數問題，' +
+                '請朋友打開上面的連結，把建置日誌整段複製去問 AI 或傳過來。\n' +
+                '  若是「Git author ... must have access」→ repo 可能還不是公開，或 Vercel 的 Git 連結還沒接回來。'
         )
     }
     await sleep(POLL_MS)
 }
-
-// 3. 等部署結果
-console.log(`部署執行：${target.url}`)
-console.log('等待部署完成（最多約 15 分鐘）…')
-while (target.status !== 'completed') {
-    if (Date.now() - startedAt > TIMEOUT_MS) fail(`15 分鐘內沒跑完，請到這裡查看：${target.url}`)
-    await sleep(POLL_MS)
-    target = ghJson(['run', 'view', String(target.databaseId), '-R', FRIEND_REPO, '--json', 'databaseId,status,conclusion,url'])
-}
-
-if (target.conclusion === 'success') {
-    console.log(`✓ 部署成功（${version}）`)
-    process.exit(0)
-}
-
-// 失敗：印出出錯步驟的日誌最後幾十行
-let log = ''
-try {
-    log = run(gh, ['run', 'view', String(target.databaseId), '-R', FRIEND_REPO, '--log-failed'])
-} catch {}
-const tail = log.split('\n').slice(-60).join('\n')
-console.error(`✗ 部署沒有成功（${target.conclusion}）：${target.url}`)
-if (tail) console.error(`\n--- 出錯步驟的日誌（最後 60 行）---\n${tail}`)
-console.error(
-    '\n判斷方式：卡在「檢查 Secrets」或 vercel pull / deploy 出現 token、權限錯誤 → 朋友那邊的設定問題；' +
-        '卡在建置且是程式錯誤 → 我們這邊的問題（本機跑 npm run build 應該也會重現）。'
-)
-process.exit(1)
+fail('10 分鐘內沒等到 Vercel 的結果：請確認朋友的 Vercel 專案已重新連結 Git（Settings → Git），或請朋友到 Deployments 頁面查看。')

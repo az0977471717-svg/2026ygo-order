@@ -51,6 +51,17 @@ export function isSkuImageKey(key: string, boxId: number, skuId: number) {
     return !!m && Number(m[1]) === boxId && Number(m[2]) === skuId
 }
 
+// 卡圖（群友卡盒頁的縮圖，一張卡一張）的物件 key：和露天照片同一個卡盒資料夾，檔名用 c{卡片 id} 開頭區分
+export function newCardImageKey(boxId: number, cardId: number) {
+    return `boxes/${boxId}/c${cardId}-${randomUUID()}.jpg`
+}
+
+// 是不是這張卡的卡圖 key（newCardImageKey 產生的格式）
+export function isCardImageKey(key: string, boxId: number, cardId: number) {
+    const m = key.match(/^boxes\/(\d+)\/c(\d+)-[0-9a-f-]{36}\.jpg$/)
+    return !!m && Number(m[1]) === boxId && Number(m[2]) === cardId
+}
+
 // 公開網址 ↔ 物件 key
 export function publicUrlOf(key: string) {
     return `${config().publicBase}/${key}`

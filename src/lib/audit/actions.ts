@@ -33,6 +33,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     CARD_IMPORT: { label: '匯入卡表', category: 'CARDS' },
     CARD_CREATE: { label: '新增卡片', category: 'CARDS' },
     CARD_UPDATE: { label: '修改卡片', category: 'CARDS' },
+    CARD_IMAGE_UPDATE: { label: '更新卡圖', category: 'CARDS' },
     CARD_DELETE: { label: '刪除卡片', category: 'CARDS' },
     CARD_BATCH_DELETE: { label: '批次刪除卡片', category: 'CARDS' },
 
@@ -222,6 +223,8 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return `${num(after.rows) ?? 0} 項、${num(after.qty) ?? 0} 張`
         case 'RUTEN_PRICE_UPDATE':
             return `${Array.isArray(after.items) ? after.items.length : 0} 個品項`
+        case 'CARD_IMAGE_UPDATE':
+            return `${str(after.cardNumber) ?? ''} ${after.imageUrl ? '上傳卡圖' : '移除卡圖'}`.trim()
         case 'RUTEN_IMAGE_UPDATE':
             return withSku(after.rutenImageUrl ? '上傳照片' : '移除照片')
         case 'USER_UPDATE': {

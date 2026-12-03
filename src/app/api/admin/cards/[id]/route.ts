@@ -118,10 +118,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                     afterVal: { ...input, added: toAdd, removed: toRemove.map((s) => s.rarity) },
                 },
             })
+            // 卡圖換成別的網址或清空：舊的若是 R2 上傳的卡圖要清掉（外部網址會略過）
+            if (input.imageUrl !== undefined && input.imageUrl !== card.imageUrl) images.push(card.imageUrl)
             return images
         })
 
-        // 移除的稀有度的露天照片（交易成功後才清）
+        // 移除的稀有度的露天照片、換掉的卡圖（交易成功後才清）
         deleteImagesAfterResponse(removedImages)
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true })

@@ -199,10 +199,14 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             // 在交易中再檢查一次，避免檢查後剛好有人下單
             const orders = await tx.order.count({ where: { boxId: box.id } })
             if (orders > 0) return { orders }
-            // 先記下露天照片，交易成功後清掉 R2 上的檔案
+            // 先記下露天照片與卡圖，交易成功後清掉 R2 上的檔案（外部網址的卡圖會略過）
             const images = await tx.cardSku.findMany({
                 where: { card: { boxId: box.id }, rutenImageUrl: { not: null } },
                 select: { rutenImageUrl: true },
+            })
+            const cardImages = await tx.card.findMany({
+                where: { boxId: box.id, imageUrl: { not: null } },
+                select: { imageUrl: true },
             })
             const skus = await tx.cardSku.deleteMany({ where: { card: { boxId: box.id } } })
             const cards = await tx.card.deleteMany({ where: { boxId: box.id } })
@@ -216,7 +220,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                     beforeVal: { ...box, cards: cards.count, skus: skus.count },
                 },
             })
-            return { cards: cards.count, imageUrls: images.map((s) => s.rutenImageUrl) }
+            return { cards: cards.count, imageUrls: [...images.map((s) => s.rutenImageUrl), ...cardImages.map((c) => c.imageUrl)] }
         })
         if ('orders' in deleted) {
             return NextResponse.json(

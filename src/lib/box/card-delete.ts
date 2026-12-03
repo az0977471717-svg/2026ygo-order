@@ -7,7 +7,7 @@ import { lockBox } from '@/lib/core/box-lock'
 // 規則：卡的所有稀有度都沒有訂購紀錄（含已取消）才能刪除；有紀錄的略過，保留號碼牌紀錄
 // 先鎖住卡盒：下單也會鎖卡盒並在交易內確認品項還在，檢查與刪除之間不會剛好有人訂到要刪的卡
 // 回傳刪除的卡（給操作紀錄用）與略過的卡；交易由呼叫端開，操作紀錄也由呼叫端寫
-// imageUrls：刪掉的品項的露天照片，呼叫端在交易成功後用 deleteImagesAfterResponse 清掉 R2 上的檔案
+// imageUrls：刪掉的卡的卡圖與品項的露天照片，呼叫端在交易成功後用 deleteImagesAfterResponse 清掉 R2 上的檔案（外部網址會略過）
 
 export type DeletedCard = { cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; rarities: string[] }
 
@@ -53,6 +53,6 @@ export async function deleteUnorderedCards(
             rarities: c.skus.map((s) => s.rarity),
         })),
         skipped,
-        imageUrls: deletable.flatMap((c) => c.skus.flatMap((s) => (s.rutenImageUrl ? [s.rutenImageUrl] : []))),
+        imageUrls: deletable.flatMap((c) => [c.imageUrl, ...c.skus.map((s) => s.rutenImageUrl)].filter((u): u is string => !!u)),
     }
 }

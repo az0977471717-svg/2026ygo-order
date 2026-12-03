@@ -31,10 +31,10 @@ function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
     })
 }
 
-// 回傳 JPEG；縮圖後仍超過 maxBytes 就降低品質重試
-export async function compressToJpeg(file: Blob, maxBytes: number): Promise<Blob> {
+// 回傳 JPEG；縮圖後仍超過 maxBytes 就降低品質重試；maxEdge：長邊上限（露天照片預設 1200，卡圖用較小的值）
+export async function compressToJpeg(file: Blob, maxBytes: number, maxEdge = MAX_EDGE): Promise<Blob> {
     const img = await loadImage(file)
-    const scale = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight))
+    const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight))
     const width = Math.max(1, Math.round(img.naturalWidth * scale))
     const height = Math.max(1, Math.round(img.naturalHeight * scale))
 

@@ -496,7 +496,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                             ref={(el) => {
                                                 if (el?.complete && el.naturalWidth === 0) markBroken(card.imageUrl!)
                                             }}
-                                            className="w-16 h-22 object-cover rounded bg-gray-100"
+                                            className="w-20 aspect-[59/86] object-cover rounded bg-gray-100"
                                         />
                                     </button>
                                 )}

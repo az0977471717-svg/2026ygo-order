@@ -4,10 +4,12 @@ import { useEffect, useState } from 'react'
 import RarityPicker from './rarity-picker'
 import { cardName, cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
+import { CardImageBar, CardImageSlot, useCardImages } from './card-image'
 
 // 卡盒設定頁「卡表」分頁的卡片管理：切到分頁時才載入卡片清單
 // - 清單固定高度、框內捲動；快速篩選「無中文名」「無卡圖」找出要補的卡
 // - 新增一張卡、編輯卡號 / 卡名 / 卡圖 / 稀有度、刪除卡
+// - 卡圖：每一列最前面的格子直接上傳（選圖、Ctrl+V 貼上、拖曳，見 card-image）；編輯表單保留貼網址當備用
 // - 批次刪除（例如匯錯卡表）：勾選卡片，或搜尋後「全選目前列表」，再按「刪除已選」
 // - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除（也不能勾選），伺服器也會再檢查
 
@@ -39,10 +41,16 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
     const [keyword, setKeyword] = useState('')
     const [filter, setFilter] = useState<Filter>('all')
     const [adding, setAdding] = useState<Form | null>(null)
-    const [editing, setEditing] = useState<{ id: number; form: Form } | null>(null)
+    // initialImageUrl：開始編輯時的卡圖；儲存時卡圖網址沒改就不送，避免蓋掉編輯中用卡圖格子上傳的新圖
+    const [editing, setEditing] = useState<{ id: number; form: Form; initialImageUrl: string } | null>(null)
     const [busy, setBusy] = useState(false)
     // 批次刪除勾選的卡（只能勾沒有訂購紀錄的）
     const [selected, setSelected] = useState<Set<number>>(new Set())
+
+    // 卡圖上傳 / 移除後只更新這張卡（不重新載入整份清單，捲動位置不跳）
+    const images = useCardImages((cardId, imageUrl) =>
+        setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
+    )
 
     const reload = async () => {
         setCards(await loadCards(code))
@@ -139,7 +147,9 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
 
     const handleSave = async () => {
         if (!editing) return
-        if (await send(`/api/admin/cards/${editing.id}`, 'PATCH', toBody(editing.form))) setEditing(null)
+        const { imageUrl, ...rest } = toBody(editing.form)
+        const body = imageUrl.trim() === editing.initialImageUrl ? rest : { ...rest, imageUrl }
+        if (await send(`/api/admin/cards/${editing.id}`, 'PATCH', body)) setEditing(null)
     }
 
     const handleDelete = async (c: Card) => {
@@ -186,7 +196,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                 <input value={f.nameZh} onChange={(e) => set({ ...f, nameZh: e.target.value })} className={field} />
             </label>
             <label className="space-y-0.5">
-                <span>卡圖網址</span>
+                <span>卡圖網址（選填；一般用清單左邊的卡圖格子直接上傳）</span>
                 <input
                     value={f.imageUrl}
                     onChange={(e) => set({ ...f, imageUrl: e.target.value })}
@@ -323,6 +333,13 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                                     aria-label={`選取 ${c.cardNumber}`}
                                                     className="shrink-0 disabled:opacity-30"
                                                 />
+                                                <CardImageSlot
+                                                    card={c}
+                                                    active={images.activeId === c.id}
+                                                    busy={!!images.uploading[c.id]}
+                                                    onClick={() => images.toggleActive(c)}
+                                                    onDropFile={(file) => images.upload(c, file)}
+                                                />
                                                 <span className="text-gray-400 w-24 shrink-0 truncate">{c.cardNumber}</span>
                                                 <span className="flex-1 min-w-0">
                                                     <span className="block truncate font-bold">
@@ -357,6 +374,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                                                         imageUrl: c.imageUrl ?? '',
                                                                         rarities: c.skus.map((s) => s.rarity),
                                                                     },
+                                                                    initialImageUrl: c.imageUrl ?? '',
                                                                 })
                                                             }
                                                             disabled={busy}
@@ -375,11 +393,20 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                                     </span>
                                                 )}
                                             </div>
+                                            {images.activeId === c.id && (
+                                                <CardImageBar
+                                                    card={c}
+                                                    busy={!!images.uploading[c.id]}
+                                                    onPick={() => images.openPicker(c)}
+                                                    onRemove={() => images.remove(c)}
+                                                    onClose={() => images.toggleActive(c)}
+                                                />
+                                            )}
                                             {isEditing && editing && (
                                                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
                                                     {formFields(
                                                         editing.form,
-                                                        (form) => setEditing({ id: c.id, form }),
+                                                        (form) => setEditing({ ...editing, form }),
                                                         c.skus.filter((s) => s.ticketCount > 0).map((s) => s.rarity)
                                                     )}
                                                     <div className="flex justify-end gap-2">
@@ -402,6 +429,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                             </div>
                         </>
                     )}
+                    {images.fileInput}
                 </div>
         </section>
     )

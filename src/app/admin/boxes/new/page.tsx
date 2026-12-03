@@ -9,7 +9,8 @@ import type { WikiPack } from '@/lib/box/wiki-search'
 
 // 新增卡盒：建立後是「準備中」（玩家看不到），直接進入卡盒設定頁匯入卡片，準備好再按「公開給玩家」
 // 可以先從 wiki 找卡盒（選填）：打卡號開頭（例 RV02）或卡盒名稱搜尋 → 點選卡盒
-// - 自動帶入卡盒代號（wiki 寫的略號）、發售日、卡盒名稱（名稱只在還沒填時帶入 wiki 頁名），都可以再改
+// - 自動帶入卡盒代號（wiki 寫的略號）、發售日、卡盒名稱（wiki 頁名），都可以再改
+//   名稱：空白或還是上一次帶入的 wiki 頁名時換成新的；自己打過的名稱保留，提示並可按「改用 wiki 名稱」
 // - 建立後進卡盒設定頁時帶著 wiki 網址（?wiki=），匯入卡表自動讀取並顯示預覽，檢查後按匯入
 
 const CODE_RE = /^[A-Za-z0-9_-]{1,32}$/
@@ -38,6 +39,8 @@ function NewBoxForm() {
     const [picked, setPicked] = useState<WikiPack | null>(null)
     const [reading, setReading] = useState(false)
     const [filled, setFilled] = useState<string | null>(null)
+    // 上一次自動帶入的名稱：名稱還是它（沒自己改過）時，換卡盒就跟著換
+    const [autoName, setAutoName] = useState('')
 
     const searchWiki = async () => {
         if (!query.trim()) return
@@ -68,7 +71,10 @@ function NewBoxForm() {
     const pickPack = async (pack: WikiPack) => {
         setPicked(pack)
         setFilled(null)
-        if (!name.trim()) setName(pack.title)
+        if (!name.trim() || name === autoName) {
+            setName(pack.title)
+            setAutoName(pack.title)
+        }
         setReading(true)
         try {
             const res = await fetch('/api/admin/import/wiki-pack', {
@@ -206,6 +212,20 @@ function NewBoxForm() {
                                 </button>
                             </p>
                             <p className="text-gray-600">{reading ? '讀取卡盒資料中...' : filled}</p>
+                            {name.trim() && name !== picked.title && (
+                                <p className="text-gray-600">
+                                    名稱保留你填的「{name}」
+                                    <button
+                                        onClick={() => {
+                                            setName(picked.title)
+                                            setAutoName(picked.title)
+                                        }}
+                                        className="ml-2 text-emerald-700 underline"
+                                    >
+                                        改用 wiki 名稱
+                                    </button>
+                                </p>
+                            )}
                         </div>
                     )}
                 </section>

@@ -1,0 +1,144 @@
+import 'server-only'
+
+import { YUGIPEDIA_API, YUGIPEDIA_BATCH, chunk, isYugipediaImageUrl, pickGalleryFile, setCodeOf } from './yugipedia'
+
+// 「補參考卡圖」的 Yugipedia 連線（只在伺服器端使用，規則見 yugipedia）
+// 對對方網站的節制：
+// - 一盒一次查完：卡號 → 卡名、卡圖頁的圖檔、圖片網址，都是一次 50 頁的批次查詢，一盒約 70 張只要十個以內的請求
+// - 請求一個接一個送、中間停一下；只讀原始資料（不叫對方重新產生頁面）
+// - 對方擋我們或出問題（429 請求太多、403 拒絕、5xx）丟 YugipediaBlocked，整批停下，不繼續打
+
+const TIMEOUT_MS = 20_000
+const GAP_MS = 500
+const MAX_CONTINUE = 20 // 卡圖頁的圖檔清單分頁上限（舊卡圖檔多，通常幾頁就完）
+export const MAX_IMAGE_BYTES = 3 * 1024 * 1024
+export const UA = 'card-preorder-import/1.0 (group buying reference card image)'
+
+export class YugipediaBlocked extends Error {}
+
+const isBlocked = (status: number) => status === 429 || status === 403 || status >= 500
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+type Query = {
+    continue?: Record<string, string>
+    query?: {
+        normalized?: { from: string; to: string }[]
+        redirects?: { from: string; to: string }[]
+        pages?: { title: string; missing?: boolean; images?: { title: string }[]; imageinfo?: { url?: string }[] }[]
+    }
+}
+
+let lastCall = 0
+async function api(params: Record<string, string>): Promise<Query> {
+    const wait = lastCall + GAP_MS - Date.now()
+    if (wait > 0) await sleep(wait)
+    lastCall = Date.now()
+    const qs = new URLSearchParams({ ...params, format: 'json', formatversion: '2' })
+    let res: Response
+    try {
+        res = await fetch(`${YUGIPEDIA_API}?${qs}`, {
+            headers: { 'User-Agent': UA },
+            redirect: 'error',
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+            cache: 'no-store',
+        })
+    } catch {
+        throw new YugipediaBlocked('連不上 Yugipedia')
+    }
+    if (isBlocked(res.status)) throw new YugipediaBlocked(`Yugipedia 暫時拒絕（HTTP ${res.status}）`)
+    if (!res.ok) throw new Error(`Yugipedia HTTP ${res.status}`)
+    return res.json()
+}
+
+// 把查詢用的標題對回最後的頁面標題（MediaWiki 會先正規化、再跟隨轉址）
+function resolver(q: Query) {
+    const norm = new Map((q.query?.normalized ?? []).map((n) => [n.from, n.to]))
+    const redir = new Map((q.query?.redirects ?? []).map((r) => [r.from, r.to]))
+    return (title: string) => {
+        const t = norm.get(title) ?? title
+        return redir.get(t) ?? t
+    }
+}
+
+export type ReferencePlan = Map<string, { url: string } | { reason: string }>
+
+// 卡號清單 → 每個卡號的圖片網址或查不到的原因
+export async function planReferenceImages(cardNumbers: string[]): Promise<ReferencePlan> {
+    const plan: ReferencePlan = new Map()
+    const valid = [...new Set(cardNumbers.map((c) => c.trim().toUpperCase()))].filter((c) => {
+        if (setCodeOf(c)) return true
+        plan.set(c, { reason: '不是日版卡號' })
+        return false
+    })
+
+    // 1. 卡號頁 → 卡名頁（卡號頁是轉址）
+    const nameOf = new Map<string, string>()
+    for (const batch of chunk(valid, YUGIPEDIA_BATCH)) {
+        const q = await api({ action: 'query', titles: batch.join('|'), redirects: '1' })
+        const resolve = resolver(q)
+        const missing = new Set((q.query?.pages ?? []).filter((p) => p.missing).map((p) => p.title))
+        for (const c of batch) {
+            const title = resolve(c)
+            if (missing.has(title) || title === c) plan.set(c, { reason: 'Yugipedia 還沒有這個卡號' })
+            else nameOf.set(c, title)
+        }
+    }
+
+    // 2. 卡圖頁（Card Gallery:卡名）的圖檔清單 → 挑這一盒日版的圖
+    const filesOf = new Map<string, string[]>()
+    const galleries = [...new Set(nameOf.values())].map((n) => `Card Gallery:${n}`)
+    for (const batch of chunk(galleries, YUGIPEDIA_BATCH)) {
+        let cont: Record<string, string> = {}
+        for (let i = 0; i < MAX_CONTINUE; i++) {
+            const q = await api({ action: 'query', prop: 'images', imlimit: 'max', titles: batch.join('|'), ...cont })
+            for (const p of q.query?.pages ?? []) {
+                const list = filesOf.get(p.title) ?? []
+                list.push(...(p.images ?? []).map((im) => im.title))
+                filesOf.set(p.title, list)
+            }
+            if (!q.continue) break
+            cont = q.continue
+        }
+    }
+    const fileOf = new Map<string, string>()
+    for (const [c, name] of nameOf) {
+        const file = pickGalleryFile(filesOf.get(`Card Gallery:${name}`) ?? [], setCodeOf(c)!)
+        if (file) fileOf.set(c, file)
+        else plan.set(c, { reason: `Yugipedia 還沒有這一盒的日版卡圖（${name}）` })
+    }
+
+    // 3. 圖檔 → 圖片網址
+    const urlOf = new Map<string, string>()
+    for (const batch of chunk([...new Set(fileOf.values())], YUGIPEDIA_BATCH)) {
+        const q = await api({ action: 'query', prop: 'imageinfo', iiprop: 'url', titles: batch.join('|') })
+        const resolve = resolver(q)
+        const byTitle = new Map((q.query?.pages ?? []).map((p) => [p.title, p.imageinfo?.[0]?.url]))
+        for (const f of batch) {
+            const url = byTitle.get(resolve(f))
+            if (url && isYugipediaImageUrl(url)) urlOf.set(f, url)
+        }
+    }
+    for (const [c, file] of fileOf) {
+        const url = urlOf.get(file)
+        plan.set(c, url ? { url } : { reason: '讀不到圖片網址' })
+    }
+    return plan
+}
+
+// 代抓圖片（瀏覽器不能直接讀對方的圖做縮圖，由伺服器轉交）；只接受 Yugipedia 的原圖網址
+export async function fetchYugipediaImage(url: string): Promise<{ body: ArrayBuffer; contentType: string }> {
+    if (!isYugipediaImageUrl(url)) throw new Error('圖片網址不正確')
+    let res: Response
+    try {
+        res = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' })
+    } catch {
+        throw new YugipediaBlocked('連不上 Yugipedia 圖片空間')
+    }
+    if (isBlocked(res.status)) throw new YugipediaBlocked(`Yugipedia 暫時拒絕（HTTP ${res.status}）`)
+    const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+    if (!res.ok || !/^image\/(png|jpeg)$/.test(contentType)) throw new Error(`圖片讀取失敗（HTTP ${res.status}）`)
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) throw new Error('圖片太大')
+    const body = await res.arrayBuffer()
+    if (body.byteLength === 0 || body.byteLength > MAX_IMAGE_BYTES) throw new Error('圖片大小不正確')
+    return { body, contentType }
+}

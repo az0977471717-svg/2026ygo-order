@@ -14,7 +14,8 @@ import { CARD_IMAGE_MAX_BYTES, CARD_IMAGE_MAX_EDGE } from '@/lib/box/card-image'
 
 export type ImageCard = { id: number; cardNumber: string; imageUrl: string | null }
 
-async function uploadCardImage(cardId: number, file: Blob): Promise<string> {
+// reference：補參考卡圖用（只補空的；已有卡圖回 null）
+export async function uploadCardImage(cardId: number, file: Blob, reference?: 'yugipedia'): Promise<string | null> {
     const jpeg = await compressToJpeg(file, CARD_IMAGE_MAX_BYTES, CARD_IMAGE_MAX_EDGE)
     const api = `/api/admin/cards/${cardId}/image`
     const sign = await fetch(api, {
@@ -28,10 +29,10 @@ async function uploadCardImage(cardId: number, file: Blob): Promise<string> {
     const saved = await fetch(api, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageUrl: sign.imageUrl }),
+        body: JSON.stringify({ imageUrl: sign.imageUrl, ...(reference ? { reference } : {}) }),
     }).then((r) => r.json())
     if (!saved.success) throw new Error(saved.error)
-    return saved.imageUrl
+    return saved.skipped ? null : saved.imageUrl
 }
 
 const firstImage = (files: FileList | null | undefined) => [...(files ?? [])].find((f) => f.type.startsWith('image/')) ?? null
@@ -47,7 +48,8 @@ export function useCardImages(onSaved: (cardId: number, imageUrl: string | null)
     const upload = async (card: ImageCard, file: File) => {
         setBusy(card.id, true)
         try {
-            onSaved(card.id, await uploadCardImage(card.id, file))
+            const url = await uploadCardImage(card.id, file)
+            if (url) onSaved(card.id, url)
         } catch (e) {
             console.error(e)
             await notify(`${card.cardNumber}：${e instanceof Error ? e.message : '請確認網路狀態'}`, { title: '卡圖上傳失敗' })

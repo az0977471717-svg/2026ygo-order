@@ -18,8 +18,9 @@ import {
 // 卡圖：群友卡盒頁卡名旁的縮圖（一張卡一張，同卡號的不同稀有度共用），存在 R2；卡片管理上傳
 // 流程與露天照片相同（skus/[id]/ruten-image）：瀏覽器先縮圖轉 JPEG，再依序呼叫
 // - POST：申請短效上傳網址  body: { size } → { uploadUrl, imageUrl, contentType }；瀏覽器用 PUT 把檔案傳到 uploadUrl
-// - PUT：上傳完成後存入卡圖  body: { imageUrl }；只接受這張卡剛申請的網址，換圖時刪除舊檔（舊的是外部網址就只換掉）
+// - PUT：上傳完成後存入卡圖  body: { imageUrl, reference? }；只接受這張卡剛申請的網址，換圖時刪除舊檔（舊的是外部網址就只換掉）
 //   卡圖剛被其他裝置換掉時回 409（不覆蓋，也不留下沒人用的檔案）
+//   reference: 'yugipedia'：「補參考卡圖」用，只在卡圖還是空的時候存（已有卡圖回 { skipped: true }、剛上傳的刪掉），操作紀錄註明來源
 // - DELETE：移除卡圖（R2 上的檔案一併刪除）
 // 改完清除卡盒頁快取（卡表是預先渲染的）
 // 只有管理員能用（卡片管理在卡盒設定頁）
@@ -51,7 +52,7 @@ const changedElsewhere = () =>
 
 // 換圖或移除：只在卡圖還是讀到的那張時才改（兩台裝置同時換圖時，後到的會失敗）
 // 成功後才清掉 R2 上的舊圖（回應送出後才刪；外部網址略過）
-async function replaceImage(card: Card, next: string | null, actorUserId: string, shopId: string) {
+async function replaceImage(card: Card, next: string | null, actorUserId: string, shopId: string, source?: string) {
     const changed = await prisma.$transaction(async (tx) => {
         const r = await tx.card.updateMany({ where: { id: card.id, imageUrl: card.imageUrl }, data: { imageUrl: next } })
         if (r.count === 0) return false
@@ -62,7 +63,7 @@ async function replaceImage(card: Card, next: string | null, actorUserId: string
                 actorUserId,
                 actionType: 'CARD_IMAGE_UPDATE',
                 beforeVal: { cardNumber: card.cardNumber, imageUrl: card.imageUrl },
-                afterVal: { cardNumber: card.cardNumber, imageUrl: next },
+                afterVal: { cardNumber: card.cardNumber, imageUrl: next, ...(source ? { source } : {}) },
             },
         })
         return true
@@ -123,6 +124,15 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         }
         const head = await headObject(key)
         if (!head) return NextResponse.json({ success: false, error: '卡圖還沒上傳完成，請重新上傳' }, { status: 409 })
+
+        // 補參考卡圖：只補空的，期間有人上傳了就不蓋過去
+        if (body?.reference === 'yugipedia') {
+            if (card.imageUrl || !(await replaceImage(card, imageUrl, auth.user.id, auth.user.shopId, 'Yugipedia'))) {
+                deleteImagesAfterResponse([imageUrl])
+                return NextResponse.json({ success: true, skipped: true })
+            }
+            return NextResponse.json({ success: true, imageUrl })
+        }
 
         if (imageUrl !== card.imageUrl && !(await replaceImage(card, imageUrl, auth.user.id, auth.user.shopId))) {
             // 沒存進去：剛上傳的這張沒人用，一併清掉

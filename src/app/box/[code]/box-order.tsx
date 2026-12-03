@@ -268,6 +268,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const badge = box ? getBoxStatusBadge(box) : null
     // 即時資料載入前依快取當下判斷（與伺服器渲染一致），載入後依現在時間
     const notYet = box ? isNotYetOpen(box) : catalog.notYetWhenCached
+    // 官方商品頁連結的文案：已經有卡圖（上傳的、補的參考圖或露天實卡照）時，提醒卡圖僅供參考
+    const hasCardImage = catalog.cards.some((c) => c.imageUrl)
 
     const handleSubmit = async () => {
         if (totalQty === 0 || submittingRef.current) return
@@ -408,8 +410,10 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     >
                         <ImageIcon size={22} className="shrink-0 text-emerald-700" />
                         <span className="flex-1 min-w-0">
-                            <span className="block font-bold text-gray-800">看官方卡圖</span>
-                            <span className="block text-xs text-gray-500">官方商品頁，已公開的收錄卡會陸續放上去</span>
+                            <span className="block font-bold text-gray-800">{hasCardImage ? '官方商品頁' : '看官方卡圖'}</span>
+                            <span className="block text-xs text-gray-500">
+                                {hasCardImage ? '下方卡圖僅供參考，正式卡面以官方公布為準' : '官方商品頁，已公開的收錄卡會陸續放上去'}
+                            </span>
                         </span>
                         <ExternalLinkIcon size={16} className="shrink-0 text-gray-400" />
                     </a>

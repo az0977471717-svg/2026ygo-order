@@ -5,11 +5,13 @@ import RarityPicker from './rarity-picker'
 import { cardName, cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
 import { CardImageBar, CardImageSlot, useCardImages } from './card-image'
+import ReferenceFill from './reference-fill'
 
 // 卡盒設定頁「卡表」分頁的卡片管理：切到分頁時才載入卡片清單
 // - 清單固定高度、框內捲動；快速篩選「無中文名」「無卡圖」找出要補的卡
 // - 新增一張卡、編輯卡號 / 卡名 / 卡圖 / 稀有度、刪除卡
 // - 卡圖：每一列最前面的格子直接上傳（選圖、Ctrl+V 貼上、拖曳，見 card-image）；編輯表單保留貼網址當備用
+// - 補參考卡圖：沒有卡圖的卡一鍵從 Yugipedia 補日版卡圖（見 reference-fill），有進度條
 // - 批次刪除（例如匯錯卡表）：勾選卡片，或搜尋後「全選目前列表」，再按「刪除已選」
 // - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除（也不能勾選），伺服器也會再檢查
 
@@ -284,6 +286,15 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                     </button>
                                 ))}
                             </div>
+
+                            <ReferenceFill
+                                code={code}
+                                missing={cards.filter((c) => !c.imageUrl).length}
+                                disabled={busy}
+                                onFilled={(cardId, imageUrl) =>
+                                    setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
+                                }
+                            />
 
                             <p className="text-[10px] text-gray-400">
                                 共 {cards.length} 張卡{(kw || filter !== 'all') && `，符合 ${list.length} 張`}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。

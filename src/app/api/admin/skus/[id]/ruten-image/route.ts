@@ -3,6 +3,7 @@ import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { RUTEN_IMAGE_MAX_BYTES } from '@/lib/ruten/ruten'
+import { revalidateBox } from '@/lib/box/catalog'
 import {
     R2NotConfigured,
     deleteImagesAfterResponse,
@@ -20,6 +21,7 @@ import {
 // - PUT：上傳完成後存入照片  body: { imageUrl }；只接受這個品項剛申請的網址，換照片時刪除舊檔
 //   照片剛被其他裝置換掉時回 409（不覆蓋，也不留下沒人用的檔案）
 // - DELETE：移除照片（同時刪除 R2 上的檔案）
+// 改完清除卡盒頁快取：卡片沒有卡圖時，群友卡盒頁改用實卡照（lib/box/card-image displayCardImage）
 
 const CONTENT_TYPE = 'image/jpeg'
 
@@ -29,7 +31,7 @@ async function loadSku(idParam: string, shopId: string) {
     if (!Number.isInteger(id)) return null
     return prisma.cardSku.findFirst({
         where: { id, card: { box: { shopId } } },
-        select: { id: true, rutenImageUrl: true, card: { select: { boxId: true } } },
+        select: { id: true, rutenImageUrl: true, card: { select: { boxId: true, box: { select: { code: true } } } } },
     })
 }
 
@@ -63,7 +65,10 @@ async function replaceImage(sku: Sku, next: string | null, actorUserId: string, 
         })
         return true
     })
-    if (changed) deleteImagesAfterResponse([sku.rutenImageUrl])
+    if (changed) {
+        deleteImagesAfterResponse([sku.rutenImageUrl])
+        revalidateBox(sku.card.box.code)
+    }
     return changed
 }
 

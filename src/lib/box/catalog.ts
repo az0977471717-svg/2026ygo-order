@@ -3,6 +3,7 @@ import 'server-only'
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache'
 import { prisma } from '@/lib/core/prisma'
 import { isNotYetOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
+import { displayCardImage } from '@/lib/box/card-image'
 
 // 公開、很少變動的資料：大廳的卡盒列表、卡盒頁的卡表
 // - 用 'use cache' 快取，並預先渲染進頁面（存在平台的 ISR 快取，serverless 也能跨請求共用）
@@ -56,7 +57,7 @@ export type BoxCatalog = LobbyBox & {
         cardNumber: string
         name: string
         nameZh: string | null
-        imageUrl: string | null
+        imageUrl: string | null // 顯示用的圖：卡圖，沒有時是這張卡的露天實卡照（displayCardImage）
         skus: { id: number; rarity: string }[]
     }[]
 }
@@ -135,7 +136,7 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
                     name: true,
                     nameZh: true,
                     imageUrl: true,
-                    skus: { orderBy: { id: 'asc' }, select: { id: true, rarity: true } },
+                    skus: { orderBy: { id: 'asc' }, select: { id: true, rarity: true, rutenImageUrl: true } },
                 },
             },
         },
@@ -148,7 +149,13 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
     const now = new Date()
     const lobbyBox = toLobbyBox(info, now)
     cacheLife(catalogCacheLife([lobbyBox], now))
-    return { ...lobbyBox, officialUrl, cards }
+    // 品項的實卡照只拿來決定顯示的圖，不放進回傳的卡表
+    const catalogCards = cards.map(({ imageUrl, skus, ...c }) => ({
+        ...c,
+        imageUrl: displayCardImage(imageUrl, skus),
+        skus: skus.map(({ id, rarity }) => ({ id, rarity })),
+    }))
+    return { ...lobbyBox, officialUrl, cards: catalogCards }
 }
 
 // 預先渲染的卡盒：還能下單的（預購 / 加購 / 剩卡加購）

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { ask, notify } from '@/app/_components/dialog'
 
 // 群內剩卡加購開關（公布配卡後；卡盒設定頁、露天上架頁共用）
 // 關閉：群友不能再自己買剩卡（例如剩卡轉上露天，避免兩邊重複賣出）；管理員代加不受影響
@@ -15,13 +16,13 @@ export async function setLeftoverSale(code: string, open: boolean): Promise<bool
         })
         const data = await res.json()
         if (!data.success) {
-            alert('切換失敗: ' + data.error)
+            await notify('切換失敗: ' + data.error)
             return false
         }
         return true
     } catch (e) {
         console.error(e)
-        alert('切換請求失敗，請確認網路狀態')
+        await notify('切換請求失敗，請確認網路狀態')
         return false
     }
 }
@@ -42,7 +43,7 @@ export default function LeftoverSaleToggle({
         const msg = closed
             ? '確定重新開放群內剩卡加購？\n\n⚠️ 如果剩卡已經在露天賣掉，請先到「開盒配卡」把開出張數調低（原因填「已在露天售出」），否則群友可能買到已經賣掉的卡。'
             : '確定關閉群內剩卡加購？\n\n群友將不能再自己買剩卡（卡盒頁顯示「剩卡已停止群內加購」），管理員仍可代加。之後可以重新開放。'
-        if (!confirm(msg)) return
+        if (!(await ask(msg))) return
         setBusy(true)
         try {
             if (await setLeftoverSale(code, closed)) onChange()

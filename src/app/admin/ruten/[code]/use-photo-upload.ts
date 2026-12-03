@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react'
+import { ask, notify } from '@/app/_components/dialog'
 import { RUTEN_IMAGE_MAX_BYTES, type RutenItem } from '@/lib/ruten/ruten'
 import { compressToJpeg } from '@/lib/ruten/image-compress'
 
@@ -39,14 +40,14 @@ export function usePhotoUpload(onSaved: (skuId: number, rutenImageUrl: string | 
             onSaved(item.skuId, saved.imageUrl)
         } catch (e) {
             console.error(e)
-            alert(`${item.cardNumber} ${item.rarity} 照片上傳失敗：${e instanceof Error ? e.message : '請確認網路狀態'}`)
+            await notify(`${item.cardNumber} ${item.rarity} 照片上傳失敗：${e instanceof Error ? e.message : '請確認網路狀態'}`)
         } finally {
             setBusy(item.skuId, false)
         }
     }
 
     const remove = async (item: RutenItem) => {
-        if (!confirm(`移除 ${item.cardNumber} ${item.rarity} 的照片？`)) return
+        if (!(await ask(`移除 ${item.cardNumber} ${item.rarity} 的照片？`, { danger: true, confirmText: '移除' }))) return
         setBusy(item.skuId, true)
         try {
             const data = await fetch(`/api/admin/skus/${item.skuId}/ruten-image`, { method: 'DELETE' }).then((r) => r.json())
@@ -54,7 +55,7 @@ export function usePhotoUpload(onSaved: (skuId: number, rutenImageUrl: string | 
             onSaved(item.skuId, null)
         } catch (e) {
             console.error(e)
-            alert(`移除失敗：${e instanceof Error ? e.message : '請確認網路狀態'}`)
+            await notify(`移除失敗：${e instanceof Error ? e.message : '請確認網路狀態'}`)
         } finally {
             setBusy(item.skuId, false)
         }

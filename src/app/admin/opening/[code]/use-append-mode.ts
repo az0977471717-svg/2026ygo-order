@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ask, notify } from '@/app/_components/dialog'
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
 import { addOf, appendSummary, parseAppendDrafts, parseQty, type PulledDrafts } from './opening-rules'
 
@@ -34,9 +35,9 @@ export function useAppendMode({
     const { items, invalid, total } = parseAppendDrafts(addDrafts)
     const batch = parseQty(batchQty, 1)
 
-    const enter = () => {
+    const enter = async () => {
         if (dirty) {
-            alert('還有沒儲存的開出張數，請先「儲存張數」再追加開盒。')
+            await notify('還有沒儲存的開出張數，請先「儲存張數」再追加開盒。')
             return
         }
         setActive(true)
@@ -44,8 +45,8 @@ export function useAppendMode({
         onEnter()
     }
 
-    const exit = () => {
-        if (items.length > 0 && !confirm('放棄這次填的追加張數？')) return
+    const exit = async () => {
+        if (items.length > 0 && !(await ask('放棄這次填的追加張數？'))) return
         setActive(false)
         setAddDrafts({})
     }
@@ -70,10 +71,10 @@ export function useAppendMode({
             })
             const data = await res.json()
             if (!data.success) {
-                alert('追加失敗: ' + data.error)
+                await notify('追加失敗: ' + data.error)
                 return
             }
-            alert(data.message)
+            await notify(data.message)
             setAddDrafts({})
             setActive(false)
             await onSaved()
@@ -81,7 +82,7 @@ export function useAppendMode({
             // 可能伺服器已經追加、只是回應沒收到：先重新載入張數再讓管理員判斷；草稿與編號保留，重送不會重複追加
             console.error(e)
             await onSaved().catch(() => {})
-            alert(
+            await notify(
                 '連線中斷，無法確認剛才的追加有沒有成功。\n\n' +
                     '已重新載入開出張數，請先檢查張數。\n' +
                     '追加張數沒改的話可以直接再按一次送出：若剛才已經成功，系統會自動略過，不會重複追加。'
@@ -91,7 +92,7 @@ export function useAppendMode({
         }
     }
 
-    const save = () => {
+    const save = async () => {
         if (invalid || items.length === 0) return
         // 已公布配卡：新開出的卡先依號碼牌補給還在排隊的群友，剩下的才變剩卡
         const summary = appendSummary(rows, items, isPublished)
@@ -103,7 +104,7 @@ export function useAppendMode({
                 ? `\n\n已經公布配卡了：新開出的卡會先依號碼牌補給還在排隊、沒配到的群友，預計最多補 ${summary.promoteMax} 張，其餘變剩卡` +
                   '（已結帳、退過這張卡的不補，和退卡遞補相同，實際可能更少）。'
                 : '')
-        if (confirm(text)) submit()
+        if (await ask(text)) await submit()
     }
 
     return {

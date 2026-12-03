@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { ask, notify } from '@/app/_components/dialog'
 import { useParams, useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
@@ -155,11 +156,11 @@ export default function Opening() {
         })
         const data = await res.json()
         if (!data.success) {
-            alert('儲存失敗: ' + data.error)
+            await notify('儲存失敗: ' + data.error)
             return false
         }
         // 公布後調高張數：增加的卡先補給了排隊的群友
-        if (data.promoted > 0) alert(data.message)
+        if (data.promoted > 0) await notify(data.message)
         return true
     }
 
@@ -172,16 +173,16 @@ export default function Opening() {
             return
         }
         if (reasonMissing) {
-            alert('還有沒儲存的開出張數，而且調低張數要先填原因，請填好原因並儲存後再前往。')
+            await notify('還有沒儲存的開出張數，而且調低張數要先填原因，請填好原因並儲存後再前往。')
             return
         }
-        if (!confirm('還有沒儲存的開出張數。要先儲存再前往露天上架嗎？\n（按「取消」留在這頁）')) return
+        if (!(await ask('還有沒儲存的開出張數。要先儲存再前往露天上架嗎？\n（按「取消」留在這頁）'))) return
         setSaving(true)
         try {
             if (await save()) router.push(target)
         } catch (e) {
             console.error(e)
-            alert('儲存請求失敗，請確認網路狀態')
+            await notify('儲存請求失敗，請確認網路狀態')
         } finally {
             setSaving(false)
         }
@@ -190,19 +191,19 @@ export default function Opening() {
     // 全部確認為正確：張數不變，只清掉預填標記
     const confirmAllPrefilled = async () => {
         if (dirty) {
-            alert('還有沒儲存的開出張數，請先「儲存張數」。')
+            await notify('還有沒儲存的開出張數，請先「儲存張數」。')
             return
         }
-        if (!confirm(`確定把 ${pendingAll} 項預填的開出張數全部確認為正確？\n張數不會改變，只是清掉黃色「預填」標記。適合張數其實早就核對過的情況。`)) return
+        if (!(await ask(`確定把 ${pendingAll} 項預填的開出張數全部確認為正確？\n張數不會改變，只是清掉黃色「預填」標記。適合張數其實早就核對過的情況。`))) return
         setSaving(true)
         try {
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/prefill-confirm`, { method: 'POST' })
             const data = await res.json()
-            alert(data.success ? data.message : '確認失敗: ' + data.error)
+            await notify(data.success ? data.message : '確認失敗: ' + data.error)
             await reload()
         } catch (e) {
             console.error(e)
-            alert('請求失敗，請確認網路狀態')
+            await notify('請求失敗，請確認網路狀態')
         } finally {
             setSaving(false)
         }
@@ -214,7 +215,7 @@ export default function Opening() {
             if (await save()) await reload()
         } catch (e) {
             console.error(e)
-            alert('儲存請求失敗，請確認網路狀態')
+            await notify('儲存請求失敗，請確認網路狀態')
         } finally {
             setSaving(false)
         }
@@ -237,17 +238,17 @@ export default function Opening() {
             (isPublished
                 ? '已經公布過配卡結果，確定要依目前的開出張數重新計算並公布？玩家看到的結果會跟著改變。\n\n分卡分組連結會失效，需要重新產生。'
                 : '確定公布配卡結果？公布後玩家就能在卡盒頁看到自己配到哪些卡。')
-        if (!confirm(msg)) return
+        if (!(await ask(msg))) return
         setSaving(true)
         try {
             if (!(await save())) return
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/allocation`, { method: 'POST' })
             const data = await res.json()
-            alert(data.success ? data.message : '公布失敗: ' + data.error)
+            await notify(data.success ? data.message : '公布失敗: ' + data.error)
             await reload()
         } catch (e) {
             console.error(e)
-            alert('公布請求失敗，請確認網路狀態')
+            await notify('公布請求失敗，請確認網路狀態')
         } finally {
             setSaving(false)
         }

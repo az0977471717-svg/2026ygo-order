@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { ask, notify } from '@/app/_components/dialog'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildTitle, formulaPrice, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
@@ -119,7 +120,7 @@ export default function RutenExport() {
             return true
         } catch (e) {
             console.error(e)
-            alert(`${failLabel}：${e instanceof Error ? e.message : '請確認網路狀態'}`)
+            await notify(`${failLabel}：${e instanceof Error ? e.message : '請確認網路狀態'}`)
             return false
         } finally {
             setBusy(false)
@@ -130,7 +131,7 @@ export default function RutenExport() {
     const clearExported = async (targets: RutenItem[]) => {
         if (targets.length === 0) return
         const label = targets.length === 1 ? `${targets[0].cardNumber} ${targets[0].rarity}` : `${targets.length} 個品項`
-        if (!confirm(`清除 ${label} 的導出標記？\n\n只有在下載後「沒有」上傳到露天時才清除；已經上架的再導出一次會在露天重複刊登。`)) return
+        if (!(await ask(`清除 ${label} 的導出標記？\n\n只有在下載後「沒有」上傳到露天時才清除；已經上架的再導出一次會在露天重複刊登。`, { danger: true, confirmText: '清除' }))) return
         if (await patchExported({ clearExported: targets.map((i) => i.skuId) }, '清除失敗')) {
             setPicked((p) => {
                 const next = { ...p }
@@ -161,7 +162,7 @@ export default function RutenExport() {
         })
         const data = await res.json()
         if (!data.success) {
-            alert('露天價儲存失敗: ' + data.error)
+            await notify('露天價儲存失敗: ' + data.error)
             return false
         }
         setDrafts({})
@@ -175,42 +176,42 @@ export default function RutenExport() {
             await saveOverrides()
         } catch (e) {
             console.error(e)
-            alert('儲存請求失敗，請確認網路狀態')
+            await notify('儲存請求失敗，請確認網路狀態')
         } finally {
             setBusy(false)
         }
     }
 
     // 按「導出」：檢查 → 預填提醒 → 開團且群內加購還開著時先選擇 → 導出
-    const handleExportClick = () => {
+    const handleExportClick = async () => {
         if (invalid) {
-            alert(invalid)
+            await notify(invalid)
             return
         }
         if (draftError) {
-            alert('有露天價格式錯誤，請修正後再匯出')
+            await notify('有露天價格式錯誤，請修正後再匯出')
             return
         }
         if (photo.anyUploading) {
-            alert('還有照片上傳中，請等上傳完成再導出')
+            await notify('還有照片上傳中，請等上傳完成再導出')
             return
         }
         if (selected.length === 0) {
-            alert('請勾選要導出的品項')
+            await notify('請勾選要導出的品項')
             return
         }
         if (
             missingPhotos > 0 &&
-            !confirm(`📷 勾選的品項中有 ${missingPhotos} 項沒有照片，露天的「圖片1」會留空，上架後可到露天後台補圖。\n\n確定導出？`)
+            !(await ask(`📷 勾選的品項中有 ${missingPhotos} 項沒有照片，露天的「圖片1」會留空，上架後可到露天後台補圖。\n\n確定導出？`))
         ) {
             return
         }
         if (
             preview &&
             preview.prefilledCount > 0 &&
-            !confirm(
+            !(await ask(
                 `⚠️ 還有 ${preview.prefilledCount} 項的開出張數是預填的、沒有確認過，上架張數可能比手上的卡多（買家下單後會沒貨）。\n\n確定照目前的張數導出？`
-            )
+            ))
         ) {
             return
         }
@@ -248,7 +249,7 @@ export default function RutenExport() {
                     zip = await buildImagesZip(withPhoto)
                 } catch (e) {
                     console.error(e)
-                    alert(`照片打包失敗，這次沒有導出：${e instanceof Error ? e.message : '請確認網路狀態'}\n\n可重新上傳該張照片或移除後再導出。`)
+                    await notify(`照片打包失敗，這次沒有導出：${e instanceof Error ? e.message : '請確認網路狀態'}\n\n可重新上傳該張照片或移除後再導出。`)
                     return
                 }
             }
@@ -261,7 +262,7 @@ export default function RutenExport() {
             })
             if (!res.ok) {
                 const data = await res.json().catch(() => ({ error: '匯出失敗' }))
-                alert('匯出失敗: ' + data.error)
+                await notify('匯出失敗: ' + data.error)
                 return
             }
             serverExported = true
@@ -275,7 +276,7 @@ export default function RutenExport() {
 
             const rows = Number(res.headers.get('X-Ruten-Rows') ?? 0)
             const replaced = Number(res.headers.get('X-Ruten-Replaced') ?? 0)
-            alert(
+            await notify(
                 `已下載 ${rows} 項：ruten_auction_new.csv${zip ? ` + ${IMAGES_ZIP_NAME}（${withPhoto.length} 張照片）` : '（沒有照片）'}\n` +
                     `到露天「批量新登商品」分別選擇 CSV${zip ? ' 和 ZIP' : ''} 上傳。` +
                     (zip ? '\n沒看到 ZIP 下載的話，按頁面下方的「再下載圖片 ZIP」。' : '') +
@@ -289,13 +290,13 @@ export default function RutenExport() {
             setPicked({})
             const fresh = await loadPreview(code)
             if (fresh.error) {
-                alert('檔案已下載、品項已記為已導出，但畫面更新失敗。請重新整理頁面，不要再導出一次（會在露天重複刊登）。')
+                await notify('檔案已下載、品項已記為已導出，但畫面更新失敗。請重新整理頁面，不要再導出一次（會在露天重複刊登）。')
             } else {
                 setPreview(fresh)
             }
         } catch (e) {
             console.error(e)
-            alert(
+            await notify(
                 serverExported
                     ? '品項已記為已導出，但下載檔案時發生錯誤。請重新整理頁面，若沒有拿到檔案，清除這些品項的導出標記後再導出。'
                     : '匯出請求失敗，請確認網路狀態'

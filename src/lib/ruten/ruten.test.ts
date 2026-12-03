@@ -7,6 +7,7 @@ import {
     buildDescription,
     buildRutenCsv,
     buildTitle,
+    exportImage,
     finalRutenPrice,
     formulaPrice,
     rutenImageFileName,
@@ -28,6 +29,7 @@ const item = (over: Partial<RutenItem> = {}): RutenItem => ({
     rutenPrice: null,
     qty: 3,
     rutenImageUrl: null,
+    refImageUrl: null,
     exportedAt: null,
     exportedQty: null,
     ...over,
@@ -130,5 +132,23 @@ describe('buildRutenCsv', () => {
     it('含逗號、引號、換行的欄位會加引號跳脫', () => {
         const csv = buildRutenCsv([item()], settings({ description: '他說"好",\n再見' }))
         expect(csv).toContain('"他說""好"",\n再見"')
+    })
+})
+
+describe('exportImage：導出時用哪張圖', () => {
+    it('有實卡照一律用實卡照，不管有沒有選參考卡圖', () => {
+        const i = item({ rutenImageUrl: 'https://r2/s.jpg', refImageUrl: 'https://r2/c.jpg' })
+        expect(exportImage(i, true)).toEqual({ url: 'https://r2/s.jpg', isRef: false })
+        expect(exportImage(i, false)).toEqual({ url: 'https://r2/s.jpg', isRef: false })
+    })
+
+    it('沒有實卡照：選了用參考卡圖才補，否則留空', () => {
+        const i = item({ refImageUrl: 'https://r2/c.jpg' })
+        expect(exportImage(i, true)).toEqual({ url: 'https://r2/c.jpg', isRef: true })
+        expect(exportImage(i, false)).toBeNull()
+    })
+
+    it('兩種圖都沒有：留空', () => {
+        expect(exportImage(item(), true)).toBeNull()
     })
 })

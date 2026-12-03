@@ -89,7 +89,7 @@ export default function ItemRow({
                 <span className="flex items-center gap-1.5 text-[10px] text-gray-400">
                     <span className="flex-1 min-w-0 scroll-line">
                         群友價 {i.groupPrice === null ? '未定價' : formatPrice(i.groupPrice)}・料號 {i.cardNumber}-{i.rarity}
-                        {!i.rutenImageUrl && i.qty > 0 && <span className="text-amber-600">・沒有照片</span>}
+                        {!i.rutenImageUrl && i.qty > 0 && <span className="text-amber-600">・沒有照片{i.refImageUrl ? '（有參考卡圖）' : ''}</span>}
                     </span>
                     {/* 到露天查價（新分頁）、複製卡號 */}
                     <RutenLookup cardNumber={i.cardNumber} />

@@ -87,6 +87,7 @@ export type RutenItem = {
     rutenPrice: number | null // 個別指定的露天價；null = 用公式
     qty: number
     rutenImageUrl: string | null // 露天主圖（這個稀有度的實卡照片）；null = 沒有照片，「圖片1」留空，之後到露天後台補
+    refImageUrl: string | null // 參考卡圖（卡片管理的卡圖，一張卡一張、不分稀有度）；只列存在自家 R2 的（外部網址瀏覽器抓不到、無法打包）
     exportedAt: string | null // 最後一次導出露天的時間；null = 沒導出過
     exportedQty: number | null // 最後一次導出時的張數
 }
@@ -188,4 +189,12 @@ export function buildRutenCsv(items: RutenItem[], s: RutenSettings) {
 // openExternalBrowser=1：在 LINE 內建瀏覽器點開時，LINE 會改用手機的瀏覽器開啟（平台本身仍留在原處）
 export function rutenSearchUrl(keyword: string) {
     return `https://www.ruten.com.tw/search/${encodeURIComponent(keyword.trim())}/?sort=prc%2Fac&openExternalBrowser=1`
+}
+
+// 導出時這個品項用哪張圖：一律優先實卡照；沒有實卡照、而且導出時選了「用參考卡圖補上」才用參考卡圖
+// 回傳 null = 「圖片1」留空
+export function exportImage(item: Pick<RutenItem, 'rutenImageUrl' | 'refImageUrl'>, useRef: boolean): { url: string; isRef: boolean } | null {
+    if (item.rutenImageUrl) return { url: item.rutenImageUrl, isRef: false }
+    if (useRef && item.refImageUrl) return { url: item.refImageUrl, isRef: true }
+    return null
 }

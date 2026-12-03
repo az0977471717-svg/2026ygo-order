@@ -61,12 +61,15 @@ export function downloadBlob(blob: Blob, filename: string) {
 }
 
 // 從 R2 抓照片打包成 ZIP（JPEG 已壓縮過，ZIP 不再壓縮）；任何一張抓不到就整包失敗，避免 CSV 對不到圖檔
-export async function buildImagesZip(items: RutenItem[]): Promise<Blob> {
+// 每個品項一張：實卡照，或導出時選了用參考卡圖補上的參考卡圖（lib/ruten/ruten exportImage）
+export type ZipImage = { item: RutenItem; url: string; isRef: boolean }
+
+export async function buildImagesZip(images: ZipImage[]): Promise<Blob> {
     const files: Record<string, Uint8Array> = {}
-    await runPool(items, 4, async (item) => {
+    await runPool(images, 4, async ({ item, url, isRef }) => {
         // no-store：避免拿到縮圖顯示時快取、沒有 CORS 標頭的回應
-        const res = await fetch(item.rutenImageUrl!, { cache: 'no-store' })
-        if (!res.ok) throw new Error(`${item.cardNumber} ${item.rarity} 的照片下載失敗（HTTP ${res.status}）`)
+        const res = await fetch(url, { cache: 'no-store' })
+        if (!res.ok) throw new Error(`${item.cardNumber} ${item.rarity} 的${isRef ? '參考卡圖' : '照片'}下載失敗（HTTP ${res.status}）`)
         files[rutenImageFileName(item.skuId)] = new Uint8Array(await res.arrayBuffer())
     })
     const zipped = zipSync(files, { level: 0 })

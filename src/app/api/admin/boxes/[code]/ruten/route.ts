@@ -16,6 +16,7 @@ import {
     type RutenSettings,
 } from '@/lib/ruten/ruten'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { keyFromPublicUrl } from '@/lib/ruten/r2'
 
 // 導出露天批量上架（管理員與助手都可以；群內剩卡停售開關另外只有管理員能用），兩種卡盒可以導出：
 // - 開團後的剩卡（已公布配卡）：數量 = 剩餘張數（開出張數 − 已配到與排隊中的張數）
@@ -30,6 +31,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 // - POST：依設定產生 ruten_auction_new.csv 下載（預設 Big5，同 Excel 另存的編碼）
 //   body: { ...上架設定, skuIds: [要導出的品項], photoSkuIds: [ZIP 裡有照片的品項] }
 //   圖片 ZIP 由瀏覽器從 R2 抓圖打包；「圖片1」只替 photoSkuIds 填檔名，CSV 才不會寫到 ZIP 裡沒有的圖檔
+//   沒有實卡照的品項，導出時可選「用參考卡圖補上」（卡片管理的卡圖），瀏覽器把參考卡圖打包進 ZIP、列在 photoSkuIds
 // - PUT：儲存個別指定的露天價  body: { items: [{ skuId, rutenPrice: number | null }] }
 // - PATCH：清除導出標記  body: { clearExported: [skuId] }
 //   或記下已在露天把數量改成目前剩卡張數  body: { qtyAdjusted: [skuId] }
@@ -62,6 +64,16 @@ function parseSkuIds(value: unknown): number[] | null {
     return ids.every(Number.isInteger) ? [...new Set(ids)] : null
 }
 
+// 參考卡圖只用存在自家 R2 的（瀏覽器打包 ZIP 要能抓得到；JSON 匯入的外部網址不用），R2 沒設定時當作沒有
+function refImageOf(url: string | null) {
+    if (!url) return null
+    try {
+        return keyFromPublicUrl(url) ? url : null
+    } catch {
+        return null
+    }
+}
+
 async function loadItems(box: { id: number; name: string }): Promise<RutenItem[]> {
     const leftovers = await getLeftovers(prisma, box.id)
     const skus = await prisma.cardSku.findMany({
@@ -75,7 +87,7 @@ async function loadItems(box: { id: number; name: string }): Promise<RutenItem[]
             rutenImageUrl: true,
             rutenExportedAt: true,
             rutenExportedQty: true,
-            card: { select: { cardNumber: true, name: true, nameZh: true } },
+            card: { select: { cardNumber: true, name: true, nameZh: true, imageUrl: true } },
         },
     })
     return skus
@@ -90,6 +102,7 @@ async function loadItems(box: { id: number; name: string }): Promise<RutenItem[]
             rutenPrice: s.rutenPrice,
             qty: leftovers.get(s.id) ?? 0,
             rutenImageUrl: s.rutenImageUrl,
+            refImageUrl: refImageOf(s.card.imageUrl),
             exportedAt: s.rutenExportedAt?.toISOString() ?? null,
             exportedQty: s.rutenExportedQty,
         }))
@@ -151,10 +164,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         // 只導出勾選、還有剩卡的品項；群友價與露天價都沒有的無法上架（露天的商品價格必填）
         const picked = new Set(skuIds)
         // 頁面資料可能比資料庫舊（例如導出前在別的裝置補拍照片）：只有 ZIP 裡真的有的照片才填進「圖片1」
+        // ZIP 裡有、但沒有實卡照的品項，是導出時選了用參考卡圖補上的
+        // CSV 只看 rutenImageUrl 有沒有值來決定「圖片1」要不要填檔名（檔名依品項 id），ZIP 裡有就一定要填
         const inZip = new Set(parseSkuIds(body?.photoSkuIds) ?? [])
-        const items = (await loadItems(box))
-            .filter((i) => picked.has(i.skuId) && i.qty > 0 && finalRutenPrice(i, settings) !== null)
-            .map((i) => (inZip.has(i.skuId) ? i : { ...i, rutenImageUrl: null }))
+        const loaded = (await loadItems(box)).filter((i) => picked.has(i.skuId) && i.qty > 0 && finalRutenPrice(i, settings) !== null)
+        const refImages = loaded.filter((i) => inZip.has(i.skuId) && !i.rutenImageUrl).length
+        const items = loaded.map((i) =>
+            inZip.has(i.skuId) ? { ...i, rutenImageUrl: i.rutenImageUrl ?? i.refImageUrl ?? 'zip' } : { ...i, rutenImageUrl: null }
+        )
         if (items.length === 0) {
             return NextResponse.json({ success: false, error: '勾選的品項都沒有剩卡或還沒有價格，沒有可以上架的品項' }, { status: 409 })
         }
@@ -193,6 +210,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                         prices: Object.fromEntries(items.map((i) => [i.skuId, finalRutenPrice(i, settings)])),
                         quantities: Object.fromEntries(items.map((i) => [i.skuId, i.qty])),
                         images: items.filter((i) => i.rutenImageUrl).length,
+                        refImages,
                         settings,
                     },
                 },

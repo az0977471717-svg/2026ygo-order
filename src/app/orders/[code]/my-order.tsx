@@ -10,6 +10,7 @@ import { formatReturnDeadline } from '@/lib/returns/return-deadline'
 import { groupBySku, orderRules, pickLatest, returnReason, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/order/my-order-rules'
 import MemberNotice from '../../member-notice'
 import { ask, notify } from '../../_components/dialog'
+import { ChevronLeftIcon, HomeIcon } from '../../_components/icons'
 import type { PriceChange, QtyChange } from './change-notes'
 import OrderLine, { type Panel } from './order-line'
 import AdjustmentsSection, { type Adjustment, type Checkout } from './adjustments-section'
@@ -282,17 +283,23 @@ export default function MyOrder() {
 
     return (
         <main className="min-h-screen bg-gray-100 pb-32 text-gray-800">
-            <header className="bg-emerald-600 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
-                <div className="min-w-0">
-                    <h1 className="text-lg font-bold scroll-line">🛒 {box.name}</h1>
-                    <p className="text-xs text-emerald-100 scroll-line">
+            {/* 跟大廳、卡盒頁同樣的淺色頁首 */}
+            <header className="bg-white border-b border-gray-200 sticky top-0 z-10 typing-static">
+                <div className="max-w-md mx-auto px-4 pt-3 pb-3">
+                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                        <Link href="/orders" className="flex items-center gap-1 text-gray-600 hover:text-gray-800 py-1.5 pr-2">
+                            <ChevronLeftIcon size={16} />
+                            我的訂單
+                        </Link>
+                        <Link href="/" className="flex items-center gap-1 text-gray-600 hover:text-gray-800 py-1.5 pl-2">
+                            <HomeIcon size={16} />
+                            大廳
+                        </Link>
+                    </div>
+                    <h1 className="text-lg font-black leading-snug scroll-line">{box.name}</h1>
+                    <p className="text-xs text-gray-600 mt-0.5 scroll-line">
                         盒號 {box.code}・截單 {new Date(box.closeAt).toLocaleString()}
                     </p>
-                </div>
-                <div className="flex flex-wrap gap-2 mt-3">
-                    <Link href="/orders" className="text-xs bg-emerald-700 px-3 py-1.5 rounded font-medium hover:bg-emerald-800">
-                        ← 我的訂單
-                    </Link>
                 </div>
             </header>
 

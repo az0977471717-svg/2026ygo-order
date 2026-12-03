@@ -9,6 +9,7 @@ import { rarityRank } from '@/lib/box/rarity'
 import { cardName } from '@/lib/box/display-name'
 import MemberNotice from '../../member-notice'
 import { notify } from '../../_components/dialog'
+import { ChevronLeftIcon, UserIcon } from '../../_components/icons'
 import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type PendingSubmission } from '@/lib/order/submission'
 import { buildDraft, draftStorageKey, restoreDraft } from '@/lib/order/order-draft'
 
@@ -324,36 +325,46 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
 
     return (
         <main className="min-h-screen bg-gray-100 pb-28 text-gray-800">
-            <header
-                className={`${isAddon ? 'bg-yellow-600' : 'bg-emerald-600'} text-white shadow-md sticky top-0 z-10 typing-static`}
-            >
-                <div className="p-4 pb-2">
-                <div>
-                    <h1 className="text-lg font-bold scroll-line">{isAddon && !isLeftover && `［${kind}］`}{catalog.name}</h1>
-                    <p className="text-xs text-white/80 scroll-line">
-                        盒號 {catalog.code}
-                        {box && `・截單 ${new Date(box.closeAt).toLocaleString()}`}
+            {/* 跟大廳同樣的淺色頁首；加購、剩卡加購用標題旁的標籤提示（原本整條頁首變黃色） */}
+            <header className="bg-white border-b border-gray-200 sticky top-0 z-10 typing-static">
+                <div className="max-w-md mx-auto px-4 pt-3 pb-2">
+                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                        <Link href="/" className="flex items-center gap-1 text-gray-600 hover:text-gray-800 py-1.5 pr-2">
+                            <ChevronLeftIcon size={16} />
+                            大廳
+                        </Link>
+                        {me && (
+                            <Link href="/orders" className="flex items-center gap-1 text-emerald-700 py-1.5 pl-2">
+                                <UserIcon size={16} />
+                                我的訂單
+                            </Link>
+                        )}
+                    </div>
+                    <h1 className="text-lg font-black leading-snug scroll-line">{catalog.name}</h1>
+                    <p className="flex items-center gap-2 text-xs text-gray-600 mt-0.5 min-w-0">
+                        {isAddon && (
+                            <span
+                                className={`shrink-0 font-bold px-2 py-0.5 rounded-full ${
+                                    isLeftover ? 'bg-orange-100 text-orange-800' : 'bg-amber-100 text-amber-800'
+                                }`}
+                            >
+                                {kind}
+                            </span>
+                        )}
+                        <span className="scroll-line">
+                            盒號 {catalog.code}
+                            {box && `・截單 ${new Date(box.closeAt).toLocaleString()}`}
+                        </span>
                     </p>
                 </div>
-                <div className="flex flex-wrap gap-2 mt-3">
-                    {me && (
-                        <Link href="/orders" className="text-xs bg-black/15 px-3 py-1.5 rounded font-medium hover:bg-black/25">
-                            🛒 我的訂單
-                        </Link>
-                    )}
-                    <Link href="/" className="text-xs bg-black/15 px-3 py-1.5 rounded font-medium hover:bg-black/25">
-                        ← 大廳
-                    </Link>
-                </div>
-                </div>
-                {/* 稀有度 tag：可複選，橫向滑動 */}
+                {/* 稀有度 tag：可複選，橫向滑動；選中的用主色（深色模式也清楚） */}
                 {rarityTags.length > 1 && !notYet && (
-                    <div className="flex gap-1.5 overflow-x-auto px-4 pb-3 text-xs" role="group" aria-label="依稀有度篩選">
+                    <div className="max-w-md mx-auto flex gap-1.5 overflow-x-auto px-4 pb-3 text-xs" role="group" aria-label="依稀有度篩選">
                         <button
                             onClick={() => setRarityFilter([])}
                             aria-pressed={activeFilter.length === 0}
-                            className={`shrink-0 font-bold px-3 py-1 rounded-full ${
-                                activeFilter.length === 0 ? 'bg-white text-gray-800' : 'bg-black/15 text-white'
+                            className={`shrink-0 font-bold px-3 py-1.5 rounded-full ${
+                                activeFilter.length === 0 ? 'bg-emerald-700 text-white' : 'bg-gray-100 text-gray-700'
                             }`}
                         >
                             全部
@@ -365,7 +376,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                     key={t.rarity}
                                     onClick={() => toggleRarity(t.rarity)}
                                     aria-pressed={on}
-                                    className={`shrink-0 font-bold px-3 py-1 rounded-full ${on ? 'bg-white text-gray-800' : 'bg-black/15 text-white'}`}
+                                    className={`shrink-0 font-bold px-3 py-1.5 rounded-full ${on ? 'bg-emerald-700 text-white' : 'bg-gray-100 text-gray-700'}`}
                                 >
                                     {t.rarity}
                                     <span className="font-normal opacity-70"> {t.count}</span>

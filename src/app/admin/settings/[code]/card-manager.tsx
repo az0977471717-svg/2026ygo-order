@@ -309,6 +309,15 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                 onFilled={(cardId, imageUrl) =>
                                     setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
                                 }
+                                onRenamed={(renamed) =>
+                                    setCards(
+                                        (prev) =>
+                                            prev?.map((c) => {
+                                                const r = renamed.find((x) => x.cardId === c.id)
+                                                return r ? { ...c, name: r.name, nameZh: r.nameZh } : c
+                                            }) ?? prev
+                                    )
+                                }
                                 onMismatch={(list) =>
                                     setMismatch(
                                         new Map(

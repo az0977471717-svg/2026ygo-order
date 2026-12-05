@@ -37,6 +37,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     CARD_DELETE: { label: '刪除卡片', category: 'CARDS' },
     CARD_BATCH_DELETE: { label: '批次刪除卡片', category: 'CARDS' },
     RARITY_RENAME: { label: '批次改稀有度名稱', category: 'CARDS' },
+    CARD_NAME_FROM_YUGIPEDIA: { label: '套用 Yugipedia 卡名', category: 'CARDS' },
 
     PULLED_QTY_ADD: { label: '追加開盒', category: 'OPENING' },
     PULLED_QTY_DECREASE: { label: '調低開出張數', category: 'OPENING' },
@@ -155,6 +156,11 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return `匯入 ${num(after.cardCount) ?? 0} 張卡，新增 ${num(after.createdSkus) ?? 0} 個品項`
         case 'CARD_BATCH_DELETE':
             return `刪除 ${Array.isArray(before.cards) ? before.cards.length : 0} 張卡`
+        case 'CARD_NAME_FROM_YUGIPEDIA': {
+            const list = Array.isArray(after.cards) ? after.cards : []
+            const first = obj(list[0])
+            return `${list.length} 張卡改成 Yugipedia 的卡名${list.length === 1 ? `：${str(first.cardNumber) ?? ''} ${str(first.name) ?? ''}` : ''}`
+        }
         case 'RARITY_RENAME': {
             const n = (v: unknown) => (Array.isArray(v) ? v.length : 0)
             const extra = [n(after.merged) > 0 && `刪除重複 ${n(after.merged)} 張`, n(after.skipped) > 0 && `略過 ${n(after.skipped)} 張`].filter(Boolean)

@@ -66,8 +66,8 @@ function resolver(q: Query) {
     }
 }
 
-// mismatch：卡號與卡名不符（卡表可能排錯），不補圖
-export type ReferencePlan = Map<string, { url: string } | { reason: string; mismatch?: true }>
+// mismatch：卡號與卡名不符（卡表可能排錯），不補圖；yugipediaName：Yugipedia 上這個卡號的日文卡名（可以讓管理員套用）
+export type ReferencePlan = Map<string, { url: string } | { reason: string; mismatch?: true; yugipediaName?: string }>
 
 // 卡表的卡（卡號、日文卡名）→ 每個卡號的圖片網址或查不到的原因（key 是大寫卡號）
 export async function planReferenceImages(cards: { cardNumber: string; name: string }[]): Promise<ReferencePlan> {
@@ -105,7 +105,7 @@ export async function planReferenceImages(cards: { cardNumber: string; name: str
         const ja = jaOf.get(name)
         const mine = nameInBox.get(c) ?? ''
         if (ja && !sameJaName(ja, mine)) {
-            plan.set(c, { reason: `卡表是「${mine}」，Yugipedia 的 ${c} 是「${ja}」`, mismatch: true })
+            plan.set(c, { reason: `卡表是「${mine}」，Yugipedia 的 ${c} 是「${ja}」`, mismatch: true, yugipediaName: ja })
             nameOf.delete(c)
         }
     }

@@ -10,6 +10,8 @@ import { uploadCardImage } from './card-image'
 // - 卡圖只看卡號：Yugipedia 這個卡號的日文卡名和卡表不同時不補，結束後醒目列出「卡號與卡名不符」，提醒檢查卡表
 //   （卡表卡號排錯時，補進來的會是正確卡號那張卡的圖，看起來像卡圖放錯）
 //   結束時另外跳視窗說明，卡片列表也在那幾張卡標出原因（onMismatch）
+//   視窗會問要不要「套用 Yugipedia 的卡名」（/api/admin/boxes/[code]/reference-names）：
+//   日文卡名改成 Yugipedia 的、中文卡名重新查（查不到清空），再自動重新補圖；有人訂的卡不改，稀有度不動
 // - 再一張一張：伺服器代抓原圖 → 瀏覽器縮圖轉 JPEG → 存成卡圖（同手動上傳的流程，只補空的）
 //   一次一張、每張之間停 1 秒，不對外部網站一次發太多請求；畫面顯示進度條，可以中途停止
 // - 對方網站拒絕（429 / 403 / 5xx）或伺服器設定問題就整批停下；個別圖片失敗只略過那張
@@ -19,10 +21,15 @@ const GAP_MS = 1000
 
 type Item = { cardId: number; cardNumber: string; url: string }
 type Miss = { cardNumber: string; reason: string }
+// 卡號與卡名不符：name 是卡表的日文卡名、yugipediaName 是 Yugipedia 上這個卡號的；ordered：已經有人訂（不能套用）
+type Mismatch = Miss & { cardId: number; name: string; yugipediaName: string; ordered: boolean }
+export type RenamedCard = { cardId: number; cardNumber: string; name: string; nameZh: string | null }
 // remaining：中途停下時還沒處理到的張數（之後再按一次會從這些繼續）
-type Result = { filled: number; skipped: number; notFound: Miss[]; mismatch: Miss[]; failed: string | null; stopped: boolean; remaining: number }
+type Result = { filled: number; skipped: number; notFound: Miss[]; mismatch: Mismatch[]; failed: string | null; stopped: boolean; remaining: number }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const LIST_MAX = 10
+const more = (n: number) => (n > LIST_MAX ? `\n…等 ${n} 張` : '')
 
 export default function ReferenceFill({
     code,
@@ -30,12 +37,14 @@ export default function ReferenceFill({
     disabled,
     onFilled,
     onMismatch,
+    onRenamed,
 }: {
     code: string
     missing: number // 還沒有卡圖的卡數
     disabled: boolean
     onFilled: (cardId: number, imageUrl: string) => void
     onMismatch: (list: Miss[]) => void
+    onRenamed: (cards: RenamedCard[]) => void // 套用 Yugipedia 卡名後，更新卡片列表的卡名
 }) {
     const [phase, setPhase] = useState<'idle' | 'planning' | 'running'>('idle')
     const [done, setDone] = useState(0)
@@ -48,17 +57,7 @@ export default function ReferenceFill({
         setPhase('idle')
         setCurrent('')
         setResult(r)
-        if (r.mismatch.length > 0 && !r.failed)
-            await notify(
-                `有 ${r.mismatch.length} 張卡沒補參考卡圖：Yugipedia 上這些卡號的卡名和卡表不一樣，通常是卡表的卡號排錯。\n\n` +
-                    r.mismatch
-                        .slice(0, 10)
-                        .map((m) => `${m.cardNumber}：${m.reason}`)
-                        .join('\n') +
-                    (r.mismatch.length > 10 ? `\n…等 ${r.mismatch.length} 張` : '') +
-                    '\n\n請對照官方卡表修正卡號或卡名後，再按一次「補參考卡圖」；卡片列表也會在這幾張卡標出原因。',
-                { title: '卡號與卡名不符' }
-            )
+        if (r.mismatch.length > 0 && !r.failed) await offerYugipediaNames(r.mismatch)
         if (r.failed)
             await notify(
                 `${r.failed}
@@ -86,6 +85,66 @@ export default function ReferenceFill({
             ))
         )
             return
+        await run()
+    }
+
+    // 不符的卡：問要不要套用 Yugipedia 的卡名，套用後重新補圖
+    const offerYugipediaNames = async (list: Mismatch[]) => {
+        const applicable = list.filter((m) => !m.ordered && m.yugipediaName)
+        const ordered = list.filter((m) => m.ordered)
+        const head = `有 ${list.length} 張卡沒補參考卡圖：Yugipedia 上這些卡號的卡名和卡表不一樣，通常是卡表的卡號排錯。`
+        const orderedText =
+            ordered.length > 0
+                ? `\n\n已經有人訂的 ${ordered.length} 張不能自動改（改卡名等於換成另一張卡），請手動處理：\n` +
+                  ordered
+                      .slice(0, LIST_MAX)
+                      .map((m) => `${m.cardNumber}：${m.reason}`)
+                      .join('\n') +
+                  more(ordered.length)
+                : ''
+        if (applicable.length === 0) {
+            await notify(`${head}${orderedText}\n\n請對照官方卡表修正卡號或卡名後，再按一次「補參考卡圖」；卡片列表也會在這幾張卡標出原因。`, {
+                title: '卡號與卡名不符',
+            })
+            return
+        }
+        const ok = await ask(
+            `${head}\n\n要把這 ${applicable.length} 張的日文卡名改成 Yugipedia 的，再重新補圖嗎？\n` +
+                applicable
+                    .slice(0, LIST_MAX)
+                    .map((m) => `${m.cardNumber}：${m.name} → ${m.yugipediaName}`)
+                    .join('\n') +
+                more(applicable.length) +
+                '\n\n・中文卡名會用新卡名重新查，查不到就清空（顯示日文名），之後可以手動補\n' +
+                '・稀有度不會改，請對照官方卡表確認\n' +
+                '・套用後卡號會和 Yugipedia 一致；原本寫在這些卡號的卡如果因此不見了，請用「匯入卡表」補上' +
+                orderedText,
+            { title: '卡號與卡名不符', confirmText: '套用並補圖', cancelText: '先不要' }
+        )
+        if (!ok) return
+        try {
+            const data = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/reference-names`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ changes: applicable.map((m) => ({ cardId: m.cardId, from: m.name, to: m.yugipediaName })) }),
+            }).then((res) => res.json())
+            if (!data.success) return void (await notify(data.error, { title: '套用卡名失敗' }))
+            onRenamed(data.updated as RenamedCard[])
+            const notes = [
+                data.zhFailed && '中文卡名查詢失敗，這幾張的中文名已清空，之後可以手動補。',
+                !data.zhFailed && data.noZh.length > 0 && `${data.noZh.length} 張查不到中文卡名，已清空：${data.noZh.slice(0, LIST_MAX).join('、')}`,
+                data.skipped.length > 0 &&
+                    `${data.skipped.length} 張沒改：\n${(data.skipped as Miss[]).map((m) => `${m.cardNumber}：${m.reason}`).join('\n')}`,
+            ].filter(Boolean)
+            if (notes.length > 0) await notify(`已套用 ${data.updated.length} 張的卡名，接著重新補圖。\n\n${notes.join('\n\n')}`, { title: '套用 Yugipedia 卡名' })
+        } catch {
+            return void (await notify('套用卡名的請求失敗，請確認網路狀態', { title: '套用卡名失敗' }))
+        }
+        await run()
+    }
+
+    // 查網址、一張一張補（start 確認後、套用 Yugipedia 卡名後都會呼叫）
+    const run = async () => {
         stopRef.current = false
         setResult(null)
         setPhase('planning')
@@ -97,7 +156,7 @@ export default function ReferenceFill({
             if (!data.success) return finish({ ...r, failed: data.error, remaining: missing })
             items = data.items
             r.notFound.push(...(data.notFound as Miss[]))
-            r.mismatch.push(...((data.mismatch ?? []) as Miss[]))
+            r.mismatch.push(...((data.mismatch ?? []) as Mismatch[]))
             onMismatch(r.mismatch)
         } catch {
             return finish({ ...r, failed: '查詢請求失敗，請確認網路狀態', remaining: missing })

@@ -1,10 +1,10 @@
 import 'server-only'
 
-import { YUGIPEDIA_API, YUGIPEDIA_BATCH, chunk, isYugipediaImageUrl, pickGalleryFile, setCodeOf } from './yugipedia'
+import { YUGIPEDIA_API, YUGIPEDIA_BATCH, chunk, isYugipediaImageUrl, jaNameOf, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
 
 // 「補參考卡圖」的 Yugipedia 連線（只在伺服器端使用，規則見 yugipedia）
 // 對對方網站的節制：
-// - 一盒一次查完：卡號 → 卡名、卡圖頁的圖檔、圖片網址，都是一次 50 頁的批次查詢，一盒約 70 張只要十個以內的請求
+// - 一盒一次查完：卡號 → 卡名、卡名頁的日文卡名、卡圖頁的圖檔、圖片網址，都是一次 50 頁的批次查詢，一盒約 70 張只要十幾個請求
 // - 請求一個接一個送、中間停一下；只讀原始資料（不叫對方重新產生頁面）
 // - 對方擋我們或出問題（429 請求太多、403 拒絕、5xx）丟 YugipediaBlocked，整批停下，不繼續打
 
@@ -24,7 +24,13 @@ type Query = {
     query?: {
         normalized?: { from: string; to: string }[]
         redirects?: { from: string; to: string }[]
-        pages?: { title: string; missing?: boolean; images?: { title: string }[]; imageinfo?: { url?: string }[] }[]
+        pages?: {
+            title: string
+            missing?: boolean
+            images?: { title: string }[]
+            imageinfo?: { url?: string }[]
+            revisions?: { slots?: { main?: { content?: string } } }[]
+        }[]
     }
 }
 
@@ -60,12 +66,14 @@ function resolver(q: Query) {
     }
 }
 
-export type ReferencePlan = Map<string, { url: string } | { reason: string }>
+// mismatch：卡號與卡名不符（卡表可能排錯），不補圖
+export type ReferencePlan = Map<string, { url: string } | { reason: string; mismatch?: true }>
 
-// 卡號清單 → 每個卡號的圖片網址或查不到的原因
-export async function planReferenceImages(cardNumbers: string[]): Promise<ReferencePlan> {
+// 卡表的卡（卡號、日文卡名）→ 每個卡號的圖片網址或查不到的原因（key 是大寫卡號）
+export async function planReferenceImages(cards: { cardNumber: string; name: string }[]): Promise<ReferencePlan> {
     const plan: ReferencePlan = new Map()
-    const valid = [...new Set(cardNumbers.map((c) => c.trim().toUpperCase()))].filter((c) => {
+    const nameInBox = new Map(cards.map((c) => [c.cardNumber.trim().toUpperCase(), c.name]))
+    const valid = [...nameInBox.keys()].filter((c) => {
         if (setCodeOf(c)) return true
         plan.set(c, { reason: '不是日版卡號' })
         return false
@@ -81,6 +89,24 @@ export async function planReferenceImages(cardNumbers: string[]): Promise<Refere
             const title = resolve(c)
             if (missing.has(title) || title === c) plan.set(c, { reason: 'Yugipedia 還沒有這個卡號' })
             else nameOf.set(c, title)
+        }
+    }
+
+    // 1.5 卡名頁的日文卡名要和卡表的一樣：卡圖只看卡號，卡表卡號排錯時補進來的會是別張卡的圖
+    //     Yugipedia 沒寫日文卡名的卡無從比對，照常補
+    const jaOf = new Map<string, string | null>()
+    for (const batch of chunk([...new Set(nameOf.values())], YUGIPEDIA_BATCH)) {
+        const q = await api({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: batch.join('|'), redirects: '1' })
+        const resolve = resolver(q)
+        const byTitle = new Map((q.query?.pages ?? []).map((p) => [p.title, p.revisions?.[0]?.slots?.main?.content ?? '']))
+        for (const n of batch) jaOf.set(n, jaNameOf(byTitle.get(resolve(n)) ?? ''))
+    }
+    for (const [c, name] of nameOf) {
+        const ja = jaOf.get(name)
+        const mine = nameInBox.get(c) ?? ''
+        if (ja && !sameJaName(ja, mine)) {
+            plan.set(c, { reason: `卡表是「${mine}」，Yugipedia 的 ${c} 是「${ja}」`, mismatch: true })
+            nameOf.delete(c)
         }
     }
 

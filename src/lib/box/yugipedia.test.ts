@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chunk, isYugipediaImageUrl, pickGalleryFile, setCodeOf } from './yugipedia'
+import { chunk, isYugipediaImageUrl, jaNameOf, normalizeJaName, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
 
 describe('setCodeOf', () => {
     it('日版卡號取卡盒代號', () => {
@@ -34,6 +34,37 @@ describe('pickGalleryFile', () => {
     it('排除遊戲畫面與插畫，沒有這一盒的回 null', () => {
         expect(pickGalleryFile(['File:X-LOD2-JP-VG.png', 'File:X-LOD2-JP-VG-artwork.png'], 'LOD2')).toBeNull()
         expect(pickGalleryFile(files, 'BETB')).toBeNull()
+    })
+})
+
+describe('jaNameOf', () => {
+    const page = (ja: string) => `{{CardTable2\n| en_name = X\n| ja_name = ${ja}\n| romaji_name = x\n}}`
+    it('讀出 ja_name，讀音標記只留漢字', () => {
+        expect(jaNameOf(page('魔力掌握'))).toBe('魔力掌握')
+        expect(jaNameOf(page('{{Ruby|闇|やみ}}の{{Ruby|誘|ゆう}}{{Ruby|惑|わく}}'))).toBe('闇の誘惑')
+        expect(jaNameOf(page('{{ruby|神|しん}}{{ruby|聖|せい}}{{ruby|魔|ま}}{{ruby|導|どう}}{{ruby|王|おう}} エンディミオン'))).toBe('神聖魔導王 エンディミオン')
+        expect(jaNameOf(page('{{Ruby|Ｄ－ＨＥＲＯ|デステニーヒーロー}} {{Ruby|Ｂｌｏｏ－Ｄ|ブルーディー}}'))).toBe('Ｄ－ＨＥＲＯ Ｂｌｏｏ－Ｄ')
+    })
+    it('沒有 ja_name 或是空的回 null', () => {
+        expect(jaNameOf('{{CardTable2\n| en_name = X\n}}')).toBeNull()
+        expect(jaNameOf(page(''))).toBeNull()
+    })
+})
+
+describe('sameJaName', () => {
+    it('全形半形、空白、標點寫法不同視為同一張', () => {
+        expect(sameJaName('Ｅ・ＨＥＲＯ スパークマン', 'E・HERO スパークマン')).toBe(true)
+        expect(sameJaName('Ｄ．Ｄ．クロウ', 'D.D.クロウ')).toBe(true)
+        expect(sameJaName('ドロール＆ロックバード', 'ドロール&ロックバード')).toBe(true)
+        expect(sameJaName('焔征竜－ブラスター', '焔征竜-ブラスター')).toBe(true)
+        expect(sameJaName('結晶魔術 光の涙', '結晶魔術　光の涙')).toBe(true)
+        expect(sameJaName('《魔力統轄》', '魔力統轄')).toBe(true)
+    })
+    it('長音與文字保留：不同的卡不會被當成同一張', () => {
+        expect(sameJaName('テラ・フォーミング', '魔力掌握')).toBe(false)
+        expect(sameJaName('魔力統轄', '魔法都市の実験施設')).toBe(false)
+        expect(sameJaName('ブラック・マジシャン', 'ブラック・マジシャン・ガール')).toBe(false)
+        expect(normalizeJaName('テラ・フォーミング')).toBe('テラフォーミング')
     })
 })
 

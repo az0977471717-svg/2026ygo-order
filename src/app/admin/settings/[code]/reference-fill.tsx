@@ -6,7 +6,9 @@ import { uploadCardImage } from './card-image'
 
 // 「補參考卡圖」：一鍵補群友卡盒頁的參考卡圖（來源 Yugipedia：日文卡面、是這一盒的版本，沒有浮水印）
 // - 只處理還沒有卡圖的卡；不會寫到露天實卡照（露天導出時可選擇拿卡圖補沒拍照的品項）
-// - 先一次查好整盒的圖片網址（/api/admin/boxes/[code]/reference-images，批次查詢，十個以內的請求）
+// - 先一次查好整盒的圖片網址（/api/admin/boxes/[code]/reference-images，批次查詢，十幾個請求）
+// - 卡圖只看卡號：Yugipedia 這個卡號的日文卡名和卡表不同時不補，結束後醒目列出「卡號與卡名不符」，提醒檢查卡表
+//   （卡表卡號排錯時，補進來的會是正確卡號那張卡的圖，看起來像卡圖放錯）
 // - 再一張一張：伺服器代抓原圖 → 瀏覽器縮圖轉 JPEG → 存成卡圖（同手動上傳的流程，只補空的）
 //   一次一張、每張之間停 1 秒，不對外部網站一次發太多請求；畫面顯示進度條，可以中途停止
 // - 對方網站拒絕（429 / 403 / 5xx）或伺服器設定問題就整批停下；個別圖片失敗只略過那張
@@ -17,7 +19,7 @@ const GAP_MS = 1000
 type Item = { cardId: number; cardNumber: string; url: string }
 type Miss = { cardNumber: string; reason: string }
 // remaining：中途停下時還沒處理到的張數（之後再按一次會從這些繼續）
-type Result = { filled: number; skipped: number; notFound: Miss[]; failed: string | null; stopped: boolean; remaining: number }
+type Result = { filled: number; skipped: number; notFound: Miss[]; mismatch: Miss[]; failed: string | null; stopped: boolean; remaining: number }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -64,6 +66,7 @@ export default function ReferenceFill({
                     '來源：Yugipedia 的日版卡圖（這一盒的版本，沒有浮水印）。\n' +
                     '只給群友卡盒頁參考，露天照片不受影響。\n' +
                     '預購中的卡用發售前公開的圖，可能和實卡有出入；查不到的會略過。\n' +
+                    '卡號對到的卡名和卡表不同時不補（卡表可能排錯），結束後列出來。\n' +
                     '一次一張、大約每張 3 秒，可以中途停止。',
                 { title: '補參考卡圖', confirmText: '開始' }
             ))
@@ -72,7 +75,7 @@ export default function ReferenceFill({
         stopRef.current = false
         setResult(null)
         setPhase('planning')
-        const r: Result = { filled: 0, skipped: 0, notFound: [], failed: null, stopped: false, remaining: 0 }
+        const r: Result = { filled: 0, skipped: 0, notFound: [], mismatch: [], failed: null, stopped: false, remaining: 0 }
 
         let items: Item[]
         try {
@@ -80,6 +83,7 @@ export default function ReferenceFill({
             if (!data.success) return finish({ ...r, failed: data.error, remaining: missing })
             items = data.items
             r.notFound.push(...(data.notFound as Miss[]))
+            r.mismatch.push(...((data.mismatch ?? []) as Miss[]))
         } catch {
             return finish({ ...r, failed: '查詢請求失敗，請確認網路狀態', remaining: missing })
         }
@@ -164,6 +168,7 @@ export default function ReferenceFill({
                 <div className="border border-gray-200 bg-gray-50 rounded-lg p-2 text-xs space-y-1">
                     <p>
                         {result.stopped ? '已停止：' : result.failed ? '中途停止：' : '完成：'}補了 <b>{result.filled}</b> 張
+                        {result.mismatch.length > 0 && `・卡號與卡名不符 ${result.mismatch.length} 張`}
                         {result.notFound.length > 0 && `・查不到 ${result.notFound.length} 張`}
                         {result.skipped > 0 && `・略過 ${result.skipped} 張（已有卡圖）`}
                         {result.remaining > 0 && `・還有 ${result.remaining} 張沒補（再按一次會從這些繼續）`}
@@ -171,6 +176,20 @@ export default function ReferenceFill({
                             關閉
                         </button>
                     </p>
+                    {result.mismatch.length > 0 && (
+                        <details open className="border border-amber-300 bg-amber-50 rounded p-1.5">
+                            <summary className="cursor-pointer font-bold text-amber-800">
+                                ⚠️ 卡號與卡名不符 {result.mismatch.length} 張，沒有補圖：卡表的卡號可能排錯，請對照官方卡表檢查
+                            </summary>
+                            <ul className="mt-1 max-h-32 overflow-y-auto text-[11px] text-amber-900">
+                                {result.mismatch.map((n) => (
+                                    <li key={n.cardNumber}>
+                                        {n.cardNumber}：{n.reason}
+                                    </li>
+                                ))}
+                            </ul>
+                        </details>
+                    )}
                     {result.notFound.length > 0 && (
                         <details>
                             <summary className="cursor-pointer text-gray-600">查不到的卡（可以手動上傳）</summary>

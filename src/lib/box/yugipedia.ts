@@ -3,6 +3,8 @@
 // 路徑（MediaWiki API，一次最多查 50 頁）：
 //   卡號頁（例 RV02-JP008）會轉到卡名頁 → 「Card Gallery:卡名」列出這張卡所有的圖檔
 //   → 挑檔名有「-卡盒代號-JP-」的（例 DuzatheMeteorCubicVessel-RV02-JP-C.png）→ 查圖片網址
+// 卡圖只看卡號：補圖前先比對卡名頁的日文卡名（ja_name）和卡表的日文卡名，不同就不補
+//   （卡表的卡號排錯時，補進來的會是「正確卡號那張卡」的圖，看起來像卡圖放錯）
 // 預購中的卡通常也有發售前公開的圖（檔名 -OP），可能和實卡有出入，只當參考
 
 export const YUGIPEDIA_API = 'https://yugipedia.com/api.php'
@@ -31,6 +33,30 @@ export function pickGalleryFile(files: string[], setCode: string): string | null
         .filter((x): x is { f: string; m: RegExpMatchArray } => !!x.m)
         .sort((a, b) => rank(a.m[1]) - rank(b.m[1]) || a.f.localeCompare(b.f))
     return found[0]?.f ?? null
+}
+
+// 卡名頁的原始碼 → 日文卡名（ja_name 欄位，讀音標記 {{Ruby|漢字|讀音}} 只留漢字）；沒有回 null
+export function jaNameOf(wikitext: string): string | null {
+    const m = wikitext.match(/^\|\s*ja_name\s*=(.*)$/m)
+    if (!m) return null
+    const name = m[1]
+        .replace(/\{\{\s*ruby\s*\|([^|{}]*)\|[^{}]*\}\}/gi, '$1')
+        .replace(/<[^>]*>/g, '')
+        .trim()
+    return name || null
+}
+
+// 比對用的日文卡名：全形半形統一（ＨＥＲＯ → HERO）、拿掉空白與標點（・．－ 等寫法常不一致）、英文不分大小寫
+// 文字（含長音「ー」）和數字都保留
+export function normalizeJaName(name: string): string {
+    return name
+        .normalize('NFKC')
+        .replace(/[\s\p{P}\p{S}]/gu, '')
+        .toLowerCase()
+}
+
+export function sameJaName(a: string, b: string): boolean {
+    return normalizeJaName(a) === normalizeJaName(b)
 }
 
 // 只接受 Yugipedia 圖片空間的原圖網址（代抓圖片時檢查，不能拿來抓別的網址）

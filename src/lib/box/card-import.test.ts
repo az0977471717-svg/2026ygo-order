@@ -36,12 +36,13 @@ describe('parseWikiText', () => {
         'IMPH-JP003 《太陽神の殺戮機－ギル・ガース》',
         'IMPH-JP030 《オーバーフレームのカード》 Ultra,Secret,Prismatic Secret(Overframe)',
         'IMPH-JPS01 《再録カード》 Ultra',
+        'IMPH-JPP01 《プレミアムカード》 Ultra',
         'IMPH-JPT01 《トークン》',
     ].join('\r\n')
 
     it('解析卡號、卡名、稀有度', () => {
         const rows = parseWikiText(text)
-        expect(rows.map((r) => r.cardNumber)).toEqual(['IMPH-JP002', 'IMPH-JP003', 'IMPH-JP030', 'IMPH-JPS01'])
+        expect(rows.map((r) => r.cardNumber)).toEqual(['IMPH-JP002', 'IMPH-JP003', 'IMPH-JP030', 'IMPH-JPS01', 'IMPH-JPP01'])
         expect(rows[0]).toMatchObject({ name: '太陽神の処刑人－マキュラ', rarities: ['SR', 'SER', 'PSER'], unknownRarities: [] })
     })
 

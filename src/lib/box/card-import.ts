@@ -4,7 +4,7 @@
 //      IMPH-JP002 《太陽神の処刑人－マキュラ》 Super,Secret,Prismatic Secret
 //      IMPH-JP003 《太陽神の殺戮機－ギル・ガース》            ← 沒寫稀有度 = Normal
 //      IMPH-JP030 《…》 Ultra,Secret,Prismatic Secret(Overframe)  ← Overframe 當成獨立品項 OF
-//    ＋1 再錄卡（JPS01…）一起匯入；Token（JPT01…）不匯入
+//    ＋1 再錄卡（JPS01…）、其他字母開頭的卡號（例 CH03-JPP01）一起匯入；Token（JPT01…）不匯入
 // 2. JSON 陣列（例如請 Gemini 整理的）：可以包在 ```json 區塊裡、欄位名稱可以是常見的別名、
 //    稀有度可以是陣列或「UR/SER」「UR, SER」這種字串
 
@@ -152,8 +152,8 @@ function mergeRows(rows: ImportRow[]): ImportRow[] {
     return [...map.values()]
 }
 
-// wiki 卡表的一行：卡號（JP 或 JPS，不含 Token 的 JPT）＋《卡名》＋稀有度（可省略 = Normal）
-const WIKI_LINE = /([A-Z0-9]{2,8}-JPS?\d{2,4})\s*《(.+)》\s*(.*)$/
+// wiki 卡表的一行：卡號（JP 或 JP＋一個字母，例 JPS、JPP；不含 Token 的 JPT）＋《卡名》＋稀有度（可省略 = Normal）
+const WIKI_LINE = /([A-Z0-9]{2,8}-JP[A-SU-Z]?\d{2,4})\s*《(.+)》\s*(.*)$/
 // 看起來像卡號的行（用來找出「像卡片但格式不對」的行）；Token 是刻意不匯入，不算
 const CARD_NUMBER_LIKE = /[A-Za-z0-9]{2,8}-[A-Za-z]{2,3}\d{2,4}/
 const TOKEN_LINE = /-JPT\d/i

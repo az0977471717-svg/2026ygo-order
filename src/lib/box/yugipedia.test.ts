@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chunk, isYugipediaImageUrl, jaNameOf, normalizeJaName, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
+import { chunk, compareCardList, isSetCardNumber, isYugipediaImageUrl, jaNameOf, normalizeJaName, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
 
 describe('setCodeOf', () => {
     it('日版卡號取卡盒代號', () => {
@@ -65,6 +65,49 @@ describe('sameJaName', () => {
         expect(sameJaName('魔力統轄', '魔法都市の実験施設')).toBe(false)
         expect(sameJaName('ブラック・マジシャン', 'ブラック・マジシャン・ガール')).toBe(false)
         expect(normalizeJaName('テラ・フォーミング')).toBe('テラフォーミング')
+    })
+})
+
+describe('isSetCardNumber', () => {
+    it('這個卡盒代號的日版卡號才算，Token 不算', () => {
+        expect(isSetCardNumber('CH03-JP001', 'CH03')).toBe(true)
+        expect(isSetCardNumber('ch03-jpp05', 'CH03')).toBe(true)
+        expect(isSetCardNumber('CH03-JPT01', 'CH03')).toBe(false)
+        expect(isSetCardNumber('CH03-EN001', 'CH03')).toBe(false)
+        expect(isSetCardNumber('CH030-JP001', 'CH03')).toBe(false)
+        expect(isSetCardNumber('CH03-JP001 (Alt)', 'CH03')).toBe(false)
+    })
+})
+
+describe('compareCardList', () => {
+    const yugipedia = new Map<string, string | null>([
+        ['CH03-JP033', '魔法都市エンディミオン'],
+        ['CH03-JP034', '魔力掌握'],
+        ['CH03-JP035', '魔力統轄'],
+        ['CH03-JP040', 'テラ・フォーミング'],
+        ['CH03-JPP01', null], // Yugipedia 沒寫日文卡名：只比對卡號
+    ])
+    const box = [
+        { id: 1, cardNumber: 'CH03-JP033', name: '魔法都市エンディミオン' }, // 正確
+        { id: 2, cardNumber: 'ch03-jp034', name: 'テラ・フォーミング' }, // 卡號排錯
+        { id: 3, cardNumber: 'CH03-JP099', name: '不存在' }, // 多出來的卡號
+        { id: 4, cardNumber: 'CH03-JPP01', name: '隨便' }, // 沒有日文卡名可比
+        { id: 5, cardNumber: '自訂品項', name: 'X' }, // 不是日版卡號
+    ]
+    it('分出少收錄、多出來、卡名不符、無法比對', () => {
+        expect(compareCardList(box, yugipedia)).toEqual({
+            missing: [
+                { cardNumber: 'CH03-JP035', yugipediaName: '魔力統轄' },
+                { cardNumber: 'CH03-JP040', yugipediaName: 'テラ・フォーミング' },
+            ],
+            extra: [box[2]],
+            mismatch: [{ ...box[1], yugipediaName: '魔力掌握' }],
+            unchecked: [box[4]],
+        })
+    })
+    it('卡表和 Yugipedia 一致時三類都是空的', () => {
+        const same = [...yugipedia].map(([cardNumber, ja], i) => ({ id: i, cardNumber, name: ja ?? '?' }))
+        expect(compareCardList(same, yugipedia)).toEqual({ missing: [], extra: [], mismatch: [], unchecked: [] })
     })
 })
 

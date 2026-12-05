@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { YUGIPEDIA_API, YUGIPEDIA_BATCH, chunk, isYugipediaImageUrl, jaNameOf, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
+import { YUGIPEDIA_API, YUGIPEDIA_BATCH, chunk, isSetCardNumber, isYugipediaImageUrl, jaNameOf, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
 
 // 「補參考卡圖」的 Yugipedia 連線（只在伺服器端使用，規則見 yugipedia）
 // 對對方網站的節制：
@@ -31,6 +31,7 @@ type Query = {
             imageinfo?: { url?: string }[]
             revisions?: { slots?: { main?: { content?: string } } }[]
         }[]
+        allpages?: { title: string }[]
     }
 }
 
@@ -66,6 +67,42 @@ function resolver(q: Query) {
     }
 }
 
+// 卡號（大寫）→ 卡名頁標題與日文卡名（ja_name）；Yugipedia 沒有這個卡號的不在結果裡
+// 卡號頁是轉到卡名頁的轉址；一次 50 頁的批次查詢，卡號、卡名頁各一輪
+export async function resolveCardPages(cardNumbers: string[]): Promise<Map<string, { title: string; ja: string | null }>> {
+    const titleOf = new Map<string, string>()
+    for (const batch of chunk(cardNumbers, YUGIPEDIA_BATCH)) {
+        const q = await api({ action: 'query', titles: batch.join('|'), redirects: '1' })
+        const resolve = resolver(q)
+        const missing = new Set((q.query?.pages ?? []).filter((p) => p.missing).map((p) => p.title))
+        for (const c of batch) {
+            const title = resolve(c)
+            if (!missing.has(title) && title !== c) titleOf.set(c, title)
+        }
+    }
+    const jaOf = new Map<string, string | null>()
+    for (const batch of chunk([...new Set(titleOf.values())], YUGIPEDIA_BATCH)) {
+        const q = await api({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: batch.join('|'), redirects: '1' })
+        const resolve = resolver(q)
+        const byTitle = new Map((q.query?.pages ?? []).map((p) => [p.title, p.revisions?.[0]?.slots?.main?.content ?? '']))
+        for (const n of batch) jaOf.set(n, jaNameOf(byTitle.get(resolve(n)) ?? ''))
+    }
+    return new Map([...titleOf].map(([c, title]) => [c, { title, ja: jaOf.get(title) ?? null }]))
+}
+
+// 這個卡盒代號在 Yugipedia 上的日版卡號（卡號頁，例 CH03-JP001…CH03-JPP05；Token 的 JPT 不算）
+export async function listSetCardNumbers(setCode: string): Promise<string[]> {
+    const out: string[] = []
+    let cont: Record<string, string> = {}
+    for (let i = 0; i < MAX_CONTINUE; i++) {
+        const q = await api({ action: 'query', list: 'allpages', apnamespace: '0', apprefix: `${setCode}-JP`, aplimit: 'max', ...cont })
+        out.push(...(q.query?.allpages ?? []).map((p) => p.title.toUpperCase()).filter((t) => isSetCardNumber(t, setCode)))
+        if (!q.continue) break
+        cont = q.continue
+    }
+    return [...new Set(out)]
+}
+
 // mismatch：卡號與卡名不符（卡表可能排錯），不補圖；yugipediaName：Yugipedia 上這個卡號的日文卡名（可以讓管理員套用）
 export type ReferencePlan = Map<string, { url: string } | { reason: string; mismatch?: true; yugipediaName?: string }>
 
@@ -79,35 +116,18 @@ export async function planReferenceImages(cards: { cardNumber: string; name: str
         return false
     })
 
-    // 1. 卡號頁 → 卡名頁（卡號頁是轉址）
-    const nameOf = new Map<string, string>()
-    for (const batch of chunk(valid, YUGIPEDIA_BATCH)) {
-        const q = await api({ action: 'query', titles: batch.join('|'), redirects: '1' })
-        const resolve = resolver(q)
-        const missing = new Set((q.query?.pages ?? []).filter((p) => p.missing).map((p) => p.title))
-        for (const c of batch) {
-            const title = resolve(c)
-            if (missing.has(title) || title === c) plan.set(c, { reason: 'Yugipedia 還沒有這個卡號' })
-            else nameOf.set(c, title)
-        }
-    }
-
-    // 1.5 卡名頁的日文卡名要和卡表的一樣：卡圖只看卡號，卡表卡號排錯時補進來的會是別張卡的圖
+    // 1. 卡號 → 卡名頁與日文卡名
+    // 1.5 日文卡名要和卡表的一樣：卡圖只看卡號，卡表卡號排錯時補進來的會是別張卡的圖
     //     Yugipedia 沒寫日文卡名的卡無從比對，照常補
-    const jaOf = new Map<string, string | null>()
-    for (const batch of chunk([...new Set(nameOf.values())], YUGIPEDIA_BATCH)) {
-        const q = await api({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: batch.join('|'), redirects: '1' })
-        const resolve = resolver(q)
-        const byTitle = new Map((q.query?.pages ?? []).map((p) => [p.title, p.revisions?.[0]?.slots?.main?.content ?? '']))
-        for (const n of batch) jaOf.set(n, jaNameOf(byTitle.get(resolve(n)) ?? ''))
-    }
-    for (const [c, name] of nameOf) {
-        const ja = jaOf.get(name)
+    const pages = await resolveCardPages(valid)
+    const nameOf = new Map<string, string>()
+    for (const c of valid) {
+        const page = pages.get(c)
         const mine = nameInBox.get(c) ?? ''
-        if (ja && !sameJaName(ja, mine)) {
-            plan.set(c, { reason: `卡表是「${mine}」，Yugipedia 的 ${c} 是「${ja}」`, mismatch: true, yugipediaName: ja })
-            nameOf.delete(c)
-        }
+        if (!page) plan.set(c, { reason: 'Yugipedia 還沒有這個卡號' })
+        else if (page.ja && !sameJaName(page.ja, mine))
+            plan.set(c, { reason: `卡表是「${mine}」，Yugipedia 的 ${c} 是「${page.ja}」`, mismatch: true, yugipediaName: page.ja })
+        else nameOf.set(c, page.title)
     }
 
     // 2. 卡圖頁（Card Gallery:卡名）的圖檔清單 → 挑這一盒日版的圖

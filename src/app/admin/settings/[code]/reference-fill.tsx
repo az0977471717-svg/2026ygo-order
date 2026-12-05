@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import { uploadCardImage } from './card-image'
+import { applyYugipediaNames, type RenamedCard } from './yugipedia-names'
 
 // 「補參考卡圖」：一鍵補群友卡盒頁的參考卡圖（來源 Yugipedia：日文卡面、是這一盒的版本，沒有浮水印）
 // - 只處理還沒有卡圖的卡；不會寫到露天實卡照（露天導出時可選擇拿卡圖補沒拍照的品項）
@@ -23,7 +24,6 @@ type Item = { cardId: number; cardNumber: string; url: string }
 type Miss = { cardNumber: string; reason: string }
 // 卡號與卡名不符：name 是卡表的日文卡名、yugipediaName 是 Yugipedia 上這個卡號的；ordered：已經有人訂（不能套用）
 type Mismatch = Miss & { cardId: number; name: string; yugipediaName: string; ordered: boolean }
-export type RenamedCard = { cardId: number; cardNumber: string; name: string; nameZh: string | null }
 // remaining：中途停下時還沒處理到的張數（之後再按一次會從這些繼續）
 type Result = { filled: number; skipped: number; notFound: Miss[]; mismatch: Mismatch[]; failed: string | null; stopped: boolean; remaining: number }
 
@@ -122,24 +122,9 @@ export default function ReferenceFill({
             { title: '卡號與卡名不符', confirmText: '套用並補圖', cancelText: '先不要' }
         )
         if (!ok) return
-        try {
-            const data = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/reference-names`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ changes: applicable.map((m) => ({ cardId: m.cardId, from: m.name, to: m.yugipediaName })) }),
-            }).then((res) => res.json())
-            if (!data.success) return void (await notify(data.error, { title: '套用卡名失敗' }))
-            onRenamed(data.updated as RenamedCard[])
-            const notes = [
-                data.zhFailed && '中文卡名查詢失敗，這幾張的中文名已清空，之後可以手動補。',
-                !data.zhFailed && data.noZh.length > 0 && `${data.noZh.length} 張查不到中文卡名，已清空：${data.noZh.slice(0, LIST_MAX).join('、')}`,
-                data.skipped.length > 0 &&
-                    `${data.skipped.length} 張沒改：\n${(data.skipped as Miss[]).map((m) => `${m.cardNumber}：${m.reason}`).join('\n')}`,
-            ].filter(Boolean)
-            if (notes.length > 0) await notify(`已套用 ${data.updated.length} 張的卡名，接著重新補圖。\n\n${notes.join('\n\n')}`, { title: '套用 Yugipedia 卡名' })
-        } catch {
-            return void (await notify('套用卡名的請求失敗，請確認網路狀態', { title: '套用卡名失敗' }))
-        }
+        const renamed = await applyYugipediaNames(code, applicable, '，接著重新補圖')
+        if (!renamed) return
+        onRenamed(renamed)
         await run()
     }
 

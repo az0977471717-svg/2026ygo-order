@@ -7,6 +7,8 @@ import { ask, notify } from '@/app/_components/dialog'
 import { CardImageBar, CardImageSlot, useCardImages } from './card-image'
 import ReferenceFill from './reference-fill'
 import RarityRename from './rarity-rename'
+import CardListCheck from './card-list-check'
+import type { RenamedCard } from './yugipedia-names'
 import { sortRarities } from '@/lib/box/rarity'
 
 // 卡盒設定頁「卡表」分頁的卡片管理：切到分頁時才載入卡片清單
@@ -15,6 +17,7 @@ import { sortRarities } from '@/lib/box/rarity'
 // - 卡圖：每一列最前面的格子直接上傳（選圖、Ctrl+V 貼上、拖曳，見 card-image）；編輯表單保留貼網址當備用
 // - 補參考卡圖：沒有卡圖的卡一鍵從 Yugipedia 補日版卡圖（見 reference-fill），有進度條；
 //   卡號與卡名不符而沒補的卡，在那一列標出原因（只在這次開著頁面時顯示，改了卡名就不再標）
+// - 用 Yugipedia 檢查卡表：少收錄、多出來的卡號、卡號與卡名不符（見 card-list-check），不符的卡一樣在那一列標出
 // - 批次改稀有度名稱：整盒一起改（見 rarity-rename）
 // - 每一列：卡名一行、稀有度另起一行，稀有度再多卡名也不會被擠掉；手機上卡號放在卡名上面
 // - 批次刪除（例如匯錯卡表）：勾選卡片，或搜尋後「全選目前列表」，再按「刪除已選」
@@ -195,8 +198,19 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
     )
     const mismatchOf = (c: Card) => {
         const m = mismatch.get(c.cardNumber)
-        return m && m.name === c.name && !c.imageUrl ? m.reason : null
+        return m && m.name === c.name ? m.reason : null
     }
+    // 補參考卡圖、檢查卡表找到的不符：記下當時的卡名，改了卡名就不再標
+    const markMismatch = (list: { cardNumber: string; reason: string }[]) =>
+        setMismatch(new Map(list.map((m) => [m.cardNumber, { name: cards?.find((c) => c.cardNumber === m.cardNumber)?.name ?? '', reason: m.reason }])))
+    const applyRenamed = (renamed: RenamedCard[]) =>
+        setCards(
+            (prev) =>
+                prev?.map((c) => {
+                    const r = renamed.find((x) => x.cardId === c.id)
+                    return r ? { ...c, name: r.name, nameZh: r.nameZh } : c
+                }) ?? prev
+        )
 
     const formFields = (f: Form, set: (f: Form) => void, lockedRarities: string[] = []) => (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600">
@@ -302,6 +316,8 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                 ))}
                             </div>
 
+                            <CardListCheck code={code} disabled={busy} onRenamed={applyRenamed} onMismatch={markMismatch} />
+
                             <ReferenceFill
                                 code={code}
                                 missing={cards.filter((c) => !c.imageUrl).length}
@@ -309,25 +325,8 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                 onFilled={(cardId, imageUrl) =>
                                     setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
                                 }
-                                onRenamed={(renamed) =>
-                                    setCards(
-                                        (prev) =>
-                                            prev?.map((c) => {
-                                                const r = renamed.find((x) => x.cardId === c.id)
-                                                return r ? { ...c, name: r.name, nameZh: r.nameZh } : c
-                                            }) ?? prev
-                                    )
-                                }
-                                onMismatch={(list) =>
-                                    setMismatch(
-                                        new Map(
-                                            list.map((m) => [
-                                                m.cardNumber,
-                                                { name: cards.find((c) => c.cardNumber === m.cardNumber)?.name ?? '', reason: m.reason },
-                                            ])
-                                        )
-                                    )
-                                }
+                                onRenamed={applyRenamed}
+                                onMismatch={markMismatch}
                             />
 
                             <RarityRename code={code} rarities={rarityCounts} disabled={busy} onDone={reload} />
@@ -398,7 +397,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                                     </span>
                                                     {c.nameZh && <span className="block truncate text-[10px] text-gray-400">{c.name}</span>}
                                                     {mismatchOf(c) && (
-                                                        <span className="block text-[10px] text-amber-700">⚠️ 沒補參考卡圖，卡號與卡名不符：{mismatchOf(c)}</span>
+                                                        <span className="block text-[10px] text-amber-700">⚠️ 卡號與卡名不符：{mismatchOf(c)}</span>
                                                     )}
                                                     <span className="flex flex-wrap gap-0.5">
                                                         {c.skus.map((s) => (

@@ -59,6 +59,49 @@ export function sameJaName(a: string, b: string): boolean {
     return normalizeJaName(a) === normalizeJaName(b)
 }
 
+// 是不是這個卡盒代號的日版卡號（CH03-JP001、CH03-JPP05 算；Token 的 JPT、其他地區、多餘字樣不算）
+export function isSetCardNumber(cardNumber: string, setCode: string): boolean {
+    const c = cardNumber.trim().toUpperCase()
+    return setCodeOf(c) === setCode.toUpperCase() && !/-JPT\d/.test(c)
+}
+
+// 「檢查卡表」：卡表和 Yugipedia 收錄清單比對
+// - missing：Yugipedia 有、卡表沒有（漏收錄）
+// - extra：卡表有、Yugipedia 這幾個卡盒代號沒有（卡號打錯、匯錯盒，或 Yugipedia 還沒收錄）
+// - mismatch：兩邊都有，但 Yugipedia 這個卡號的日文卡名和卡表不同（卡表卡號排錯）
+// - unchecked：卡表裡不是日版卡號、無法比對的卡
+// yugipedia：Yugipedia 收錄的卡號 → 日文卡名（沒寫日文卡名是 null，只能比對卡號）
+export type CardListCheck<T> = {
+    missing: { cardNumber: string; yugipediaName: string | null }[]
+    extra: T[]
+    mismatch: (T & { yugipediaName: string })[]
+    unchecked: T[]
+}
+
+export function compareCardList<T extends { cardNumber: string; name: string }>(
+    box: T[],
+    yugipedia: Map<string, string | null>
+): CardListCheck<T> {
+    const result: CardListCheck<T> = { missing: [], extra: [], mismatch: [], unchecked: [] }
+    const inBox = new Set<string>()
+    for (const c of box) {
+        const no = c.cardNumber.trim().toUpperCase()
+        inBox.add(no)
+        if (!setCodeOf(no)) result.unchecked.push(c)
+        else if (!yugipedia.has(no)) result.extra.push(c)
+        else {
+            const ja = yugipedia.get(no)
+            if (ja && !sameJaName(ja, c.name)) result.mismatch.push({ ...c, yugipediaName: ja })
+        }
+    }
+    for (const [no, ja] of yugipedia) if (!inBox.has(no)) result.missing.push({ cardNumber: no, yugipediaName: ja })
+    const byNumber = (a: { cardNumber: string }, b: { cardNumber: string }) => a.cardNumber.localeCompare(b.cardNumber)
+    result.missing.sort(byNumber)
+    result.extra.sort(byNumber)
+    result.mismatch.sort(byNumber)
+    return result
+}
+
 // 只接受 Yugipedia 圖片空間的原圖網址（代抓圖片時檢查，不能拿來抓別的網址）
 export function isYugipediaImageUrl(url: string): boolean {
     return /^https:\/\/img\.yugipedia\.com\/[0-9a-f]\/[0-9a-f]{2}\/[A-Za-z0-9._()%!-]+\.(?:png|jpe?g)$/.test(url)

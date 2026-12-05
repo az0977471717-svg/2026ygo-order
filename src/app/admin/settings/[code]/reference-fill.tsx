@@ -9,6 +9,7 @@ import { uploadCardImage } from './card-image'
 // - 先一次查好整盒的圖片網址（/api/admin/boxes/[code]/reference-images，批次查詢，十幾個請求）
 // - 卡圖只看卡號：Yugipedia 這個卡號的日文卡名和卡表不同時不補，結束後醒目列出「卡號與卡名不符」，提醒檢查卡表
 //   （卡表卡號排錯時，補進來的會是正確卡號那張卡的圖，看起來像卡圖放錯）
+//   結束時另外跳視窗說明，卡片列表也在那幾張卡標出原因（onMismatch）
 // - 再一張一張：伺服器代抓原圖 → 瀏覽器縮圖轉 JPEG → 存成卡圖（同手動上傳的流程，只補空的）
 //   一次一張、每張之間停 1 秒，不對外部網站一次發太多請求；畫面顯示進度條，可以中途停止
 // - 對方網站拒絕（429 / 403 / 5xx）或伺服器設定問題就整批停下；個別圖片失敗只略過那張
@@ -28,11 +29,13 @@ export default function ReferenceFill({
     missing,
     disabled,
     onFilled,
+    onMismatch,
 }: {
     code: string
     missing: number // 還沒有卡圖的卡數
     disabled: boolean
     onFilled: (cardId: number, imageUrl: string) => void
+    onMismatch: (list: Miss[]) => void
 }) {
     const [phase, setPhase] = useState<'idle' | 'planning' | 'running'>('idle')
     const [done, setDone] = useState(0)
@@ -45,6 +48,17 @@ export default function ReferenceFill({
         setPhase('idle')
         setCurrent('')
         setResult(r)
+        if (r.mismatch.length > 0 && !r.failed)
+            await notify(
+                `有 ${r.mismatch.length} 張卡沒補參考卡圖：Yugipedia 上這些卡號的卡名和卡表不一樣，通常是卡表的卡號排錯。\n\n` +
+                    r.mismatch
+                        .slice(0, 10)
+                        .map((m) => `${m.cardNumber}：${m.reason}`)
+                        .join('\n') +
+                    (r.mismatch.length > 10 ? `\n…等 ${r.mismatch.length} 張` : '') +
+                    '\n\n請對照官方卡表修正卡號或卡名後，再按一次「補參考卡圖」；卡片列表也會在這幾張卡標出原因。',
+                { title: '卡號與卡名不符' }
+            )
         if (r.failed)
             await notify(
                 `${r.failed}
@@ -84,6 +98,7 @@ export default function ReferenceFill({
             items = data.items
             r.notFound.push(...(data.notFound as Miss[]))
             r.mismatch.push(...((data.mismatch ?? []) as Miss[]))
+            onMismatch(r.mismatch)
         } catch {
             return finish({ ...r, failed: '查詢請求失敗，請確認網路狀態', remaining: missing })
         }

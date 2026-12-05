@@ -6,12 +6,17 @@ import { cardName, cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
 import { CardImageBar, CardImageSlot, useCardImages } from './card-image'
 import ReferenceFill from './reference-fill'
+import RarityRename from './rarity-rename'
+import { sortRarities } from '@/lib/box/rarity'
 
 // 卡盒設定頁「卡表」分頁的卡片管理：切到分頁時才載入卡片清單
 // - 清單固定高度、框內捲動；快速篩選「無中文名」「無卡圖」找出要補的卡
 // - 新增一張卡、編輯卡號 / 卡名 / 卡圖 / 稀有度、刪除卡
 // - 卡圖：每一列最前面的格子直接上傳（選圖、Ctrl+V 貼上、拖曳，見 card-image）；編輯表單保留貼網址當備用
-// - 補參考卡圖：沒有卡圖的卡一鍵從 Yugipedia 補日版卡圖（見 reference-fill），有進度條
+// - 補參考卡圖：沒有卡圖的卡一鍵從 Yugipedia 補日版卡圖（見 reference-fill），有進度條；
+//   卡號與卡名不符而沒補的卡，在那一列標出原因（只在這次開著頁面時顯示，改了卡名就不再標）
+// - 批次改稀有度名稱：整盒一起改（見 rarity-rename）
+// - 每一列：卡名一行、稀有度另起一行，稀有度再多卡名也不會被擠掉；手機上卡號放在卡名上面
 // - 批次刪除（例如匯錯卡表）：勾選卡片，或搜尋後「全選目前列表」，再按「刪除已選」
 // - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除（也不能勾選），伺服器也會再檢查
 
@@ -48,6 +53,8 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
     const [busy, setBusy] = useState(false)
     // 批次刪除勾選的卡（只能勾沒有訂購紀錄的）
     const [selected, setSelected] = useState<Set<number>>(new Set())
+    // 補參考卡圖時卡號與卡名不符的卡：卡號 → 當時的卡名與原因
+    const [mismatch, setMismatch] = useState<Map<string, { name: string; reason: string }>>(new Map())
 
     // 卡圖上傳 / 移除後只更新這張卡（不重新載入整份清單，捲動位置不跳）
     const images = useCardImages((cardId, imageUrl) =>
@@ -182,6 +189,14 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
             return next
         })
     const boxRarities = [...new Set((cards ?? []).flatMap((c) => c.skus.map((s) => s.rarity)))]
+    const rarityCounts = sortRarities(
+        boxRarities.map((rarity) => ({ rarity, count: (cards ?? []).filter((c) => c.skus.some((s) => s.rarity === rarity)).length })),
+        (r) => r.rarity
+    )
+    const mismatchOf = (c: Card) => {
+        const m = mismatch.get(c.cardNumber)
+        return m && m.name === c.name && !c.imageUrl ? m.reason : null
+    }
 
     const formFields = (f: Form, set: (f: Form) => void, lockedRarities: string[] = []) => (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600">
@@ -294,7 +309,19 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                 onFilled={(cardId, imageUrl) =>
                                     setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
                                 }
+                                onMismatch={(list) =>
+                                    setMismatch(
+                                        new Map(
+                                            list.map((m) => [
+                                                m.cardNumber,
+                                                { name: cards.find((c) => c.cardNumber === m.cardNumber)?.name ?? '', reason: m.reason },
+                                            ])
+                                        )
+                                    )
+                                }
                             />
+
+                            <RarityRename code={code} rarities={rarityCounts} disabled={busy} onDone={reload} />
 
                             <p className="text-[10px] text-gray-400">
                                 共 {cards.length} 張卡{(kw || filter !== 'all') && `，符合 ${list.length} 張`}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。
@@ -351,26 +378,31 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                                     onClick={() => images.toggleActive(c)}
                                                     onDropFile={(file) => images.upload(c, file)}
                                                 />
-                                                <span className="text-gray-400 w-24 shrink-0 truncate">{c.cardNumber}</span>
-                                                <span className="flex-1 min-w-0">
+                                                <span className="hidden sm:block text-gray-400 w-24 shrink-0 truncate">{c.cardNumber}</span>
+                                                <span className="flex-1 min-w-0 space-y-0.5">
+                                                    {/* 手機：卡號放在卡名上面，卡名才有整欄的寬度 */}
+                                                    <span className="sm:hidden block text-[10px] text-gray-400">{c.cardNumber}</span>
                                                     <span className="block truncate font-bold">
                                                         {cardName(c)}
                                                         {!c.nameZh && <span className="ml-1 font-normal text-[10px] text-amber-600">無中文名</span>}
                                                         {!c.imageUrl && <span className="ml-1 font-normal text-[10px] text-gray-400">無圖</span>}
                                                     </span>
                                                     {c.nameZh && <span className="block truncate text-[10px] text-gray-400">{c.name}</span>}
-                                                </span>
-                                                <span className="flex flex-wrap gap-0.5 shrink-0 max-w-[40%] justify-end">
-                                                    {c.skus.map((s) => (
-                                                        <span
-                                                            key={s.id}
-                                                            className={`px-1 rounded ${s.ticketCount > 0 ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-600'}`}
-                                                            title={s.ticketCount > 0 ? `已有 ${s.ticketCount} 張訂購紀錄` : undefined}
-                                                        >
-                                                            {s.rarity}
-                                                            {s.ticketCount > 0 && '★'}
-                                                        </span>
-                                                    ))}
+                                                    {mismatchOf(c) && (
+                                                        <span className="block text-[10px] text-amber-700">⚠️ 沒補參考卡圖，卡號與卡名不符：{mismatchOf(c)}</span>
+                                                    )}
+                                                    <span className="flex flex-wrap gap-0.5">
+                                                        {c.skus.map((s) => (
+                                                            <span
+                                                                key={s.id}
+                                                                className={`px-1 rounded text-[11px] ${s.ticketCount > 0 ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-600'}`}
+                                                                title={s.ticketCount > 0 ? `已有 ${s.ticketCount} 張訂購紀錄` : undefined}
+                                                            >
+                                                                {s.rarity}
+                                                                {s.ticketCount > 0 && '★'}
+                                                            </span>
+                                                        ))}
+                                                    </span>
                                                 </span>
                                                 {!isEditing && (
                                                     <span className="flex gap-2 shrink-0">

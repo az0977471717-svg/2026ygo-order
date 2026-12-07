@@ -44,8 +44,10 @@ export function rutenImageFileName(skuId: number) {
     return `s${skuId}.jpg`
 }
 
+// 露天類別編號：玩具公仔 → 紙牌遊戲 → 遊戲王（本系統只賣遊戲王，固定填這個，不給設定）
+export const RUTEN_CATEGORY = '000500140001'
+
 export type RutenSettings = {
-    category: string // 露天類別編號（必填，數字）
     storeCategory: string // 自訂賣場分類編號（選填）
     location: string // 物品所在地（選填）
     condition: string // 物品新舊
@@ -61,7 +63,6 @@ export type RutenSettings = {
 }
 
 export const DEFAULT_RUTEN_SETTINGS: RutenSettings = {
-    category: '',
     storeCategory: '',
     location: '',
     condition: '全新',
@@ -139,7 +140,6 @@ export function buildDescription(template: string, item: TemplateItem) {
 
 // 回傳設定錯誤訊息；沒有錯誤回傳空字串
 export function validateRutenSettings(s: RutenSettings) {
-    if (!/^\d{4,30}$/.test(s.category)) return '請填寫露天類別編號（數字）'
     if (s.storeCategory && !/^\d{1,30}$/.test(s.storeCategory)) return '自訂賣場分類需為數字編號'
     if (s.location && !RUTEN_LOCATIONS.includes(s.location)) return '物品所在地不在露天的選項中'
     if (!RUTEN_CONDITIONS.includes(s.condition)) return '物品新舊不在露天的選項中'
@@ -168,7 +168,7 @@ export function buildRutenCsv(items: RutenItem[], s: RutenSettings) {
         const price = finalRutenPrice(item, s)
         if (price === null) continue
         const row: (string | number)[] = new Array(RUTEN_HEADERS.length).fill('')
-        row[0] = s.category
+        row[0] = RUTEN_CATEGORY
         row[1] = buildTitle(s.titleTemplate, item)
         row[2] = price
         row[3] = Math.min(item.qty, 9999)

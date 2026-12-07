@@ -62,18 +62,6 @@ export function ListingSettingsSection({ settings, update }: Props) {
             <h2 className="font-bold text-sm text-slate-700">⚙️ 上架設定</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
                 <label className="space-y-1">
-                    <span>
-                        露天類別編號 <span className="text-red-600">*</span>
-                    </span>
-                    <input
-                        value={settings.category}
-                        onChange={(e) => update({ category: e.target.value })}
-                        inputMode="numeric"
-                        placeholder="例：00220002000400040003"
-                        className={field}
-                    />
-                </label>
-                <label className="space-y-1">
                     <span>自訂賣場分類編號</span>
                     <input
                         value={settings.storeCategory}

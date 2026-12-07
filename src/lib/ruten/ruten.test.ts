@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
     DEFAULT_RUTEN_SETTINGS,
     MAX_RUTEN_PRICE,
+    RUTEN_CATEGORY,
     RUTEN_HEADERS,
     TITLE_MAX,
     buildDescription,
@@ -16,7 +17,7 @@ import {
     type RutenSettings,
 } from './ruten'
 
-const settings = (over: Partial<RutenSettings> = {}): RutenSettings => ({ ...DEFAULT_RUTEN_SETTINGS, category: '0011000100', ...over })
+const settings = (over: Partial<RutenSettings> = {}): RutenSettings => ({ ...DEFAULT_RUTEN_SETTINGS, ...over })
 
 const item = (over: Partial<RutenItem> = {}): RutenItem => ({
     skuId: 12,
@@ -83,12 +84,11 @@ describe('物品名稱與說明', () => {
 })
 
 describe('validateRutenSettings', () => {
-    it('預設設定填好類別就通過', () => {
+    it('預設設定直接通過（類別固定為遊戲王，不用填）', () => {
         expect(validateRutenSettings(settings())).toBe('')
     })
 
     it('檢查必填與範圍', () => {
-        expect(validateRutenSettings(settings({ category: '' }))).toContain('類別')
         expect(validateRutenSettings(settings({ location: '火星' }))).toContain('所在地')
         expect(validateRutenSettings(settings({ titleTemplate: '  ' }))).toContain('物品名稱')
         expect(validateRutenSettings(settings({ priceRate: '0' }))).toContain('倍率')
@@ -111,7 +111,7 @@ describe('buildRutenCsv', () => {
         const [, row] = parse(buildRutenCsv([item()], settings()))
         const cells = row.split(',')
         expect(cells).toHaveLength(RUTEN_HEADERS.length)
-        expect(cells[0]).toBe('0011000100')
+        expect(cells[0]).toBe(RUTEN_CATEGORY)
         expect(cells[2]).toBe('100')
         expect(cells[3]).toBe('3')
         expect(cells[30]).toBe('IMPH-JP002-SER')

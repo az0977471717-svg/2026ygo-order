@@ -18,14 +18,24 @@ export function currentBoxColor(box: BoxInfo | null | undefined) {
     return box ? boxChips(box)[0].className : 'bg-slate-100 text-slate-800'
 }
 
+function mergeChips<T extends { label: string }>(chips: T[]) {
+    const out: (T & { count: number })[] = []
+    for (const c of chips) {
+        const same = out.find((x) => x.label === c.label)
+        if (same) same.count++
+        else out.push({ ...c, count: 1 })
+    }
+    return out
+}
+
 // 「目前卡盒」面板的內容：小字「目前卡盒」、大字代號、狀態、名稱，children 接在名稱下面（後台首頁放截單時間與訂購統計）
 // 卡盒功能頁頁首（BoxBar）與後台首頁共用；外框與底色（currentBoxColor）由呼叫端決定。全部用 span，才能放在按鈕裡
 // box：undefined = 載入中、null = 找不到
 // 在頁首裡會跟著捲動逐步收合（--p，見 globals.css 的 scroll-collapse）：「目前卡盒」與名稱那一行收起來、代號縮小，
 // 名稱改接在狀態後面（scroll-reveal）；後台首頁沒有 --p，維持完整的樣子
 export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo | null | undefined; children?: ReactNode }) {
-    // 每個進行中的販售一個標籤（例：剩卡加購＋露天上架中）
-    const chips = box ? boxChips(box) : []
+    // 每個進行中的販售一個標籤（例：剩卡加購＋露天上架中）；同樣的合併成「露天上架中 ×2」，開很多次也不會撐爆一行
+    const chips = box ? mergeChips(boxChips(box)) : []
     const name = box ? box.name : box === null ? '找不到此卡盒' : ' '
     return (
         <span className="block flex-1 min-w-0">
@@ -39,6 +49,7 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
                 {chips.map((c, i) => (
                     <span key={i} className="shrink-0 text-xs font-bold px-1.5 py-0.5 rounded bg-white/70">
                         {c.label}
+                        {c.count > 1 && ` ×${c.count}`}
                     </span>
                 ))}
                 <span className="min-w-0 text-xs font-medium scroll-reveal">{name}</span>

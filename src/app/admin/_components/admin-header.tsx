@@ -127,6 +127,9 @@ export default function AdminHeader({
     )
 }
 
+// 卡盒功能頁完整的分頁數（設定、明細、配卡、定價、露天、退卡）；右上角按鈕寬度照這個算
+const FULL_TABS = 6
+
 // 依捲動距離設定頁首的收合進度 --p，並讓前面的空白跟完整頁首一樣高
 // - 量測：每個 data-collapse 的自然高度（--h）、分頁一格的寬度（--cell）、完整（--p=0）與精簡（--p=1）的頁首高度
 //   （同步把 --p 暫設成 0 / 1 量高度再改回來，中間不會畫出畫面，不會閃）
@@ -151,8 +154,12 @@ function useCollapsingHeader(headerRef: RefObject<HTMLElement | null>, spacerRef
         }
         const measure = () => {
             header.querySelectorAll<HTMLElement>('[data-collapse]').forEach((el) => el.style.setProperty('--h', `${el.scrollHeight}px`))
-            const cell = header.querySelector('nav')?.firstElementChild
-            if (cell) header.style.setProperty('--cell', `${cell.getBoundingClientRect().width}px`)
+            // 一格的寬度：照完整的 6 格算（沒有單卡預購的卡盒只有 2 格，照實際一格算右上角會變成半個畫面寬、把卡盒面板擠到疊在一起）
+            const nav = header.querySelector('nav')
+            if (nav) {
+                const gap = parseFloat(getComputedStyle(nav).columnGap) || 0
+                header.style.setProperty('--cell', `${Math.min(nav.firstElementChild?.getBoundingClientRect().width ?? 0, (nav.clientWidth - gap * (FULL_TABS - 1)) / FULL_TABS)}px`)
+            }
             const prev = header.style.getPropertyValue('--p') || '0'
             header.style.setProperty('--p', '0')
             const full = header.offsetHeight

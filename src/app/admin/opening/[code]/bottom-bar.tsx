@@ -28,7 +28,7 @@ export default function BottomBar({
     dirty: boolean
     isDraft: boolean
     isPublished: boolean
-    canPublish: boolean // 已截單且有人訂購
+    canPublish: boolean // 已截單（沒人訂購也能公布：開出的卡全部算剩卡）
     onSave: () => void
     onPublish: () => void
     onGoRuten: () => void

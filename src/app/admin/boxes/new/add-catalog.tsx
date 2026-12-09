@@ -10,11 +10,9 @@ import CatalogForm from './catalog-form'
 // 加入型錄：填卡盒資料（wiki 帶入或手動填）→ 匯入卡表 → 回後台首頁的這盒，在那裡「賣這盒」
 // - 網址 ?wiki=頁面網址&title=頁名：從卡盒清單搜尋 wiki 找到的卡盒，直接帶入；?q= 帶入 wiki 搜尋字
 // - 只建型錄，不建販售；卡表之後也可以到卡盒設定匯入
-export default function AddCatalog() {
+// 離開再回來時 Next 會保留頁面狀態（Activity）：完成後把狀態清掉，下次進來從頭開始
+export default function AddCatalog({ params }: { params: { get: (key: string) => string | null } }) {
     const router = useRouter()
-    const [params] = useState(() =>
-        typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search)
-    )
     const wiki = params.get('wiki')
     const [initialPack] = useState(() => (wiki ? { url: wiki, title: params.get('title') ?? '' } : null))
     const [box, setBox] = useState<{ code: string; name: string } | null>(null)
@@ -24,6 +22,9 @@ export default function AddCatalog() {
     const done = () => {
         if (!box) return
         rememberBox(box.code)
+        setBox(null)
+        setImported(false)
+        setAutoWikiUrl(null)
         router.push(adminHome(box.code))
     }
 

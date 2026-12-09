@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import type { BoxSummary } from '@/app/admin/_components/box-list'
 import { canStartPreorder } from '@/lib/box/box-sales'
@@ -16,12 +16,12 @@ import { allSkuIds, pickSummary, stockSummary, timeError, type WizardCard } from
 //   一盒只開一次；開過的導回後台首頁
 // - 上架露天（?kind=stock）：填手上每個品項幾張 → 建立後直接到這次上架的露天導出（?sale=）設定價格；可以開很多次
 // - 卡盒還沒有卡表：先到卡盒設定匯入
+// 離開再回來時 Next 會保留頁面狀態（Activity）：建立成功後把表單清掉（reset），回來不會看到上一次填的
 type Step = 'times' | 'pick' | 'confirm' | 'stock'
 
-export default function SellWizard() {
+export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
     const router = useRouter()
     const { code } = useParams<{ code: string }>()
-    const kind = useSearchParams().get('kind') === 'stock' ? 'STOCK' : 'PREORDER'
     const enc = encodeURIComponent(code)
     const [box, setBox] = useState<BoxSummary | null>(null)
     const [cards, setCards] = useState<WizardCard[] | null>(null)
@@ -55,6 +55,14 @@ export default function SellWizard() {
             ignore = true
         }
     }, [enc])
+
+    const reset = () => {
+        setStep(kind === 'STOCK' ? 'stock' : 'times')
+        setOpenAt('')
+        setCloseAt('')
+        setQty({})
+        if (cards) setSelected(new Set(allSkuIds(cards)))
+    }
 
     const goto = (s: Step) => {
         setStep(s)
@@ -94,13 +102,16 @@ export default function SellWizard() {
         })
         if (!ok) return
         await notify(publish ? '已建立並公開，到開放時間群友就能在大廳看到。' : '已建立（準備中），之後到卡盒設定公開給群友。')
+        reset()
         router.push(adminHome(code))
     }
 
     const createStock = async () => {
         if (!cards) return
         const ok = await createSale({ kind: 'STOCK', items: allSkuIds(cards).map((skuId) => ({ skuId, qty: qty[skuId] ?? 0 })) })
-        if (ok) router.push(`/admin/ruten/${enc}?sale=${ok.saleId}`)
+        if (!ok) return
+        reset()
+        router.push(`/admin/ruten/${enc}?sale=${ok.saleId}`)
     }
 
     const title = kind === 'STOCK' ? '🛒 上架露天' : '📣 單卡預購'

@@ -226,7 +226,17 @@ export default function AdminPage() {
 
                         {picking || !box ? (
                             <div className="bg-white p-3 rounded-xl shadow-sm border border-slate-200 space-y-2">
-                                <p className="text-xs font-bold text-slate-600">{box ? '切換卡盒' : '選一盒'}</p>
+                                {/* 沒選卡盒（第一次進來）：大字問句＋說明選了會怎樣；切換時精簡成一行 */}
+                                {box ? (
+                                    <p className="text-sm font-bold text-slate-700">換一盒</p>
+                                ) : (
+                                    <div className="space-y-1">
+                                        <h2 className="text-xl font-black text-slate-800">要處理哪一盒？</h2>
+                                        <p className="text-xs text-gray-600 leading-relaxed">
+                                            選了會看到這盒在賣什麼、下一步做什麼，也可以從那裡「賣這盒」。{admin && '型錄沒有的，按「＋ 加入型錄」。'}
+                                        </p>
+                                    </div>
+                                )}
                                 <BoxList boxes={boxes} value={selectedCode} onSelect={select} wiki={admin} toolbar={addCatalog} listClassName="max-h-[60vh]" />
                             </div>
                         ) : (

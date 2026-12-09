@@ -40,7 +40,7 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
     return (
         <span className="block flex-1 min-w-0">
             <span data-collapse className="block text-[10px] font-bold opacity-70 scroll-collapse">
-                目前卡盒
+                目前型錄
             </span>
             <span className="flex items-center gap-2 min-w-0">
                 <span className="font-black tracking-wide leading-tight" style={{ fontSize: 'calc(30px - 12px * var(--p, 0))' }}>
@@ -107,7 +107,7 @@ export default function BoxBar({ code, seg, box }: { code: string; seg: string; 
                 onClick={toggle}
                 aria-expanded={open}
                 aria-haspopup="listbox"
-                title="點一下切換卡盒"
+                title="點一下切換型錄"
                 className={`w-full flex items-center gap-3 text-left ring-2 ring-white/60 hover:ring-white ${currentBoxColor(box)}`}
                 // 內距與圓角跟著收合進度縮小
                 style={{
@@ -122,7 +122,7 @@ export default function BoxBar({ code, seg, box }: { code: string; seg: string; 
             </button>
             {open && (
                 <div className="absolute z-30 left-0 top-full mt-2 w-[min(28rem,calc(100vw-2rem))] bg-white text-gray-800 rounded-xl shadow-xl border p-3 space-y-2">
-                    <p className="text-xs font-bold text-slate-600">切換卡盒（留在同一個功能頁）</p>
+                    <p className="text-xs font-bold text-slate-600">切換型錄（留在同一個功能頁）</p>
                     {error ? (
                         <p className="text-xs text-red-600">{error}</p>
                     ) : boxes ? (

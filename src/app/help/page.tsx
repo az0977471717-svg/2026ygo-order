@@ -201,7 +201,7 @@ export default function HelpPage() {
 
                         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 text-sm text-gray-700 space-y-2 leading-relaxed">
                             <p>
-                                <strong>切換卡盒</strong>：後台首頁上方是「目前卡盒」，按「切換」展開卡盒清單：最近用過的卡盒、
+                                <strong>切換型錄</strong>：後台首頁上方是「目前型錄」，按「切換」展開卡盒清單：最近用過的卡盒、
                                 分頁「有在賣／沒在賣／全部型錄」（依發售年份排）、搜尋代號或名稱。選了卡盒，下面列出這盒進行中的販售（單卡預購、每一次露天上架）、
                                 「＋ 賣這盒」和已結束的販售紀錄。
                             </p>
@@ -215,7 +215,7 @@ export default function HelpPage() {
                                 「🔵 群友還看不到，12/5 20:00 自動開放」、「⚪ 群友看不到：還沒公開」，不用記狀態標籤的意思。
                             </p>
                             <p>
-                                <strong>目前在哪一盒</strong>：進到卡盒的功能頁後，頁首最上面是「目前卡盒」面板（大字代號、狀態、名稱，底色跟狀態一樣），
+                                <strong>目前在哪一盒</strong>：進到卡盒的功能頁後，頁首最上面是「目前型錄」面板（大字代號、狀態、名稱，底色跟狀態一樣），
                                 點一下可以搜尋、切換到別盒的<strong>同一個功能頁</strong>，不用回首頁。下面那排格子是這盒的各個功能。
                             </p>
                         </div>

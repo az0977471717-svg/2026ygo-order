@@ -167,28 +167,41 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
     const pick = pickSummary(cards, selected)
     const stock = stockSummary(qty)
     const timeProblem = timeError(openAt, closeAt, new Date())
-    const labels = kind === 'STOCK' ? [] : ['預購時間', '選卡', '確認']
-    const at = { times: 0, pick: 1, confirm: 2, stock: 0 }[step]
+    // 進度條：跟舊的選卡盒精靈同一套「型錄 → 用途 → 選卡 → 確認」，型錄與用途在後台首頁選好了，直接打勾
+    const labels = [`型錄 ${box.code}`, kind === 'STOCK' ? '上架露天' : '單卡預購', ...(kind === 'STOCK' ? ['填張數'] : ['預購時間', '選卡', '確認'])]
+    const at = { times: 2, pick: 3, confirm: 4, stock: 2 }[step]
+    // 換用途：另一種現在能開才給連結
+    const other = kind === 'STOCK' ? (canStartPreorder(box) ? 'preorder' : null) : activeStock(box) ? null : 'stock'
 
     return (
         <main className="min-h-screen bg-gray-100 pb-28 text-gray-800">
             {header}
             <div className="max-w-2xl mx-auto p-4 space-y-4">
-                {labels.length > 0 && (
-                    <ol className="flex gap-1.5 text-xs" aria-label="步驟">
+                <div className="space-y-1.5">
+                    <ol className="flex gap-1 text-[11px]" aria-label="步驟">
                         {labels.map((l, i) => (
                             <li
                                 key={l}
                                 aria-current={i === at ? 'step' : undefined}
-                                className={`flex-1 text-center py-1.5 rounded-full ${
+                                className={`flex-1 min-w-0 truncate text-center px-1 py-1.5 rounded-full ${
                                     i === at ? 'bg-slate-800 text-white font-bold' : i < at ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-gray-500'
                                 }`}
                             >
-                                {i + 1} {l}
+                                {i < at ? '✓' : i + 1} {l}
                             </li>
                         ))}
                     </ol>
-                )}
+                    <p className="flex gap-3 text-[11px]">
+                        <Link href="/admin" className="text-emerald-700 underline">
+                            換一盒
+                        </Link>
+                        {other && (
+                            <Link href={`/admin/sell/${enc}?kind=${other}`} className="text-emerald-700 underline">
+                                {other === 'stock' ? '改用上架露天' : '改用單卡預購'}
+                            </Link>
+                        )}
+                    </p>
+                </div>
 
                 {step === 'times' && (
                     <div className="space-y-3">

@@ -42,9 +42,22 @@ const iso = (d: Date | null) => d?.toISOString() ?? null
 
 async function summarize(rows: Row[], shopId: string) {
     const saleIds = rows.flatMap((b) => b.sales.filter((s) => s.kind === 'STOCK').map((s) => s.id))
-    const [qtyRows, returnTickets] = await Promise.all([
+    const allSaleIds = rows.flatMap((b) => b.sales.map((s) => s.id))
+    const [qtyRows, stockRows, exportRows, returnTickets] = await Promise.all([
         saleIds.length > 0
             ? prisma.saleItem.groupBy({ by: ['saleId'], where: { saleId: { in: saleIds } }, _sum: { pulledQty: true } })
+            : Promise.resolve([]),
+        saleIds.length > 0
+            ? prisma.saleItem.groupBy({ by: ['saleId'], where: { saleId: { in: saleIds }, OR: [{ pulledQty: { gt: 0 } }, { rutenExportedAt: { not: null } }] }, _count: { _all: true } })
+            : Promise.resolve([]),
+        // 導出露天的狀況：有導出標記的品項數與最後一次導出的張數（清除導出標記的不算）
+        allSaleIds.length > 0
+            ? prisma.saleItem.groupBy({
+                  by: ['saleId'],
+                  where: { saleId: { in: allSaleIds }, rutenExportedAt: { not: null } },
+                  _count: { _all: true },
+                  _sum: { rutenExportedQty: true },
+              })
             : Promise.resolve([]),
         prisma.orderCardTicket.findMany({
             where: { ...pendingReturnWhere(), order: { sale: { box: { shopId, id: { in: rows.map((b) => b.id) } } } } },
@@ -52,6 +65,8 @@ async function summarize(rows: Row[], shopId: string) {
         }),
     ])
     const qtyOf = new Map(qtyRows.map((r) => [r.saleId, r._sum.pulledQty ?? 0]))
+    const stockItemsOf = new Map(stockRows.map((r) => [r.saleId, r._count._all]))
+    const exportOf = new Map(exportRows.map((r) => [r.saleId, { items: r._count._all, qty: r._sum.rutenExportedQty ?? 0 }]))
     const returnsByBox = new Map<number, number>()
     for (const t of returnTickets) {
         const boxId = t.order.sale.boxId
@@ -66,6 +81,9 @@ async function summarize(rows: Row[], shopId: string) {
             leftoverClosedAt: iso(s.leftoverClosedAt),
             createdAt: s.createdAt.toISOString(),
             totalQty: qtyOf.get(s.id) ?? 0,
+            stockItems: stockItemsOf.get(s.id) ?? 0,
+            exportedItems: exportOf.get(s.id)?.items ?? 0,
+            exportedQty: exportOf.get(s.id)?.qty ?? 0,
         }))
         const preorder = list.find((s) => s.kind === 'PREORDER')
         return {

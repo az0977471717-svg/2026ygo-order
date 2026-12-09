@@ -11,7 +11,7 @@ import BoxList, { rememberBox, type BoxSummary } from '@/app/admin/_components/b
 import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress from '@/app/admin/_components/box-progress'
 import { getPlayerAccess } from '@/lib/box/box-status'
-import { canStartPreorder, endedSales, preorderOf, saleChip, saleTitle, sortedActive, type SaleSummary } from '@/lib/box/box-sales'
+import { canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type SaleSummary } from '@/lib/box/box-sales'
 
 // 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與好幾次露天上架（規則見 lib/box/box-sales）
 // - 上方「目前卡盒 ＋ 切換」：按切換在原地展開卡盒清單（box-list：最近用過、有在賣 / 沒在賣 / 全部型錄、搜尋、加入型錄），
@@ -272,7 +272,7 @@ export default function AdminPage() {
                                                 <li key={s.id}>
                                                     <Link
                                                         href={s.kind === 'STOCK' ? `/admin/ruten/${enc}?sale=${s.id}` : `/admin/orders/${enc}`}
-                                                        className="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-slate-50"
+                                                        className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-sm hover:bg-slate-50"
                                                     >
                                                         <span className="font-bold">{saleTitle(s)}</span>
                                                         <span className="text-xs text-gray-500">
@@ -282,7 +282,11 @@ export default function AdminPage() {
                                                                   ? `${new Date(s.openAt).toLocaleDateString()} ～ ${new Date(s.closeAt).toLocaleDateString()}`
                                                                   : ''}
                                                         </span>
-                                                        <span className="ml-auto text-xs text-gray-400">{s.kind === 'STOCK' ? '看導出紀錄 →' : '看訂購明細 →'}</span>
+                                                        {/* 導出露天的狀況：單卡預購是剩卡導出 */}
+                                                        <span className={`ml-auto text-xs ${s.exportedItems > 0 ? 'text-slate-700 font-bold' : 'text-gray-400'}`}>
+                                                            {s.kind === 'STOCK' ? exportSummary(s) : s.exportedItems > 0 ? `剩卡${exportSummary(s)}` : '剩卡沒導出'}
+                                                        </span>
+                                                        <span className="text-xs text-gray-400">查看 →</span>
                                                     </Link>
                                                 </li>
                                             ))}
@@ -380,6 +384,9 @@ function StockCard({ code, sale, admin, onEnd }: { code: string; sale: SaleSumma
             <p className="text-sm">
                 手上 <strong>{sale.totalQty}</strong> 張
                 <span className="text-xs text-gray-500">（露天賣掉的到露天導出頁扣掉）</span>
+            </p>
+            <p className={`text-xs ${sale.exportedItems > 0 ? 'text-slate-700' : 'text-amber-700 font-bold'}`}>
+                {sale.exportedItems > 0 ? `已導出 ${sale.exportedItems} / ${sale.stockItems} 項・${sale.exportedQty} 張` : '還沒導出'}
             </p>
             <div className="flex flex-wrap gap-2">
                 <Link href={href} className="flex-1 text-center bg-orange-600 text-white text-sm font-bold px-4 py-2.5 rounded-lg hover:bg-orange-700">

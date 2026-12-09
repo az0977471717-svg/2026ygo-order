@@ -16,6 +16,9 @@ export type SaleSummary = {
     leftoverClosedAt: string | null
     createdAt: string
     totalQty: number // 上架露天：目前手上張數合計；單卡預購不用（0）
+    stockItems: number // 上架露天：要上架的品項數（手上張數大於 0 或導出過的）；單卡預購不用（0）
+    exportedItems: number // 有導出標記的品項數（清除導出標記的不算）；單卡預購是剩卡導出
+    exportedQty: number // 這些品項最後一次導出的張數合計
 }
 
 export type BoxSales = { sales: SaleSummary[] }
@@ -31,6 +34,10 @@ export const endedSales = (box: BoxSales) => box.sales.filter(isEnded).sort((a, 
 export const isSelling = (box: BoxSales) => activeSales(box).length > 0
 // 單卡預購一盒只開一次：開過（不論結束沒有）就不能再開
 export const canStartPreorder = (box: BoxSales) => preorderOf(box) === null
+
+// 導出露天的狀況（後台首頁的露天上架卡片與販售紀錄）：「導出過 3 項・5 張」或「沒導出過」
+export const exportSummary = (s: Pick<SaleSummary, 'exportedItems' | 'exportedQty'>) =>
+    s.exportedItems > 0 ? `導出過 ${s.exportedItems} 項・${s.exportedQty} 張` : '沒導出過'
 
 export const saleTitle = (s: Pick<SaleSummary, 'kind'>) => (s.kind === 'STOCK' ? '露天上架' : '單卡預購')
 

@@ -4,6 +4,7 @@ import {
     canStartPreorder,
     categoriesOf,
     endedSales,
+    exportSummary,
     groupByYear,
     inTab,
     isSelling,
@@ -25,6 +26,9 @@ const sale = (over: Partial<SaleSummary> = {}): SaleSummary => ({
     leftoverClosedAt: null,
     createdAt: '2026-12-01T00:00:00+08:00',
     totalQty: 0,
+    stockItems: 0,
+    exportedItems: 0,
+    exportedQty: 0,
     ...over,
 })
 const stock = (over: Partial<SaleSummary> = {}) => sale({ kind: 'STOCK', status: 'DRAFT', openAt: null, closeAt: null, totalQty: 3, ...over })
@@ -63,6 +67,13 @@ describe('一盒的販售', () => {
         expect(inTab(box, 'SELLING')).toBe(true)
         expect(inTab(box, 'IDLE')).toBe(false)
         expect(inTab(box, 'ALL')).toBe(true)
+    })
+})
+
+describe('導出狀況', () => {
+    it('有導出過寫項數與張數，沒有寫沒導出過', () => {
+        expect(exportSummary(stock({ exportedItems: 3, exportedQty: 5 }))).toBe('導出過 3 項・5 張')
+        expect(exportSummary(stock())).toBe('沒導出過')
     })
 })
 

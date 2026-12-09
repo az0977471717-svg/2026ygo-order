@@ -114,9 +114,9 @@ export async function placeOrder(input: {
                 throw new OrderConflict('卡盒狀態剛剛有變動，請重新整理後再送出')
             }
 
-            // 所有品項必須屬於這個卡盒；鎖住卡盒後才檢查，避免檢查後品項剛好被刪除
-            const validSkuCount = await tx.cardSku.count({
-                where: { id: { in: skuIds }, card: { boxId: sale.boxId } },
+            // 所有品項必須是這次販售有賣的（開團時沒勾的卡沒有販售品項）；鎖住卡盒後才檢查，避免檢查後品項剛好被刪除
+            const validSkuCount = await tx.saleItem.count({
+                where: { saleId: sale.id, skuId: { in: skuIds } },
             })
             if (validSkuCount !== skuIds.length) {
                 throw new OrderConflict('有品項已經不在這個卡盒（可能剛被移除），請重新整理後再選')

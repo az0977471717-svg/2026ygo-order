@@ -21,6 +21,7 @@ type ActionInfo = { label: string; category: AuditCategory; player?: boolean }
 
 export const ACTIONS: Record<string, ActionInfo> = {
     BOX_CREATE: { label: '新增卡盒', category: 'BOX' },
+    SALE_CREATE: { label: '建立販售', category: 'BOX' },
     BOX_UPDATE: { label: '修改卡盒設定', category: 'BOX' },
     BOX_DELETE: { label: '刪除卡盒', category: 'BOX' },
     BOX_PUBLISH: { label: '公開卡盒', category: 'BOX' },
@@ -150,6 +151,10 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
     switch (log.actionType) {
         case 'BOX_CREATE':
             return `${str(after.code) ?? ''} ${str(after.name) ?? ''}`.trim()
+        case 'SALE_CREATE':
+            return after.kind === 'STOCK'
+                ? `直接上露天：${num(after.skuCount) ?? 0} 個品項、共 ${num(after.totalQty) ?? 0} 張`
+                : `開團賣單卡：${num(after.skuCount) ?? 0} 個品項${num(after.skippedSkuCount) ? `（不賣 ${num(after.skippedSkuCount)} 個）` : ''}`
         case 'BOX_UPDATE':
             return `修改：${Object.keys(after).join('、') || '—'}`
         case 'CARD_IMPORT':

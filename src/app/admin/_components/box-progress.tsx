@@ -7,13 +7,16 @@ import Link from 'next/link'
 // - 分卡、剩卡・露天、封存結團是選用的、沒有「做完」的紀錄，不放進主線（從下方功能按鈕進入）
 // - 全部用現有資料判斷，不另外記錄進度
 // - 定價定版完成 = 已定版且有人訂的品項都有價格（定版後才有人訂到的品項會再提醒）
-// - 不開團（只上露天）：卡盒維持準備中，直接到開盒配卡填開出張數再導出露天
+// - 直接上露天（販售 kind = STOCK）：沒有開團，主線是 匯入卡表 → 填張數（開盒配卡頁）→ 露天導出
+// - 還沒有販售（選卡盒精靈做到一半）：下一步回精靈繼續
 
 export type ProgressBox = {
     code: string
+    kind?: string | null // 沒給當作開團（PREORDER）
+    hasSale?: boolean // 沒給當作有販售
     status: string
-    openAt: string
-    closeAt: string
+    openAt: string | null
+    closeAt: string | null
     allocatedAt: string | null
     leftoverClosedAt: string | null
 }
@@ -32,17 +35,43 @@ type Step = { key: string; label: string; href: string; state: StepState }
 type Tone = 'info' | 'warn' | 'done' | 'archived'
 type Next = { title: string; text: string; href: string; action: string; tone: Tone }
 
-const fmt = (iso: string) =>
-    new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+const fmt = (iso: string | null) =>
+    iso === null
+        ? '—'
+        : new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
 export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date = new Date()): { steps: Step[]; next: Next } {
     const enc = encodeURIComponent(box.code)
     const settings = `/admin/settings/${enc}`
     const isDraft = box.status === 'DRAFT'
     const isArchived = box.status === 'ARCHIVED'
-    const notYetOpen = box.status === 'OPEN' && now < new Date(box.openAt)
+    const notYetOpen = box.status === 'OPEN' && box.openAt !== null && now < new Date(box.openAt)
     const hasCards = stats.cardCount > 0
-    const closed = !isDraft && now > new Date(box.closeAt)
+    const closed = !isDraft && box.closeAt !== null && now > new Date(box.closeAt)
+
+    // 還沒有販售：回選卡盒精靈繼續（選用途、選卡）
+    if (box.hasSale === false) {
+        const wizard = `/admin/boxes/new?box=${enc}`
+        return {
+            steps: [
+                { key: 'import', label: '匯入卡表', href: wizard, state: hasCards ? 'done' : 'current' },
+                { key: 'sale', label: '建立販售', href: wizard, state: hasCards ? 'current' : 'todo' },
+            ],
+            next: { title: '繼續建立販售', text: '選卡盒精靈還沒做完：選用途、選卡', href: wizard, action: '繼續', tone: 'info' },
+        }
+    }
+    // 直接上露天：填張數 → 露天導出（沒有開團的步驟）
+    if (box.kind === 'STOCK' && !isArchived) {
+        const ruten = `/admin/ruten/${enc}`
+        return {
+            steps: [
+                { key: 'import', label: '匯入卡表', href: `${settings}#cards`, state: hasCards ? 'done' : 'current' },
+                { key: 'qty', label: '填張數', href: `/admin/opening/${enc}`, state: 'done' },
+                { key: 'ruten', label: '露天導出', href: ruten, state: 'current' },
+            ],
+            next: { title: '露天導出', text: '直接上露天：設定價格、下載上架檔；張數要改到開盒配卡', href: ruten, action: '露天導出', tone: 'info' },
+        }
+    }
     const allocated = !!box.allocatedAt
     const locked = !!stats.pricesLockedAt
     const unpriced = stats.unpricedOrderedSkuCount
@@ -54,7 +83,7 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
         next = { title: '已封存（結團）', text: '玩家只能結帳，要重新開放到卡盒設定', href: `${settings}#archive`, action: '卡盒設定', tone: 'archived' }
     else if (!hasCards) next = { title: '匯入卡表', text: '貼 wiki 網址或文字', href: `${settings}#import`, action: '匯入卡表', tone: 'info' }
     else if (isDraft)
-        next = { title: '公開給玩家', text: '不開團的話直接到開盒配卡填張數', href: `${settings}#publish`, action: '公開', tone: 'info' }
+        next = { title: '公開給玩家', text: '公開後，到開放時間群友就能預購', href: `${settings}#publish`, action: '公開', tone: 'info' }
     else if (notYetOpen)
         next = {
             title: '等待開放',

@@ -107,7 +107,7 @@ export default function Opening() {
 
     const demandRows = result?.rows ?? []
     const totalDemand = demandRows.reduce((sum, r) => sum + r.demand, 0)
-    const isClosed = box ? new Date() > new Date(box.closeAt) : false
+    const isClosed = box?.closeAt ? new Date() > new Date(box.closeAt) : false
     const isDraft = box?.status === 'DRAFT'
 
     const inputValue = (r: SkuRow) => pulledValue(r, drafts)

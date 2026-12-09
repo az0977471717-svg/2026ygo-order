@@ -14,12 +14,14 @@ import { BOX_GROUPS, boxGroup, filterBoxes, type BoxGroup } from '@/lib/box/box-
 export type BoxSummary = {
     code: string
     name: string
+    kind: string | null // PREORDER 開團、STOCK 直接上露天；還沒有販售時 null
     status: string
-    openAt: string
-    closeAt: string
+    openAt: string | null // 直接上露天的販售沒有開放 / 截單時間
+    closeAt: string | null
     allocatedAt: string | null
     leftoverClosedAt: string | null
     pendingReturns: number
+    hasSale: boolean // false：只有型錄（選卡盒精靈做到一半）
 }
 
 export default function BoxList({

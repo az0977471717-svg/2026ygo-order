@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { getBoxStatusBadge } from '@/lib/box/box-status'
@@ -61,7 +62,9 @@ const ADVANCED_ANCHORS = ['leftover', 'archive', 'delete']
 const CARDS_ANCHORS = ['cards', 'import']
 
 // Date → <input type="datetime-local"> 需要的本地時間字串（YYYY-MM-DDTHH:mm）
-function toLocalInput(value: string | Date) {
+// 沒有時間（直接上露天的販售）回傳空字串
+function toLocalInput(value: string | Date | null) {
+    if (value === null) return ''
     const d = new Date(value)
     const pad = (n: number) => String(n).padStart(2, '0')
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
@@ -71,6 +74,11 @@ async function loadBox(code: string): Promise<{ box: any; error: string }> {
     try {
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}`)
         const data = await res.json()
+        // 只有型錄、還沒有販售（選卡盒精靈做到一半）：回到精靈繼續
+        if (data.catalogOnly) {
+            window.location.replace(`/admin/boxes/new?box=${encodeURIComponent(code)}`)
+            return { box: null, error: '' }
+        }
         return data.success ? { box: data.box, error: '' } : { box: null, error: data.error }
     } catch (e) {
         console.error(e)
@@ -177,8 +185,10 @@ export default function Settings() {
     }
 
     const handleSaveInfo = async () => {
-        if (!nameInput.trim() || !releaseInput || !openAtInput || (!closeAtInput && !closeNow)) {
-            await notify('請填寫名稱、發售日、開放與截止時間！')
+        // 直接上露天的販售沒有預購時間：時間都空著就只改卡盒資料；要改成開團再兩個都填
+        const noTimes = !box.openAt && !openAtInput && !closeAtInput && !closeNow
+        if (!nameInput.trim() || !releaseInput || (!noTimes && (!openAtInput || (!closeAtInput && !closeNow)))) {
+            await notify(noTimes ? '請填寫名稱、發售日！' : '請填寫名稱、發售日、開放與截止時間！')
             return
         }
         const official = parseOfficialUrl(officialInput)
@@ -189,7 +199,7 @@ export default function Settings() {
         // datetime-local 是瀏覽器本地時間，轉成含時區的 ISO 字串再送出
         const openAt = new Date(openAtInput)
         const closeAt = closeNow ? new Date() : new Date(closeAtInput)
-        if (openAt >= closeAt) {
+        if (!noTimes && openAt >= closeAt) {
             await notify(closeNow ? '還沒到開放時間，不能設為現在截止！' : '截止時間必須晚於開放時間！')
             return
         }
@@ -202,8 +212,8 @@ export default function Settings() {
         )
             return
         // 時間只送有改的（輸入框只到分鐘，原樣送回會被當成修改，有人下單後會被擋下）
-        const openChanged = openAtInput !== toLocalInput(box.openAt)
-        const closeChanged = closeNow || closeAtInput !== toLocalInput(box.closeAt)
+        const openChanged = !noTimes && openAtInput !== toLocalInput(box.openAt)
+        const closeChanged = !noTimes && (closeNow || closeAtInput !== toLocalInput(box.closeAt))
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}`, {
@@ -228,6 +238,11 @@ export default function Settings() {
     }
 
     const handlePublish = async (publish: boolean) => {
+        if (publish && (!box.openAt || !box.closeAt)) {
+            await notify('還沒有預購時間：請先在「卡盒資料」填開放與截止時間，再公開開團')
+            setInfoOpen(true)
+            return
+        }
         const opens = new Date(box.openAt).toLocaleString()
         // 準備中時曾直接導出露天：公開後群友預購、配卡都用目前的開出張數，露天賣掉的卡要先扣掉
         const exported = publish ? box.rutenExport : null
@@ -310,7 +325,10 @@ export default function Settings() {
     const hasOrders = box.orderCount > 0
     const openLocked = hasOrders
     const closeLocked = hasOrders && (closePassed || !!box.allocatedAt)
-    const short = (v: string) => new Date(v).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    const short = (v: string | null) =>
+        v === null
+            ? '—'
+            : new Date(v).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
     const advancedSummary = [
         box.status === 'ALLOCATING' && box.allocatedAt && `剩卡加購：${box.leftoverClosedAt ? '已停售' : '開放中'}`,
         isArchived ? '已封存，可重新開團' : '封存（結團）',
@@ -355,7 +373,22 @@ export default function Settings() {
                 {/* 公開給玩家 */}
                 {isDraft ? (
                     <section id="publish" className="scroll-mt-32 bg-sky-50 p-5 rounded-xl shadow-sm space-y-3 border border-sky-300">
-                        <h2 className="font-bold text-sm text-sky-800">🚀 準備中：玩家還看不到此卡盒</h2>
+                        <h2 className="font-bold text-sm text-sky-800">
+                            {box.kind === 'STOCK' ? '📦 直接上露天（不開團）：玩家看不到此卡盒' : '🚀 準備中：玩家還看不到此卡盒'}
+                        </h2>
+                        {box.kind === 'STOCK' && (
+                            <p className="text-xs text-sky-900">
+                                價格與上架檔在
+                                <Link href={`/admin/ruten/${encodeURIComponent(code)}`} className="mx-1 underline font-bold">
+                                    露天導出
+                                </Link>
+                                ，張數在
+                                <Link href={`/admin/opening/${encodeURIComponent(code)}`} className="mx-1 underline font-bold">
+                                    開盒配卡
+                                </Link>
+                                。要改成開團給群友預購，先在下面「卡盒資料」填開放與截止時間再公開。
+                            </p>
+                        )}
                         <ul className="text-xs text-sky-900 space-y-0.5">
                             <li>
                                 {box.cardCount > 0 ? '✅' : '⬜'} 卡片：{box.cardCount} 張
@@ -365,11 +398,17 @@ export default function Settings() {
                                     </button>
                                 )}
                             </li>
-                            <li>
-                                🕒 開放時間：{new Date(box.openAt).toLocaleString()}
-                                {new Date() >= new Date(box.openAt) ? '（公開後馬上可以下單）' : '（公開後，到開放時間玩家才會在大廳看到）'}
-                            </li>
-                            <li>🕒 截止時間：{new Date(box.closeAt).toLocaleString()}</li>
+                            {box.openAt && box.closeAt ? (
+                                <>
+                                    <li>
+                                        🕒 開放時間：{new Date(box.openAt).toLocaleString()}
+                                        {new Date() >= new Date(box.openAt) ? '（公開後馬上可以下單）' : '（公開後，到開放時間玩家才會在大廳看到）'}
+                                    </li>
+                                    <li>🕒 截止時間：{new Date(box.closeAt).toLocaleString()}</li>
+                                </>
+                            ) : (
+                                <li>⬜ 預購時間：還沒填（在下面「卡盒資料」填好才能公開）</li>
+                            )}
                         </ul>
                         <button
                             onClick={() => handlePublish(true)}
@@ -400,7 +439,7 @@ export default function Settings() {
                             <span className={`${badge.className} text-xs font-semibold px-2.5 py-0.5 rounded`}>{badge.label}</span>
                         </span>
                     }
-                    summary={`開放 ${short(box.openAt)}・截止 ${short(box.closeAt)}・發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
+                    summary={`${box.openAt ? `開放 ${short(box.openAt)}・截止 ${short(box.closeAt)}` : '沒有預購時間'}・發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
                     open={infoOpen}
                     onToggle={() => {
                         if (infoOpen) apply({ box, error: '' })

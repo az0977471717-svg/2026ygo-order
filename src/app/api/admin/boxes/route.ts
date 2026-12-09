@@ -18,8 +18,9 @@ export async function GET() {
     }
 }
 
-// 新增卡盒  body: { code, name, releaseDate, openAt, closeAt, officialUrl? }（日期為含時區的 ISO 字串；officialUrl 選填，只接受官方網站）
-// 建立後狀態為 DRAFT（準備中）：玩家看不到；匯入卡表後在卡盒設定頁按「公開給玩家」才變成 OPEN
+// 新增卡盒（只建型錄）  body: { code, name, releaseDate, officialUrl? }（日期為含時區的 ISO 字串；officialUrl 選填，只接受官方網站）
+// 選卡盒精靈的第一步：建好型錄、匯入卡表後，再用 POST /api/admin/boxes/[code]/sales 建立這次的販售（開團或直接上露天）
+// 還沒有販售的卡盒群友看不到，後台列為準備中，點進去會回到精靈繼續
 export async function POST(request: Request) {
     try {
         const auth = await requireAdmin()
@@ -35,13 +36,8 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: '請填寫卡盒名稱（限 100 字）' }, { status: 400 })
         }
         const releaseDate = new Date(body?.releaseDate)
-        const openAt = new Date(body?.openAt)
-        const closeAt = new Date(body?.closeAt)
-        if ([releaseDate, openAt, closeAt].some((d) => Number.isNaN(d.getTime()))) {
-            return NextResponse.json({ success: false, error: '日期格式錯誤' }, { status: 400 })
-        }
-        if (openAt >= closeAt) {
-            return NextResponse.json({ success: false, error: '截止時間必須晚於開放時間' }, { status: 400 })
+        if (Number.isNaN(releaseDate.getTime())) {
+            return NextResponse.json({ success: false, error: '發售日格式錯誤' }, { status: 400 })
         }
         const official = parseOfficialUrl(body?.officialUrl)
         if (!official.ok) return NextResponse.json({ success: false, error: official.error }, { status: 400 })
@@ -52,34 +48,24 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: `卡盒代號 ${code} 已經存在` }, { status: 409 })
         }
 
-        // 卡盒（型錄）和它的販售一起建立（目前一盒一次販售）；販售品項在匯入卡表時建立（新卡盒還沒有品項）
-        const shopId = await getCurrentShopId()
-        const box = await prisma.$transaction(async (tx) => {
-            const created = await tx.box.create({
-                data: { shopId: auth.user.shopId, code, name, releaseDate, officialUrl },
-                select: { id: true, code: true },
-            })
-            const sale = await tx.sale.create({
-                data: { boxId: created.id, kind: 'PREORDER', status: 'DRAFT', openAt, closeAt },
-                select: { id: true },
-            })
-            return { ...created, saleId: sale.id }
+        const box = await prisma.box.create({
+            data: { shopId: auth.user.shopId, code, name, releaseDate, officialUrl },
+            select: { id: true, code: true },
         })
         await prisma.auditLog.create({
             data: {
-                shopId,
+                shopId: await getCurrentShopId(),
                 boxId: box.id,
-                saleId: box.saleId,
                 actorUserId: auth.user.id,
                 actionType: 'BOX_CREATE',
-                afterVal: { code, name, releaseDate, openAt, closeAt, officialUrl },
+                afterVal: { code, name, releaseDate, officialUrl },
             },
         })
 
-        // 大廳列表要出現新卡盒；同代號先前若被查過（快取了「不存在」）也一併清除
+        // 同代號先前若被查過（快取了「不存在」）一併清除
         revalidateBox(code)
-        return NextResponse.json({ success: true, box: { id: box.id, code: box.code } })
-    } catch (error: any) {
+        return NextResponse.json({ success: true, box })
+    } catch (error: unknown) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopBoxWhere, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -20,6 +20,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             where: await shopSaleWhere(code),
             select: {
                 id: true,
+                kind: true,
                 status: true,
                 statusBeforeArchive: true,
                 openAt: true,
@@ -33,7 +34,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             },
         })
         if (!sale) {
-            return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+            // 只有型錄、還沒有販售（選卡盒精靈做到一半）：設定頁導回精靈繼續
+            const catalogOnly = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
+            return catalogOnly
+                ? NextResponse.json({ success: false, catalogOnly: true, error: '這個卡盒還沒有建立販售' }, { status: 409 })
+                : NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
         const pendingReturns = await prisma.orderCardTicket.count({
             where: pendingReturnWhere(sale.id),
@@ -201,20 +206,23 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             return NextResponse.json({ success: false, error: '確認代號不符' }, { status: 400 })
         }
 
-        const sale = await prisma.sale.findFirst({
-            where: await shopSaleWhere(code),
+        // 以卡盒為準：還沒有販售的卡盒（選卡盒精靈做到一半）也能刪
+        const found = await prisma.box.findUnique({
+            where: await shopBoxWhere(code),
             select: {
                 id: true,
-                openAt: true,
-                closeAt: true,
-                status: true,
-                box: { select: { id: true, code: true, name: true, releaseDate: true } },
+                code: true,
+                name: true,
+                releaseDate: true,
+                sales: { orderBy: { id: 'asc' }, take: 1, select: { id: true, openAt: true, closeAt: true, status: true } },
             },
         })
-        if (!sale) {
+        if (!found) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
-        const box = { ...sale.box, openAt: sale.openAt, closeAt: sale.closeAt, status: sale.status }
+        const { sales, ...boxInfo } = found
+        const sale = sales[0] ?? null
+        const box = { ...boxInfo, openAt: sale?.openAt ?? null, closeAt: sale?.closeAt ?? null, status: sale?.status ?? null }
 
         const deleted = await prisma.$transaction(async (tx) => {
             // 在交易中再檢查一次，避免檢查後剛好有人下單
@@ -231,7 +239,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                 select: { imageUrl: true },
             })
             // 分卡連結、販售品項、販售、品項、卡片、卡盒依外鍵順序刪除
-            await tx.pickLink.deleteMany({ where: { saleId: sale.id } })
+            await tx.pickLink.deleteMany({ where: { saleId: { in: (await tx.sale.findMany({ where: { boxId: box.id }, select: { id: true } })).map((x) => x.id) } } })
             await tx.saleItem.deleteMany({ where: { sale: { boxId: box.id } } })
             await tx.sale.deleteMany({ where: { boxId: box.id } })
             const skus = await tx.cardSku.deleteMany({ where: { card: { boxId: box.id } } })
@@ -241,7 +249,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                 data: {
                     shopId: await getCurrentShopId(),
                     boxId: box.id,
-                    saleId: sale.id,
+                    saleId: sale?.id ?? null,
                     actorUserId: auth.user.id,
                     actionType: 'BOX_DELETE',
                     beforeVal: { ...box, cards: cards.count, skus: skus.count },

@@ -5,8 +5,9 @@ import type { Prisma, PrismaClient } from '@/generated/prisma/client'
 // 販售（sales）與販售品項（sale_items）共用（只在伺服器端使用）
 // - 卡盒（boxes / cards / card_skus）是型錄：這套東西是什麼
 // - 販售是怎麼賣：預購時間、狀態、號碼牌、定版；販售品項是每個品項的價格、開出張數、露天資料
-// - 目前一個卡盒最多一次販售：新增卡盒時一起建立（建卡盒 API），網址仍用卡盒代碼（shopSaleWhere）
-// - 販售品項：建立販售時替卡盒每個品項各建一筆；之後卡表新增的品項，用 addSaleItemsForSkus 補到這個卡盒的每次販售
+// - 目前一個卡盒最多一次販售：選卡盒精靈最後一步建立（POST /api/admin/boxes/[code]/sales），網址仍用卡盒代碼（shopSaleWhere）
+// - 販售品項：建立販售時只替要賣的品項建（開團沒勾的不建、群友看不到也訂不到；直接上露天全部建，張數 0 不上架）
+//   之後卡表新增的品項，用 addSaleItemsForSkus 補到這個卡盒的每次販售（舊的沒勾品項不會因為重新匯入又被加回來）
 
 type Db = PrismaClient | Prisma.TransactionClient
 
@@ -19,19 +20,6 @@ export async function addSaleItemsForSkus(db: Db, boxId: number, skuIds: number[
         data: sales.flatMap((s) => skuIds.map((skuId) => ({ saleId: s.id, skuId }))),
         skipDuplicates: true,
     })
-}
-
-// 卡盒所有品項 → 補到這個卡盒每次販售（匯入卡表、新增卡片後用；已經有的略過，可以重複呼叫）
-export async function syncSaleItems(db: Db, boxId: number) {
-    const sales = await db.sale.findMany({ where: { boxId }, select: { id: true } })
-    for (const sale of sales) await addSaleItemsForSale(db, sale.id, boxId)
-}
-
-// 卡盒目前所有品項 → 補到指定販售（建立販售時用；已經有的略過）
-export async function addSaleItemsForSale(db: Db, saleId: number, boxId: number) {
-    const skus = await db.cardSku.findMany({ where: { card: { boxId } }, select: { id: true } })
-    if (skus.length === 0) return
-    await db.saleItem.createMany({ data: skus.map((s) => ({ saleId, skuId: s.id })), skipDuplicates: true })
 }
 
 // 依（販售, 品項）查群友價：號碼牌掛在品項上，價格在販售品項上，要用訂單的販售對過去

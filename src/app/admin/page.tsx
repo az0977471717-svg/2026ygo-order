@@ -215,8 +215,14 @@ export default function AdminPage() {
                                             </span>
                                         )}
                                         <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs mt-1 opacity-90">
-                                            <span>開放 {new Date(box.openAt).toLocaleString()}</span>
-                                            <span>截單 {new Date(box.closeAt).toLocaleString()}</span>
+                                            {box.openAt && box.closeAt ? (
+                                                <>
+                                                    <span>開放 {new Date(box.openAt).toLocaleString()}</span>
+                                                    <span>截單 {new Date(box.closeAt).toLocaleString()}</span>
+                                                </>
+                                            ) : (
+                                                <span>{box.kind === 'STOCK' ? '直接上露天（不開團）' : '還沒有建立販售'}</span>
+                                            )}
                                             {stats && (
                                                 <span>
                                                     訂購 <strong>{stats.demandQty}</strong> 張・<strong>{stats.userCount}</strong> 人・

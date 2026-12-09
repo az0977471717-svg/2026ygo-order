@@ -20,10 +20,23 @@ describe('buildProgress', () => {
         expect(next(b, stats({ cardCount: 0 })).href).toBe('/admin/settings/IMPH#import')
     })
 
-    it('準備中有卡：下一步公開，同時說明不開團的路', () => {
+    it('準備中有卡：下一步公開', () => {
         const b = box({ status: 'DRAFT' })
         expect(states(b, stats())).toMatchObject({ import: 'done', publish: 'current', close: 'todo' })
-        expect(next(b, stats()).text).toContain('不開團')
+        expect(next(b, stats()).href).toBe('/admin/settings/IMPH#publish')
+    })
+
+    it('還沒有販售（精靈做到一半）：回精靈繼續', () => {
+        const b = box({ status: 'DRAFT', hasSale: false, kind: null, openAt: null, closeAt: null })
+        expect(states(b, stats())).toEqual({ import: 'done', sale: 'current' })
+        expect(next(b, stats()).href).toBe('/admin/boxes/new?box=IMPH')
+        expect(states(b, stats({ cardCount: 0 }))).toEqual({ import: 'current', sale: 'todo' })
+    })
+
+    it('直接上露天：沒有開團步驟，下一步露天導出', () => {
+        const b = box({ status: 'DRAFT', kind: 'STOCK', openAt: null, closeAt: null })
+        expect(states(b, stats())).toEqual({ import: 'done', qty: 'done', ruten: 'current' })
+        expect(next(b, stats()).href).toBe('/admin/ruten/IMPH')
     })
 
     it('準備中就算過了截止時間也不算截單', () => {

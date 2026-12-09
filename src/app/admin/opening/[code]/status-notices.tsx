@@ -16,7 +16,7 @@ export default function StatusNotices({
     onGoRuten,
 }: {
     code: string
-    closeAt: string
+    closeAt: string | null
     allocatedAt: string | null
     isDraft: boolean
     isClosed: boolean
@@ -43,7 +43,7 @@ export default function StatusNotices({
             )}
             {!isDraft && !isClosed && (
                 <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 rounded-lg">
-                    尚未截單（{new Date(closeAt).toLocaleString()}），需求張數可能還會變動，截單後才能公布配卡。
+                    尚未截單{closeAt && `（${new Date(closeAt).toLocaleString()}）`}，需求張數可能還會變動，截單後才能公布配卡。
                 </div>
             )}
             {!isDraft && isClosed && !allocatedAt && (

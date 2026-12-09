@@ -131,7 +131,7 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
             code: true,
             name: true,
             officialUrl: true,
-            sales: { orderBy: { id: 'asc' }, take: 1, select: saleFields },
+            sales: { orderBy: { id: 'asc' }, take: 1, select: { id: true, ...saleFields } },
             cards: {
                 orderBy: { cardNumber: 'asc' },
                 select: {
@@ -142,7 +142,7 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
                     imageUrl: true,
                     skus: {
                         orderBy: { id: 'asc' },
-                        select: { id: true, rarity: true, saleItems: { select: { rutenImageUrl: true } } },
+                        select: { id: true, rarity: true, saleItems: { select: { saleId: true, rutenImageUrl: true } } },
                     },
                 },
             },
@@ -156,15 +156,22 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
     const now = new Date()
     const lobbyBox = toLobbyBox(box, sale, now)
     cacheLife(catalogCacheLife([lobbyBox], now))
+    // 只列這次販售有賣的品項（開團時沒勾的卡與稀有度不顯示）；整張卡都沒賣的不列
     // 品項的實卡照（販售品項上）只拿來決定顯示的圖，不放進回傳的卡表
-    const catalogCards = box.cards.map(({ imageUrl, skus, ...c }) => ({
-        ...c,
-        imageUrl: displayCardImage(
-            imageUrl,
-            skus.map((s) => ({ rutenImageUrl: s.saleItems.find((i) => i.rutenImageUrl)?.rutenImageUrl ?? null }))
-        ),
-        skus: skus.map(({ id, rarity }) => ({ id, rarity })),
-    }))
+    const catalogCards = box.cards.flatMap(({ imageUrl, skus, ...c }) => {
+        const onSale = skus.flatMap((s) => {
+            const item = s.saleItems.find((i) => i.saleId === sale.id)
+            return item ? [{ id: s.id, rarity: s.rarity, rutenImageUrl: item.rutenImageUrl }] : []
+        })
+        if (onSale.length === 0) return []
+        return [
+            {
+                ...c,
+                imageUrl: displayCardImage(imageUrl, onSale),
+                skus: onSale.map(({ id, rarity }) => ({ id, rarity })),
+            },
+        ]
+    })
     return { ...lobbyBox, officialUrl: box.officialUrl, cards: catalogCards }
 }
 

@@ -17,7 +17,7 @@ export type SkuBox = {
     code: string
     name: string
     status: string // DRAFT = 準備中（沒有公開給群友，可只填開出張數、直接導出露天）
-    closeAt: string
+    closeAt: string | null // 直接上露天的販售沒有截單時間
     allocatedAt: string | null
     emptyCount: number
     prefilledEmptyCount: number // 無人訂購、開出張數還是預填沒確認的品項數

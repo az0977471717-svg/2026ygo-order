@@ -427,7 +427,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 {box && !isOpen && !notYet && (
                     <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 rounded-lg">
                         {box.status === 'ARCHIVED'
-                            ? '此卡盒已結團，僅能檢視；已訂購的卡請到「我的訂單」結帳。'
+                            ? '這盒的預購已結束，僅能檢視；已訂購的卡請到「我的訂單」結帳。'
                             : '此卡盒目前不在預購或加購期間，僅能檢視。'}
                     </div>
                 )}

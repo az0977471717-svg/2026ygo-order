@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest'
+import {
+    boxChips,
+    canStartPreorder,
+    categoriesOf,
+    endedSales,
+    groupByYear,
+    inTab,
+    isSelling,
+    matchBox,
+    pushRecent,
+    sortedActive,
+    type SaleSummary,
+} from './box-sales'
+
+const now = new Date('2026-12-09T12:00:00+08:00')
+let nextId = 1
+const sale = (over: Partial<SaleSummary> = {}): SaleSummary => ({
+    id: nextId++,
+    kind: 'PREORDER',
+    status: 'OPEN',
+    openAt: '2026-12-01T00:00:00+08:00',
+    closeAt: '2026-12-20T22:00:00+08:00',
+    allocatedAt: null,
+    leftoverClosedAt: null,
+    createdAt: '2026-12-01T00:00:00+08:00',
+    totalQty: 0,
+    ...over,
+})
+const stock = (over: Partial<SaleSummary> = {}) => sale({ kind: 'STOCK', status: 'DRAFT', openAt: null, closeAt: null, totalQty: 3, ...over })
+
+describe('一盒的販售', () => {
+    it('只在型錄：沒在賣、可以開單卡預購', () => {
+        const box = { sales: [] }
+        expect(isSelling(box)).toBe(false)
+        expect(canStartPreorder(box)).toBe(true)
+        expect(boxChips(box, now).map((c) => c.label)).toEqual(['沒在賣'])
+    })
+
+    it('單卡預購與露天上架同時進行：都算進行中，預購排前面', () => {
+        const p = sale({ status: 'ALLOCATING', allocatedAt: '2026-12-05' })
+        const s1 = stock()
+        const s2 = stock()
+        const box = { sales: [s1, p, s2] }
+        expect(sortedActive(box).map((s) => s.id)).toEqual([p.id, s2.id, s1.id])
+        expect(boxChips(box, now).map((c) => c.label)).toEqual(['剩卡加購', '露天上架中', '露天上架中'])
+        expect(canStartPreorder(box)).toBe(false)
+    })
+
+    it('單卡預購結束後不能再開；結束的列入紀錄', () => {
+        const p = sale({ status: 'ARCHIVED' })
+        const s = stock({ status: 'ARCHIVED' })
+        const box = { sales: [p, s] }
+        expect(isSelling(box)).toBe(false)
+        expect(canStartPreorder(box)).toBe(false)
+        expect(endedSales(box).map((x) => x.id)).toEqual([s.id, p.id])
+        expect(boxChips(box, now).map((c) => c.label)).toEqual(['沒在賣'])
+    })
+
+    it('單卡預購還沒公開：標「單卡預購準備中」，算在賣', () => {
+        const box = { sales: [sale({ status: 'DRAFT' })] }
+        expect(boxChips(box, now).map((c) => c.label)).toEqual(['單卡預購準備中'])
+        expect(inTab(box, 'SELLING')).toBe(true)
+        expect(inTab(box, 'IDLE')).toBe(false)
+        expect(inTab(box, 'ALL')).toBe(true)
+    })
+})
+
+describe('卡盒清單', () => {
+    it('搜尋代號或名稱', () => {
+        expect(matchBox({ code: 'RV02', name: 'RARITY' }, ' rv')).toBe(true)
+        expect(matchBox({ code: 'RV02', name: 'RARITY' }, 'rarity')).toBe(true)
+        expect(matchBox({ code: 'RV02', name: 'RARITY' }, 'imph')).toBe(false)
+    })
+
+    it('依發售年份分段，新到舊', () => {
+        const groups = groupByYear([
+            { code: 'A', releaseDate: '2025-03-01T00:00:00+08:00' },
+            { code: 'B', releaseDate: '2026-11-01T00:00:00+08:00' },
+            { code: 'C', releaseDate: '2026-01-15T00:00:00+08:00' },
+        ])
+        expect(groups.map((g) => [g.year, g.boxes.map((b) => b.code)])).toEqual([
+            ['2026', ['B', 'C']],
+            ['2025', ['A']],
+        ])
+    })
+
+    it('分類只有一種時一個', () => {
+        expect(categoriesOf([{ category: 'YGO' }, { category: 'YGO' }])).toEqual(['YGO'])
+    })
+
+    it('最近用過：放最前面、去重、最多 5 個', () => {
+        expect(pushRecent(['A', 'B', 'C'], 'B')).toEqual(['B', 'A', 'C'])
+        expect(pushRecent(['A', 'B', 'C', 'D', 'E'], 'F')).toEqual(['F', 'A', 'B', 'C', 'D'])
+    })
+})

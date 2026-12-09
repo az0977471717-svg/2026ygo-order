@@ -34,8 +34,8 @@ export async function POST(request: Request) {
         }
 
         // 3. 建立訂單與號碼牌（卡盒必須在可下單期間）
-        // 前端送的是卡盒 id：對到這盒的販售（目前一盒一次販售）；是不是這家店的卡盒由 placeOrder 檢查
-        const sale = await prisma.sale.findFirst({ where: { boxId: boxIdNum }, orderBy: { id: 'asc' }, select: { id: true } })
+        // 前端送的是卡盒 id：對到這盒的單卡預購（一盒最多一次）；是不是這家店的卡盒由 placeOrder 檢查
+        const sale = await prisma.sale.findFirst({ where: { boxId: boxIdNum, kind: 'PREORDER' }, select: { id: true } })
         if (!sale) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         const { phase, ticketNo, createdCount, afterCheckout } = await placeOrder({
             userId: user.id,

@@ -93,7 +93,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 // 遞補 / 剩卡都會動到配卡：鎖住卡盒，與結帳、買剩卡、重新公布配卡依序執行
                 const current = await lockBox(tx, box.id)
                 if (!current) throw new ReturnConflict('找不到此卡盒')
-                if (current.status === 'ARCHIVED') throw new ReturnConflict('此卡盒已封存，無法退卡，請先重新開團')
+                if (current.status === 'ARCHIVED') throw new ReturnConflict('這盒的單卡預購已結束，無法退卡')
                 const tickets = await tx.orderCardTicket.findMany({
                     where: { id: { in: ids as number[] }, status: 'ACTIVE', order: { saleId: box.id } },
                     orderBy: [{ ticketNo: 'desc' }, { id: 'desc' }],

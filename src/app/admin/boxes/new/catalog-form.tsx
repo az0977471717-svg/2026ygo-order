@@ -1,27 +1,30 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { notify } from '@/app/_components/dialog'
 import type { WikiPack } from '@/lib/box/wiki-search'
 import { parseOfficialUrl } from '@/lib/box/official-url'
 import OfficialUrlField from '@/app/admin/_components/official-url-field'
 
-// 選卡盒精靈：把新的卡盒加入型錄（只建型錄，販售在精靈最後一步建立）
+// 加入型錄：把新的卡盒加入型錄（只建型錄；要賣到後台首頁按「賣這盒」）
 // 可以先從 wiki 找卡盒（選填）：打卡號開頭（例 RV02）或卡盒名稱搜尋 → 點選卡盒
 // - 自動帶入卡盒代號（wiki 寫的略號）、發售日、卡盒名稱（wiki 頁名）、官方商品頁（確認存在才帶入），都可以再改
 //   官方商品頁：空白或還是上一次帶入的網址時換成新的；找不到時清掉上一次帶入的
 //   名稱：空白或還是上一次帶入的 wiki 頁名時換成新的；自己打過的名稱保留，提示並可按「改用 wiki 名稱」
-// - 加入後精靈的下一步匯入卡表，有選 wiki 卡盒時自動讀取並顯示預覽，檢查後按匯入
+// - 加入後下一步匯入卡表，有選 wiki 卡盒時自動讀取並顯示預覽，檢查後按匯入
+// - initialPack：從卡盒清單搜尋 wiki 找到的卡盒，打開就直接帶入
 // - 其他卡牌、周邊：不搜尋 wiki，直接填代號、名稱、發售日，下一步用 JSON / 文字匯入卡表
 
 const CODE_RE = /^[A-Za-z0-9_-]{1,32}$/
 
 export default function CatalogForm({
     initialQuery = '',
+    initialPack = null,
     onCreated,
     onCancel,
 }: {
     initialQuery?: string
+    initialPack?: WikiPack | null
     onCreated: (box: { code: string; name: string }, wikiUrl: string | null) => void
     onCancel: () => void
 }) {
@@ -108,6 +111,16 @@ export default function CatalogForm({
             setReading(false)
         }
     }
+
+    // 從卡盒清單的 wiki 搜尋結果點「加入型錄」進來：直接帶入那一盒（只做一次）
+    const started = useRef(false)
+    useEffect(() => {
+        if (!initialPack || started.current) return
+        started.current = true
+        setPacks([initialPack])
+        pickPack(initialPack)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialPack])
 
     const clearPick = () => {
         setPicked(null)

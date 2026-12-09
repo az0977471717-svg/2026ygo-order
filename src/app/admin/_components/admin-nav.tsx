@@ -120,7 +120,11 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
     if (boxPage) {
         const enc = encodeURIComponent(boxPage.code)
         const allocated = !!counts?.box?.allocatedAt
-        const tabs = BOX_TABS.filter((t) => !('adminOnly' in t) || admin === true)
+        // 沒有單卡預購的卡盒（只在型錄或只上露天）：訂購明細、開盒配卡、定價、退卡都是預購的，只留設定與露天
+        const noPreorder = !!counts?.box && counts.box.kind !== 'PREORDER'
+        const tabs = BOX_TABS.filter(
+            (t) => (!('adminOnly' in t) || admin === true) && (!noPreorder || t.seg === 'settings' || t.seg === 'ruten')
+        )
         const returns = counts?.pendingReturns ?? 0
         return (
             <GridNav

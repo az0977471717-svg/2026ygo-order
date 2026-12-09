@@ -2,18 +2,15 @@ import { describe, expect, it } from 'vitest'
 import {
     allSkuIds,
     filterCards,
-    filterCatalog,
     parseQty,
     pickSummary,
     raritiesOf,
-    startStep,
     stockSummary,
     timeError,
     toggleCard,
     toggleSku,
-    type CatalogBox,
     type WizardCard,
-} from './wizard-rules'
+} from './sell-rules'
 
 const card = (id: number, cardNumber: string, rarities: [number, string][], over: Partial<WizardCard> = {}): WizardCard => ({
     id,
@@ -29,21 +26,6 @@ const cards = [
     card(2, 'RV02-JP002', [[21, 'SR']], { nameZh: '測試卡' }),
     card(3, 'RV02-JP003', [[31, 'N']]),
 ]
-
-describe('選卡盒', () => {
-    const box = (over: Partial<CatalogBox>): CatalogBox => ({ code: 'RV02', name: 'RARITY COLLECTION', releaseDate: '', cardCount: 80, skuCount: 140, imageCount: 80, sale: null, ...over })
-    it('搜尋代號或名稱，不分大小寫', () => {
-        const list = [box({}), box({ code: 'IMPH', name: 'IMMORTAL PHOENIX' })]
-        expect(filterCatalog(list, ' rv ').map((b) => b.code)).toEqual(['RV02'])
-        expect(filterCatalog(list, 'phoenix').map((b) => b.code)).toEqual(['IMPH'])
-        expect(filterCatalog(list, '')).toHaveLength(2)
-    })
-    it('已經在賣的不能選；沒有卡先匯入', () => {
-        expect(startStep(box({ sale: { kind: 'PREORDER', status: 'OPEN' } }))).toBe('taken')
-        expect(startStep(box({ cardCount: 0 }))).toBe('import')
-        expect(startStep(box({}))).toBe('usage')
-    })
-})
 
 describe('開團勾卡', () => {
     it('點稀有度切換', () => {

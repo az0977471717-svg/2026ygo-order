@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
+import { getCurrentShopId, saleIdParam, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -6,10 +6,11 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
-// 封存 / 重新開團  body: { archive: boolean }
-// - 封存：狀態改為 ARCHIVED，記住原本的狀態；玩家只能結帳，不能下單、取消或退卡；大廳不再顯示
-//         有退卡申請待審核時不能封存（玩家封存後無法撤回申請，會卡住結帳）
-// - 重新開團：恢復封存前的狀態（預購 / 加購依時間判斷、或剩卡加購）
+// 結束販售 / 取消結束  body: { archive: boolean }；網址帶 ?sale= 是指定那一次（上架露天），沒帶是這盒的單卡預購
+// - 結束：狀態改為 ARCHIVED，記住原本的狀態，列入這盒的販售紀錄
+//   單卡預購結束後玩家只能結帳，不能下單、取消或退卡；大廳不再顯示
+//   有退卡申請待審核時不能結束（玩家結束後無法撤回申請，會卡住結帳）
+// - 取消結束：恢復結束前的狀態（畫面上不提供，結束的販售不再恢復；保留給管理員按錯時由系統處理）
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -22,31 +23,31 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const { code } = await params
         const box = await prisma.sale.findFirst({
-            where: await shopSaleWhere(code),
-            select: { id: true, boxId: true, status: true, statusBeforeArchive: true, allocatedAt: true },
+            where: await shopSaleWhere(code, saleIdParam(request)),
+            select: { id: true, boxId: true, kind: true, status: true, statusBeforeArchive: true, allocatedAt: true },
         })
         if (!box) {
-            return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+            return NextResponse.json({ success: false, error: '找不到這次販售' }, { status: 404 })
         }
 
         let after: { status: string; statusBeforeArchive: string | null }
         if (body.archive) {
             if (box.status === 'ARCHIVED') {
-                return NextResponse.json({ success: false, error: '此卡盒已經封存' }, { status: 409 })
+                return NextResponse.json({ success: false, error: '這次販售已經結束了' }, { status: 409 })
             }
             const pending = await prisma.orderCardTicket.count({
                 where: pendingReturnWhere(box.id),
             })
             if (pending > 0) {
                 return NextResponse.json(
-                    { success: false, error: `還有 ${pending} 筆退卡申請待審核，請先審核完再封存` },
+                    { success: false, error: `還有 ${pending} 筆退卡申請待審核，請先審核完再結束` },
                     { status: 409 }
                 )
             }
             after = { status: 'ARCHIVED', statusBeforeArchive: box.status }
         } else {
             if (box.status !== 'ARCHIVED') {
-                return NextResponse.json({ success: false, error: '此卡盒沒有封存' }, { status: 409 })
+                return NextResponse.json({ success: false, error: '這次販售沒有結束' }, { status: 409 })
             }
             // 舊資料沒有記錄封存前狀態時：已公布配卡 → 剩卡加購，否則 → 依時間判斷的預購 / 加購
             const restored = box.statusBeforeArchive ?? (box.allocatedAt ? 'ALLOCATING' : 'OPEN')
@@ -73,7 +74,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         revalidateBox(code)
         return NextResponse.json({
             success: true,
-            message: body.archive ? '已封存，玩家只能結帳，大廳不再顯示此卡盒' : '已重新開團',
+            message: body.archive
+                ? box.kind === 'STOCK'
+                    ? '已結束這次露天上架'
+                    : '已結束單卡預購，群友只能結帳，大廳不再顯示'
+                : '已取消結束',
         })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })

@@ -64,7 +64,7 @@ const STATUS_LABELS: Record<string, string> = {
     DRAFT: '準備中',
     ALLOCATING: '配卡中',
     SETTLED: '已結算',
-    ARCHIVED: '已結團',
+    ARCHIVED: '已結束',
 }
 
 // 回傳標籤文字與 Tailwind 顏色樣式；stripe 是同一個狀態的實心色（後台卡盒清單左邊的色條）
@@ -120,7 +120,7 @@ export function getPlayerAccess(box: BoxTiming, now: Date = new Date()): PlayerA
     if (box.status === 'DRAFT') return { visible: false, orderable: false, icon: '⚪', text: '群友看不到：還沒公開' }
     if (box.status === 'ALLOCATING')
         return { visible: true, orderable: false, icon: '🟣', text: '群友看得到但不能下單，公布配卡後開放剩卡加購' }
-    if (box.status === 'ARCHIVED') return { visible: false, orderable: false, icon: '⚪', text: '已結團，大廳不顯示（群友仍可看訂單、結帳）' }
+    if (box.status === 'ARCHIVED') return { visible: false, orderable: false, icon: '⚪', text: '預購已結束，大廳不顯示（群友仍可看訂單、結帳）' }
     return { visible: false, orderable: false, icon: '⚪', text: '群友看不到、不能下單' }
 }
 

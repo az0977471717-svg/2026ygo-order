@@ -63,7 +63,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             // 鎖住卡盒：與公布配卡、剩卡加購、退卡遞補依序執行
             const current = await lockBox(tx, found.id)
             if (!current) throw new BoxConflict('找不到此卡盒')
-            if (current.status === 'ARCHIVED') throw new BoxConflict('此卡盒已封存，請先重新開團')
+            if (current.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，不能再加開出張數')
 
             // 同一個送出編號已經追加過（例如回應在網路上斷掉後重送）：不再追加。鎖住卡盒後才查，同時重送也不會兩筆都過
             const done = await tx.auditLog.findFirst({

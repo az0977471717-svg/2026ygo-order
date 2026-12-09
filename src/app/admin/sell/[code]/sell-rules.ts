@@ -1,33 +1,9 @@
-// 選卡盒精靈的規則（純函式，見 wizard-rules.test.ts）
+// 「賣這盒」的規則（純函式，見 sell-rules.test.ts）
 
 export type WizardSku = { id: number; rarity: string }
 export type WizardCard = { id: number; cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; skus: WizardSku[] }
-export type CatalogBox = {
-    code: string
-    name: string
-    releaseDate: string
-    cardCount: number
-    skuCount: number
-    imageCount: number
-    sale: { kind: string; status: string } | null
-}
 
-// ---------- 第一步：選卡盒 ----------
-
-// 依代號或名稱搜尋（不分大小寫）；空字串回傳全部
-export function filterCatalog(boxes: CatalogBox[], query: string): CatalogBox[] {
-    const q = query.trim().toLowerCase()
-    if (!q) return boxes
-    return boxes.filter((b) => b.code.toLowerCase().includes(q) || b.name.toLowerCase().includes(q))
-}
-
-// 選了型錄裡的卡盒之後從哪一步開始：已經在賣的不能選（目前一盒一次販售）；還沒有卡片先匯入卡表
-export function startStep(box: Pick<CatalogBox, 'cardCount' | 'sale'>): 'taken' | 'import' | 'usage' {
-    if (box.sale) return 'taken'
-    return box.cardCount === 0 ? 'import' : 'usage'
-}
-
-// ---------- 開團賣單卡：勾選要賣的品項 ----------
+// ---------- 單卡預購：勾選要賣的品項 ----------
 
 export const allSkuIds = (cards: WizardCard[]) => cards.flatMap((c) => c.skus.map((s) => s.id))
 

@@ -25,7 +25,7 @@ import {
 
 const CONTENT_TYPE = 'image/jpeg'
 
-// 只找得到這家店的品項；照片存在這個品項所屬販售的販售品項上（目前一盒一次販售，取那一次）
+// 只找得到這家店的品項；照片存在販售品項上，同一個品項在這盒每一次販售都用同一張（實卡照跟著卡走），以最早的那一次為準
 // 回傳的 id 是品項 id（網址上的 id），saleId 是販售 id
 async function loadSku(idParam: string, shopId: string) {
     const id = Number(idParam)
@@ -58,6 +58,8 @@ async function replaceImage(sku: Sku, next: string | null, actorUserId: string, 
             data: { rutenImageUrl: next },
         })
         if (r.count === 0) return false
+        // 這個品項在其他販售（例：單卡預購之後的露天上架）也換成同一張
+        await tx.saleItem.updateMany({ where: { skuId: sku.id, saleId: { not: sku.saleId } }, data: { rutenImageUrl: next } })
         await tx.auditLog.create({
             data: {
                 shopId,

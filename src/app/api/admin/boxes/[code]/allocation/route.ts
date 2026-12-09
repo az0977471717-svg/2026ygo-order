@@ -60,7 +60,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             // 鎖住卡盒：與公布配卡、剩卡加購依序執行，「是否已公布」與原本的張數都以交易內讀到的為準
             const current = await lockBox(tx, found.id)
             if (!current) throw new BoxConflict('找不到此卡盒')
-            if (current.status === 'ARCHIVED') throw new BoxConflict('此卡盒已封存，無法修改配卡，請先重新開團')
+            if (current.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，無法修改配卡')
 
             const skuIds = [...new Set(items.map((i) => i.skuId))]
             const skus = await tx.saleItem.findMany({
@@ -169,7 +169,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 const current = await lockBox(tx, found.id)
                 if (!current) throw new BoxConflict('找不到此卡盒')
                 // 公布會把狀態改成配卡中，封存的卡盒不能公布（否則等於偷偷重新開團）
-                if (current.status === 'ARCHIVED') throw new BoxConflict('此卡盒已封存，無法修改配卡，請先重新開團')
+                if (current.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，無法修改配卡')
                 // 準備中（沒有公開給群友）的卡盒不能公布：公布會把狀態改成配卡中，卡盒會出現在大廳並開放剩卡加購
                 // 只上露天、不開團的卡盒填好開出張數後直接到露天上架導出
                 if (current.status === 'DRAFT') {

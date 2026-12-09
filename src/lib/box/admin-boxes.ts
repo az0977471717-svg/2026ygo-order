@@ -2,43 +2,94 @@ import 'server-only'
 
 import { prisma } from '@/lib/core/prisma'
 import { pendingReturnWhere } from '@/lib/returns/returns'
+import type { SaleSummary } from './box-sales'
 
-// 後台卡盒清單（後台首頁總覽、卡盒功能頁頁首的切換卡盒共用；格式見 admin/_components/box-list 的 BoxSummary）
-// 只帶分組、狀態標籤需要的欄位與各盒待審核退卡數；已封存的排到最後
-// 狀態與時間來自這盒的販售（目前一盒最多一次販售）；還沒有販售的卡盒（選卡盒精靈做到一半）當作準備中、hasSale = false
-export async function listAdminBoxes(shopId: string) {
-    const [boxes, returnTickets] = await Promise.all([
-        prisma.box.findMany({
-            where: { shopId },
-            orderBy: { releaseDate: 'desc' },
-            select: {
-                id: true,
-                code: true,
-                name: true,
-                sales: {
-                    orderBy: { id: 'asc' },
-                    take: 1,
-                    select: { kind: true, status: true, openAt: true, closeAt: true, allocatedAt: true, leftoverClosedAt: true },
-                },
-            },
-        }),
+// 後台卡盒清單（後台首頁、卡盒功能頁頁首的切換卡盒共用；格式見 admin/_components/box-list 的 BoxSummary）
+// 每盒帶上所有販售（單卡預購、每一次露天上架，見 lib/box/box-sales）與待審核退卡數
+// 另外把單卡預購的狀態與時間攤平在卡盒上（status、openAt⋯）：頁首的卡盒標示、流程進度、群友看到什麼都是看單卡預購；
+// 沒有單卡預購時 status = 'NONE'
+
+const saleSelect = {
+    id: true,
+    kind: true,
+    status: true,
+    openAt: true,
+    closeAt: true,
+    allocatedAt: true,
+    leftoverClosedAt: true,
+    createdAt: true,
+} as const
+
+const boxSelect = {
+    id: true,
+    code: true,
+    name: true,
+    category: true,
+    releaseDate: true,
+    sales: { orderBy: { id: 'asc' }, select: saleSelect },
+} as const
+
+type Row = {
+    id: number
+    code: string
+    name: string
+    category: string
+    releaseDate: Date
+    sales: { id: number; kind: string; status: string; openAt: Date | null; closeAt: Date | null; allocatedAt: Date | null; leftoverClosedAt: Date | null; createdAt: Date }[]
+}
+
+const iso = (d: Date | null) => d?.toISOString() ?? null
+
+async function summarize(rows: Row[], shopId: string) {
+    const saleIds = rows.flatMap((b) => b.sales.filter((s) => s.kind === 'STOCK').map((s) => s.id))
+    const [qtyRows, returnTickets] = await Promise.all([
+        saleIds.length > 0
+            ? prisma.saleItem.groupBy({ by: ['saleId'], where: { saleId: { in: saleIds } }, _sum: { pulledQty: true } })
+            : Promise.resolve([]),
         prisma.orderCardTicket.findMany({
-            where: { ...pendingReturnWhere(), order: { sale: { box: { shopId } } } },
+            where: { ...pendingReturnWhere(), order: { sale: { box: { shopId, id: { in: rows.map((b) => b.id) } } } } },
             select: { order: { select: { sale: { select: { boxId: true } } } } },
         }),
     ])
-
+    const qtyOf = new Map(qtyRows.map((r) => [r.saleId, r._sum.pulledQty ?? 0]))
     const returnsByBox = new Map<number, number>()
     for (const t of returnTickets) {
         const boxId = t.order.sale.boxId
         returnsByBox.set(boxId, (returnsByBox.get(boxId) ?? 0) + 1)
     }
-    return boxes
-        .map(({ id, sales, ...b }) => ({
-            ...b,
-            ...(sales[0] ?? { kind: null, status: 'DRAFT', openAt: null, closeAt: null, allocatedAt: null, leftoverClosedAt: null }),
-            hasSale: sales.length > 0,
-            pendingReturns: returnsByBox.get(id) ?? 0,
+    return rows.map(({ id, sales, releaseDate, ...b }) => {
+        const list: SaleSummary[] = sales.map((s) => ({
+            ...s,
+            openAt: iso(s.openAt),
+            closeAt: iso(s.closeAt),
+            allocatedAt: iso(s.allocatedAt),
+            leftoverClosedAt: iso(s.leftoverClosedAt),
+            createdAt: s.createdAt.toISOString(),
+            totalQty: qtyOf.get(s.id) ?? 0,
         }))
-        .sort((a, b) => Number(a.status === 'ARCHIVED') - Number(b.status === 'ARCHIVED'))
+        const preorder = list.find((s) => s.kind === 'PREORDER')
+        return {
+            ...b,
+            releaseDate: releaseDate.toISOString(),
+            sales: list,
+            kind: preorder ? 'PREORDER' : null,
+            status: preorder?.status ?? 'NONE',
+            openAt: preorder?.openAt ?? null,
+            closeAt: preorder?.closeAt ?? null,
+            allocatedAt: preorder?.allocatedAt ?? null,
+            leftoverClosedAt: preorder?.leftoverClosedAt ?? null,
+            pendingReturns: returnsByBox.get(id) ?? 0,
+        }
+    })
+}
+
+export async function listAdminBoxes(shopId: string) {
+    const rows = await prisma.box.findMany({ where: { shopId }, orderBy: { releaseDate: 'desc' }, select: boxSelect })
+    return summarize(rows, shopId)
+}
+
+// 一盒（卡盒功能頁頁首的卡盒標示）；找不到回傳 null
+export async function loadAdminBox(shopId: string, code: string) {
+    const row = await prisma.box.findUnique({ where: { shopId_code: { shopId, code } }, select: boxSelect })
+    return row ? (await summarize([row], shopId))[0] : null
 }

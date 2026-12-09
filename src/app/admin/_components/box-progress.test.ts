@@ -6,7 +6,7 @@ const past = '2026-11-09T12:00:00+08:00'
 const future = '2026-11-15T20:00:00+08:00'
 
 const box = (over: Partial<ProgressBox> = {}): ProgressBox => ({ code: 'IMPH', status: 'OPEN', openAt: past, closeAt: future, allocatedAt: null, leftoverClosedAt: null, ...over })
-const stats = (over: Partial<ProgressStats> = {}): ProgressStats => ({ cardCount: 120, pricesLockedAt: null, unpricedOrderedSkuCount: 0, ...over })
+const stats = (over: Partial<ProgressStats> = {}): ProgressStats => ({ cardCount: 120, pricesLockedAt: null, unpricedOrderedSkuCount: 0, rutenExportedCount: 0, ...over })
 
 // 步驟狀態縮寫成一個字串方便比對：key=state
 const states = (b: ProgressBox, s: ProgressStats) =>
@@ -14,29 +14,10 @@ const states = (b: ProgressBox, s: ProgressStats) =>
 const next = (b: ProgressBox, s: ProgressStats) => buildProgress(b, s, now).next
 
 describe('buildProgress', () => {
-    it('空卡盒：先匯入卡表', () => {
+    it('準備中：下一步公開', () => {
         const b = box({ status: 'DRAFT' })
-        expect(states(b, stats({ cardCount: 0 })).import).toBe('current')
-        expect(next(b, stats({ cardCount: 0 })).href).toBe('/admin/settings/IMPH#import')
-    })
-
-    it('準備中有卡：下一步公開', () => {
-        const b = box({ status: 'DRAFT' })
-        expect(states(b, stats())).toMatchObject({ import: 'done', publish: 'current', close: 'todo' })
+        expect(states(b, stats())).toMatchObject({ publish: 'current', close: 'todo' })
         expect(next(b, stats()).href).toBe('/admin/settings/IMPH#publish')
-    })
-
-    it('還沒有販售（精靈做到一半）：回精靈繼續', () => {
-        const b = box({ status: 'DRAFT', hasSale: false, kind: null, openAt: null, closeAt: null })
-        expect(states(b, stats())).toEqual({ import: 'done', sale: 'current' })
-        expect(next(b, stats()).href).toBe('/admin/boxes/new?box=IMPH')
-        expect(states(b, stats({ cardCount: 0 }))).toEqual({ import: 'current', sale: 'todo' })
-    })
-
-    it('直接上露天：沒有開團步驟，下一步露天導出', () => {
-        const b = box({ status: 'DRAFT', kind: 'STOCK', openAt: null, closeAt: null })
-        expect(states(b, stats())).toEqual({ import: 'done', qty: 'done', ruten: 'current' })
-        expect(next(b, stats()).href).toBe('/admin/ruten/IMPH')
     })
 
     it('準備中就算過了截止時間也不算截單', () => {
@@ -49,14 +30,14 @@ describe('buildProgress', () => {
 
     it('已公開但還沒到開放時間：公開預購不打勾、標等待開放，下一步說明開放時間', () => {
         const b = box({ openAt: '2026-11-12T20:00:00+08:00' })
-        expect(states(b, stats())).toMatchObject({ import: 'done', publish: 'scheduled', close: 'todo' })
+        expect(states(b, stats())).toMatchObject({ publish: 'scheduled', close: 'todo' })
         expect(Object.values(states(b, stats()))).not.toContain('current')
         expect(next(b, stats()).title).toBe('等待開放')
         expect(next(b, stats()).text).toContain('11/12')
     })
 
-    it('主線只有必做的 5 步，分卡、露天、封存不在主線', () => {
-        expect(Object.keys(states(box(), stats()))).toEqual(['import', 'publish', 'close', 'allocate', 'price'])
+    it('主線 5 步：最後是剩卡轉露天；分卡、結束不在主線', () => {
+        expect(Object.keys(states(box(), stats()))).toEqual(['publish', 'close', 'allocate', 'price', 'ruten'])
     })
 
     it('截單後配卡前：下一步開盒配卡，定價可以先做', () => {
@@ -78,15 +59,21 @@ describe('buildProgress', () => {
         expect(next(b, s).tone).toBe('warn')
     })
 
-    it('全部完成：主線全部打勾，導向露天', () => {
+    it('定價定版後：下一步剩卡轉露天', () => {
         const b = box({ status: 'ALLOCATING', closeAt: past, allocatedAt: past })
         const s = stats({ pricesLockedAt: past })
-        expect(Object.values(states(b, s)).every((x) => x === 'done')).toBe(true)
-        expect(Object.values(states(b, s))).not.toContain('current')
+        expect(states(b, s)).toMatchObject({ price: 'done', ruten: 'current' })
         expect(next(b, s).href).toBe('/admin/ruten/IMPH')
     })
 
-    it('封存：不標目前這一步，下一步說明已封存', () => {
+    it('剩卡導出過露天：主線全部打勾，提示結束', () => {
+        const b = box({ status: 'ALLOCATING', closeAt: past, allocatedAt: past })
+        const s = stats({ pricesLockedAt: past, rutenExportedCount: 3 })
+        expect(Object.values(states(b, s)).every((x) => x === 'done')).toBe(true)
+        expect(next(b, s).href).toBe('/admin/settings/IMPH#archive')
+    })
+
+    it('結束：不標目前這一步，下一步說明已結束', () => {
         const b = box({ status: 'ARCHIVED', closeAt: past, allocatedAt: past })
         const s = states(b, stats({ pricesLockedAt: past }))
         expect(Object.values(s)).not.toContain('current')

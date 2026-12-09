@@ -317,7 +317,7 @@ export default function MyOrder() {
 
                 {isArchived && (
                     <div className="bg-gray-100 border border-gray-300 text-gray-700 text-sm p-3 rounded-lg">
-                        此卡盒已結團。
+                        這盒的預購已結束。
                         {payBill.totalQty === 0 ? '' : `還沒結帳的話請按下方「${supplement ? '確認補結帳' : '確認結帳'}」，`}
                         除結帳外已無法修改，如有問題請聯絡管理員。
                     </div>
@@ -448,7 +448,7 @@ export default function MyOrder() {
 
                 <p className="text-[10px] text-gray-400 px-1">
                     {isArchived
-                        ? '已結團，只能結帳。'
+                        ? '預購已結束，只能結帳。'
                         : isPreorder
                           ? '截單前退卡立即生效；截單後預購的卡退卡需管理員審核。'
                           : phase === 'ADDON'

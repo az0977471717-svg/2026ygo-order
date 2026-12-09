@@ -9,7 +9,8 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
 import { parseOfficialUrl } from '@/lib/box/official-url'
 
-// 卡盒設定頁用的基本資料（不含卡片與明細），以及刪除 / 封存需要知道的數字
+// 卡盒設定頁用的基本資料（不含卡片與明細），以及刪除 / 結束需要知道的數字
+// 販售的欄位（狀態、預購時間⋯）是這盒的單卡預購；沒有單卡預購時 kind = null、status = 'NONE'
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -34,11 +35,30 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             },
         })
         if (!sale) {
-            // 只有型錄、還沒有販售（選卡盒精靈做到一半）：設定頁導回精靈繼續
-            const catalogOnly = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
-            return catalogOnly
-                ? NextResponse.json({ success: false, catalogOnly: true, error: '這個卡盒還沒有建立販售' }, { status: 409 })
-                : NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+            // 沒有單卡預購（只在型錄或只上露天）：只回卡盒資料
+            const found = await prisma.box.findUnique({
+                where: await shopBoxWhere(code),
+                select: { code: true, name: true, releaseDate: true, officialUrl: true, _count: { select: { cards: true } } },
+            })
+            if (!found) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+            const { _count, ...info } = found
+            return NextResponse.json({
+                success: true,
+                box: {
+                    ...info,
+                    kind: null,
+                    status: 'NONE',
+                    statusBeforeArchive: null,
+                    openAt: null,
+                    closeAt: null,
+                    allocatedAt: null,
+                    leftoverClosedAt: null,
+                    cardCount: _count.cards,
+                    orderCount: 0,
+                    pendingReturns: 0,
+                    rutenExport: null,
+                },
+            })
         }
         const pendingReturns = await prisma.orderCardTicket.count({
             where: pendingReturnWhere(sale.id),
@@ -83,8 +103,9 @@ const CLOSE_NOW_TOLERANCE_MS = 60_000
 // - 名稱、發售日：隨時可改
 // - 開放時間：不能改
 // - 截單時間：只有截單前能改，且不能早於現在（延長截單、立即截單都可以）；截單後鎖定
-//   要在截單後重新開放，請用封存後「重新開團」
+//   截單後不再開放（單卡預購一盒一次）
 // 還沒有人下單時（例如準備中）時間都可以自由調整
+// 沒有單卡預購的卡盒只能改名稱、發售日、官方商品頁
 export async function PATCH(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -94,10 +115,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const body = await request.json().catch(() => ({}))
 
         const sale = await prisma.sale.findFirst({ where: await shopSaleWhere(code), include: { box: true } })
-        if (!sale) {
+        const box = sale?.box ?? (await prisma.box.findUnique({ where: await shopBoxWhere(code) }))
+        if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
-        const box = sale.box
+        if (!sale && (body?.openAt !== undefined || body?.closeAt !== undefined || body?.closeNow !== undefined)) {
+            return NextResponse.json({ success: false, error: '這盒沒有單卡預購，沒有預購時間可以改' }, { status: 400 })
+        }
 
         const data: { name?: string; releaseDate?: Date; openAt?: Date; closeAt?: Date; officialUrl?: string | null } = {}
         if (body?.name !== undefined) {
@@ -123,6 +147,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
             data[key] = d
         }
 
+        // 沒有單卡預購：只改卡盒（型錄）資料
+        if (!sale) {
+            if (Object.keys(data).length === 0) return NextResponse.json({ success: false, error: '沒有要更新的欄位' }, { status: 400 })
+            const before = JSON.parse(JSON.stringify(Object.fromEntries(Object.keys(data).map((k) => [k, (box as Record<string, unknown>)[k]]))))
+            const [updatedBox] = await prisma.$transaction([
+                prisma.box.update({ where: { id: box.id }, data }),
+                prisma.auditLog.create({
+                    data: { shopId: await getCurrentShopId(), boxId: box.id, actorUserId: auth.user.id, actionType: 'BOX_UPDATE', beforeVal: before, afterVal: data },
+                }),
+            ])
+            revalidateBox(code)
+            return NextResponse.json({ success: true, box: { ...updatedBox, openAt: null, closeAt: null } })
+        }
+
         const updated = await prisma.$transaction(async (tx) => {
             // 鎖住販售：與下單依序執行，「有沒有人下單」「是否已截單」以交易內的最新狀態為準
             const current = await lockBox(tx, sale.id)
@@ -141,7 +179,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
                     if (data.closeAt) {
                         const now = Date.now()
                         if (current.allocatedAt || (current.closeAt && now > current.closeAt.getTime())) {
-                            throw new BoxConflict('已經截單，不能修改截止時間；要重新開放請用封存後「重新開團」')
+                            throw new BoxConflict('已經截單，不能修改截止時間（單卡預購一盒一次，截單後不再開放）')
                         }
                         if (data.closeAt.getTime() < now - CLOSE_NOW_TOLERANCE_MS) {
                             throw new BoxConflict('截止時間不能早於現在（已下的預購會被改成加購）；要立即截單請設為現在')
@@ -194,7 +232,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
 
 // 刪除卡盒（給建錯卡盒用）：只限從來沒有人下過單的卡盒，連卡片與品項一起刪除
 // body: { confirmCode } 需與卡盒代號相同，避免誤刪
-// 有訂單（就算全部取消）的卡盒不能刪除，請改用封存，保留號碼牌與帳務紀錄
+// 有訂單（就算全部取消）的卡盒不能刪除，請改用「結束這次預購」，保留號碼牌與帳務紀錄
 export async function DELETE(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -259,7 +297,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
         })
         if ('orders' in deleted) {
             return NextResponse.json(
-                { success: false, error: `已有 ${deleted.orders} 位玩家下過單，不能刪除，請改用封存` },
+                { success: false, error: `已有 ${deleted.orders} 位玩家下過單，不能刪除，請改用「結束這次預購」` },
                 { status: 409 }
             )
         }

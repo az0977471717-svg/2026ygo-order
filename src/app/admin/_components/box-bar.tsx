@@ -2,19 +2,20 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { getBoxStatusBadge } from '@/lib/box/box-status'
+import { boxChips } from '@/lib/box/box-sales'
 import BoxList, { type BoxSummary } from './box-list'
 
 // 卡盒功能頁頁首第一行的「目前卡盒」面板：大字代號、狀態、完整名稱，整塊是狀態色（跟狀態標籤同一套顏色）
 // - 避免以為在 A 盒其實在 B 盒（例如匯錯卡表）
 // - 點一下展開卡盒清單（可搜尋），選了直接換到另一盒的同一個功能頁，不用回後台首頁
+//   （換到沒有單卡預購的卡盒時，預購的功能頁沒有東西，改到後台首頁那盒）
 // - 清單點開時才載入（/api/admin/boxes）
 
 export type BoxInfo = Omit<BoxSummary, 'pendingReturns'>
 
-// 「目前卡盒」面板的底色：狀態色（還沒載入時灰色）
+// 「目前卡盒」面板的底色：第一個進行中販售的狀態色（單卡預購優先；沒在賣、還沒載入時灰色）
 export function currentBoxColor(box: BoxInfo | null | undefined) {
-    return box ? getBoxStatusBadge(box, undefined, { forAdmin: true }).className : 'bg-slate-100 text-slate-800'
+    return box ? boxChips(box)[0].className : 'bg-slate-100 text-slate-800'
 }
 
 // 「目前卡盒」面板的內容：小字「目前卡盒」、大字代號、狀態、名稱，children 接在名稱下面（後台首頁放截單時間與訂購統計）
@@ -23,7 +24,8 @@ export function currentBoxColor(box: BoxInfo | null | undefined) {
 // 在頁首裡會跟著捲動逐步收合（--p，見 globals.css 的 scroll-collapse）：「目前卡盒」與名稱那一行收起來、代號縮小，
 // 名稱改接在狀態後面（scroll-reveal）；後台首頁沒有 --p，維持完整的樣子
 export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo | null | undefined; children?: ReactNode }) {
-    const badge = box ? getBoxStatusBadge(box, undefined, { forAdmin: true }) : null
+    // 每個進行中的販售一個標籤（例：剩卡加購＋露天上架中）
+    const chips = box ? boxChips(box) : []
     const name = box ? box.name : box === null ? '找不到此卡盒' : ' '
     return (
         <span className="block flex-1 min-w-0">
@@ -34,7 +36,11 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
                 <span className="font-black tracking-wide leading-tight" style={{ fontSize: 'calc(30px - 12px * var(--p, 0))' }}>
                     {code}
                 </span>
-                {badge && <span className="shrink-0 text-xs font-bold px-1.5 py-0.5 rounded bg-white/70">{badge.label}</span>}
+                {chips.map((c, i) => (
+                    <span key={i} className="shrink-0 text-xs font-bold px-1.5 py-0.5 rounded bg-white/70">
+                        {c.label}
+                    </span>
+                ))}
                 <span className="min-w-0 text-xs font-medium scroll-reveal">{name}</span>
             </span>
             <span data-collapse className="block text-sm font-medium scroll-line scroll-collapse">
@@ -116,7 +122,15 @@ export default function BoxBar({ code, seg, box }: { code: string; seg: string; 
                             listClassName="max-h-[60vh]"
                             onSelect={(c) => {
                                 setOpen(false)
-                                if (c !== code) router.push(`/admin/${seg}/${encodeURIComponent(c)}`)
+                                if (c === code) return
+                                // 沒有單卡預購的卡盒只有卡盒設定與露天：其他功能頁（預購的）改回後台首頁的這盒
+                                const target = boxes.find((b) => b.code === c)
+                                const preorderOnly = seg !== 'settings' && seg !== 'ruten'
+                                router.push(
+                                    target?.kind !== 'PREORDER' && preorderOnly
+                                        ? `/admin?box=${encodeURIComponent(c)}`
+                                        : `/admin/${seg}/${encodeURIComponent(c)}`
+                                )
                             }}
                         />
                     ) : (

@@ -14,16 +14,17 @@ import { parseOfficialUrl } from '@/lib/box/official-url'
 import OfficialUrlField from '@/app/admin/_components/official-url-field'
 
 // 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#import、#leftover、#archive、#delete
-// 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、結團與進階操作（剩卡加購 / 封存 / 刪除）
-// 新增的卡盒是「準備中」，玩家看不到，準備好後按「公開給玩家」
-// 分兩個分頁：⚙️ 卡盒設定（公開、卡盒資料、結團與進階操作）/ 🃏 卡表（匯入卡表、卡片管理）
+// 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、結束與進階操作（剩卡加購 / 結束這次預購 / 刪除）
+// 預購時間、公開、剩卡加購、結束是單卡預購的；沒有單卡預購的卡盒（只在型錄或只上露天）只有卡盒資料、卡表、刪除
+// 單卡預購建立時可以先不公開（準備中），玩家看不到，準備好後按「公開給玩家」
+// 分兩個分頁：⚙️ 卡盒設定（公開、卡盒資料、結束與進階操作）/ 🃏 卡表（匯入卡表、卡片管理）
 // - 網址 #cards、#import 開卡表分頁，其他錨點開卡盒設定；沒有錨點時，還沒有卡片的卡盒先開卡表
 // 依卡盒狀態決定哪些區塊展開，其他收成一行摘要（點開才看得到內容）：
 // - 卡盒資料：準備中展開（最常改），其他狀態收起
 // - 匯入卡表：還沒有卡片時展開，有卡片後收起
-// - 結團與進階操作：封存後展開（要找「重新開團」），其他狀態收起
+// - 結束與進階操作：收起（網址帶 #archive 等錨點時展開）
 // - 網址帶錨點進來（例如 #archive）時，展開對應的區塊再捲過去
-// - 從新增卡盒頁選了 wiki 卡盒進來（?wiki=網址）：開卡表分頁、展開匯入卡表並自動讀取預覽；網址參數用過就拿掉，重新整理不會再讀
+// - 選了 wiki 卡盒進來（?wiki=網址）：開卡表分頁、展開匯入卡表並自動讀取預覽；網址參數用過就拿掉，重新整理不會再讀
 
 // 收合區塊：標題列一直顯示（附摘要），點標題列展開 / 收起
 function Fold({
@@ -74,11 +75,6 @@ async function loadBox(code: string): Promise<{ box: any; error: string }> {
     try {
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}`)
         const data = await res.json()
-        // 只有型錄、還沒有販售（選卡盒精靈做到一半）：回到精靈繼續
-        if (data.catalogOnly) {
-            window.location.replace(`/admin/boxes/new?box=${encodeURIComponent(code)}`)
-            return { box: null, error: '' }
-        }
         return data.success ? { box: data.box, error: '' } : { box: null, error: data.error }
     } catch (e) {
         console.error(e)
@@ -107,7 +103,7 @@ export default function Settings() {
     const [infoOpen, setInfoOpen] = useState(false)
     const [importOpen, setImportOpen] = useState(false)
     const [advancedOpen, setAdvancedOpen] = useState(false)
-    // 分頁：卡盒設定（公開、卡盒資料、結團與進階操作）/ 卡表（匯入卡表、卡片管理）
+    // 分頁：卡盒設定（公開、卡盒資料、結束與進階操作）/ 卡表（匯入卡表、卡片管理）
     const [tab, setTab] = useState<Tab>('settings')
     // 新增卡盒時選的 wiki 卡盒頁面：匯入卡表自動讀取一次
     const [autoWikiUrl, setAutoWikiUrl] = useState<string | null>(null)
@@ -132,7 +128,7 @@ export default function Settings() {
             setTab(autoWiki || CARDS_ANCHORS.includes(anchor) || (!anchor && b.cardCount === 0) ? 'cards' : 'settings')
             setInfoOpen(b.status === 'DRAFT' || anchor === 'info')
             setImportOpen(!!autoWiki || b.cardCount === 0 || anchor === 'import')
-            setAdvancedOpen(b.status === 'ARCHIVED' || ADVANCED_ANCHORS.includes(anchor))
+            setAdvancedOpen(ADVANCED_ANCHORS.includes(anchor))
         }
         setBox(b)
         setError(result.error)
@@ -185,8 +181,8 @@ export default function Settings() {
     }
 
     const handleSaveInfo = async () => {
-        // 直接上露天的販售沒有預購時間：時間都空著就只改卡盒資料；要改成開團再兩個都填
-        const noTimes = !box.openAt && !openAtInput && !closeAtInput && !closeNow
+        // 沒有單卡預購：只改卡盒資料；單卡預購還沒填時間（舊資料）時都空著也只改卡盒資料
+        const noTimes = box.kind !== 'PREORDER' || (!box.openAt && !openAtInput && !closeAtInput && !closeNow)
         if (!nameInput.trim() || !releaseInput || (!noTimes && (!openAtInput || (!closeAtInput && !closeNow)))) {
             await notify(noTimes ? '請填寫名稱、發售日！' : '請填寫名稱、發售日、開放與截止時間！')
             return
@@ -275,19 +271,18 @@ export default function Settings() {
         if (ok) await reload()
     }
 
-    const handleArchive = async (archive: boolean) => {
-        const msg = archive
-            ? `確定封存 ${code}？\n封存後玩家只能結帳，不能再下單、取消或退卡，大廳也不再顯示此卡盒。之後可以重新開團。`
-            : `確定重新開團 ${code}？\n會恢復成封存前的狀態，玩家可以依開放 / 截止時間再次下單。`
-        if (!(await ask(msg, { danger: archive, confirmText: archive ? '封存' : '重新開團' }))) return
+    // 結束這次單卡預購（結束的販售不再恢復）
+    const handleArchive = async () => {
+        const msg = `確定結束 ${code} 的單卡預購？\n結束後群友只能結帳，不能再下單、取消或退卡，大廳也不再顯示；資料全部保留在販售紀錄。\n結束後不能再開單卡預購（一盒一次），剩下的卡可以「上架露天」。`
+        if (!(await ask(msg, { danger: true, confirmText: '結束這次預購' }))) return
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}/archive`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ archive }),
+                    body: JSON.stringify({ archive: true }),
                 }),
-            archive ? '封存失敗' : '重新開團失敗'
+            '結束失敗'
         )
         if (ok) await reload()
     }
@@ -316,11 +311,13 @@ export default function Settings() {
         )
     }
 
-    const badge = getBoxStatusBadge(box, undefined, { forAdmin: true })
+    // 沒有單卡預購（只在型錄或只上露天）：只有卡盒資料、卡表、刪除
+    const pre = box.kind === 'PREORDER'
+    const badge = pre ? getBoxStatusBadge(box, undefined, { forAdmin: true }) : { label: '沒有單卡預購', className: 'bg-gray-100 text-gray-700' }
     const isArchived = box.status === 'ARCHIVED'
     const isDraft = box.status === 'DRAFT'
     const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
-    const closePassed = new Date() > new Date(box.closeAt)
+    const closePassed = !!box.closeAt && new Date() > new Date(box.closeAt)
     // 有人下單後：開放時間不能改；截單後（或已公布配卡）截止時間也不能改
     const hasOrders = box.orderCount > 0
     const openLocked = hasOrders
@@ -331,7 +328,7 @@ export default function Settings() {
             : new Date(v).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
     const advancedSummary = [
         box.status === 'ALLOCATING' && box.allocatedAt && `剩卡加購：${box.leftoverClosedAt ? '已停售' : '開放中'}`,
-        isArchived ? '已封存，可重新開團' : '封存（結團）',
+        pre && (isArchived ? '單卡預購已結束' : '結束這次預購'),
         '刪除卡盒',
     ]
         .filter(Boolean)
@@ -344,7 +341,16 @@ export default function Settings() {
             <div className="max-w-2xl mx-auto p-4 space-y-4">
                 {isArchived && (
                     <div className="bg-gray-200 border border-gray-300 text-gray-700 text-sm p-3 rounded-lg">
-                        此卡盒已封存（已結團）：玩家只能結帳，大廳不顯示。可在「卡盒設定」分頁下方「重新開團」。
+                        這盒的單卡預購已結束：群友只能結帳，大廳不顯示。剩下的卡可以在後台首頁「上架露天」。
+                    </div>
+                )}
+                {!pre && (
+                    <div className="bg-slate-50 border border-slate-200 text-slate-700 text-xs p-3 rounded-lg">
+                        這盒沒有單卡預購，這裡只有卡盒資料與卡表。要賣到
+                        <Link href={adminHome(code)} className="mx-1 underline font-bold">
+                            後台首頁的這盒
+                        </Link>
+                        按「賣這盒」。
                     </div>
                 )}
 
@@ -371,24 +377,9 @@ export default function Settings() {
                 {tab === 'settings' && (
                 <>
                 {/* 公開給玩家 */}
-                {isDraft ? (
+                {pre && isDraft ? (
                     <section id="publish" className="scroll-mt-32 bg-sky-50 p-5 rounded-xl shadow-sm space-y-3 border border-sky-300">
-                        <h2 className="font-bold text-sm text-sky-800">
-                            {box.kind === 'STOCK' ? '📦 直接上露天（不開團）：玩家看不到此卡盒' : '🚀 準備中：玩家還看不到此卡盒'}
-                        </h2>
-                        {box.kind === 'STOCK' && (
-                            <p className="text-xs text-sky-900">
-                                價格與上架檔在
-                                <Link href={`/admin/ruten/${encodeURIComponent(code)}`} className="mx-1 underline font-bold">
-                                    露天導出
-                                </Link>
-                                ，張數在
-                                <Link href={`/admin/opening/${encodeURIComponent(code)}`} className="mx-1 underline font-bold">
-                                    開盒配卡
-                                </Link>
-                                。要改成開團給群友預購，先在下面「卡盒資料」填開放與截止時間再公開。
-                            </p>
-                        )}
+                        <h2 className="font-bold text-sm text-sky-800">🚀 單卡預購準備中：玩家還看不到此卡盒</h2>
                         <ul className="text-xs text-sky-900 space-y-0.5">
                             <li>
                                 {box.cardCount > 0 ? '✅' : '⬜'} 卡片：{box.cardCount} 張
@@ -439,7 +430,7 @@ export default function Settings() {
                             <span className={`${badge.className} text-xs font-semibold px-2.5 py-0.5 rounded`}>{badge.label}</span>
                         </span>
                     }
-                    summary={`${box.openAt ? `開放 ${short(box.openAt)}・截止 ${short(box.closeAt)}` : '沒有預購時間'}・發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
+                    summary={`${box.openAt ? `開放 ${short(box.openAt)}・截止 ${short(box.closeAt)}・` : ''}發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
                     open={infoOpen}
                     onToggle={() => {
                         if (infoOpen) apply({ box, error: '' })
@@ -456,6 +447,8 @@ export default function Settings() {
                             <input type="date" value={releaseInput} onChange={(e) => setReleaseInput(e.target.value)} className={field} />
                         </label>
                         <OfficialUrlField value={officialInput} onChange={setOfficialInput} className={field} />
+                        {pre && (
+                        <>
                         <label className="space-y-1">
                             <span>預購開放時間{openLocked && '（已有人下單，不能修改）'}</span>
                             <input
@@ -494,11 +487,13 @@ export default function Settings() {
                                 )}
                             </div>
                         </label>
+                        </>
+                        )}
                     </div>
                     <p className="text-[10px] text-gray-400">
-                        截止後到公布配卡前為加購期間；卡盒代號建立後不能修改。
+                        {pre && '預購截止後到公布配卡前為加購期間；'}卡盒代號建立後不能修改。
                         {hasOrders && !closeLocked && '有人下單後，截止時間只能延後或設為現在（立即截單），不能改到過去。'}
-                        {closeLocked && '截單後要重新開放，請用下方封存後「重新開團」。'}
+                        {closeLocked && '截單後不能再改截止時間（單卡預購一盒一次，結束後不再開放）。'}
                     </p>
                     <button
                         onClick={handleSaveInfo}
@@ -543,10 +538,10 @@ export default function Settings() {
                 </>
                 )}
 
-                {/* 結團與進階操作：剩卡加購、封存 / 重新開團、刪除卡盒（平常少用，預設收起） */}
+                {/* 結束與進階操作：剩卡加購、結束這次預購、刪除卡盒（平常少用，預設收起） */}
                 {tab === 'settings' && (
                 <Fold
-                    title="⚙️ 結團與進階操作"
+                    title="⚙️ 結束與進階操作"
                     summary={advancedSummary}
                     open={advancedOpen}
                     onToggle={() => setAdvancedOpen(!advancedOpen)}
@@ -562,50 +557,39 @@ export default function Settings() {
                     </div>
                 )}
 
-                {/* 封存 / 重新開團 */}
+                {/* 結束這次單卡預購（結束的不再恢復） */}
+                {pre && (
                 <div id="archive" className="scroll-mt-32 space-y-3 pt-3 first:pt-0 border-t first:border-t-0">
-                    <h2 className="font-bold text-sm text-slate-700">📁 {isArchived ? '重新開團' : '封存（結團）'}</h2>
+                    <h2 className="font-bold text-sm text-slate-700">🏁 結束這次預購</h2>
                     {isArchived ? (
-                        <>
-                            <p className="text-xs text-gray-500">
-                                恢復成封存前的狀態（{box.statusBeforeArchive === 'ALLOCATING' ? '剩卡加購' : '依開放 / 截止時間的預購或加購'}）。
-                                {box.statusBeforeArchive !== 'ALLOCATING' && closePassed && (
-                                    <span className="text-amber-700"> 截止時間已過，重新開團後是加購期間；要重新預購請先改截止時間。</span>
-                                )}
-                            </p>
-                            <button
-                                onClick={() => handleArchive(false)}
-                                disabled={busy}
-                                className="w-full bg-emerald-600 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-50"
-                            >
-                                🔄 重新開團
-                            </button>
-                        </>
+                        <p className="text-xs text-gray-500">單卡預購已結束，資料保留在後台首頁這盒的販售紀錄。</p>
                     ) : (
                         <>
                             <p className="text-xs text-gray-500">
-                                封存後玩家只能結帳，不能再下單、取消或退卡，大廳也不再顯示；資料全部保留，之後可以重新開團。
+                                群友都結帳、剩卡也轉露天後再結束。結束後群友只能結帳，不能再下單、取消或退卡，大廳也不再顯示；資料全部保留。
+                                單卡預購一盒一次，結束後不能再開。
                             </p>
                             {box.pendingReturns > 0 && (
-                                <p className="text-xs text-amber-700">還有 {box.pendingReturns} 筆退卡申請待審核，審核完才能封存。</p>
+                                <p className="text-xs text-amber-700">還有 {box.pendingReturns} 筆退卡申請待審核，審核完才能結束。</p>
                             )}
                             <button
-                                onClick={() => handleArchive(true)}
+                                onClick={handleArchive}
                                 disabled={busy || box.pendingReturns > 0}
                                 className="w-full bg-gray-700 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-40"
                             >
-                                📁 封存此卡盒
+                                🏁 結束這次預購
                             </button>
                         </>
                     )}
                 </div>
+                )}
 
                 {/* 刪除卡盒 */}
                 <div id="delete" className="scroll-mt-32 space-y-3 pt-3 border-t border-red-100">
                     <h2 className="font-bold text-sm text-red-700">🗑️ 刪除卡盒</h2>
                     {box.orderCount > 0 ? (
                         <p className="text-xs text-gray-500">
-                            已有 {box.orderCount} 位玩家下過單，不能刪除（保留號碼牌與帳務紀錄）。不再使用請改用上方的封存。
+                            已有 {box.orderCount} 位玩家下過單，不能刪除（保留號碼牌與帳務紀錄）。不再賣了請用上方的「結束這次預購」。
                         </p>
                     ) : (
                         <>

@@ -58,7 +58,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
                 FOR SHARE OF s`
             const activeBoxes = boxes.filter((b) => b.status !== 'ARCHIVED').map((b) => b.code)
             if (activeBoxes.length > 0) {
-                return { status: 409, error: `還有卡盒沒有結團（封存）：${activeBoxes.join('、')}，封存後才能清除個資` }
+                return { status: 409, error: `還有單卡預購沒有結束：${activeBoxes.join("、")}，結束後才能清除個資` }
             }
             const openAdjustments = target.orders.reduce((sum, o) => sum + o._count.adjustments, 0)
             if (openAdjustments > 0) {

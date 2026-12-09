@@ -1,19 +1,25 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { ask, notify } from '@/app/_components/dialog'
 import { loadMe, logout, type Me } from '@/lib/core/me'
 import { isAdmin, isStaff } from '@/lib/core/roles'
 import LoginButton from '@/app/login-button'
 import AdminHeader from '@/app/admin/_components/admin-header'
-import BoxList, { type BoxSummary } from '@/app/admin/_components/box-list'
+import BoxList, { rememberBox, type BoxSummary } from '@/app/admin/_components/box-list'
 import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress from '@/app/admin/_components/box-progress'
 import { getPlayerAccess } from '@/lib/box/box-status'
+import { canStartPreorder, endedSales, preorderOf, saleChip, saleTitle, sortedActive, type SaleSummary } from '@/lib/box/box-sales'
 
-// 後台首頁：選卡盒（可搜尋、依進行中 / 已結束 / 已封存分組，見 box-list）→ 流程進度與「下一步」→ 點功能按鈕進入各功能頁（按鈕依流程順序排列）
-// - 會員管理、訂購明細 / 分卡清單、卡盒設定、退卡申請、開盒配卡、定價與費用都在各自的頁面；系統維護在「系統」分頁
-// - 這頁只載入總覽與所選卡盒的統計數字
+// 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與好幾次露天上架（規則見 lib/box/box-sales）
+// - 上方「目前卡盒 ＋ 切換」：按切換在原地展開卡盒清單（box-list：最近用過、有在賣 / 沒在賣 / 全部型錄、搜尋、加入型錄），
+//   選了就收起來、網址記成 /admin?box=代號；第一次進來沒選卡盒時清單直接展開
+// - 選了卡盒：卡盒資料（卡表、卡盒設定）→ 進行中的販售（單卡預購：群友看到什麼、流程進度、功能按鈕；
+//   每次露天上架：張數、露天導出、結束）→「＋ 賣這盒」→ 已結束的販售紀錄
+// - 都沒在賣時直接放兩個大按鈕：單卡預購（一盒一次）、上架露天
+// - 這頁只載入總覽與單卡預購的統計數字
 
 type Overview = {
     auditExpiring: number
@@ -26,6 +32,7 @@ type Stats = {
     userCount: number
     pricesLockedAt: string | null
     unpricedOrderedSkuCount: number
+    rutenExportedCount: number
 }
 
 async function loadOverview(): Promise<Overview | null> {
@@ -69,6 +76,8 @@ export default function AdminPage() {
     const [loading, setLoading] = useState(true)
     const [overview, setOverview] = useState<Overview | null>(null)
     const [selectedCode, setSelectedCode] = useState('')
+    // 切換卡盒：在原地展開卡盒清單（蓋掉下面這盒的內容）
+    const [picking, setPicking] = useState(false)
     // 統計連同卡盒代號一起存，代號不同就代表還在載入新卡盒
     const [statsState, setStatsState] = useState<{ code: string; data: Stats | null } | null>(null)
 
@@ -81,25 +90,38 @@ export default function AdminPage() {
                 const ov = await loadOverview()
                 setOverview(ov)
                 const wanted = new URLSearchParams(window.location.search).get('box')
-                const codes = ov?.boxes.map((b) => b.code) ?? []
-                setSelectedCode(wanted && codes.includes(wanted) ? wanted : (codes[0] ?? ''))
+                const found = wanted && ov?.boxes.some((b) => b.code === wanted)
+                if (found) setSelectedCode(wanted)
+                // 沒選卡盒（第一次進來）：卡盒清單直接展開
+                else setPicking(true)
             }
             setLoading(false)
         }
         init()
     }, [])
 
+    // 單卡預購的統計（沒有單卡預購的卡盒不用載入）
+    const hasPreorder = !!overview?.boxes.find((b) => b.code === selectedCode)?.sales.some((s) => s.kind === 'PREORDER')
     useEffect(() => {
         if (!selectedCode) return
+        window.history.replaceState(null, '', `/admin?box=${encodeURIComponent(selectedCode)}`)
+        if (!hasPreorder) return
         let ignore = false
         loadStats(selectedCode).then((data) => {
             if (!ignore) setStatsState({ code: selectedCode, data })
         })
-        window.history.replaceState(null, '', `/admin?box=${encodeURIComponent(selectedCode)}`)
         return () => {
             ignore = true
         }
-    }, [selectedCode])
+    }, [selectedCode, hasPreorder])
+
+    const reload = useCallback(async () => setOverview(await loadOverview()), [])
+    const select = (code: string) => {
+        rememberBox(code)
+        setSelectedCode(code)
+        setPicking(false)
+        window.scrollTo(0, 0)
+    }
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入管理後台中...</div>
 
@@ -125,51 +147,41 @@ export default function AdminPage() {
     const box = boxes.find((b) => b.code === selectedCode)
     const enc = encodeURIComponent(selectedCode)
     const stats = statsState?.code === selectedCode ? statsState.data : null
-    const access = box ? getPlayerAccess(box) : null
-    // 助手：看不到卡盒設定、新增卡盒（只有管理員能做，見 lib/core/roles.ts）
+    // 助手：看不到卡盒設定、加入型錄、賣這盒、結束（只有管理員能做，見 lib/core/roles.ts）
     const admin = isAdmin(me)
+    const active = box ? sortedActive(box) : []
+    const ended = box ? endedSales(box) : []
 
-    // 依流程順序：卡盒設定 → 訂購明細 / 分卡 → 開盒配卡 → 定價 → 露天；退卡申請隨時處理，放最後
-    const actions = box
-        ? [
-              ...(admin ? [{ href: `/admin/settings/${enc}`, icon: '🗂️', label: '卡盒設定', hint: '預購時間・匯入卡表' }] : []),
-              {
-                  href: `/admin/orders/${enc}`,
-                  icon: '📋',
-                  // 公布配卡後同一頁就是分卡清單
-                  label: box.allocatedAt ? '分卡清單' : '訂購明細',
-                  hint: box.allocatedAt ? '依會員・號碼牌分卡' : '依會員・號碼牌查看',
-              },
-              {
-                  href: `/admin/opening/${enc}`,
-                  icon: '🎴',
-                  label: '開盒配卡',
-                  hint: box.allocatedAt ? '已公布配卡' : box.status === 'DRAFT' ? '不開團：只填開出張數' : '填開出張數・公布',
-              },
-              { href: `/admin/bills/${enc}`, icon: '💰', label: '定價與費用', hint: '單價・玩家費用' },
-              {
-                  href: `/admin/ruten/${enc}`,
-                  icon: '🛒',
-                  label: '露天批量上架',
-                  // 準備中（不開團）的卡盒可直接用開出張數導出
-                  hint: box.allocatedAt ? '導出剩卡 CSV' : box.status === 'DRAFT' ? '不開團直接導出' : '公布配卡後可用',
-              },
-              {
-                  href: `/admin/returns/${enc}`,
-                  icon: '↩️',
-                  label: '退卡申請',
-                  hint: box.pendingReturns > 0 ? `${box.pendingReturns} 筆待審核` : '目前沒有申請・可代為退卡',
-                  alert: box.pendingReturns,
-              },
-          ]
-        : []
+    // 結束一次露天上架（單卡預購的結束在卡盒設定，要先確認群友都結帳）
+    const endStock = async (s: SaleSummary) => {
+        if (!(await ask(`結束這次露天上架（${new Date(s.createdAt).toLocaleDateString()} 開始）？\n\n結束後只能查看，不能再導出或改張數。露天上的商品請自己下架。`, { danger: true, confirmText: '結束' })))
+            return
+        const data = await fetch(`/api/admin/boxes/${enc}/archive?sale=${s.id}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ archive: true }),
+        })
+            .then((r) => r.json())
+            .catch(() => ({ success: false, error: '請確認網路狀態' }))
+        if (!data.success) {
+            await notify(data.error, { title: '結束失敗' })
+            return
+        }
+        await reload()
+    }
+
+    const addCatalog = admin && (
+        <Link href="/admin/boxes/new" className="shrink-0 text-xs bg-slate-800 text-white px-3 py-2 rounded-lg font-bold hover:bg-slate-900">
+            ＋ 加入型錄
+        </Link>
+    )
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
             {/* 會員管理、財務、系統、說明、← 前台在頁首導覽那一排（admin-nav） */}
             <AdminHeader
                 title="⚙️ 管理後台"
-                subtitle="選擇卡盒後點功能進入操作"
+                subtitle="選卡盒，看它在賣什麼、下一步做什麼"
                 // 回前台整頁載入：管理員剛公開 / 修改卡盒後回前台，一定看到最新的大廳（不沿用瀏覽器裡的舊頁面）
                 backHref="/"
                 backLabel="前台"
@@ -177,7 +189,6 @@ export default function AdminPage() {
             />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
-                {/* 待審核會員、放太久沒結帳、退款 / 補收標在頁首分頁上（admin-nav）；退卡申請標在卡盒清單上（box-list） */}
                 {/* 操作紀錄一個月內會被定期清除：提醒需要的話先下載 */}
                 {admin && (overview?.auditExpiring ?? 0) > 0 && (
                     <Link
@@ -190,97 +201,243 @@ export default function AdminPage() {
                         <span className="shrink-0 text-xs font-bold">前往下載 →</span>
                     </Link>
                 )}
-                {/* 卡盒選擇與狀態 */}
-                <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
-                    {boxes.length === 0 ? (
-                        <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs text-gray-400">尚無卡盒。</p>
-                            {admin && (
-                                <Link href="/admin/boxes/new" className="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold">
-                                    ＋ 新增卡盒
-                                </Link>
-                            )}
-                        </div>
-                    ) : (
-                        <>
-                            {/* 目前卡盒：跟卡盒功能頁頁首同樣的面板（狀態色、大字代號），下面是截單時間與訂購統計 */}
-                            {box && (
-                                <div className={`flex rounded-xl px-3 py-2 ${currentBoxColor(box)}`}>
-                                    <CurrentBox code={box.code} box={box}>
-                                        {/* 群友現在看到什麼：看不看得到、能不能下單（狀態標籤是階段名稱，這行直接講結果） */}
-                                        {access && (
-                                            <span className="flex items-center gap-1.5 text-sm font-bold mt-1.5 bg-white/70 rounded px-2 py-1">
-                                                <span aria-hidden>{access.icon}</span>
-                                                <span>{access.text}</span>
-                                            </span>
-                                        )}
-                                        <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs mt-1 opacity-90">
-                                            {box.openAt && box.closeAt ? (
-                                                <>
-                                                    <span>開放 {new Date(box.openAt).toLocaleString()}</span>
-                                                    <span>截單 {new Date(box.closeAt).toLocaleString()}</span>
-                                                </>
-                                            ) : (
-                                                <span>{box.kind === 'STOCK' ? '直接上露天（不開團）' : '還沒有建立販售'}</span>
-                                            )}
-                                            {stats && (
-                                                <span>
-                                                    訂購 <strong>{stats.demandQty}</strong> 張・<strong>{stats.userCount}</strong> 人・
-                                                    {stats.orderedSkuCount} 個品項（卡表 {stats.cardCount} 張卡）
-                                                </span>
-                                            )}
-                                        </span>
-                                        {stats?.cardCount === 0 && (
-                                            <span className="block text-xs font-bold mt-1">⚠️ 尚未匯入卡表，請到「卡盒設定」匯入。</span>
-                                        )}
-                                    </CurrentBox>
-                                </div>
-                            )}
-                            {/* 卡盒清單：搜尋代號或名稱、依進行中 / 已結束 / 已封存分組；左邊色條是狀態色 */}
-                            <BoxList
-                                boxes={boxes}
-                                value={selectedCode}
-                                onSelect={setSelectedCode}
-                                listClassName="max-h-72"
-                                toolbar={
-                                    admin && (
-                                        <Link
-                                            href="/admin/boxes/new"
-                                            className="shrink-0 text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-900"
-                                        >
-                                            ＋ 新增
-                                        </Link>
-                                    )
-                                }
-                            />
-                        </>
-                    )}
-                </div>
 
-                {/* 流程進度與下一步 */}
-                {box && stats && <BoxProgress box={box} stats={stats} />}
-
-                {/* 功能按鈕 */}
-                {box && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        {actions.map((a) => (
-                            <Link
-                                key={a.href}
-                                href={a.href}
-                                className={`relative rounded-xl p-3 shadow-sm border text-center space-y-0.5 hover:shadow ${
-                                    a.alert ? 'bg-amber-50 border-amber-300' : 'bg-white border-slate-200'
-                                }`}
-                            >
-                                <CountBadge n={a.alert ?? 0} />
-                                <div className="text-2xl">{a.icon}</div>
-                                <div className="text-sm font-bold text-slate-800">{a.label}</div>
-                                <div className={`text-[10px] ${a.alert ? 'text-amber-700 font-bold' : 'text-gray-400'}`}>{a.hint}</div>
-                            </Link>
-                        ))}
+                {boxes.length === 0 ? (
+                    <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 text-center space-y-3">
+                        <p className="text-sm text-gray-500">型錄還是空的。先把要賣的卡盒加入型錄、匯入卡表。</p>
+                        {addCatalog}
                     </div>
-                )}
+                ) : (
+                    <>
+                        {/* 目前卡盒 ＋ 切換：跟卡盒功能頁頁首同樣的面板（狀態色、大字代號） */}
+                        {box && (
+                            <button
+                                type="button"
+                                onClick={() => setPicking((p) => !p)}
+                                aria-expanded={picking}
+                                className={`w-full flex items-center gap-3 text-left rounded-xl px-3 py-2 ${currentBoxColor(box)}`}
+                            >
+                                <CurrentBox code={box.code} box={box} />
+                                <span className="shrink-0 text-xs font-bold bg-white/70 rounded px-2 py-1">
+                                    切換 <span className={`inline-block transition-transform ${picking ? 'rotate-180' : ''}`}>▼</span>
+                                </span>
+                            </button>
+                        )}
 
+                        {picking || !box ? (
+                            <div className="bg-white p-3 rounded-xl shadow-sm border border-slate-200 space-y-2">
+                                <p className="text-xs font-bold text-slate-600">{box ? '切換卡盒' : '選一盒'}</p>
+                                <BoxList boxes={boxes} value={selectedCode} onSelect={select} wiki={admin} toolbar={addCatalog} listClassName="max-h-[60vh]" />
+                            </div>
+                        ) : (
+                            <>
+                                {/* 卡盒資料（型錄） */}
+                                <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex items-center gap-3">
+                                    <div className="flex-1 min-w-0 text-xs text-gray-600 space-y-0.5">
+                                        <p>
+                                            發售日 {new Date(box.releaseDate).toLocaleDateString()}
+                                            {box.category !== 'YGO' && `・${box.category}`}
+                                            {stats && `・卡表 ${stats.cardCount} 張卡`}
+                                        </p>
+                                        {stats?.cardCount === 0 && <p className="font-bold text-amber-700">⚠️ 尚未匯入卡表</p>}
+                                    </div>
+                                    {admin && (
+                                        <Link href={`/admin/settings/${enc}`} className="shrink-0 text-xs font-bold border rounded-lg px-3 py-2 hover:bg-slate-50">
+                                            🗂️ 卡表・卡盒設定
+                                        </Link>
+                                    )}
+                                </section>
+
+                                {/* 進行中的販售 */}
+                                {active.map((s) =>
+                                    s.kind === 'PREORDER' ? (
+                                        <PreorderCard key={s.id} box={box} stats={stats} />
+                                    ) : (
+                                        <StockCard key={s.id} code={box.code} sale={s} admin={admin} onEnd={() => endStock(s)} />
+                                    )
+                                )}
+
+                                {/* 賣這盒：沒在賣時兩個大按鈕；有在賣時收成一列 */}
+                                {admin && <SellButtons code={box.code} canPreorder={canStartPreorder(box)} big={active.length === 0} />}
+                                {!admin && active.length === 0 && (
+                                    <p className="text-sm text-gray-500 text-center py-4">這盒目前沒在賣。</p>
+                                )}
+
+                                {/* 已結束的販售 */}
+                                {ended.length > 0 && (
+                                    <section className="bg-white rounded-xl shadow-sm border border-slate-200">
+                                        <h2 className="px-4 pt-3 pb-1 text-xs font-bold text-slate-500">販售紀錄（已結束）</h2>
+                                        <ul className="divide-y">
+                                            {ended.map((s) => (
+                                                <li key={s.id}>
+                                                    <Link
+                                                        href={s.kind === 'STOCK' ? `/admin/ruten/${enc}?sale=${s.id}` : `/admin/orders/${enc}`}
+                                                        className="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-slate-50"
+                                                    >
+                                                        <span className="font-bold">{saleTitle(s)}</span>
+                                                        <span className="text-xs text-gray-500">
+                                                            {s.kind === 'STOCK'
+                                                                ? `${new Date(s.createdAt).toLocaleDateString()} 開始`
+                                                                : s.openAt && s.closeAt
+                                                                  ? `${new Date(s.openAt).toLocaleDateString()} ～ ${new Date(s.closeAt).toLocaleDateString()}`
+                                                                  : ''}
+                                                        </span>
+                                                        <span className="ml-auto text-xs text-gray-400">{s.kind === 'STOCK' ? '看導出紀錄 →' : '看訂購明細 →'}</span>
+                                                    </Link>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </section>
+                                )}
+                            </>
+                        )}
+                    </>
+                )}
             </div>
         </main>
+    )
+}
+
+// 單卡預購的卡片：群友看到什麼、時間與訂購統計、流程進度、功能按鈕（依流程順序；退卡申請隨時處理，放最後）
+function PreorderCard({ box, stats }: { box: BoxSummary; stats: Stats | null }) {
+    const enc = encodeURIComponent(box.code)
+    const access = getPlayerAccess(box)
+    const chip = saleChip(preorderOf(box)!)
+    const actions = [
+        {
+            href: `/admin/orders/${enc}`,
+            icon: '📋',
+            // 公布配卡後同一頁就是分卡清單
+            label: box.allocatedAt ? '分卡清單' : '訂購明細',
+            hint: box.allocatedAt ? '依會員・號碼牌分卡' : '依會員・號碼牌查看',
+        },
+        { href: `/admin/opening/${enc}`, icon: '🎴', label: '開盒配卡', hint: box.allocatedAt ? '已公布配卡' : '填開出張數・公布' },
+        { href: `/admin/bills/${enc}`, icon: '💰', label: '定價與費用', hint: '單價・玩家費用' },
+        { href: `/admin/ruten/${enc}`, icon: '🛒', label: '剩卡轉露天', hint: box.allocatedAt ? '導出剩卡 CSV' : '公布配卡後可用' },
+        {
+            href: `/admin/returns/${enc}`,
+            icon: '↩️',
+            label: '退卡申請',
+            hint: box.pendingReturns > 0 ? `${box.pendingReturns} 筆待審核` : '目前沒有申請・可代為退卡',
+            alert: box.pendingReturns,
+        },
+    ]
+    return (
+        <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+            <div className="flex items-center gap-2">
+                <h2 className="font-black text-slate-800">📣 單卡預購</h2>
+                <span className={`${chip.className} text-xs font-bold px-1.5 py-0.5 rounded`}>{chip.label}</span>
+            </div>
+            {/* 群友現在看到什麼：看不看得到、能不能下單 */}
+            <p className="flex items-center gap-1.5 text-sm font-bold bg-slate-50 rounded px-2 py-1">
+                <span aria-hidden>{access.icon}</span>
+                <span>{access.text}</span>
+            </p>
+            <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-600">
+                {box.openAt && box.closeAt && (
+                    <>
+                        <span>開放 {new Date(box.openAt).toLocaleString()}</span>
+                        <span>截單 {new Date(box.closeAt).toLocaleString()}</span>
+                    </>
+                )}
+                {stats && (
+                    <span>
+                        訂購 <strong>{stats.demandQty}</strong> 張・<strong>{stats.userCount}</strong> 人・{stats.orderedSkuCount} 個品項
+                    </span>
+                )}
+            </p>
+            {stats && <BoxProgress box={box} stats={stats} />}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {actions.map((a) => (
+                    <Link
+                        key={a.href}
+                        href={a.href}
+                        className={`relative rounded-xl p-3 shadow-sm border text-center space-y-0.5 hover:shadow ${
+                            a.alert ? 'bg-amber-50 border-amber-300' : 'bg-white border-slate-200'
+                        }`}
+                    >
+                        <CountBadge n={a.alert ?? 0} />
+                        <div className="text-2xl">{a.icon}</div>
+                        <div className="text-sm font-bold text-slate-800">{a.label}</div>
+                        <div className={`text-[10px] ${a.alert ? 'text-amber-700 font-bold' : 'text-gray-400'}`}>{a.hint}</div>
+                    </Link>
+                ))}
+            </div>
+        </section>
+    )
+}
+
+// 一次露天上架的卡片：手上張數、露天導出（改價格、張數）、結束
+function StockCard({ code, sale, admin, onEnd }: { code: string; sale: SaleSummary; admin: boolean; onEnd: () => void }) {
+    const href = `/admin/ruten/${encodeURIComponent(code)}?sale=${sale.id}`
+    return (
+        <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
+            <div className="flex items-center gap-2">
+                <h2 className="font-black text-slate-800">🛒 露天上架</h2>
+                <span className="bg-sky-100 text-sky-800 text-xs font-bold px-1.5 py-0.5 rounded">上架中</span>
+                <span className="ml-auto text-xs text-gray-500">{new Date(sale.createdAt).toLocaleDateString()} 開始</span>
+            </div>
+            <p className="text-sm">
+                手上 <strong>{sale.totalQty}</strong> 張
+                <span className="text-xs text-gray-500">（露天賣掉的到露天導出頁扣掉）</span>
+            </p>
+            <div className="flex flex-wrap gap-2">
+                <Link href={href} className="flex-1 text-center bg-orange-600 text-white text-sm font-bold px-4 py-2.5 rounded-lg hover:bg-orange-700">
+                    露天導出・改張數
+                </Link>
+                {admin && (
+                    <button type="button" onClick={onEnd} className="text-sm border rounded-lg px-4 py-2.5 text-gray-600 hover:bg-slate-50">
+                        結束
+                    </button>
+                )}
+            </div>
+        </section>
+    )
+}
+
+// ＋ 賣這盒：單卡預購（一盒一次）、上架露天（可以很多次）；整盒預購之後的版本
+function SellButtons({ code, canPreorder, big }: { code: string; canPreorder: boolean; big: boolean }) {
+    const enc = encodeURIComponent(code)
+    const options = [
+        {
+            href: canPreorder ? `/admin/sell/${enc}?kind=preorder` : null,
+            icon: '📣',
+            label: '單卡預購',
+            hint: canPreorder ? '開給群友訂單卡，開盒後配卡（一盒一次，發售前開）' : '已開過單卡預購（一盒一次）',
+        },
+        { href: `/admin/sell/${enc}?kind=stock`, icon: '🛒', label: '上架露天', hint: '填手上張數，導出露天批量上架（可以開很多次）' },
+    ]
+    return (
+        <section className={big ? 'space-y-2' : 'bg-white/60 rounded-xl border border-dashed border-slate-300 p-3 space-y-2'}>
+            <h2 className="text-xs font-bold text-slate-500">{big ? '這盒目前沒在賣，要怎麼賣？' : '＋ 賣這盒'}</h2>
+            <div className={`grid gap-2 ${big ? 'sm:grid-cols-2' : 'grid-cols-2'}`}>
+                {options.map((o) =>
+                    o.href ? (
+                        <Link
+                            key={o.label}
+                            href={o.href}
+                            className={`block rounded-xl border bg-white hover:ring-2 hover:ring-emerald-500 ${big ? 'p-4 space-y-1' : 'p-2.5 text-center'}`}
+                        >
+                            <span className={`block font-bold ${big ? 'text-base' : 'text-sm'}`}>
+                                {o.icon} {o.label}
+                            </span>
+                            {big && <span className="block text-xs text-gray-500">{o.hint}</span>}
+                        </Link>
+                    ) : (
+                        <span
+                            key={o.label}
+                            title={o.hint}
+                            className={`block rounded-xl border bg-gray-50 text-gray-400 ${big ? 'p-4 space-y-1' : 'p-2.5 text-center'}`}
+                        >
+                            <span className={`block font-bold ${big ? 'text-base' : 'text-sm'}`}>
+                                {o.icon} {big ? o.label : '已開過單卡預購'}
+                            </span>
+                            {big && <span className="block text-xs">{o.hint}</span>}
+                        </span>
+                    )
+                )}
+            </div>
+            <p className="text-[11px] text-gray-400">整盒預購排在之後的版本。</p>
+        </section>
     )
 }

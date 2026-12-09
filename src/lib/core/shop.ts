@@ -46,8 +46,18 @@ export async function shopBoxWhere(code: string) {
 }
 
 // 用卡盒代碼查詢販售時的 where 條件（prisma.sale.findFirst）
-// 目前一個卡盒最多一次販售（lib/sale/sale），所以代碼就能對到唯一的販售；之後開放多次販售時要再帶第幾次
-// 用法：prisma.sale.findFirst({ where: await shopSaleWhere(code), select: {...} })
-export async function shopSaleWhere(code: string) {
-    return { box: { shopId: await getCurrentShopId(), code } }
+// 一個卡盒可以有多次販售（lib/sale/sale）：單卡預購最多一次，露天上架可以很多次
+// - 沒給 saleId：這盒的單卡預購（群友端、開盒配卡、定價、訂購明細等預購的頁面都用這個，網址只帶卡盒代號）
+// - 有給 saleId（網址 ?sale=）：指定那一次販售，但仍要是這家店、這個卡盒的（露天上架用）
+// 用法：prisma.sale.findFirst({ where: await shopSaleWhere(code, saleId), select: {...} })
+export async function shopSaleWhere(code: string, saleId?: number | null) {
+    const box = { shopId: await getCurrentShopId(), code }
+    return saleId ? { id: saleId, box } : { box, kind: 'PREORDER' }
+}
+
+// 網址的 ?sale=（指定哪一次販售）；沒有或格式不對回傳 null
+export function saleIdParam(request: Request): number | null {
+    const raw = new URL(request.url).searchParams.get('sale')
+    const id = Number(raw)
+    return raw && Number.isInteger(id) && id > 0 ? id : null
 }

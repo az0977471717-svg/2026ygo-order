@@ -1,13 +1,13 @@
 'use client'
 
 import AdminOnly from '@/app/admin/_components/admin-only'
-import Wizard from './wizard'
+import AddCatalog from './add-catalog'
 
-// 新增卡盒（選卡盒精靈）：只有管理員能用，助手打開時顯示說明；流程見 wizard.tsx
-export default function NewSalePage() {
+// 加入型錄：只有管理員能用，助手打開時顯示說明；流程見 add-catalog.tsx
+export default function AddCatalogPage() {
     return (
-        <AdminOnly title="＋ 新增卡盒">
-            <Wizard />
+        <AdminOnly title="＋ 加入型錄">
+            <AddCatalog />
         </AdminOnly>
     )
 }

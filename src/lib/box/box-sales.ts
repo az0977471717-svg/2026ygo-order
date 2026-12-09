@@ -1,0 +1,100 @@
+// 後台以卡盒（型錄）為中心：一盒的販售整理成「進行中」與「紀錄」、清單分頁、狀態標籤
+// 前台與後台共用的純函式（瀏覽器端也會用，不可 import prisma）；規則見 box-sales.test.ts
+// - 單卡預購（kind = PREORDER）：一盒最多一次，卡盒發售前開
+// - 上架露天（kind = STOCK）：可以很多次，也可以跟單卡預購同時進行
+// - 結束（status = ARCHIVED）的販售列入紀錄；其他都算進行中（包含還沒公開的單卡預購）
+
+import { getBoxStatusBadge } from './box-status'
+
+export type SaleSummary = {
+    id: number
+    kind: string // PREORDER | STOCK
+    status: string
+    openAt: string | null
+    closeAt: string | null
+    allocatedAt: string | null
+    leftoverClosedAt: string | null
+    createdAt: string
+    totalQty: number // 上架露天：目前手上張數合計；單卡預購不用（0）
+}
+
+export type BoxSales = { sales: SaleSummary[] }
+
+export const isEnded = (s: Pick<SaleSummary, 'status'>) => s.status === 'ARCHIVED'
+export const preorderOf = (box: BoxSales) => box.sales.find((s) => s.kind === 'PREORDER') ?? null
+export const activeSales = (box: BoxSales) => box.sales.filter((s) => !isEnded(s))
+// 進行中的排前面：單卡預購 → 上架露天（新到舊）
+export const sortedActive = (box: BoxSales) =>
+    activeSales(box).sort((a, b) => Number(a.kind !== 'PREORDER') - Number(b.kind !== 'PREORDER') || b.id - a.id)
+// 紀錄：結束的販售，新到舊
+export const endedSales = (box: BoxSales) => box.sales.filter(isEnded).sort((a, b) => b.id - a.id)
+export const isSelling = (box: BoxSales) => activeSales(box).length > 0
+// 單卡預購一盒只開一次：開過（不論結束沒有）就不能再開
+export const canStartPreorder = (box: BoxSales) => preorderOf(box) === null
+
+export const saleTitle = (s: Pick<SaleSummary, 'kind'>) => (s.kind === 'STOCK' ? '露天上架' : '單卡預購')
+
+type Chip = { label: string; className: string; stripe: string }
+const STOCK_CHIP: Chip = { label: '露天上架中', className: 'bg-sky-100 text-sky-800', stripe: 'bg-sky-500' }
+const IDLE_CHIP: Chip = { label: '沒在賣', className: 'bg-gray-100 text-gray-700', stripe: 'bg-gray-300' }
+
+// 一次販售的狀態標籤（後台）
+export function saleChip(s: SaleSummary, now: Date = new Date()): Chip {
+    if (isEnded(s)) return { label: '已結束', className: 'bg-gray-100 text-gray-700', stripe: 'bg-gray-300' }
+    if (s.kind === 'STOCK') return STOCK_CHIP
+    const badge = getBoxStatusBadge(s, now, { forAdmin: true })
+    // 單卡預購還沒公開：寫清楚是哪一種販售的準備中
+    return s.status === 'DRAFT' ? { ...badge, label: '單卡預購準備中' } : badge
+}
+
+// 卡盒的狀態標籤：每個進行中的販售各一個；都沒有就是「沒在賣」
+export function boxChips(box: BoxSales, now: Date = new Date()): Chip[] {
+    const active = sortedActive(box)
+    return active.length > 0 ? active.map((s) => saleChip(s, now)) : [IDLE_CHIP]
+}
+
+// ---------- 卡盒清單：分頁、搜尋、依年份分段 ----------
+
+export type BoxTab = 'SELLING' | 'IDLE' | 'ALL'
+export const BOX_TABS: { key: BoxTab; label: string }[] = [
+    { key: 'SELLING', label: '有在賣' },
+    { key: 'IDLE', label: '沒在賣' },
+    { key: 'ALL', label: '全部型錄' },
+]
+
+type ListBox = BoxSales & { code: string; name: string; releaseDate: string; category: string }
+
+export function inTab(box: BoxSales, tab: BoxTab) {
+    if (tab === 'ALL') return true
+    return tab === 'SELLING' ? isSelling(box) : !isSelling(box)
+}
+
+// 依代號或名稱搜尋（不分大小寫、忽略前後空白）；空字串回傳全部
+export function matchBox(box: { code: string; name: string }, query: string) {
+    const q = query.trim().toLowerCase()
+    return !q || box.code.toLowerCase().includes(q) || box.name.toLowerCase().includes(q)
+}
+
+// 依發售日新到舊，分成年份段落：[{ year: '2026', boxes }]
+export function groupByYear<T extends Pick<ListBox, 'releaseDate'>>(boxes: T[]): { year: string; boxes: T[] }[] {
+    const sorted = [...boxes].sort((a, b) => b.releaseDate.localeCompare(a.releaseDate))
+    const groups: { year: string; boxes: T[] }[] = []
+    for (const b of sorted) {
+        const year = String(new Date(b.releaseDate).getFullYear())
+        const last = groups.at(-1)
+        if (last?.year === year) last.boxes.push(b)
+        else groups.push({ year, boxes: [b] })
+    }
+    return groups
+}
+
+// 型錄裡有幾種分類（只有一種時不顯示分類篩選）
+export const categoriesOf = (boxes: Pick<ListBox, 'category'>[]) => [...new Set(boxes.map((b) => b.category))].sort()
+
+// ---------- 最近用過（存在瀏覽器） ----------
+export const RECENT_MAX = 5
+
+// 把剛選的卡盒放到最前面，去重、最多 RECENT_MAX 個
+export function pushRecent(recent: string[], code: string): string[] {
+    return [code, ...recent.filter((c) => c !== code)].slice(0, RECENT_MAX)
+}

@@ -122,13 +122,13 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                 {visibleBoxes.length === 0 ? (
                     <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-4">
                         <p className="text-sm text-gray-600">目前尚無開放中的卡盒資料。</p>
-                        {/* 管理員：直接去新增卡盒（新卡盒是準備中，公開且到了開放時間才會出現在大廳） */}
+                        {/* 管理員：直接去加入型錄（要賣到後台首頁「賣這盒」；單卡預購公開且到了開放時間才會出現在大廳） */}
                         {isAdmin(me) && (
                             <Link
                                 href="/admin/boxes/new"
                                 className="inline-block bg-slate-800 text-white px-4 py-2 rounded-lg font-medium text-sm hover:bg-slate-900"
                             >
-                                ＋ 新增卡盒
+                                ＋ 加入型錄
                             </Link>
                         )}
                     </div>

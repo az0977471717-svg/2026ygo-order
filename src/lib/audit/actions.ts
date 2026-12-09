@@ -20,14 +20,14 @@ export const CATEGORY_LABELS: Record<AuditCategory, string> = {
 type ActionInfo = { label: string; category: AuditCategory; player?: boolean }
 
 export const ACTIONS: Record<string, ActionInfo> = {
-    BOX_CREATE: { label: '新增卡盒', category: 'BOX' },
-    SALE_CREATE: { label: '建立販售', category: 'BOX' },
+    BOX_CREATE: { label: '加入型錄', category: 'BOX' },
+    SALE_CREATE: { label: '開始販售', category: 'BOX' },
     BOX_UPDATE: { label: '修改卡盒設定', category: 'BOX' },
     BOX_DELETE: { label: '刪除卡盒', category: 'BOX' },
     BOX_PUBLISH: { label: '公開卡盒', category: 'BOX' },
     BOX_UNPUBLISH: { label: '取消公開', category: 'BOX' },
-    BOX_ARCHIVE: { label: '封存結團', category: 'BOX' },
-    BOX_UNARCHIVE: { label: '重新開團', category: 'BOX' },
+    BOX_ARCHIVE: { label: '結束販售', category: 'BOX' },
+    BOX_UNARCHIVE: { label: '取消結束', category: 'BOX' },
     LEFTOVER_SALE_CLOSE: { label: '剩卡群內停售', category: 'BOX' },
     LEFTOVER_SALE_OPEN: { label: '剩卡群內重新開放', category: 'BOX' },
 
@@ -73,6 +73,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     RUTEN_EXPORT_CLEAR: { label: '清除露天導出標記', category: 'RUTEN' },
     RUTEN_QTY_ADJUSTED: { label: '露天數量已調整', category: 'RUTEN' },
     RUTEN_PRICE_UPDATE: { label: '設定露天價', category: 'RUTEN' },
+    STOCK_QTY_UPDATE: { label: '修改露天上架張數', category: 'RUTEN' },
     RUTEN_IMAGE_UPDATE: { label: '更新露天照片', category: 'RUTEN' },
 
     USER_UPDATE: { label: '修改會員', category: 'MEMBERS' },
@@ -153,8 +154,8 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return `${str(after.code) ?? ''} ${str(after.name) ?? ''}`.trim()
         case 'SALE_CREATE':
             return after.kind === 'STOCK'
-                ? `直接上露天：${num(after.skuCount) ?? 0} 個品項、共 ${num(after.totalQty) ?? 0} 張`
-                : `開團賣單卡：${num(after.skuCount) ?? 0} 個品項${num(after.skippedSkuCount) ? `（不賣 ${num(after.skippedSkuCount)} 個）` : ''}`
+                ? `上架露天：${num(after.skuCount) ?? 0} 個品項、共 ${num(after.totalQty) ?? 0} 張`
+                : `單卡預購：${num(after.skuCount) ?? 0} 個品項${num(after.skippedSkuCount) ? `（不賣 ${num(after.skippedSkuCount)} 個）` : ''}`
         case 'BOX_UPDATE':
             return `修改：${Object.keys(after).join('、') || '—'}`
         case 'CARD_IMPORT':
@@ -238,6 +239,8 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return str(after.closeNote) ?? ''
         case 'RUTEN_EXPORT':
             return `${num(after.rows) ?? 0} 項、${num(after.qty) ?? 0} 張`
+        case 'STOCK_QTY_UPDATE':
+            return `改了 ${Array.isArray(after.items) ? after.items.length : 0} 個品項的張數`
         case 'RUTEN_PRICE_UPDATE':
             return `${Array.isArray(after.items) ? after.items.length : 0} 個品項`
         case 'CARD_IMAGE_UPDATE':

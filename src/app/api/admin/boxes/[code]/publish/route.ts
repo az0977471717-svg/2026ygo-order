@@ -80,7 +80,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         })
         if (updated === 'HAS_ORDERS') {
             return NextResponse.json(
-                { success: false, error: '已經有玩家下單，不能取消公開；要停止請改用封存' },
+                { success: false, error: '已經有玩家下單，不能取消公開；要停止請用「結束這次預購」' },
                 { status: 409 }
             )
         }

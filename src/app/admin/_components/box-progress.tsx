@@ -1,19 +1,16 @@
 import Link from 'next/link'
 
-// 後台首頁的流程進度：告訴管理員這個卡盒做到哪、下一步要按哪裡
+// 後台首頁單卡預購的流程進度：告訴管理員這次預購做到哪、下一步要按哪裡（上架露天另外顯示，見 admin/page）
 // - 下一步：大字標題 + 一句說明 + 按鈕（只挑一個最該做的）
-// - 主線（必做，依序）：匯入卡表 → 公開預購 → 截單 → 開盒配卡（公布）→ 定價定版，畫成進度條
+// - 主線（依序）：公開預購 → 截單 → 開盒配卡（公布）→ 定價定版 → 剩卡轉露天，畫成進度條
 //   定價在截單後、配卡前就可以先做（標「可先做」），配卡公布後才是目前這一步
-// - 分卡、剩卡・露天、封存結團是選用的、沒有「做完」的紀錄，不放進主線（從下方功能按鈕進入）
+//   剩卡轉露天 = 剩卡導出過露天（群內剩卡加購可以同時開著）
+// - 分卡、結束是選用的、沒有「做完」的紀錄，不放進主線（從下方功能按鈕、卡盒設定進入）
 // - 全部用現有資料判斷，不另外記錄進度
 // - 定價定版完成 = 已定版且有人訂的品項都有價格（定版後才有人訂到的品項會再提醒）
-// - 直接上露天（販售 kind = STOCK）：沒有開團，主線是 匯入卡表 → 填張數（開盒配卡頁）→ 露天導出
-// - 還沒有販售（選卡盒精靈做到一半）：下一步回精靈繼續
 
 export type ProgressBox = {
     code: string
-    kind?: string | null // 沒給當作開團（PREORDER）
-    hasSale?: boolean // 沒給當作有販售
     status: string
     openAt: string | null
     closeAt: string | null
@@ -25,6 +22,7 @@ export type ProgressStats = {
     cardCount: number
     pricesLockedAt: string | null
     unpricedOrderedSkuCount: number
+    rutenExportedCount: number // 剩卡導出過露天的品項數
 }
 
 // done 完成、current 目前這一步、warn 完成過但又有問題、early 還沒輪到但可以先做、todo 還沒輪到
@@ -46,42 +44,17 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
     const isDraft = box.status === 'DRAFT'
     const isArchived = box.status === 'ARCHIVED'
     const notYetOpen = box.status === 'OPEN' && box.openAt !== null && now < new Date(box.openAt)
-    const hasCards = stats.cardCount > 0
     const closed = !isDraft && box.closeAt !== null && now > new Date(box.closeAt)
-
-    // 還沒有販售：回選卡盒精靈繼續（選用途、選卡）
-    if (box.hasSale === false) {
-        const wizard = `/admin/boxes/new?box=${enc}`
-        return {
-            steps: [
-                { key: 'import', label: '匯入卡表', href: wizard, state: hasCards ? 'done' : 'current' },
-                { key: 'sale', label: '建立販售', href: wizard, state: hasCards ? 'current' : 'todo' },
-            ],
-            next: { title: '繼續建立販售', text: '選卡盒精靈還沒做完：選用途、選卡', href: wizard, action: '繼續', tone: 'info' },
-        }
-    }
-    // 直接上露天：填張數 → 露天導出（沒有開團的步驟）
-    if (box.kind === 'STOCK' && !isArchived) {
-        const ruten = `/admin/ruten/${enc}`
-        return {
-            steps: [
-                { key: 'import', label: '匯入卡表', href: `${settings}#cards`, state: hasCards ? 'done' : 'current' },
-                { key: 'qty', label: '填張數', href: `/admin/opening/${enc}`, state: 'done' },
-                { key: 'ruten', label: '露天導出', href: ruten, state: 'current' },
-            ],
-            next: { title: '露天導出', text: '直接上露天：設定價格、下載上架檔；張數要改到開盒配卡', href: ruten, action: '露天導出', tone: 'info' },
-        }
-    }
     const allocated = !!box.allocatedAt
     const locked = !!stats.pricesLockedAt
     const unpriced = stats.unpricedOrderedSkuCount
     const priced = locked && unpriced === 0
+    const exported = stats.rutenExportedCount > 0
 
     // 下一步（只挑一個最該做的）
     let next: Next
     if (isArchived)
-        next = { title: '已封存（結團）', text: '玩家只能結帳，要重新開放到卡盒設定', href: `${settings}#archive`, action: '卡盒設定', tone: 'archived' }
-    else if (!hasCards) next = { title: '匯入卡表', text: '貼 wiki 網址或文字', href: `${settings}#import`, action: '匯入卡表', tone: 'info' }
+        next = { title: '單卡預購已結束', text: '群友只能結帳；剩下的卡可以「上架露天」', href: `/admin/orders/${enc}`, action: '訂購明細', tone: 'archived' }
     else if (isDraft)
         next = { title: '公開給玩家', text: '公開後，到開放時間群友就能預購', href: `${settings}#publish`, action: '公開', tone: 'info' }
     else if (notYetOpen)
@@ -99,17 +72,24 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
         next = locked
             ? { title: `⚠️ ${unpriced} 個品項未定價`, text: '這些卡玩家結不了帳', href: `/admin/bills/${enc}`, action: '去定價', tone: 'warn' }
             : { title: '定價定版', text: '有人訂的品項都定價、定版後才能結帳', href: `/admin/bills/${enc}`, action: '去定價', tone: 'info' }
+    else if (!exported)
+        next = {
+            title: '剩卡轉露天',
+            text: '剩下的卡導出露天；群內剩卡加購可以繼續開著',
+            href: `/admin/ruten/${enc}`,
+            action: '露天導出',
+            tone: 'info',
+        }
     else
         next = {
             title: '主要流程完成',
-            text: '剩卡可上露天，不再販賣時再封存',
-            href: `/admin/ruten/${enc}`,
-            action: '露天上架',
+            text: '群友都結帳、剩卡也上露天後，到卡盒設定按「結束」',
+            href: `${settings}#archive`,
+            action: '卡盒設定',
             tone: 'done',
         }
 
     const steps: Step[] = [
-        { key: 'import', label: '匯入卡表', href: `${settings}#import`, state: hasCards ? 'done' : 'todo' },
         { key: 'publish', label: '公開預購', href: `${settings}#publish`, state: isDraft ? 'todo' : notYetOpen ? 'scheduled' : 'done' },
         { key: 'close', label: '截單', href: `/admin/orders/${enc}`, state: closed ? 'done' : 'todo' },
         { key: 'allocate', label: '開盒配卡', href: `/admin/opening/${enc}`, state: allocated ? 'done' : 'todo' },
@@ -119,6 +99,7 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
             href: `/admin/bills/${enc}`,
             state: priced ? 'done' : locked ? 'warn' : closed && !allocated ? 'early' : 'todo',
         },
+        { key: 'ruten', label: '剩卡轉露天', href: `/admin/ruten/${enc}`, state: exported ? 'done' : 'todo' },
     ]
     // 第一個還沒完成的步驟就是目前這一步（預購中時是「截單」）；等待開放時目前這一步就是「公開預購」
     if (!isArchived && !notYetOpen) {

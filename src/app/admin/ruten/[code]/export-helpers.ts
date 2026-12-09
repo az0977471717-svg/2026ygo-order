@@ -9,17 +9,31 @@ import { runPool } from '@/lib/core/pool'
 const SETTINGS_KEY = 'ruten-export-settings'
 export const IMAGES_ZIP_NAME = 'images.zip'
 
-// direct：不開團、只上露天（準備中的卡盒），數量 = 開出張數
+// direct：沒有群友訂單（上架露天、或還沒公開的單卡預購），數量 = 開出張數 / 手上張數
+// stock：上架露天（kind = STOCK），張數在這頁改；ended：這次上架已結束（只能看）
 export type Preview = {
-    box: { code: string; name: string; direct: boolean; leftoverClosedAt: string | null } | null
+    box: {
+        code: string
+        name: string
+        direct: boolean
+        stock: boolean
+        ended: boolean
+        saleId: number
+        createdAt: string
+        leftoverClosedAt: string | null
+    } | null
     items: RutenItem[]
     prefilledCount: number // 開出張數還是預填、沒確認的品項數
     error: string
 }
 
-export async function loadPreview(code: string): Promise<Preview> {
+// 露天 API 的網址：帶 ?sale= 是指定的那一次上架露天，沒帶是單卡預購的剩卡
+export const rutenApi = (code: string, sale: string | null) =>
+    `/api/admin/boxes/${encodeURIComponent(code)}/ruten${sale ? `?sale=${encodeURIComponent(sale)}` : ''}`
+
+export async function loadPreview(api: string): Promise<Preview> {
     try {
-        const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/ruten`)
+        const res = await fetch(api)
         const data = await res.json()
         return data.success
             ? { box: data.box, items: data.items, prefilledCount: data.prefilledCount ?? 0, error: '' }

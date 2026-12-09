@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { filterCards, MAX_QTY, parseQty, type WizardCard } from './wizard-rules'
+import { filterCards, MAX_QTY, parseQty, type WizardCard } from './sell-rules'
 
 // 直接上露天：填手上每個品項有幾張（0 = 不上架）；價格在下一步的露天導出頁設定
 export default function StepStock({

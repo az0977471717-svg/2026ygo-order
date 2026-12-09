@@ -107,7 +107,7 @@ export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
     cacheTag(BOXES_TAG)
 
     const sales = await prisma.sale.findMany({
-        where: { box: { shopId }, status: { in: ['OPEN', 'ALLOCATING'] }, leftoverClosedAt: null, openAt: { not: null }, closeAt: { not: null } },
+        where: { box: { shopId }, kind: 'PREORDER', status: { in: ['OPEN', 'ALLOCATING'] }, leftoverClosedAt: null, openAt: { not: null }, closeAt: { not: null } },
         orderBy: [{ box: { releaseDate: 'desc' } }, { id: 'asc' }],
         select: { ...saleFields, box: { select: { id: true, code: true, name: true } } },
     })
@@ -131,7 +131,7 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
             code: true,
             name: true,
             officialUrl: true,
-            sales: { orderBy: { id: 'asc' }, take: 1, select: { id: true, ...saleFields } },
+            sales: { where: { kind: 'PREORDER' }, take: 1, select: { id: true, ...saleFields } },
             cards: {
                 orderBy: { cardNumber: 'asc' },
                 select: {
@@ -178,7 +178,7 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
 // 預先渲染的卡盒：還能下單的（預購 / 加購 / 剩卡加購）
 export async function getActiveBoxCodes(shopId: string): Promise<string[]> {
     const sales = await prisma.sale.findMany({
-        where: { box: { shopId }, status: { in: ['OPEN', 'ALLOCATING'] } },
+        where: { box: { shopId }, kind: 'PREORDER', status: { in: ['OPEN', 'ALLOCATING'] } },
         select: { box: { select: { code: true } } },
     })
     return [...new Set(sales.map((s) => s.box.code))]

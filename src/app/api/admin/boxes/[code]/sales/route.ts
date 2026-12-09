@@ -7,13 +7,28 @@ import { BoxConflict, lockBoxCatalog } from '@/lib/core/box-lock'
 import { revalidateBox } from '@/lib/box/catalog'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { parseSaleInput } from '@/lib/sale/sale-input'
+import { loadAdminBox } from '@/lib/box/admin-boxes'
 
-// 選卡盒精靈的最後一步：替這個卡盒建立販售（目前一盒一次販售，已經有販售就不能再建）
+// GET：卡盒與它所有販售（「賣這盒」頁用來顯示名稱、判斷還能不能開單卡預購），格式同後台卡盒清單
+export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
+    try {
+        const auth = await requireAdmin()
+        if ('error' in auth) return auth.error
+        const box = await loadAdminBox(auth.user.shopId, (await params).code)
+        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        return NextResponse.json({ success: true, box })
+    } catch (error: unknown) {
+        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
+    }
+}
+
+// POST：「賣這盒」的最後一步，替這個卡盒建立一次販售
 // body 規則見 lib/sale/sale-input：
-// - 開團賣單卡 { kind: 'PREORDER', openAt, closeAt, skuIds, publish }：只有勾選的品項建販售品項（群友只看得到、只能訂這些）；
-//   publish = true 時直接公開（OPEN），否則準備中，之後在卡盒設定頁公開
-// - 直接上露天 { kind: 'STOCK', items: [{ skuId, qty }] }：準備中、沒有開放 / 截單時間，群友看不到；
-//   每個品項都建販售品項，開出張數 = 手上張數（沒填的算 0），接著到露天導出設定價格
+// - 單卡預購 { kind: 'PREORDER', openAt, closeAt, skuIds, publish }：一盒只能一次（卡盒發售前開），已經有過就不能再建；
+//   只有勾選的品項建販售品項（群友只看得到、只能訂這些）；publish = true 時直接公開（OPEN），否則準備中，之後在卡盒設定頁公開
+// - 上架露天 { kind: 'STOCK', items: [{ skuId, qty }] }：可以開很多次，也可以跟單卡預購同時進行；準備中、沒有開放 / 截單時間，群友看不到；
+//   每個品項都建販售品項，張數 = 手上張數（沒填的算 0），接著到露天導出設定價格
+// 已經有的實卡照（露天照片）跟著品項帶到新的販售
 // 只有管理員能用
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
@@ -32,8 +47,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const sale = await prisma.$transaction(async (tx) => {
             // 型錄操作與建立販售互斥：鎖住卡盒，確認期間沒有人同時建立販售或改卡表
             if (!(await lockBoxCatalog(tx, box.id))) throw new BoxConflict('找不到此卡盒')
-            if ((await tx.sale.count({ where: { boxId: box.id } })) > 0) {
-                throw new BoxConflict('這個卡盒已經有販售了（目前一盒只能一次販售），請到卡盒設定頁管理')
+            if (input.kind === 'PREORDER' && (await tx.sale.count({ where: { boxId: box.id, kind: 'PREORDER' } })) > 0) {
+                throw new BoxConflict('這盒已經開過單卡預購了（一盒只開一次）；剩下的卡可以「上架露天」')
             }
             const skus = await tx.cardSku.findMany({ where: { card: { boxId: box.id } }, select: { id: true } })
             if (skus.length === 0) throw new BoxConflict('卡盒還沒有卡片，請先匯入卡表')
@@ -50,9 +65,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                         : { boxId: box.id, kind: 'STOCK', status: 'DRAFT' },
                 select: { id: true },
             })
+            // 實卡照跟著品項走：之前的販售拍過的照片帶過來
+            const photos = await tx.saleItem.findMany({
+                where: { sale: { boxId: box.id }, rutenImageUrl: { not: null } },
+                select: { skuId: true, rutenImageUrl: true },
+            })
+            const photoOf = new Map(photos.map((p) => [p.skuId, p.rutenImageUrl]))
             let afterVal: Prisma.InputJsonObject
             if (input.kind === 'PREORDER') {
-                await tx.saleItem.createMany({ data: input.skuIds.map((skuId) => ({ saleId: created.id, skuId })) })
+                await tx.saleItem.createMany({
+                    data: input.skuIds.map((skuId) => ({ saleId: created.id, skuId, rutenImageUrl: photoOf.get(skuId) ?? null })),
+                })
                 afterVal = {
                     kind: 'PREORDER',
                     openAt: input.openAt,
@@ -64,7 +87,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             } else {
                 const qtyOf = new Map(input.items.map((i) => [i.skuId, i.qty]))
                 await tx.saleItem.createMany({
-                    data: skus.map((s) => ({ saleId: created.id, skuId: s.id, pulledQty: qtyOf.get(s.id) ?? 0 })),
+                    data: skus.map((s) => ({ saleId: created.id, skuId: s.id, pulledQty: qtyOf.get(s.id) ?? 0, rutenImageUrl: photoOf.get(s.id) ?? null })),
                 })
                 afterVal = {
                     kind: 'STOCK',

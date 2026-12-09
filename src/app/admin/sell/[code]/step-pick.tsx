@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { filterCards, raritiesOf, toggleCard, toggleSku, type WizardCard } from './wizard-rules'
+import { filterCards, raritiesOf, toggleCard, toggleSku, type WizardCard } from './sell-rules'
 
 // 開團賣單卡：勾選這團要讓群友訂的卡與稀有度（預設全選，不賣的取消）
 // - 點卡圖：整張卡全勾 / 全取消；點稀有度：只切換那一個

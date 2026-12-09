@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
+import { useParams, useSearchParams } from 'next/navigation'
 import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildTitle, exportImage, formulaPrice, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import LeftoverSaleToggle, { setLeftoverSale } from '@/app/admin/_components/leftover-sale-toggle'
-import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, saveSettings, type Preview } from './export-helpers'
+import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, rutenApi, saveSettings, type Preview } from './export-helpers'
+import StockQtyPanel from './stock-qty-panel'
 import { ListingSettingsSection, PriceFormulaSection } from './settings-sections'
 import BatchPricePanel from './batch-price-panel'
 import JumpBar from './jump-bar'
@@ -18,9 +19,10 @@ import PhotoChoiceDialog, { type PhotoMode } from './photo-choice-dialog'
 import { usePhotoUpload } from './use-photo-upload'
 import { useIsAdmin } from '@/app/admin/_components/use-role'
 
-// 導出露天批量上架：把剩卡匯出成 ruten_auction_new.csv
-// - 開團後：公布配卡後還有剩的卡，數量 = 剩餘張數
-// - 不開團、只上露天（卡盒維持準備中）：數量 = 開盒配卡頁填的開出張數；沒有群友價，露天價要個別指定或批次設定
+// 導出露天批量上架：匯出成 ruten_auction_new.csv
+// - 單卡預購的剩卡（網址沒帶 ?sale=）：公布配卡後還有剩的卡，數量 = 剩餘張數
+// - 上架露天（網址帶 ?sale=販售 id）：數量 = 手上張數，在這頁「手上張數」區改（露天賣掉的扣掉、補貨加上）；沒有群友價，露天價要個別指定或批次設定
+//   已結束的上架只能看
 // - 批次設定露天價：依稀有度一次填入露天價（只填進輸入框，按「儲存露天價」才生效）
 // - 開出張數還有一鍵預填、沒確認的品項時提醒（張數可能比手上的卡多，上架後會超賣），導出前再確認一次
 // - 開團的卡盒：上方有「群內剩卡加購」開關；群內加購還開著時按導出，先選「關閉群內加購再導出」或「兩邊都賣」
@@ -39,6 +41,8 @@ import { useIsAdmin } from '@/app/admin/_components/use-role'
 
 export default function RutenExport() {
     const { code } = useParams<{ code: string }>()
+    const sale = useSearchParams().get('sale')
+    const api = rutenApi(code, sale)
     const [preview, setPreview] = useState<Preview | null>(null)
     const [settings, setSettings] = useState<RutenSettings>(DEFAULT_RUTEN_SETTINGS)
     // 個別露天價的草稿：'' = 清除（改回公式）
@@ -74,7 +78,7 @@ export default function RutenExport() {
     useEffect(() => {
         let ignore = false
         const saved = readSettings()
-        loadPreview(code).then((p) => {
+        loadPreview(api).then((p) => {
             if (ignore) return
             setSettings(saved)
             setPreview(p)
@@ -82,11 +86,13 @@ export default function RutenExport() {
         return () => {
             ignore = true
         }
-    }, [code])
+    }, [api])
 
     const update = (patch: Partial<RutenSettings>) => setSettings((prev) => ({ ...prev, ...patch }))
 
-    const items = preview?.items ?? []
+    // 上架露天：伺服器回傳所有品項（手上張數區可以從 0 改上去）；預覽只列有張數或導出過的
+    const allItems = preview?.items ?? []
+    const items = preview?.box?.stock ? allItems.filter((i) => i.qty > 0 || i.exportedAt) : allItems
     const invalid = validateRutenSettings(settings)
     // 公式設定有誤時先不算公式價，避免顯示錯誤的數字
     const formulaOf = (i: RutenItem) => (invalid ? null : formulaPrice(i.groupPrice, settings))
@@ -116,13 +122,13 @@ export default function RutenExport() {
     const patchExported = async (body: Record<string, number[]>, failLabel: string) => {
         setBusy(true)
         try {
-            const data = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/ruten`, {
+            const data = await fetch(api, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
             }).then((r) => r.json())
             if (!data.success) throw new Error(data.error)
-            setPreview(await loadPreview(code))
+            setPreview(await loadPreview(api))
             return true
         } catch (e) {
             console.error(e)
@@ -161,7 +167,7 @@ export default function RutenExport() {
             rutenPrice: v === '' ? null : Number(v),
         }))
         if (changed.length === 0) return true
-        const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/ruten`, {
+        const res = await fetch(api, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ items: changed }),
@@ -172,7 +178,7 @@ export default function RutenExport() {
             return false
         }
         setDrafts({})
-        setPreview(await loadPreview(code))
+        setPreview(await loadPreview(api))
         return true
     }
 
@@ -239,7 +245,7 @@ export default function RutenExport() {
         setChoiceOpen(false)
         setBusy(true)
         const ok = await setLeftoverSale(code, false)
-        if (ok) setPreview(await loadPreview(code))
+        if (ok) setPreview(await loadPreview(api))
         setBusy(false)
         if (ok) await handleExport()
     }
@@ -271,7 +277,7 @@ export default function RutenExport() {
                 }
             }
 
-            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/ruten`, {
+            const res = await fetch(api, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 // photoSkuIds：ZIP 裡有照片的品項，CSV「圖片1」只替這些品項填檔名（頁面資料較舊時，CSV 才不會寫到 ZIP 沒有的圖檔）
@@ -305,7 +311,7 @@ export default function RutenExport() {
             // 導出的品項已記為已導出：重新載入，勾選回到預設（沒導出過的才勾）
             // 這裡失敗不代表導出失敗（檔案已下載、伺服器已記錄），不能讓管理員以為沒導出而再導一次
             setPicked({})
-            const fresh = await loadPreview(code)
+            const fresh = await loadPreview(api)
             if (fresh.error) {
                 await notify('檔案已下載、品項已記為已導出，但畫面更新失敗。請重新整理頁面，不要再導出一次（會在露天重複刊登）。')
             } else {
@@ -346,7 +352,7 @@ export default function RutenExport() {
         <main className={`min-h-screen bg-gray-100 text-gray-800 ${lastZip ? 'pb-36' : 'pb-28'}`}>
             <AdminHeader
                 title="🛒 導出露天批量上架工具"
-                subtitle={`${preview.box.direct ? '不開團' : '剩卡'} ${items.filter((i) => i.qty > 0).length} 項`}
+                subtitle={`${preview.box.stock ? '露天上架' : preview.box.direct ? '不開團' : '單卡預購剩卡'} ${items.filter((i) => i.qty > 0).length} 項`}
                 backHref={adminHome(code)}
             />
 
@@ -365,7 +371,15 @@ export default function RutenExport() {
                         </p>
                     </div>
                 )}
-                {preview.box.direct ? (
+                {preview.box.stock ? (
+                    <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
+                        <p>
+                            <strong>露天上架</strong>（{new Date(preview.box.createdAt).toLocaleDateString()} 開始）：群友看不到，數量 = 手上張數。
+                            {preview.box.ended && <strong> 這次上架已經結束，只能查看。</strong>}
+                        </p>
+                        <p>沒有群友價，露天價請在下方逐張填寫，或用「批次設定露天價」依稀有度一次填入。</p>
+                    </div>
+                ) : preview.box.direct ? (
                     <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
                         <p>
                             這盒<strong>沒有開團</strong>（準備中，群友看不到），數量 = 開盒配卡頁填的開出張數。
@@ -381,12 +395,15 @@ export default function RutenExport() {
                         匯出公布配卡後還有剩的卡，數量為剩餘張數。露天價和群友價分開：可在下方個別指定，沒指定的依「露天價公式」從群友價計算。
                     </p>
                 )}
+                {preview.box.stock && !preview.box.ended && (
+                    <StockQtyPanel items={allItems} api={api} onSaved={async () => setPreview(await loadPreview(api))} />
+                )}
                 {/* 開團的卡盒：群內剩卡加購開關（剩卡轉露天時關閉，避免兩邊重複賣出） */}
                 {!preview.box.direct && admin && (
                     <LeftoverSaleToggle
                         code={preview.box.code}
                         closedAt={preview.box.leftoverClosedAt}
-                        onChange={async () => setPreview(await loadPreview(code))}
+                        onChange={async () => setPreview(await loadPreview(api))}
                     />
                 )}
                 {preview.prefilledCount > 0 && (
@@ -538,7 +555,7 @@ export default function RutenExport() {
                     ) : (
                         <button
                             onClick={handleExportClick}
-                            disabled={busy || photo.anyUploading || selected.length === 0 || !!invalid || draftError}
+                            disabled={busy || photo.anyUploading || selected.length === 0 || !!invalid || draftError || preview.box.ended}
                             className="bg-orange-600 text-white px-5 py-2.5 rounded-lg font-bold text-sm hover:bg-orange-700 disabled:opacity-40"
                         >
                             {busy ? '處理中...' : '⬇️ 導出露天批量上架'}

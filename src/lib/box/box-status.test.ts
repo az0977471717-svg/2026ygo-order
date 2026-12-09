@@ -82,7 +82,7 @@ describe('getBoxStatusBadge', () => {
         expect(getBoxStatusBadge(box(), after).label).toBe('加購中')
         expect(getBoxStatusBadge(box(), before).label).toBe('尚未開放')
         expect(getBoxStatusBadge(box({ status: 'DRAFT' }), during).label).toBe('準備中')
-        expect(getBoxStatusBadge(box({ status: 'ARCHIVED' }), during).label).toBe('已結團')
+        expect(getBoxStatusBadge(box({ status: 'ARCHIVED' }), during).label).toBe('已結束')
     })
 
     it('剩卡加購依群內是否停售顯示', () => {

@@ -11,9 +11,9 @@ import BoxList, { rememberBox, type BoxSummary } from '@/app/admin/_components/b
 import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress from '@/app/admin/_components/box-progress'
 import { getPlayerAccess } from '@/lib/box/box-status'
-import { canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type SaleSummary } from '@/lib/box/box-sales'
+import { activeStock, canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type SaleSummary } from '@/lib/box/box-sales'
 
-// 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與好幾次露天上架（規則見 lib/box/box-sales）
+// 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與一次露天上架（規則見 lib/box/box-sales）
 // - 上方「目前卡盒 ＋ 切換」：按切換在原地展開卡盒清單（box-list：最近用過、有在賣 / 沒在賣 / 全部型錄、搜尋、加入型錄），
 //   選了就收起來、網址記成 /admin?box=代號；第一次進來沒選卡盒時清單直接展開
 // - 選了卡盒：卡盒資料（卡表、卡盒設定）→ 進行中的販售（單卡預購：群友看到什麼、流程進度、功能按鈕；
@@ -258,7 +258,7 @@ export default function AdminPage() {
                                 )}
 
                                 {/* 賣這盒：沒在賣時兩個大按鈕；有在賣時收成一列 */}
-                                {admin && <SellButtons code={box.code} canPreorder={canStartPreorder(box)} big={active.length === 0} />}
+                                {admin && <SellButtons code={box.code} canPreorder={canStartPreorder(box)} canStock={!activeStock(box)} big={active.length === 0} />}
                                 {!admin && active.length === 0 && (
                                     <p className="text-sm text-gray-500 text-center py-4">這盒目前沒在賣。</p>
                                 )}
@@ -402,8 +402,8 @@ function StockCard({ code, sale, admin, onEnd }: { code: string; sale: SaleSumma
     )
 }
 
-// ＋ 賣這盒：單卡預購（一盒一次）、上架露天（可以很多次）；整盒預購之後的版本
-function SellButtons({ code, canPreorder, big }: { code: string; canPreorder: boolean; big: boolean }) {
+// ＋ 賣這盒：單卡預購（一盒一次）、上架露天（同時只能一次，結束後可以再開）；整盒預購之後的版本
+function SellButtons({ code, canPreorder, canStock, big }: { code: string; canPreorder: boolean; canStock: boolean; big: boolean }) {
     const enc = encodeURIComponent(code)
     const options = [
         {
@@ -411,8 +411,15 @@ function SellButtons({ code, canPreorder, big }: { code: string; canPreorder: bo
             icon: '📣',
             label: '單卡預購',
             hint: canPreorder ? '開給群友訂單卡，開盒後配卡（一盒一次，發售前開）' : '已開過單卡預購（一盒一次）',
+            off: '已開過單卡預購',
         },
-        { href: `/admin/sell/${enc}?kind=stock`, icon: '🛒', label: '上架露天', hint: '填手上張數，導出露天批量上架（可以開很多次）' },
+        {
+            href: canStock ? `/admin/sell/${enc}?kind=stock` : null,
+            icon: '🛒',
+            label: '上架露天',
+            hint: canStock ? '填手上張數，導出露天批量上架（同時只能一次）' : '露天上架進行中（補貨在那次加張數）',
+            off: '露天上架進行中',
+        },
     ]
     return (
         <section className={big ? 'space-y-2' : 'bg-white/60 rounded-xl border border-dashed border-slate-300 p-3 space-y-2'}>
@@ -437,7 +444,7 @@ function SellButtons({ code, canPreorder, big }: { code: string; canPreorder: bo
                             className={`block rounded-xl border bg-gray-50 text-gray-400 ${big ? 'p-4 space-y-1' : 'p-2.5 text-center'}`}
                         >
                             <span className={`block font-bold ${big ? 'text-base' : 'text-sm'}`}>
-                                {o.icon} {big ? o.label : '已開過單卡預購'}
+                                {o.icon} {big ? o.label : o.off}
                             </span>
                             {big && <span className="block text-xs">{o.hint}</span>}
                         </span>

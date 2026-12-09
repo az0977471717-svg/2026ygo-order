@@ -1,7 +1,7 @@
 // 後台以卡盒（型錄）為中心：一盒的販售整理成「進行中」與「紀錄」、清單分頁、狀態標籤
 // 前台與後台共用的純函式（瀏覽器端也會用，不可 import prisma）；規則見 box-sales.test.ts
 // - 單卡預購（kind = PREORDER）：一盒最多一次，卡盒發售前開
-// - 上架露天（kind = STOCK）：可以很多次，也可以跟單卡預購同時進行
+// - 上架露天（kind = STOCK）：同時只能開一次（補貨在那次加張數），結束後可以再開；可以跟單卡預購同時進行
 // - 結束（status = ARCHIVED）的販售列入紀錄；其他都算進行中（包含還沒公開的單卡預購）
 
 import { getBoxStatusBadge } from './box-status'
@@ -34,6 +34,8 @@ export const endedSales = (box: BoxSales) => box.sales.filter(isEnded).sort((a, 
 export const isSelling = (box: BoxSales) => activeSales(box).length > 0
 // 單卡預購一盒只開一次：開過（不論結束沒有）就不能再開
 export const canStartPreorder = (box: BoxSales) => preorderOf(box) === null
+// 進行中的露天上架（同時只能一次）；沒有回傳 null
+export const activeStock = (box: BoxSales) => box.sales.find((s) => s.kind === 'STOCK' && !isEnded(s)) ?? null
 
 // 導出露天的狀況（後台首頁的露天上架卡片與販售紀錄）：「導出過 3 項・5 張」或「沒導出過」
 export const exportSummary = (s: Pick<SaleSummary, 'exportedItems' | 'exportedQty'>) =>

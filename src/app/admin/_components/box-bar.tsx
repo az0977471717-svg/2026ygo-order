@@ -34,7 +34,7 @@ function mergeChips<T extends { label: string }>(chips: T[]) {
 // 在頁首裡會跟著捲動逐步收合（--p，見 globals.css 的 scroll-collapse）：「目前卡盒」與名稱那一行收起來、代號縮小，
 // 名稱改接在狀態後面（scroll-reveal）；後台首頁沒有 --p，維持完整的樣子
 export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo | null | undefined; children?: ReactNode }) {
-    // 每個進行中的販售一個標籤（例：剩卡加購＋露天上架中）；同樣的合併成「露天上架中 ×2」，開很多次也不會撐爆一行
+    // 每個進行中的販售一個標籤（例：剩卡加購＋露天上架中）；同樣的合併成「露天上架中 ×2」（舊資料可能同時有兩次露天上架），不會撐爆一行
     const chips = box ? mergeChips(boxChips(box)) : []
     const name = box ? box.name : box === null ? '找不到此卡盒' : ' '
     return (

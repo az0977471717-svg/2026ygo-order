@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import type { BoxSummary } from '@/app/admin/_components/box-list'
-import { canStartPreorder } from '@/lib/box/box-sales'
+import { activeStock, canStartPreorder } from '@/lib/box/box-sales'
 import { notify } from '@/app/_components/dialog'
 import StepPick from './step-pick'
 import StepStock from './step-stock'
@@ -14,7 +14,8 @@ import { allSkuIds, pickSummary, stockSummary, timeError, type WizardCard } from
 // 賣這盒（後台首頁的「＋ 賣這盒」）：建立一次販售（POST /api/admin/boxes/[code]/sales）
 // - 單卡預購（?kind=preorder）：預購時間 → 勾要賣的卡與稀有度（預設全選，沒勾的群友看不到）→ 確認，建立並公開或先建立
 //   一盒只開一次；開過的導回後台首頁
-// - 上架露天（?kind=stock）：填手上每個品項幾張 → 建立後直接到這次上架的露天導出（?sale=）設定價格；可以開很多次
+// - 上架露天（?kind=stock）：填手上每個品項幾張 → 建立後直接到這次上架的露天導出（?sale=）設定價格；
+//   同時只能開一次，已經有開著的導去那次的露天導出（補貨在那裡加張數）
 // - 卡盒還沒有卡表：先到卡盒設定匯入
 // 離開再回來時 Next 會保留頁面狀態（Activity）：建立成功後把表單清掉（reset），回來不會看到上一次填的
 type Step = 'times' | 'pick' | 'confirm' | 'stock'
@@ -116,6 +117,22 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
 
     const title = kind === 'STOCK' ? '🛒 上架露天' : '📣 單卡預購'
     const header = <AdminHeader title={title} subtitle={box ? `${box.code} ${box.name}` : code} backHref={adminHome(code)} />
+
+    // 已經有開著的露天上架：導去那次（補貨在那裡加張數）
+    const openStock = box && kind === 'STOCK' ? activeStock(box) : null
+    if (openStock) {
+        return (
+            <main className="min-h-screen bg-gray-100 text-gray-800">
+                {header}
+                <div className="max-w-2xl mx-auto p-6 text-center space-y-3 text-sm text-gray-600">
+                    <p>這盒已經有一次露天上架開著（同時只能一次）。補貨請在那次的露天導出頁「調整張數」加上；要重開請先在後台首頁結束那次。</p>
+                    <Link href={`/admin/ruten/${enc}?sale=${openStock.id}`} className="inline-block bg-slate-800 text-white px-4 py-2 rounded-lg font-bold">
+                        到這次的露天導出
+                    </Link>
+                </div>
+            </main>
+        )
+    }
 
     if (error || (box && kind === 'PREORDER' && !canStartPreorder(box)) || (cards && cards.length === 0)) {
         return (

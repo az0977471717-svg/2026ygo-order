@@ -224,7 +224,7 @@ export default function HelpPage() {
                             <Step n={1} title="加入型錄、開單卡預購" where="後台首頁 → 切換 →「＋ 加入型錄」；選好卡盒後「賣這盒」">
                                 <p>
                                     後台以<strong>卡盒（型錄）</strong>為中心：型錄記「這盒是什麼、有哪些卡」，同一盒可以同時有<strong>單卡預購</strong>（群友）
-                                    和好幾次<strong>露天上架</strong>。
+                                    和一次<strong>露天上架</strong>（結束後可以再開）。
                                 </p>
                                 <ul className="list-disc pl-5 space-y-1">
                                     <li>
@@ -391,7 +391,7 @@ export default function HelpPage() {
 
                         <h3 className="font-bold pt-2">🛒 上架露天（不給群友預購）</h3>
                         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 text-sm space-y-2">
-                            <p>手上有卡要直接上露天（例如沒開預購的卡盒、補貨）：可以開很多次，也可以跟單卡預購同時進行，群友看不到。</p>
+                            <p>手上有卡要直接上露天（例如沒開預購的卡盒、補貨）：同一盒同時只能開一次（補貨直接在那次加張數），結束後可以再開；可以跟單卡預購同時進行，群友看不到。</p>
                             <ol className="list-decimal pl-5 space-y-1 text-gray-600">
                                 <li>後台首頁選好卡盒（型錄沒有先「加入型錄」、匯入卡表）→「＋ 賣這盒」→「上架露天」。</li>
                                 <li>填手上每個品項有幾張（0 = 不上架），按「建立，去設價格」會直接到這次上架的露天導出頁。</li>

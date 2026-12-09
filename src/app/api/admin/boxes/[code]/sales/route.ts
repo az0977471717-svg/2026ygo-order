@@ -26,7 +26,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 // body 規則見 lib/sale/sale-input：
 // - 單卡預購 { kind: 'PREORDER', openAt, closeAt, skuIds, publish }：一盒只能一次（卡盒發售前開），已經有過就不能再建；
 //   只有勾選的品項建販售品項（群友只看得到、只能訂這些）；publish = true 時直接公開（OPEN），否則準備中，之後在卡盒設定頁公開
-// - 上架露天 { kind: 'STOCK', items: [{ skuId, qty }] }：可以開很多次，也可以跟單卡預購同時進行；準備中、沒有開放 / 截單時間，群友看不到；
+// - 上架露天 { kind: 'STOCK', items: [{ skuId, qty }] }：同時只能開一次（補貨在那次加張數，結束後可以再開），可以跟單卡預購同時進行；準備中、沒有開放 / 截單時間，群友看不到；
 //   每個品項都建販售品項，張數 = 手上張數（沒填的算 0），接著到露天導出設定價格
 // 已經有的實卡照（露天照片）跟著品項帶到新的販售
 // 只有管理員能用
@@ -49,6 +49,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             if (!(await lockBoxCatalog(tx, box.id))) throw new BoxConflict('找不到此卡盒')
             if (input.kind === 'PREORDER' && (await tx.sale.count({ where: { boxId: box.id, kind: 'PREORDER' } })) > 0) {
                 throw new BoxConflict('這盒已經開過單卡預購了（一盒只開一次）；剩下的卡可以「上架露天」')
+            }
+            if (input.kind === 'STOCK' && (await tx.sale.count({ where: { boxId: box.id, kind: 'STOCK', status: { not: 'ARCHIVED' } } })) > 0) {
+                throw new BoxConflict('這盒已經有一次露天上架開著（同時只能一次）；補貨請在那次的露天導出頁加張數，要重開請先結束')
             }
             const skus = await tx.cardSku.findMany({ where: { card: { boxId: box.id } }, select: { id: true } })
             if (skus.length === 0) throw new BoxConflict('卡盒還沒有卡片，請先匯入卡表')

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
     boxChips,
+    activeStock,
     canStartPreorder,
     categoriesOf,
     endedSales,
@@ -49,6 +50,12 @@ describe('一盒的販售', () => {
         expect(sortedActive(box).map((s) => s.id)).toEqual([p.id, s2.id, s1.id])
         expect(boxChips(box, now).map((c) => c.label)).toEqual(['剩卡加購', '露天上架中', '露天上架中'])
         expect(canStartPreorder(box)).toBe(false)
+    })
+
+    it('露天上架同時只能一次：開著的那次；結束後可以再開', () => {
+        const s = stock()
+        expect(activeStock({ sales: [s] })?.id).toBe(s.id)
+        expect(activeStock({ sales: [stock({ status: 'ARCHIVED' })] })).toBeNull()
     })
 
     it('單卡預購結束後不能再開；結束的列入紀錄', () => {

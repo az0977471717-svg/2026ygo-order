@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
-import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { BoxConflict, lockBoxCatalog } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { MAX_NAME } from '@/lib/box/card-input'
 import { lookupZhNames } from '@/lib/box/zh-names'
@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const zh = await lookupZhNames(changes.map((c) => c.to))
 
         const result = await prisma.$transaction(async (tx) => {
-            if (!(await lockBox(tx, box.id))) throw new BoxConflict('找不到此卡盒')
+            if (!(await lockBoxCatalog(tx, box.id))) throw new BoxConflict('找不到此卡盒')
             const cards = await tx.card.findMany({
                 where: { boxId: box.id, id: { in: changes.map((c) => c.cardId) } },
                 select: { id: true, cardNumber: true, name: true, nameZh: true, skus: { select: { _count: { select: { tickets: true } } } } },

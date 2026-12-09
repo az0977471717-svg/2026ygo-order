@@ -24,8 +24,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
 
         const ticket = await prisma.orderCardTicket.findUnique({
-            where: { id: ticketId, order: { box: { shopId: user.shopId } } },
-            include: { order: { include: { box: true } } },
+            where: { id: ticketId, order: { sale: { box: { shopId: user.shopId } } } },
+            include: { order: { include: { sale: true } } },
         })
         if (!ticket) {
             return NextResponse.json({ success: false, error: '找不到此號碼牌' }, { status: 404 })
@@ -42,7 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             if (user.status !== 'APPROVED') {
                 return NextResponse.json({ success: false, error: '帳號未通過審核，無法操作' }, { status: 403 })
             }
-            if (!canPlayerCancelTicket(ticket, ticket.order.box)) {
+            if (!canPlayerCancelTicket(ticket, ticket.order.sale)) {
                 return NextResponse.json({ success: false, error: '已截單，如需取消請聯絡管理員' }, { status: 409 })
             }
         }
@@ -65,7 +65,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: ticket.order.boxId,
+                    boxId: ticket.order.sale.boxId,
+                    saleId: ticket.order.saleId,
                     actorUserId: user.id,
                     targetUserId: ticket.order.userId,
                     actionType: 'TICKET_CANCEL',

@@ -20,7 +20,7 @@ export async function GET() {
             where: { shopId },
             orderBy: { createdAt: 'desc' },
             include: {
-                user: { include: { _count: { select: { orders: { where: { box: { shopId } } } } } } },
+                user: { include: { _count: { select: { orders: { where: { sale: { box: { shopId } } } } } } } },
             },
         })
         const users = members.map((m) => ({

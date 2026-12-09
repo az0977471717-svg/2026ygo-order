@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -21,9 +21,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
 
         const { code } = await params
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
-            select: { id: true, status: true, statusBeforeArchive: true, allocatedAt: true },
+        const box = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
+            select: { id: true, boxId: true, status: true, statusBeforeArchive: true, allocatedAt: true },
         })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
@@ -54,14 +54,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
 
         // 條件更新：同時按兩次時只有一次會成功
-        const updated = await prisma.box.updateMany({ where: { id: box.id, status: box.status }, data: after })
+        const updated = await prisma.sale.updateMany({ where: { id: box.id, status: box.status }, data: after })
         if (updated.count === 0) {
             return NextResponse.json({ success: false, error: '卡盒狀態剛剛有變動，請重新整理' }, { status: 409 })
         }
         await prisma.auditLog.create({
             data: {
                 shopId: await getCurrentShopId(),
-                boxId: box.id,
+                boxId: box.boxId,
+                saleId: box.id,
                 actorUserId: auth.user.id,
                 actionType: body.archive ? 'BOX_ARCHIVE' : 'BOX_UNARCHIVE',
                 beforeVal: { status: box.status, statusBeforeArchive: box.statusBeforeArchive },

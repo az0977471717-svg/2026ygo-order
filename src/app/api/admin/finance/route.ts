@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { loadPrices } from '@/lib/sale/sale'
 
 // 財務總覽（各卡盒）
 // - 已結帳：人數與結帳金額合計
@@ -16,14 +17,15 @@ export async function GET() {
 
         const shopId = auth.user.shopId
         const [boxes, checkout, pending, adjustments] = await Promise.all([
-            prisma.box.findMany({
-                where: { shopId, orders: { some: {} } },
-                orderBy: { releaseDate: 'desc' },
-                select: { id: true, code: true, name: true, status: true, allocatedAt: true, pricesLockedAt: true },
+            // 每次販售一列（目前一盒一次販售，畫面上仍是一盒一列）
+            prisma.sale.findMany({
+                where: { box: { shopId }, orders: { some: {} } },
+                orderBy: [{ box: { releaseDate: 'desc' } }, { id: 'asc' }],
+                select: { id: true, status: true, allocatedAt: true, pricesLockedAt: true, box: { select: { code: true, name: true } } },
             }),
             prisma.order.groupBy({
-                by: ['boxId'],
-                where: { checkedOutAt: { not: null }, box: { shopId } },
+                by: ['saleId'],
+                where: { checkedOutAt: { not: null }, sale: { box: { shopId } } },
                 _count: { _all: true },
                 _sum: { checkoutTotal: true },
             }),
@@ -32,28 +34,34 @@ export async function GET() {
                     status: 'ACTIVE',
                     isAllocated: true,
                     unitPriceSnapshot: null,
-                    order: { box: { shopId, allocatedAt: { not: null } } },
+                    order: { sale: { box: { shopId }, allocatedAt: { not: null } } },
                 },
-                select: { sku: { select: { referencePrice: true } }, order: { select: { boxId: true, userId: true } } },
+                select: { skuId: true, order: { select: { saleId: true, userId: true } } },
             }),
             prisma.orderAdjustment.findMany({
-                where: { order: { box: { shopId } } },
-                select: { amount: true, status: true, order: { select: { boxId: true } } },
+                where: { order: { sale: { box: { shopId } } } },
+                select: { amount: true, status: true, order: { select: { saleId: true } } },
             }),
         ])
 
-        const checkoutBy = new Map(checkout.map((c) => [c.boxId, c]))
+        // 待結帳的卡用目前的群友價（在販售品項上），一次查完
+        const priceOf = await loadPrices(
+            prisma,
+            pending.map((t) => ({ saleId: t.order.saleId, skuId: t.skuId }))
+        )
+        const checkoutBy = new Map(checkout.map((c) => [c.saleId, c]))
         const pendingBy = new Map<number, { users: Set<string>; total: number; unpriced: number }>()
         for (const t of pending) {
-            const e = pendingBy.get(t.order.boxId) ?? { users: new Set<string>(), total: 0, unpriced: 0 }
+            const e = pendingBy.get(t.order.saleId) ?? { users: new Set<string>(), total: 0, unpriced: 0 }
             e.users.add(t.order.userId)
-            if (t.sku.referencePrice === null) e.unpriced++
-            else e.total += t.sku.referencePrice
-            pendingBy.set(t.order.boxId, e)
+            const price = priceOf(t.order.saleId, t.skuId)
+            if (price === null) e.unpriced++
+            else e.total += price
+            pendingBy.set(t.order.saleId, e)
         }
         const adjBy = new Map<number, { openRefund: number; openCharge: number; closedNet: number; openCount: number }>()
         for (const a of adjustments) {
-            const e = adjBy.get(a.order.boxId) ?? { openRefund: 0, openCharge: 0, closedNet: 0, openCount: 0 }
+            const e = adjBy.get(a.order.saleId) ?? { openRefund: 0, openCharge: 0, closedNet: 0, openCount: 0 }
             if (a.status === 'OPEN') {
                 e.openCount++
                 if (a.amount < 0) e.openRefund += -a.amount
@@ -61,7 +69,7 @@ export async function GET() {
             } else {
                 e.closedNet += a.amount
             }
-            adjBy.set(a.order.boxId, e)
+            adjBy.set(a.order.saleId, e)
         }
 
         return NextResponse.json({
@@ -71,8 +79,8 @@ export async function GET() {
                 const a = adjBy.get(b.id) ?? { openRefund: 0, openCharge: 0, closedNet: 0, openCount: 0 }
                 const checkedOutTotal = c?._sum.checkoutTotal ?? 0
                 return {
-                    code: b.code,
-                    name: b.name,
+                    code: b.box.code,
+                    name: b.box.name,
                     status: b.status,
                     allocatedAt: b.allocatedAt,
                     pricesLockedAt: b.pricesLockedAt,

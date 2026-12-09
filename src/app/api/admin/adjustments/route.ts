@@ -44,7 +44,7 @@ export async function GET(request: Request) {
 
         const shopId = await getCurrentShopId()
         const where: Prisma.OrderAdjustmentWhereInput = { status }
-        const orderWhere: Prisma.OrderWhereInput = { box: boxCode ? { shopId, code: boxCode } : { shopId } }
+        const orderWhere: Prisma.OrderWhereInput = { sale: { box: boxCode ? { shopId, code: boxCode } : { shopId } } }
         if (closed) {
             const q = sp.get('q')?.trim()
             if (q) {
@@ -82,7 +82,7 @@ export async function GET(request: Request) {
                 order: {
                     select: {
                         userId: true,
-                        box: { select: { code: true, name: true } },
+                        sale: { select: { box: { select: { code: true, name: true } } } },
                         user: { select: userNameSelect(shopId) },
                     },
                 },
@@ -111,8 +111,8 @@ export async function GET(request: Request) {
                 ...a,
                 userId: order.userId,
                 userName: memberDisplayName(order.user),
-                boxCode: order.box.code,
-                boxName: order.box.name,
+                boxCode: order.sale.box.code,
+                boxName: order.sale.box.name,
                 closedBySelf: !!closedBy && closedBy === order.userId && a.closeNote === PLAYER_CONFIRM_NOTE,
                 closedByName: closedBy ? (closerName.get(closedBy) ?? null) : null,
             })),
@@ -142,8 +142,8 @@ export async function POST(request: Request) {
         }
 
         const order = await prisma.order.findFirst({
-            where: { box: { shopId: auth.user.shopId, code: String(body?.boxCode ?? '') }, userId: String(body?.userId ?? '') },
-            select: { id: true, boxId: true, userId: true },
+            where: { sale: { box: { shopId: auth.user.shopId, code: String(body?.boxCode ?? '') } }, userId: String(body?.userId ?? '') },
+            select: { id: true, saleId: true, userId: true, sale: { select: { boxId: true } } },
         })
         if (!order) {
             return NextResponse.json({ success: false, error: '這位玩家在此卡盒沒有訂單' }, { status: 404 })
@@ -157,7 +157,8 @@ export async function POST(request: Request) {
         await prisma.auditLog.create({
             data: {
                 shopId: await getCurrentShopId(),
-                boxId: order.boxId,
+                boxId: order.sale.boxId,
+                saleId: order.saleId,
                 actorUserId: auth.user.id,
                 targetUserId: order.userId,
                 actionType: 'ADJUSTMENT_CREATE',

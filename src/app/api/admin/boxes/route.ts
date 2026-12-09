@@ -52,14 +52,24 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: `卡盒代號 ${code} 已經存在` }, { status: 409 })
         }
 
-        const box = await prisma.box.create({
-            data: { shopId: auth.user.shopId, code, name, releaseDate, openAt, closeAt, officialUrl, status: 'DRAFT' },
-            select: { id: true, code: true },
+        // 卡盒（型錄）和它的販售一起建立（目前一盒一次販售）；販售品項在匯入卡表時建立（新卡盒還沒有品項）
+        const shopId = await getCurrentShopId()
+        const box = await prisma.$transaction(async (tx) => {
+            const created = await tx.box.create({
+                data: { shopId: auth.user.shopId, code, name, releaseDate, officialUrl },
+                select: { id: true, code: true },
+            })
+            const sale = await tx.sale.create({
+                data: { boxId: created.id, kind: 'PREORDER', status: 'DRAFT', openAt, closeAt },
+                select: { id: true },
+            })
+            return { ...created, saleId: sale.id }
         })
         await prisma.auditLog.create({
             data: {
-                shopId: await getCurrentShopId(),
+                shopId,
                 boxId: box.id,
+                saleId: box.saleId,
                 actorUserId: auth.user.id,
                 actionType: 'BOX_CREATE',
                 afterVal: { code, name, releaseDate, openAt, closeAt, officialUrl },
@@ -68,7 +78,7 @@ export async function POST(request: Request) {
 
         // 大廳列表要出現新卡盒；同代號先前若被查過（快取了「不存在」）也一併清除
         revalidateBox(code)
-        return NextResponse.json({ success: true, box })
+        return NextResponse.json({ success: true, box: { id: box.id, code: box.code } })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }

@@ -44,3 +44,10 @@ export function userNameSelect(shopId: string) {
 export async function shopBoxWhere(code: string) {
     return { shopId_code: { shopId: await getCurrentShopId(), code } }
 }
+
+// 用卡盒代碼查詢販售時的 where 條件（prisma.sale.findFirst）
+// 目前一個卡盒最多一次販售（lib/sale/sale），所以代碼就能對到唯一的販售；之後開放多次販售時要再帶第幾次
+// 用法：prisma.sale.findFirst({ where: await shopSaleWhere(code), select: {...} })
+export async function shopSaleWhere(code: string) {
+    return { box: { shopId: await getCurrentShopId(), code } }
+}

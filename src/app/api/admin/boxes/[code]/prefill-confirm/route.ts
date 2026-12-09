@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
@@ -11,16 +11,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ co
         const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere((await params).code), select: { id: true, boxId: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
-        const updated = await prisma.cardSku.updateMany({
-            where: { card: { boxId: box.id }, pulledQtyPrefilled: true },
+        const updated = await prisma.saleItem.updateMany({
+            where: { saleId: box.id, pulledQtyPrefilled: true },
             data: { pulledQtyPrefilled: false },
         })
         if (updated.count > 0) {
             await prisma.auditLog.create({
-                data: { shopId: await getCurrentShopId(), boxId: box.id, actorUserId: auth.user.id, actionType: 'PULLED_QTY_PREFILL_CONFIRM_ALL', afterVal: { confirmed: updated.count } },
+                data: { shopId: await getCurrentShopId(), boxId: box.boxId, saleId: box.id, actorUserId: auth.user.id, actionType: 'PULLED_QTY_PREFILL_CONFIRM_ALL', afterVal: { confirmed: updated.count } },
             })
         }
         return NextResponse.json({ success: true, message: `已確認 ${updated.count} 項預填的開出張數` })

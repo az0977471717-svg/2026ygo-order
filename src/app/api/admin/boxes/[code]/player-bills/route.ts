@@ -1,4 +1,5 @@
-import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere, userNameSelect } from '@/lib/core/shop'
+import { loadSalePrices, withPrices } from '@/lib/sale/sale'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
@@ -16,16 +17,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, allocatedAt: true } })
+        // box：這盒的販售（目前一盒一次販售）
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, allocatedAt: true } })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
         const published = !!box.allocatedAt
         const onlyUser = new URL(request.url).searchParams.get('user')
 
-        const orders = await prisma.order.findMany({
+        const rawOrders = await prisma.order.findMany({
             where: {
-                boxId: box.id,
+                saleId: box.id,
                 tickets: { some: { status: 'ACTIVE' } },
                 ...(onlyUser ? { userId: onlyUser } : {}),
             },
@@ -42,7 +44,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                             select: {
                                 id: true,
                                 rarity: true,
-                                referencePrice: true,
                                 card: { select: { cardNumber: true, name: true, nameZh: true } },
                             },
                         },
@@ -51,6 +52,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             },
         })
 
+        // 價格在販售品項上，查完補到號碼牌的品項（帳單算法不變）
+        const priceOf = await loadSalePrices(prisma, box.id)
+        const orders = rawOrders.map((o) => ({ ...o, tickets: withPrices(priceOf, o.tickets) }))
         if (onlyUser) {
             const order = orders[0]
             const bill = order ? computeBill(order.tickets, published) : null

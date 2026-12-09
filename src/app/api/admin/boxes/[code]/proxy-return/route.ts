@@ -1,4 +1,4 @@
-import { shopBoxWhere } from '@/lib/core/shop'
+import { shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
@@ -25,11 +25,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         const userId = new URL(request.url).searchParams.get('user') ?? ''
         if (!userId) return NextResponse.json({ success: false, error: '請選擇群友' }, { status: 400 })
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, allocatedAt: true } })
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true, allocatedAt: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const order = await prisma.order.findUnique({
-            where: { boxId_userId: { boxId: box.id, userId } },
+            where: { saleId_userId: { saleId: box.id, userId } },
             select: {
                 checkedOutAt: true,
                 tickets: {
@@ -85,7 +85,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (reason.length > MAX_REASON) return NextResponse.json({ success: false, error: `原因限 ${MAX_REASON} 字` }, { status: 400 })
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const result = await prisma.$transaction(
@@ -95,7 +95,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 if (!current) throw new ReturnConflict('找不到此卡盒')
                 if (current.status === 'ARCHIVED') throw new ReturnConflict('此卡盒已封存，無法退卡，請先重新開團')
                 const tickets = await tx.orderCardTicket.findMany({
-                    where: { id: { in: ids as number[] }, status: 'ACTIVE', order: { boxId: box.id } },
+                    where: { id: { in: ids as number[] }, status: 'ACTIVE', order: { saleId: box.id } },
                     orderBy: [{ ticketNo: 'desc' }, { id: 'desc' }],
                     select: returnTicketSelect,
                 })

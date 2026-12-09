@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
@@ -39,17 +39,26 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
-            select: { id: true, code: true, name: true, closeAt: true, allocatedAt: true, pricesLockedAt: true, leftoverClosedAt: true },
+        // 這盒的販售（目前一盒一次販售）；box.id = 販售 id
+        const sale = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
+            select: {
+                id: true,
+                closeAt: true,
+                allocatedAt: true,
+                pricesLockedAt: true,
+                leftoverClosedAt: true,
+                box: { select: { code: true, name: true } },
+            },
         })
+        const box = sale && { ...sale, code: sale.box.code, name: sale.box.name }
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
         const published = !!box.allocatedAt
 
         const tickets = await prisma.orderCardTicket.findMany({
-            where: { status: 'ACTIVE', order: { boxId: box.id } },
+            where: { status: 'ACTIVE', order: { saleId: box.id } },
             orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
             select: {
                 id: true,
@@ -84,7 +93,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             // tickets 已依號碼牌排序，同號碼牌一定相鄰
             let g = m.tickets[m.tickets.length - 1]
             if (!g || g.ticketNo !== t.ticketNo) {
-                g = { ticketNo: t.ticketNo, isAddon: t.createdAt > box.closeAt, items: [] }
+                g = { ticketNo: t.ticketNo, isAddon: !!box.closeAt && t.createdAt > box.closeAt, items: [] }
                 m.tickets.push(g)
             }
             const state: Item['state'] = !published ? 'ordered' : t.isAllocated ? 'got' : 'missed'

@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { cardName } from '@/lib/box/display-name'
@@ -36,19 +36,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: '請填寫改價原因（限 200 字），會顯示給玩家' }, { status: 400 })
         }
 
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere((await params).code),
-            select: { id: true, pricesLockedAt: true },
+        const box = await prisma.sale.findFirst({
+            where: await shopSaleWhere((await params).code),
+            select: { id: true, boxId: true, pricesLockedAt: true },
         })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         if (!box.pricesLockedAt) {
             return NextResponse.json({ success: false, error: '尚未定版，請直接修改價格' }, { status: 409 })
         }
-        const sku = await prisma.cardSku.findFirst({
-            where: { id: skuId, card: { boxId: box.id } },
-            select: { id: true, rarity: true, referencePrice: true, card: { select: { cardNumber: true, name: true, nameZh: true } } },
+        const item = await prisma.saleItem.findUnique({
+            where: { saleId_skuId: { saleId: box.id, skuId } },
+            select: {
+                referencePrice: true,
+                sku: { select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true } } } },
+            },
         })
-        if (!sku) return NextResponse.json({ success: false, error: '找不到此品項' }, { status: 404 })
+        if (!item) return NextResponse.json({ success: false, error: '找不到此品項' }, { status: 404 })
+        const sku = { ...item.sku, referencePrice: item.referencePrice }
         if (sku.referencePrice === price) {
             return NextResponse.json({ success: false, error: '價格沒有變動' }, { status: 400 })
         }
@@ -60,9 +64,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             if (!current?.pricesLockedAt) throw new BoxConflict('定版狀態剛剛有變動（已解除定版），請重新整理')
 
             // 改價前的價格以交易內讀到的為準
-            const latest = await tx.cardSku.findUnique({ where: { id: sku.id }, select: { referencePrice: true } })
+            const itemWhere = { saleId_skuId: { saleId: box.id, skuId: sku.id } }
+            const latest = await tx.saleItem.findUnique({ where: itemWhere, select: { referencePrice: true } })
             const priceBefore = latest?.referencePrice ?? null
-            await tx.cardSku.update({ where: { id: sku.id }, data: { referencePrice: price, priceUpdatedAt: new Date() } })
+            await tx.saleItem.update({ where: itemWhere, data: { referencePrice: price, priceUpdatedAt: new Date() } })
 
             // 行情調整：已結帳的不退款
             if (kind === 'MARKET') return { refunds: [] as { orderId: number; amount: number }[], priceBefore }
@@ -75,6 +80,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     status: 'ACTIVE',
                     isAllocated: true,
                     unitPriceSnapshot: { not: null },
+                    order: { saleId: box.id },
                 },
                 select: { orderId: true, unitPriceSnapshot: true },
             })
@@ -120,7 +126,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         await prisma.auditLog.create({
             data: {
                 shopId: await getCurrentShopId(),
-                boxId: box.id,
+                boxId: box.boxId,
+                saleId: box.id,
                 actorUserId: auth.user.id,
                 actionType: 'SKU_REPRICE_LOCKED',
                 skuId: sku.id,

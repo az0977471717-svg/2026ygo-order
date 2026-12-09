@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
@@ -55,7 +55,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
 
         const { code } = await params
-        const found = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
+        // found：這盒的販售（目前一盒一次販售）
+        const found = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true } })
         if (!found) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const result = await prisma.$transaction(async (tx) => {
@@ -66,18 +67,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
             // 同一個送出編號已經追加過（例如回應在網路上斷掉後重送）：不再追加。鎖住卡盒後才查，同時重送也不會兩筆都過
             const done = await tx.auditLog.findFirst({
-                where: { boxId: found.id, actionType: 'PULLED_QTY_ADD', afterVal: { path: ['requestId'], equals: requestId } },
+                where: { saleId: found.id, actionType: 'PULLED_QTY_ADD', afterVal: { path: ['requestId'], equals: requestId } },
                 select: { id: true },
             })
             if (done) return { duplicate: true as const }
 
             const skuIds = items.map((i) => i.skuId)
-            const skus = await tx.cardSku.findMany({
-                where: { id: { in: skuIds }, card: { boxId: found.id } },
-                select: { id: true, pulledQty: true },
+            const skus = await tx.saleItem.findMany({
+                where: { saleId: found.id, skuId: { in: skuIds } },
+                select: { skuId: true, pulledQty: true },
             })
             if (skus.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項')
-            const before = new Map(skus.map((s) => [s.id, s.pulledQty]))
+            const before = new Map(skus.map((s) => [s.skuId, s.pulledQty]))
             const over = items.filter((i) => (before.get(i.skuId) ?? 0) + i.add > MAX_PULLED)
             if (over.length > 0) {
                 throw new BoxConflict(`追加後的開出張數不能超過 ${MAX_PULLED} 張（有 ${over.length} 項超過）`, 400)
@@ -86,9 +87,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             // 原本的張數 + 追加（原本沒填當成 0），一次更新完
             const values = Prisma.join(items.map((i) => Prisma.sql`(${i.skuId}::int, ${i.add}::int)`))
             await tx.$executeRaw`
-                UPDATE card_skus AS c SET pulled_qty = COALESCE(c.pulled_qty, 0) + v.add_qty
+                UPDATE sale_items AS i SET pulled_qty = COALESCE(i.pulled_qty, 0) + v.add_qty
                 FROM (VALUES ${values}) AS v(sku_id, add_qty)
-                WHERE c.id = v.sku_id`
+                WHERE i.sale_id = ${found.id} AND i.sku_id = v.sku_id`
 
             // 已公布配卡：先補給排隊的群友（每個品項最多補追加的張數，也不超過可配的張數），剩下的才變剩卡
             const promoted = current.allocatedAt
@@ -98,7 +99,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: found.id,
+                    boxId: found.boxId,
+                    saleId: found.id,
                     actorUserId: auth.user.id,
                     actionType: 'PULLED_QTY_ADD',
                     beforeVal: { pulledQty: Object.fromEntries(before) },

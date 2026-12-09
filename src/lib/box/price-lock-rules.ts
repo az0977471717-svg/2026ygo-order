@@ -6,13 +6,14 @@
 // - 截單後、還沒公布配卡可以定版，但退卡期限一樣從定版當天起算，群友可能還沒看到配卡結果就過了期限，
 //   後台要先提醒（earlyLockWarning）
 
-type BoxForLock = { closeAt: string | Date; allocatedAt: string | Date | null }
+// closeAt：截單時間；沒有預購時間（不開團）的販售沒有「截單前」可言，隨時可以定版
+type BoxForLock = { closeAt: string | Date | null; allocatedAt: string | Date | null }
 
 export const LOCK_BEFORE_CLOSE_MESSAGE = '還沒截單，不能定版：預購期間可能還有人訂新的品項，退卡期限也會從定版當天開始算'
 
 // 不能定版的原因；可以定版回傳 null（「有人訂購的品項都已定價」另外由 API 檢查）
 export function priceLockDenial(box: BoxForLock, now: Date = new Date()): string | null {
-    if (now <= new Date(box.closeAt)) return LOCK_BEFORE_CLOSE_MESSAGE
+    if (box.closeAt && now <= new Date(box.closeAt)) return LOCK_BEFORE_CLOSE_MESSAGE
     return null
 }
 

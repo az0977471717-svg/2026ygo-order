@@ -5,6 +5,7 @@ import { pendingReturnWhere } from '@/lib/returns/returns'
 
 // 後台卡盒清單（後台首頁總覽、卡盒功能頁頁首的切換卡盒共用；格式見 admin/_components/box-list 的 BoxSummary）
 // 只帶分組、狀態標籤需要的欄位與各盒待審核退卡數；已封存的排到最後
+// 狀態與時間來自這盒的販售（目前一盒最多一次販售）；還沒有販售的卡盒當作準備中
 export async function listAdminBoxes(shopId: string) {
     const [boxes, returnTickets] = await Promise.all([
         prisma.box.findMany({
@@ -14,24 +15,29 @@ export async function listAdminBoxes(shopId: string) {
                 id: true,
                 code: true,
                 name: true,
-                status: true,
-                openAt: true,
-                closeAt: true,
-                allocatedAt: true,
-                leftoverClosedAt: true,
+                sales: {
+                    orderBy: { id: 'asc' },
+                    take: 1,
+                    select: { status: true, openAt: true, closeAt: true, allocatedAt: true, leftoverClosedAt: true },
+                },
             },
         }),
         prisma.orderCardTicket.findMany({
-            where: { ...pendingReturnWhere(), order: { box: { shopId } } },
-            select: { order: { select: { boxId: true } } },
+            where: { ...pendingReturnWhere(), order: { sale: { box: { shopId } } } },
+            select: { order: { select: { sale: { select: { boxId: true } } } } },
         }),
     ])
 
     const returnsByBox = new Map<number, number>()
     for (const t of returnTickets) {
-        returnsByBox.set(t.order.boxId, (returnsByBox.get(t.order.boxId) ?? 0) + 1)
+        const boxId = t.order.sale.boxId
+        returnsByBox.set(boxId, (returnsByBox.get(boxId) ?? 0) + 1)
     }
     return boxes
-        .map(({ id, ...b }) => ({ ...b, pendingReturns: returnsByBox.get(id) ?? 0 }))
+        .map(({ id, sales, ...b }) => ({
+            ...b,
+            ...(sales[0] ?? { status: 'DRAFT', openAt: null, closeAt: null, allocatedAt: null, leftoverClosedAt: null }),
+            pendingReturns: returnsByBox.get(id) ?? 0,
+        }))
         .sort((a, b) => Number(a.status === 'ARCHIVED') - Number(b.status === 'ARCHIVED'))
 }

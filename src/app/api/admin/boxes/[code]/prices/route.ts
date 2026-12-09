@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -39,7 +39,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             items.push({ skuId, price })
         }
 
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true } })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -53,10 +53,12 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             // 鎖住卡盒，定版狀態與原本的價格都以交易內讀到的為準（避免剛好在定版的同時改價）
             const current = await lockBox(tx, box.id)
             if (!current) throw new BoxConflict('找不到此卡盒')
-            const skus = await tx.cardSku.findMany({
-                where: { id: { in: skuIds }, card: { boxId: box.id } },
-                select: { id: true, referencePrice: true },
-            })
+            const skus = (
+                await tx.saleItem.findMany({
+                    where: { saleId: box.id, skuId: { in: skuIds } },
+                    select: { skuId: true, referencePrice: true },
+                })
+            ).map((i) => ({ id: i.skuId, referencePrice: i.referencePrice }))
             if (skus.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項', 400)
 
             if (current.pricesLockedAt) {
@@ -69,15 +71,16 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
 
             const before = Object.fromEntries(skus.map((s) => [s.id, s.referencePrice]))
             for (const [price, ids] of byPrice) {
-                await tx.cardSku.updateMany({
-                    where: { id: { in: ids } },
+                await tx.saleItem.updateMany({
+                    where: { saleId: box.id, skuId: { in: ids } },
                     data: { referencePrice: price, priceUpdatedAt: now },
                 })
             }
             await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'SKU_PRICE_UPDATE',
                     beforeVal: before,

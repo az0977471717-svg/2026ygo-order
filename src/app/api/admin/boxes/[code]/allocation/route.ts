@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
@@ -51,7 +51,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: false, error: `原因限 ${MAX_REASON} 字` }, { status: 400 })
         }
 
-        const found = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
+        const found = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true } })
         if (!found) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -63,12 +63,12 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             if (current.status === 'ARCHIVED') throw new BoxConflict('此卡盒已封存，無法修改配卡，請先重新開團')
 
             const skuIds = [...new Set(items.map((i) => i.skuId))]
-            const skus = await tx.cardSku.findMany({
-                where: { id: { in: skuIds }, card: { boxId: found.id } },
-                select: { id: true, pulledQty: true },
+            const skus = await tx.saleItem.findMany({
+                where: { saleId: found.id, skuId: { in: skuIds } },
+                select: { skuId: true, pulledQty: true },
             })
             if (skus.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項')
-            const before = new Map(skus.map((s) => [s.id, s.pulledQty]))
+            const before = new Map(skus.map((s) => [s.skuId, s.pulledQty]))
 
             // 公布後調低（含清空）開出張數：必須填寫原因
             const decreased = current.allocatedAt
@@ -84,11 +84,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             // 同一個張數的品項合併成一次 updateMany，品項很多時也只需要少數幾次查詢
             const byQty = groupIdsBy(items, (i) => i.pulledQty, (i) => i.skuId)
             for (const [pulledQty, ids] of byQty) {
-                await tx.cardSku.updateMany({ where: { id: { in: ids } }, data: { pulledQty } })
+                await tx.saleItem.updateMany({ where: { saleId: found.id, skuId: { in: ids } }, data: { pulledQty } })
             }
             for (const prefilled of [true, false]) {
                 const ids = items.filter((i) => i.prefilled === prefilled).map((i) => i.skuId)
-                if (ids.length > 0) await tx.cardSku.updateMany({ where: { id: { in: ids } }, data: { pulledQtyPrefilled: prefilled } })
+                if (ids.length > 0) {
+                    await tx.saleItem.updateMany({ where: { saleId: found.id, skuId: { in: ids } }, data: { pulledQtyPrefilled: prefilled } })
+                }
             }
 
             if (decreased.length > 0) {
@@ -96,7 +98,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                 await tx.auditLog.createMany({
                     data: decreased.map(({ skuId, pulledQty }) => ({
                         shopId,
-                        boxId: found.id,
+                        boxId: found.boxId,
+                        saleId: found.id,
                         actorUserId: auth.user.id,
                         actionType: 'PULLED_QTY_DECREASE',
                         skuId,
@@ -118,7 +121,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                 await tx.auditLog.create({
                     data: {
                         shopId: await getCurrentShopId(),
-                        boxId: found.id,
+                        boxId: found.boxId,
+                        saleId: found.id,
                         actorUserId: auth.user.id,
                         actionType: 'PULLED_QTY_INCREASE_FILL',
                         beforeVal: { pulledQty: Object.fromEntries([...increased.keys()].map((id) => [id, before.get(id) ?? null])) },
@@ -153,7 +157,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const found = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
+        const found = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true } })
         if (!found) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -171,18 +175,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 if (current.status === 'DRAFT') {
                     throw new BoxConflict('這盒還沒公開給群友。只上露天的話，填好開出張數後直接到「露天批量上架」導出；要開團請先公開')
                 }
-                if (new Date() <= current.closeAt) throw new BoxConflict('尚未截單，無法公布配卡結果')
+                if (!current.closeAt || new Date() <= current.closeAt) throw new BoxConflict('尚未截單，無法公布配卡結果')
                 // 已有玩家結帳時，重新計算可能改到已結帳的卡，因此不允許重新公布
-                const checkedOut = await tx.order.count({ where: { boxId: found.id, checkedOutAt: { not: null } } })
+                const checkedOut = await tx.order.count({ where: { saleId: found.id, checkedOutAt: { not: null } } })
                 if (checkedOut > 0) throw new BoxConflict(`已有 ${checkedOut} 位玩家結帳，無法重新公布配卡結果`)
 
                 const cards = await tx.card.findMany({
-                    where: { boxId: found.id },
+                    where: { boxId: found.boxId },
                     include: {
                         skus: {
                             include: {
+                                saleItems: { where: { saleId: found.id }, select: { pulledQty: true } },
                                 tickets: {
-                                    where: { status: 'ACTIVE' },
+                                    where: { status: 'ACTIVE', order: { saleId: found.id } },
                                     orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
                                     select: { id: true },
                                 },
@@ -198,11 +203,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     for (const sku of card.skus) {
                         if (sku.tickets.length === 0) continue
                         demand += sku.tickets.length
-                        if (sku.pulledQty === null) {
+                        const pulledQty = sku.saleItems[0]?.pulledQty ?? null
+                        if (pulledQty === null) {
                             missing.push(`${card.cardNumber} ${sku.rarity}`)
                             continue
                         }
-                        winnerIds.push(...sku.tickets.slice(0, sku.pulledQty).map((t) => t.id))
+                        winnerIds.push(...sku.tickets.slice(0, pulledQty).map((t) => t.id))
                     }
                 }
                 if (missing.length > 0) {
@@ -212,17 +218,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 const now = new Date()
                 // 先把整盒的有效號碼牌設為未配到，再把配到的設為已配到；status 改為 ALLOCATING 後玩家無法再下單或取消
                 await tx.orderCardTicket.updateMany({
-                    where: { status: 'ACTIVE', order: { boxId: found.id } },
+                    where: { status: 'ACTIVE', order: { saleId: found.id } },
                     data: { isAllocated: false, allocatedAt: null },
                 })
                 await tx.orderCardTicket.updateMany({ where: { id: { in: winnerIds } }, data: { isAllocated: true, allocatedAt: now } })
                 // 配到的人和張數重新計算了，舊的分卡分組連結（名單與編號）對不上 → 全部停用，要重新產生
-                const revokedLinks = await tx.pickLink.deleteMany({ where: { boxId: found.id } })
-                await tx.box.update({ where: { id: found.id }, data: { status: 'ALLOCATING', allocatedAt: now } })
+                const revokedLinks = await tx.pickLink.deleteMany({ where: { saleId: found.id } })
+                await tx.sale.update({ where: { id: found.id }, data: { status: 'ALLOCATING', allocatedAt: now } })
                 await tx.auditLog.create({
                     data: {
                         shopId: await getCurrentShopId(),
-                        boxId: found.id,
+                        boxId: found.boxId,
+                        saleId: found.id,
                         actorUserId: auth.user.id,
                         actionType: 'ALLOCATION_PUBLISH',
                         beforeVal: { status: current.status, allocatedAt: current.allocatedAt },

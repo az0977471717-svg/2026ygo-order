@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -19,7 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
         }
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, allocatedAt: true, leftoverClosedAt: true } })
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true, allocatedAt: true, leftoverClosedAt: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         if (!box.allocatedAt) {
             return NextResponse.json({ success: false, error: '公布配卡後才有群內剩卡加購' }, { status: 409 })
@@ -27,7 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const open: boolean = body.open
         // 條件更新：同時按兩次時只有一次會生效
-        const updated = await prisma.box.updateMany({
+        const updated = await prisma.sale.updateMany({
             where: { id: box.id, leftoverClosedAt: open ? { not: null } : null },
             data: { leftoverClosedAt: open ? null : new Date() },
         })
@@ -35,7 +35,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             await prisma.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: auth.user.id,
                     actionType: open ? 'LEFTOVER_SALE_OPEN' : 'LEFTOVER_SALE_CLOSE',
                     beforeVal: { leftoverClosedAt: box.leftoverClosedAt?.toISOString() ?? null },

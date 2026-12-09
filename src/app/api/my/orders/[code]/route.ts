@@ -1,4 +1,4 @@
-import { shopBoxWhere } from '@/lib/core/shop'
+import { shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { getCurrentUser } from '@/lib/core/current-user'
@@ -14,25 +14,35 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         }
 
         const { code } = await params
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
+        // 這盒的販售（目前一盒一次販售）；box.id = 販售 id
+        const sale = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
             select: {
                 id: true,
-                code: true,
-                name: true,
                 status: true,
                 openAt: true,
                 closeAt: true,
                 allocatedAt: true,
                 pricesLockedAt: true,
+                box: { select: { code: true, name: true } },
             },
         })
+        const box = sale && {
+            id: sale.id,
+            code: sale.box.code,
+            name: sale.box.name,
+            status: sale.status,
+            openAt: sale.openAt,
+            closeAt: sale.closeAt,
+            allocatedAt: sale.allocatedAt,
+            pricesLockedAt: sale.pricesLockedAt,
+        }
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
 
         const order = await prisma.order.findUnique({
-            where: { boxId_userId: { boxId: box.id, userId: user.id } },
+            where: { saleId_userId: { saleId: box.id, userId: user.id } },
             select: {
                 checkedOutAt: true,
                 checkoutTotal: true,
@@ -56,8 +66,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                             select: {
                                 id: true,
                                 rarity: true,
-                                referencePrice: true,
-                                pulledQty: true,
                                 card: { select: { cardNumber: true, name: true, nameZh: true } },
                             },
                         },
@@ -66,13 +74,27 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             },
         })
 
-        // 公布配卡後被調低開出張數的紀錄與原因：只給受影響的群友（這個品項有沒配到的卡），見 qtyNoticeSkuIds
+        // 價格與開出張數在這次販售的販售品項上，補回號碼牌的品項（回傳格式不變）
         const mySkuIds = [...new Set((order?.tickets ?? []).map((t) => t.skuId))]
-        const qtyNoticeIds = qtyNoticeSkuIds(order?.tickets ?? [])
+        const items =
+            mySkuIds.length > 0
+                ? await prisma.saleItem.findMany({
+                      where: { saleId: box.id, skuId: { in: mySkuIds } },
+                      select: { skuId: true, referencePrice: true, pulledQty: true },
+                  })
+                : []
+        const itemOf = new Map(items.map((i) => [i.skuId, i]))
+        const tickets = (order?.tickets ?? []).map((t) => ({
+            ...t,
+            sku: { ...t.sku, referencePrice: itemOf.get(t.skuId)?.referencePrice ?? null, pulledQty: itemOf.get(t.skuId)?.pulledQty ?? null },
+        }))
+
+        // 公布配卡後被調低開出張數的紀錄與原因：只給受影響的群友（這個品項有沒配到的卡），見 qtyNoticeSkuIds
+        const qtyNoticeIds = qtyNoticeSkuIds(tickets)
         const qtyLogs =
             qtyNoticeIds.length > 0
                 ? await prisma.auditLog.findMany({
-                      where: { boxId: box.id, actionType: 'PULLED_QTY_DECREASE', skuId: { in: qtyNoticeIds } },
+                      where: { saleId: box.id, actionType: 'PULLED_QTY_DECREASE', skuId: { in: qtyNoticeIds } },
                       orderBy: { createdAt: 'asc' },
                       select: { skuId: true, beforeVal: true, afterVal: true, createdAt: true },
                   })
@@ -94,7 +116,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const priceLogs =
             mySkuIds.length > 0
                 ? await prisma.auditLog.findMany({
-                      where: { boxId: box.id, actionType: 'SKU_REPRICE_LOCKED', skuId: { in: mySkuIds } },
+                      where: { saleId: box.id, actionType: 'SKU_REPRICE_LOCKED', skuId: { in: mySkuIds } },
                       orderBy: { createdAt: 'asc' },
                       select: { skuId: true, beforeVal: true, afterVal: true, createdAt: true },
                   })
@@ -115,7 +137,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             box: boxInfo,
             qtyChanges,
             priceChanges,
-            tickets: order?.tickets ?? [],
+            tickets,
             adjustments: order?.adjustments ?? [],
             checkout: order?.checkedOutAt
                 ? { checkedOutAt: order.checkedOutAt, checkoutTotal: order.checkoutTotal }

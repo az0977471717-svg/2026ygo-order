@@ -33,6 +33,7 @@ export const boxTag = (code: string) => `box:${code}`
 const BOX_CODE_RE = /^[A-Za-z0-9_-]{1,32}$/
 export const isValidBoxCode = (code: string) => BOX_CODE_RE.test(code)
 
+// id：卡盒 id；狀態與時間來自這盒的販售（sales，目前一盒最多一次販售）
 export type LobbyBox = {
     id: number
     code: string
@@ -62,10 +63,8 @@ export type BoxCatalog = LobbyBox & {
     }[]
 }
 
-const boxFields = {
-    id: true,
-    code: true,
-    name: true,
+// 販售的狀態與時間
+const saleFields = {
     status: true,
     openAt: true,
     closeAt: true,
@@ -73,31 +72,33 @@ const boxFields = {
     leftoverClosedAt: true,
 } as const
 
-function toLobbyBox(
-    b: {
-    id: number
-    code: string
-    name: string
+type SaleTiming = {
     status: string
-    openAt: Date
-    closeAt: Date
+    openAt: Date | null
+    closeAt: Date | null
     allocatedAt: Date | null
     leftoverClosedAt: Date | null
-    },
-    now: Date
-): LobbyBox {
+}
+
+// 沒有開放 / 截單時間的販售（例如直接上露天）不給群友下單，大廳與卡盒頁都不顯示
+const hasTimes = <T extends SaleTiming>(sale: T): sale is T & { openAt: Date; closeAt: Date } => !!sale.openAt && !!sale.closeAt
+
+function toLobbyBox(box: { id: number; code: string; name: string }, sale: SaleTiming & { openAt: Date; closeAt: Date }, now: Date): LobbyBox {
     return {
-        ...b,
-        openAt: b.openAt.toISOString(),
-        closeAt: b.closeAt.toISOString(),
-        allocatedAt: b.allocatedAt?.toISOString() ?? null,
-        leftoverClosedAt: b.leftoverClosedAt?.toISOString() ?? null,
-        notYetWhenCached: isNotYetOpen(b, now),
+        id: box.id,
+        code: box.code,
+        name: box.name,
+        status: sale.status,
+        openAt: sale.openAt.toISOString(),
+        closeAt: sale.closeAt.toISOString(),
+        allocatedAt: sale.allocatedAt?.toISOString() ?? null,
+        leftoverClosedAt: sale.leftoverClosedAt?.toISOString() ?? null,
+        notYetWhenCached: isNotYetOpen(sale, now),
         cachedAt: now.toISOString(),
     }
 }
 
-// 大廳卡盒列表（依發售日新到舊）：只列預購 / 加購中（OPEN）與配卡中 / 剩卡加購（ALLOCATING）的卡盒；
+// 大廳卡盒列表（依發售日新到舊）：只列預購 / 加購中（OPEN）與配卡中 / 剩卡加購（ALLOCATING）的販售；
 // 準備中、已封存、群內剩卡已停售的不顯示，SETTLED（保留給未來整盒販售）啟用前也不顯示
 // （停售後群友只剩看訂單、結帳、退卡，都在「我的訂單」；重新開放加購時後台會清快取，卡盒自動回到大廳）
 // shopId 用參數傳入：'use cache' 依參數區分快取，不同店家的卡盒不會混在一起
@@ -105,19 +106,19 @@ export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
     'use cache'
     cacheTag(BOXES_TAG)
 
-    const boxes = await prisma.box.findMany({
-        where: { shopId, status: { in: ['OPEN', 'ALLOCATING'] }, leftoverClosedAt: null },
-        orderBy: { releaseDate: 'desc' },
-        select: boxFields,
+    const sales = await prisma.sale.findMany({
+        where: { box: { shopId }, status: { in: ['OPEN', 'ALLOCATING'] }, leftoverClosedAt: null, openAt: { not: null }, closeAt: { not: null } },
+        orderBy: [{ box: { releaseDate: 'desc' } }, { id: 'asc' }],
+        select: { ...saleFields, box: { select: { id: true, code: true, name: true } } },
     })
     // 快取裡的時間：與快取內容一起存，所有人看到同一份（Cache Components 允許在 'use cache' 內取時間）
     const now = new Date()
-    const result = boxes.map((b) => toLobbyBox(b, now))
+    const result = sales.flatMap(({ box, ...sale }) => (hasTimes(sale) ? [toLobbyBox(box, sale, now)] : []))
     cacheLife(catalogCacheLife(result, now))
     return result
 }
 
-// 卡盒頁的卡表；找不到或還在準備中（未公開）回傳 null，頁面顯示 404
+// 卡盒頁的卡表；找不到、沒有販售或還在準備中（未公開）回傳 null，頁面顯示 404
 // null 也會快取，建立同代號的卡盒、公開時一併清除
 export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCatalog | null> {
     'use cache'
@@ -126,8 +127,11 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
     const box = await prisma.box.findUnique({
         where: { shopId_code: { shopId, code } },
         select: {
-            ...boxFields,
+            id: true,
+            code: true,
+            name: true,
             officialUrl: true,
+            sales: { orderBy: { id: 'asc' }, take: 1, select: saleFields },
             cards: {
                 orderBy: { cardNumber: 'asc' },
                 select: {
@@ -136,35 +140,41 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
                     name: true,
                     nameZh: true,
                     imageUrl: true,
-                    skus: { orderBy: { id: 'asc' }, select: { id: true, rarity: true, rutenImageUrl: true } },
+                    skus: {
+                        orderBy: { id: 'asc' },
+                        select: { id: true, rarity: true, saleItems: { select: { rutenImageUrl: true } } },
+                    },
                 },
             },
         },
     })
-    if (!box || box.status === 'DRAFT') {
+    const sale = box?.sales[0]
+    if (!box || !sale || sale.status === 'DRAFT' || !hasTimes(sale)) {
         cacheLife(CATALOG_CACHE_LIFE)
         return null
     }
-    const { cards, officialUrl, ...info } = box
     const now = new Date()
-    const lobbyBox = toLobbyBox(info, now)
+    const lobbyBox = toLobbyBox(box, sale, now)
     cacheLife(catalogCacheLife([lobbyBox], now))
-    // 品項的實卡照只拿來決定顯示的圖，不放進回傳的卡表
-    const catalogCards = cards.map(({ imageUrl, skus, ...c }) => ({
+    // 品項的實卡照（販售品項上）只拿來決定顯示的圖，不放進回傳的卡表
+    const catalogCards = box.cards.map(({ imageUrl, skus, ...c }) => ({
         ...c,
-        imageUrl: displayCardImage(imageUrl, skus),
+        imageUrl: displayCardImage(
+            imageUrl,
+            skus.map((s) => ({ rutenImageUrl: s.saleItems.find((i) => i.rutenImageUrl)?.rutenImageUrl ?? null }))
+        ),
         skus: skus.map(({ id, rarity }) => ({ id, rarity })),
     }))
-    return { ...lobbyBox, officialUrl, cards: catalogCards }
+    return { ...lobbyBox, officialUrl: box.officialUrl, cards: catalogCards }
 }
 
 // 預先渲染的卡盒：還能下單的（預購 / 加購 / 剩卡加購）
 export async function getActiveBoxCodes(shopId: string): Promise<string[]> {
-    const boxes = await prisma.box.findMany({
-        where: { shopId, status: { in: ['OPEN', 'ALLOCATING'] } },
-        select: { code: true },
+    const sales = await prisma.sale.findMany({
+        where: { box: { shopId }, status: { in: ['OPEN', 'ALLOCATING'] } },
+        select: { box: { select: { code: true } } },
     })
-    return boxes.map((b) => b.code)
+    return [...new Set(sales.map((s) => s.box.code))]
 }
 
 // 管理員改動卡盒或卡表後呼叫；profile 'max' = stale-while-revalidate

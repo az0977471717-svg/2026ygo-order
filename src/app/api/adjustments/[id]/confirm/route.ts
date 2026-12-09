@@ -16,8 +16,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         if (!Number.isInteger(id)) return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
 
         const adj = await prisma.orderAdjustment.findUnique({
-            where: { id, order: { box: { shopId: user.shopId } } },
-            select: { amount: true, order: { select: { userId: true, boxId: true } } },
+            where: { id, order: { sale: { box: { shopId: user.shopId } } } },
+            select: { amount: true, order: { select: { userId: true, saleId: true, sale: { select: { boxId: true } } } } },
         })
         if (!adj || adj.order.userId !== user.id) {
             return NextResponse.json({ success: false, error: '找不到此筆退款' }, { status: 404 })
@@ -35,7 +35,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         await prisma.auditLog.create({
             data: {
                 shopId: await getCurrentShopId(),
-                boxId: adj.order.boxId,
+                boxId: adj.order.sale.boxId,
+                saleId: adj.order.saleId,
                 actorUserId: user.id,
                 targetUserId: user.id,
                 actionType: 'ADJUSTMENT_CONFIRM',

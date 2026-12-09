@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
 import { parseCardInput, type CardInput } from '@/lib/box/card-input'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { addSaleItemsForSkus } from '@/lib/sale/sale'
 
 // 卡盒設定頁的卡片管理
 // - GET：卡片清單，每個品項附上訂購過的張數（含已取消），有人訂過的品項不能移除
@@ -72,16 +73,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: `卡號 ${input.cardNumber} 已經存在，請直接編輯` }, { status: 409 })
         }
 
-        const card = await prisma.card.create({
-            data: {
-                boxId: box.id,
-                cardNumber: input.cardNumber,
-                name: input.name,
-                nameZh: input.nameZh,
-                imageUrl: input.imageUrl,
-                skus: { create: input.rarities.map((rarity) => ({ rarity })) },
-            },
-            select: { id: true },
+        // 卡片和它的稀有度，以及這盒販售的販售品項，一起建立
+        const card = await prisma.$transaction(async (tx) => {
+            const created = await tx.card.create({
+                data: {
+                    boxId: box.id,
+                    cardNumber: input.cardNumber,
+                    name: input.name,
+                    nameZh: input.nameZh,
+                    imageUrl: input.imageUrl,
+                    skus: { create: input.rarities.map((rarity) => ({ rarity })) },
+                },
+                select: { id: true, skus: { select: { id: true } } },
+            })
+            await addSaleItemsForSkus(tx, box.id, created.skus.map((s) => s.id))
+            return created
         })
         await prisma.auditLog.create({
             data: { shopId: await getCurrentShopId(), boxId: box.id, actorUserId: auth.user.id, actionType: 'CARD_CREATE', afterVal: { id: card.id, ...input } },

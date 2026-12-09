@@ -34,17 +34,17 @@ export class OrderConflict extends Error {
 
 export async function placeOrder(input: {
     userId: string // 下單的群友
-    boxId: number
+    saleId: number // 販售 id（sales.id）
     items: OrderItem[]
     actorUserId: string // 操作的人：群友自己，或代加的管理員
     leftoverOnly?: boolean
     byAdmin?: boolean // 管理員代加（不看操作的人是不是本人：管理員也可能替自己代加）
     submissionKey?: string | null // 冪等鍵（lib/order/submission）；null = 舊版頁面沒帶，照舊下單
 }): Promise<PlaceOrderResult> {
-    const { userId, boxId, items, actorUserId, leftoverOnly, byAdmin = false, submissionKey = null } = input
+    const { userId, saleId, items, actorUserId, leftoverOnly, byAdmin = false, submissionKey = null } = input
     const itemsKey = submissionItemsKey(items)
     const replay = (tx: Prisma.TransactionClient | typeof prisma) =>
-        submissionKey ? findSubmission(tx, submissionKey, { userId, boxId, itemsKey }) : Promise.resolve(null)
+        submissionKey ? findSubmission(tx, submissionKey, { userId, saleId, itemsKey }) : Promise.resolve(null)
 
     // 重送：第一次已經成功，直接回傳當時的結果（不再檢查卡盒階段，第一次送出時已經檢查過）
     let result = await replay(prisma)
@@ -61,12 +61,13 @@ export async function placeOrder(input: {
     // 重送也記一筆（可以看出誰的網路常斷、冪等擋了幾次）；記錄失敗不影響回傳結果
     if (result.replayed) {
         const { ticketNo, phase } = result
-        await getCurrentShopId()
-            .then((shopId) =>
+        await Promise.all([getCurrentShopId(), prisma.sale.findUnique({ where: { id: saleId }, select: { boxId: true } })])
+            .then(([shopId, sale]) =>
                 prisma.auditLog.create({
                     data: {
                         shopId,
-                        boxId,
+                        boxId: sale?.boxId ?? null,
+                        saleId,
                         actorUserId,
                         targetUserId: userId,
                         actionType: 'ORDER_RESUBMIT',
@@ -80,10 +81,13 @@ export async function placeOrder(input: {
 
     async function createOrder(): Promise<PlaceOrderResult> {
         // 只能下目前這家店的卡盒
-        const box = await prisma.box.findUnique({ where: { id: boxId, shopId: await getCurrentShopId() } })
-        if (!box) throw new OrderConflict('找不到此卡盒', 404)
-        if (!isBoxOrderable(box)) throw new OrderConflict('此卡盒目前不開放下單')
-        const phase = getBoxPhase(box)
+        const sale = await prisma.sale.findFirst({
+            where: { id: saleId, box: { shopId: await getCurrentShopId() } },
+            include: { box: { select: { shopId: true } } },
+        })
+        if (!sale) throw new OrderConflict('找不到此卡盒', 404)
+        if (!isBoxOrderable(sale)) throw new OrderConflict('此卡盒目前不開放下單')
+        const phase = getBoxPhase(sale)
         if (leftoverOnly && phase !== 'LEFTOVER') throw new OrderConflict('公布配卡後才能代加剩卡')
         const isLeftover = phase === 'LEFTOVER'
         const skuIds = [...new Set(items.map((i) => i.skuId))]
@@ -93,7 +97,7 @@ export async function placeOrder(input: {
             // 確認送出期間沒有被停用或清除個資；身分看玩家在這個卡盒所屬店家的成員資料（同時鎖住使用者與成員兩列）
             const [player] = await tx.$queryRaw<{ status: string }[]>`
                 SELECT m.status FROM users u
-                JOIN shop_members m ON m.user_id = u.id AND m.shop_id = ${box.shopId}
+                JOIN shop_members m ON m.user_id = u.id AND m.shop_id = ${sale.box.shopId}
                 WHERE u.id = ${userId}
                 FOR SHARE`
             if (!player) throw new OrderConflict('找不到此會員', 404)
@@ -102,7 +106,7 @@ export async function placeOrder(input: {
             }
 
             // 鎖住卡盒：與公布配卡、結帳、刪除卡片依序執行，並確認階段在送出期間沒有變（例如剛好重新公布配卡）
-            const current = await lockBox(tx, box.id)
+            const current = await lockBox(tx, sale.id)
             // 鎖住卡盒後再確認一次：同一個 key 的另一次送出可能剛好在等鎖期間完成
             const previous = await replay(tx)
             if (previous) return previous
@@ -112,7 +116,7 @@ export async function placeOrder(input: {
 
             // 所有品項必須屬於這個卡盒；鎖住卡盒後才檢查，避免檢查後品項剛好被刪除
             const validSkuCount = await tx.cardSku.count({
-                where: { id: { in: skuIds }, card: { boxId: box.id } },
+                where: { id: { in: skuIds }, card: { boxId: sale.boxId } },
             })
             if (validSkuCount !== skuIds.length) {
                 throw new OrderConflict('有品項已經不在這個卡盒（可能剛被移除），請重新整理後再選')
@@ -123,13 +127,14 @@ export async function placeOrder(input: {
             }
             if (isLeftover) {
                 // 鎖住這些品項，多人同時搶剩卡時依序處理，避免超賣
-                await tx.$queryRaw`SELECT id FROM card_skus WHERE id IN (${Prisma.join(skuIds)}) FOR UPDATE`
+                await tx.$queryRaw`SELECT id FROM sale_items WHERE sale_id = ${sale.id} AND sku_id IN (${Prisma.join(skuIds)}) FOR UPDATE`
                 // 定版後還沒定價的剩卡不能買：買了會結不了帳，要等管理員定價
                 if (current.pricesLockedAt) {
-                    const unpriced = await tx.cardSku.count({ where: { id: { in: skuIds }, referencePrice: null } })
+                    const priced = await tx.saleItem.count({ where: { saleId: sale.id, skuId: { in: skuIds }, referencePrice: { not: null } } })
+                    const unpriced = skuIds.length - priced
                     if (unpriced > 0) throw new OrderConflict('有品項尚未定價，等管理員定價後才能購買，請重新整理')
                 }
-                const leftovers = await getLeftovers(tx, box.id, skuIds)
+                const leftovers = await getLeftovers(tx, sale.id, skuIds)
                 for (const { skuId, qty } of items) {
                     const left = leftovers.get(skuId) ?? 0
                     if (qty > left) {
@@ -138,16 +143,16 @@ export async function placeOrder(input: {
                 }
             }
 
-            // upsert 避免同一玩家同時送出時撞到 (boxId, userId) 唯一鍵
+            // upsert 避免同一玩家同時送出時撞到 (saleId, userId) 唯一鍵
             const order = await tx.order.upsert({
-                where: { boxId_userId: { boxId: box.id, userId } },
+                where: { saleId_userId: { saleId: sale.id, userId } },
                 update: {},
-                create: { boxId: box.id, userId },
+                create: { saleId: sale.id, userId },
             })
 
             // 這次送出取得一個新號碼牌（原子遞增，多人同時送出也不會拿到同一號）
-            const { ticketSeq } = await tx.box.update({
-                where: { id: box.id },
+            const { ticketSeq } = await tx.sale.update({
+                where: { id: sale.id },
                 data: { ticketSeq: { increment: 1 } },
                 select: { ticketSeq: true },
             })
@@ -172,8 +177,9 @@ export async function placeOrder(input: {
             // 每次下單都記一筆（預購 / 加購記「下單」，剩卡記「買剩卡」），兩種都永久保留（lib/audit/retention）
             await tx.auditLog.create({
                 data: {
-                    shopId: box.shopId,
-                    boxId: box.id,
+                    shopId: sale.box.shopId,
+                    boxId: sale.boxId,
+                    saleId: sale.id,
                     actorUserId,
                     targetUserId: userId,
                     actionType: isLeftover ? 'LEFTOVER_PURCHASE' : 'ORDER_PLACE',
@@ -196,7 +202,7 @@ export async function placeOrder(input: {
 async function findSubmission(
     db: Prisma.TransactionClient | typeof prisma,
     key: string,
-    expected: { userId: string; boxId: number; itemsKey: string }
+    expected: { userId: string; saleId: number; itemsKey: string }
 ): Promise<PlaceOrderResult | null> {
     const found = await db.orderSubmission.findUnique({
         where: { key },
@@ -206,11 +212,11 @@ async function findSubmission(
             ticketNo: true,
             ticketCount: true,
             afterCheckout: true,
-            order: { select: { userId: true, boxId: true } },
+            order: { select: { userId: true, saleId: true } },
         },
     })
     if (!found) return null
-    if (found.order.userId !== expected.userId || found.order.boxId !== expected.boxId || found.itemsKey !== expected.itemsKey) {
+    if (found.order.userId !== expected.userId || found.order.saleId !== expected.saleId || found.itemsKey !== expected.itemsKey) {
         throw new OrderConflict('這次送出的內容和先前不同，請重新整理後再送出')
     }
     return {

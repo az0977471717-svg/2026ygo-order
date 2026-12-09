@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
-import { shopBoxWhere } from '@/lib/core/shop'
+import { shopSaleWhere } from '@/lib/core/shop'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { countStale } from '@/lib/order/overdue'
@@ -16,15 +16,25 @@ export async function GET(request: Request) {
         const shopId = auth.user.shopId
         const code = new URL(request.url).searchParams.get('box')
 
-        const box = code
-            ? await prisma.box.findUnique({
-                  where: await shopBoxWhere(code),
-                  select: { id: true, code: true, name: true, status: true, openAt: true, closeAt: true, allocatedAt: true, leftoverClosedAt: true },
+        // 這盒的販售（目前一盒一次販售）；box.id = 販售 id
+        const sale = code
+            ? await prisma.sale.findFirst({
+                  where: await shopSaleWhere(code),
+                  select: {
+                      id: true,
+                      status: true,
+                      openAt: true,
+                      closeAt: true,
+                      allocatedAt: true,
+                      leftoverClosedAt: true,
+                      box: { select: { code: true, name: true } },
+                  },
               })
             : null
+        const box = sale && { ...sale, code: sale.box.code, name: sale.box.name }
         const [pendingMembers, openAdjustments, pendingReturns, stale] = await Promise.all([
             prisma.shopMember.count({ where: { shopId, status: 'PENDING' } }),
-            prisma.orderAdjustment.count({ where: { status: 'OPEN', order: { box: { shopId } } } }),
+            prisma.orderAdjustment.count({ where: { status: 'OPEN', order: { sale: { box: { shopId } } } } }),
             box ? prisma.orderCardTicket.count({ where: pendingReturnWhere(box.id) }) : Promise.resolve(0),
             code ? Promise.resolve(null) : countStale(shopId),
         ])

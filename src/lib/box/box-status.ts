@@ -9,10 +9,11 @@
 // - LEFTOVER：剩卡加購（配卡公布後）；只能買開出有剩的卡，先搶先得，買到即算配到
 // - OTHER：其他資料庫狀態（準備中、已結算…），不能下單
 
+// 販售（sales）的狀態與時間；現貨（不開團）沒有預購時間，開團前也可能還沒填
 type BoxTiming = {
     status: string
-    openAt: string | Date
-    closeAt: string | Date
+    openAt: string | Date | null
+    closeAt: string | Date | null
     allocatedAt?: string | Date | null
     leftoverClosedAt?: string | Date | null // 群內剩卡加購關閉的時間
 }
@@ -22,6 +23,8 @@ export type BoxPhase = 'NOT_YET' | 'OPEN' | 'ADDON' | 'LEFTOVER' | 'OTHER'
 export function getBoxPhase(box: BoxTiming, now: Date = new Date()): BoxPhase {
     if (box.status === 'ALLOCATING' && box.allocatedAt) return 'LEFTOVER'
     if (box.status !== 'OPEN') return 'OTHER'
+    // 沒有預購時間不會是開團中（公開時一定要填），保險起見當成其他狀態
+    if (!box.openAt || !box.closeAt) return 'OTHER'
     if (now < new Date(box.openAt)) return 'NOT_YET'
     if (now > new Date(box.closeAt)) return 'ADDON'
     return 'OPEN'
@@ -40,7 +43,7 @@ export function isBoxOrderable(box: BoxTiming, now: Date = new Date()) {
 
 // 截單後才送出的明細就是加購
 export function isAddonTicket(ticket: { createdAt: string | Date }, box: BoxTiming) {
-    return new Date(ticket.createdAt) > new Date(box.closeAt)
+    return !!box.closeAt && new Date(ticket.createdAt) > new Date(box.closeAt)
 }
 
 // 玩家可以自己直接取消的明細（未配到為前提，由呼叫端另外檢查）：
@@ -98,8 +101,8 @@ export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date(), { forA
 
 export type PlayerAccess = { visible: boolean; orderable: boolean; icon: string; text: string }
 
-const fmtTime = (d: string | Date) =>
-    new Date(d).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+const fmtTime = (d: string | Date | null) =>
+    d === null ? '' : new Date(d).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
 export function getPlayerAccess(box: BoxTiming, now: Date = new Date()): PlayerAccess {
     switch (getBoxPhase(box, now)) {
@@ -137,7 +140,11 @@ export function msUntilNextPhaseChange(boxes: BoxTiming[], now: Date = new Date(
     for (const box of boxes) {
         const phase = getBoxPhase(box, now)
         const at =
-            phase === 'NOT_YET' ? new Date(box.openAt).getTime() : phase === 'OPEN' ? new Date(box.closeAt).getTime() + 1 : null
+            phase === 'NOT_YET' && box.openAt
+                ? new Date(box.openAt).getTime()
+                : phase === 'OPEN' && box.closeAt
+                  ? new Date(box.closeAt).getTime() + 1
+                  : null
         if (at === null) continue
         const ms = at - now.getTime()
         if (next === null || ms < next) next = ms

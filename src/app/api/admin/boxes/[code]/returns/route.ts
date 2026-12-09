@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere, userNameSelect } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere, userNameSelect } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
@@ -23,13 +23,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
-            select: { id: true, name: true, status: true, allocatedAt: true, leftoverClosedAt: true },
+        // box：這盒的販售（目前一盒一次販售）
+        const sale = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
+            select: { id: true, status: true, allocatedAt: true, leftoverClosedAt: true, box: { select: { name: true } } },
         })
-        if (!box) {
+        if (!sale) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
+        const box = { ...sale, name: sale.box.name }
 
         const tickets = await prisma.orderCardTicket.findMany({
             where: pendingReturnWhere(box.id),
@@ -55,7 +57,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 ? [[], []]
                 : await Promise.all([
                       prisma.order.findMany({
-                          where: { boxId: box.id, userId: { in: userIds } },
+                          where: { saleId: box.id, userId: { in: userIds } },
                           select: { userId: true, _count: { select: { tickets: { where: { status: 'ACTIVE', isAllocated: true } } } } },
                       }),
                       prisma.auditLog.findMany({
@@ -65,18 +67,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                               targetUserId: { in: userIds },
                               beforeVal: { path: ['isAllocated'], equals: true },
                           },
-                          select: { boxId: true, targetUserId: true },
+                          select: { saleId: true, targetUserId: true },
                       }),
                   ])
         const history: Record<string, { allocated: number; returnedHere: number; returnedElsewhere: number; elsewhereBoxes: number }> = {}
         for (const id of userIds) {
             const logs = returnLogs.filter((l) => l.targetUserId === id)
-            const elsewhere = logs.filter((l) => l.boxId !== box.id)
+            const elsewhere = logs.filter((l) => l.saleId !== box.id)
             history[id] = {
                 allocated: orders.find((o) => o.userId === id)?._count.tickets ?? 0,
                 returnedHere: logs.length - elsewhere.length,
                 returnedElsewhere: elsewhere.length,
-                elsewhereBoxes: new Set(elsewhere.map((l) => l.boxId)).size,
+                elsewhereBoxes: new Set(elsewhere.map((l) => l.saleId)).size,
             }
         }
 
@@ -120,7 +122,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const approve: boolean = body.approve
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const result = await prisma.$transaction(

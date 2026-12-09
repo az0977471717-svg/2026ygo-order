@@ -23,7 +23,9 @@ export async function POST() {
                   AND m.role = 'PLAYER'
                   AND m.created_at < ${cleanupCutoff()}
                   AND NOT EXISTS (
-                      SELECT 1 FROM orders o JOIN boxes b ON b.id = o.box_id
+                      SELECT 1 FROM orders o
+                      JOIN sales s ON s.id = o.sale_id
+                      JOIN boxes b ON b.id = s.box_id
                       WHERE o.user_id = m.user_id AND b.shop_id = ${shopId}
                   )
                 RETURNING m.user_id AS id`

@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -16,46 +16,48 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
+        const sale = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
             select: {
                 id: true,
-                code: true,
-                name: true,
                 status: true,
                 statusBeforeArchive: true,
-                releaseDate: true,
                 openAt: true,
                 closeAt: true,
                 allocatedAt: true,
                 leftoverClosedAt: true,
-                officialUrl: true,
-                _count: { select: { cards: true, orders: true } },
+                _count: { select: { orders: true } },
+                box: {
+                    select: { id: true, code: true, name: true, releaseDate: true, officialUrl: true, _count: { select: { cards: true } } },
+                },
             },
         })
-        if (!box) {
+        if (!sale) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
         const pendingReturns = await prisma.orderCardTicket.count({
-            where: pendingReturnWhere(box.id),
+            where: pendingReturnWhere(sale.id),
         })
         // 準備中（不開團）時曾導出露天：公開給玩家前要提醒確認開出張數（露天賣掉的卡要先扣掉）
         const lastRutenExport =
-            box.status === 'DRAFT'
+            sale.status === 'DRAFT'
                 ? await prisma.auditLog.findFirst({
-                      where: { boxId: box.id, actionType: 'RUTEN_EXPORT' },
+                      where: { saleId: sale.id, actionType: 'RUTEN_EXPORT' },
                       orderBy: { createdAt: 'desc' },
                       select: { createdAt: true, afterVal: true },
                   })
                 : null
         const exportInfo = lastRutenExport?.afterVal as { rows?: number; qty?: number } | null | undefined
-        const { _count, id: _id, ...rest } = box
+        const { _count, box, id: _id, ...saleInfo } = sale
+        const { _count: boxCount, id: _boxId, ...boxInfo } = box
         void _id
+        void _boxId
         return NextResponse.json({
             success: true,
             box: {
-                ...rest,
-                cardCount: _count.cards,
+                ...boxInfo,
+                ...saleInfo,
+                cardCount: boxCount.cards,
                 orderCount: _count.orders,
                 pendingReturns,
                 rutenExport: lastRutenExport
@@ -86,10 +88,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const { code } = await params
         const body = await request.json().catch(() => ({}))
 
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code) })
-        if (!box) {
+        const sale = await prisma.sale.findFirst({ where: await shopSaleWhere(code), include: { box: true } })
+        if (!sale) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
+        const box = sale.box
 
         const data: { name?: string; releaseDate?: Date; openAt?: Date; closeAt?: Date; officialUrl?: string | null } = {}
         if (body?.name !== undefined) {
@@ -116,23 +119,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         }
 
         const updated = await prisma.$transaction(async (tx) => {
-            // 鎖住卡盒：與下單依序執行，「有沒有人下單」「是否已截單」以交易內的最新狀態為準
-            const current = await lockBox(tx, box.id)
+            // 鎖住販售：與下單依序執行，「有沒有人下單」「是否已截單」以交易內的最新狀態為準
+            const current = await lockBox(tx, sale.id)
             if (!current) throw new BoxConflict('找不到此卡盒')
             // 「設為現在」（closeNow）：截止時間用伺服器鎖住卡盒時的時間，不用瀏覽器的時鐘
             if (body?.closeNow === true) data.closeAt = new Date()
 
             // 跟目前一樣的時間不算修改（前端可能把沒改的欄位一起送來）
-            if (data.openAt && data.openAt.getTime() === current.openAt.getTime()) delete data.openAt
-            if (data.closeAt && data.closeAt.getTime() === current.closeAt.getTime()) delete data.closeAt
+            if (data.openAt && data.openAt.getTime() === current.openAt?.getTime()) delete data.openAt
+            if (data.closeAt && data.closeAt.getTime() === current.closeAt?.getTime()) delete data.closeAt
 
             if (data.openAt || data.closeAt) {
-                const orderCount = await tx.order.count({ where: { boxId: box.id } })
+                const orderCount = await tx.order.count({ where: { saleId: sale.id } })
                 if (orderCount > 0) {
                     if (data.openAt) throw new BoxConflict('已經有人下單，不能修改開放時間')
                     if (data.closeAt) {
                         const now = Date.now()
-                        if (current.allocatedAt || now > current.closeAt.getTime()) {
+                        if (current.allocatedAt || (current.closeAt && now > current.closeAt.getTime())) {
                             throw new BoxConflict('已經截單，不能修改截止時間；要重新開放請用封存後「重新開團」')
                         }
                         if (data.closeAt.getTime() < now - CLOSE_NOW_TOLERANCE_MS) {
@@ -143,23 +146,34 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
                     }
                 }
             }
-            if ((data.openAt ?? current.openAt) >= (data.closeAt ?? current.closeAt)) {
+            // 兩個時間都有時才檢查先後（現貨沒有預購時間；開團前要兩個都填，公開時檢查）
+            const openAt = data.openAt ?? current.openAt
+            const closeAt = data.closeAt ?? current.closeAt
+            if (openAt && closeAt && openAt >= closeAt) {
                 throw new BoxConflict('截止時間必須晚於開放時間', 400)
             }
             if (Object.keys(data).length === 0) throw new BoxConflict('沒有要更新的欄位', 400)
 
-            const updated = await tx.box.update({ where: { id: box.id }, data })
+            // 名稱、發售日、官方商品頁是卡盒（型錄）的；預購時間是販售的
+            const { openAt: newOpenAt, closeAt: newCloseAt, ...boxData } = data
+            const before = { ...box, openAt: sale.openAt, closeAt: sale.closeAt }
+            const updatedBox = Object.keys(boxData).length > 0 ? await tx.box.update({ where: { id: box.id }, data: boxData }) : box
+            const updatedSale =
+                newOpenAt || newCloseAt
+                    ? await tx.sale.update({ where: { id: sale.id }, data: { openAt: newOpenAt, closeAt: newCloseAt } })
+                    : sale
             await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
                     boxId: box.id,
+                    saleId: sale.id,
                     actorUserId: auth.user.id,
                     actionType: 'BOX_UPDATE',
-                    beforeVal: Object.fromEntries(Object.keys(data).map((k) => [k, box[k as keyof typeof data]])),
+                    beforeVal: Object.fromEntries(Object.keys(data).map((k) => [k, before[k as keyof typeof data]])),
                     afterVal: data,
                 },
             })
-            return updated
+            return { ...updatedBox, openAt: updatedSale.openAt, closeAt: updatedSale.closeAt }
         })
 
         // 大廳與卡盒頁快取的名稱 / 時間要更新
@@ -187,27 +201,39 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             return NextResponse.json({ success: false, error: '確認代號不符' }, { status: 400 })
         }
 
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
-            select: { id: true, code: true, name: true, releaseDate: true, openAt: true, closeAt: true, status: true },
+        const sale = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
+            select: {
+                id: true,
+                openAt: true,
+                closeAt: true,
+                status: true,
+                box: { select: { id: true, code: true, name: true, releaseDate: true } },
+            },
         })
-        if (!box) {
+        if (!sale) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
+        const box = { ...sale.box, openAt: sale.openAt, closeAt: sale.closeAt, status: sale.status }
 
         const deleted = await prisma.$transaction(async (tx) => {
             // 在交易中再檢查一次，避免檢查後剛好有人下單
-            const orders = await tx.order.count({ where: { boxId: box.id } })
+            // 這盒所有販售都沒有訂單才能刪（目前一盒一次販售）
+            const orders = await tx.order.count({ where: { sale: { boxId: box.id } } })
             if (orders > 0) return { orders }
             // 先記下露天照片與卡圖，交易成功後清掉 R2 上的檔案（外部網址的卡圖會略過）
-            const images = await tx.cardSku.findMany({
-                where: { card: { boxId: box.id }, rutenImageUrl: { not: null } },
+            const images = await tx.saleItem.findMany({
+                where: { sale: { boxId: box.id }, rutenImageUrl: { not: null } },
                 select: { rutenImageUrl: true },
             })
             const cardImages = await tx.card.findMany({
                 where: { boxId: box.id, imageUrl: { not: null } },
                 select: { imageUrl: true },
             })
+            // 分卡連結、販售品項、販售、品項、卡片、卡盒依外鍵順序刪除
+            await tx.pickLink.deleteMany({ where: { saleId: sale.id } })
+            await tx.saleItem.deleteMany({ where: { sale: { boxId: box.id } } })
+            await tx.sale.deleteMany({ where: { boxId: box.id } })
             const skus = await tx.cardSku.deleteMany({ where: { card: { boxId: box.id } } })
             const cards = await tx.card.deleteMany({ where: { boxId: box.id } })
             await tx.box.delete({ where: { id: box.id } })
@@ -215,6 +241,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                 data: {
                     shopId: await getCurrentShopId(),
                     boxId: box.id,
+                    saleId: sale.id,
                     actorUserId: auth.user.id,
                     actionType: 'BOX_DELETE',
                     beforeVal: { ...box, cards: cards.count, skus: skus.count },

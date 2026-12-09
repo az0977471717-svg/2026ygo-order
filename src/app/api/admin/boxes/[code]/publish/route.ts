@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -21,9 +21,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
 
         const { code } = await params
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
-            select: { id: true, status: true, _count: { select: { cards: true, orders: true } } },
+        // box：這盒的販售（目前一盒一次販售）
+        const box = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
+            select: { id: true, boxId: true, status: true, openAt: true, closeAt: true, box: { select: { _count: { select: { cards: true } } } } },
         })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
@@ -34,11 +35,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 { status: 409 }
             )
         }
-        if (body.publish && box._count.cards === 0) {
+        if (body.publish && box.box._count.cards === 0) {
             return NextResponse.json({ success: false, error: '還沒有任何卡片，請先匯入或新增卡片再公開' }, { status: 409 })
         }
+        // 開團要有預購時間（不開團、直接上露天的可以不填）
+        if (body.publish && (!box.openAt || !box.closeAt)) {
+            return NextResponse.json({ success: false, error: '請先在卡盒資料填好預購開放與截止時間再公開' }, { status: 409 })
+        }
         if (body.publish && body.confirmRutenExported !== true) {
-            const exported = await prisma.auditLog.count({ where: { boxId: box.id, actionType: 'RUTEN_EXPORT' } })
+            const exported = await prisma.auditLog.count({ where: { saleId: box.id, actionType: 'RUTEN_EXPORT' } })
             if (exported > 0) {
                 return NextResponse.json(
                     {
@@ -53,13 +58,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const updated = await prisma.$transaction(async (tx) => {
             // 取消公開前在交易中再確認沒有訂單，避免檢查後剛好有人下單
-            if (!body.publish && (await tx.order.count({ where: { boxId: box.id } })) > 0) return 'HAS_ORDERS'
-            const r = await tx.box.updateMany({ where: { id: box.id, status: from }, data: { status: to } })
+            if (!body.publish && (await tx.order.count({ where: { saleId: box.id } })) > 0) return 'HAS_ORDERS'
+            // 公開 = 開團預購
+            const r = await tx.sale.updateMany({
+                where: { id: box.id, status: from },
+                data: body.publish ? { status: to, kind: 'PREORDER' } : { status: to },
+            })
             if (r.count === 0) return 'CHANGED'
             await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: auth.user.id,
                     actionType: body.publish ? 'BOX_PUBLISH' : 'BOX_UNPUBLISH',
                     beforeVal: { status: from },

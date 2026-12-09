@@ -32,10 +32,10 @@ type Ticket = {
 }
 
 // 這盒目前配到的卡（一張一筆）
-async function loadAllocated(boxId: number): Promise<Ticket[]> {
+async function loadAllocated(saleId: number): Promise<Ticket[]> {
     const shopId = await getCurrentShopId()
     const rows = await prisma.orderCardTicket.findMany({
-        where: { status: 'ACTIVE', isAllocated: true, order: { boxId } },
+        where: { status: 'ACTIVE', isAllocated: true, order: { saleId } },
         orderBy: { id: 'asc' },
         select: {
             createdAt: true,
@@ -83,8 +83,8 @@ function byMember(tickets: Ticket[]): Omit<PickMember, 'no'>[] {
 }
 
 // 產生連結用：目前配到卡的群友，依名稱排序並編號（與後台分卡清單 /api/admin/boxes/[code]/orders 的排序相同）
-export async function loadPickMembers(boxId: number): Promise<PickMember[]> {
-    return byMember(await loadAllocated(boxId))
+export async function loadPickMembers(saleId: number): Promise<PickMember[]> {
+    return byMember(await loadAllocated(saleId))
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((m, i) => ({ ...m, no: i + 1 }))
 }
@@ -106,8 +106,8 @@ type LinkRow = { memberIds: string[]; firstNo: number; createdAt: Date }
 
 // 分組後的現況：每組連結要顯示的群友，與「後來加的」
 // links：同一盒目前的連結（同一次產生，createdAt 相同）
-export async function loadPickState(boxId: number, links: LinkRow[]) {
-    const tickets = await loadAllocated(boxId)
+export async function loadPickState(saleId: number, links: LinkRow[]) {
+    const tickets = await loadAllocated(saleId)
     const generatedAt = links[0]?.createdAt ?? new Date(0)
     const numberOf = new Map<string, number>()
     for (const l of links) l.memberIds.forEach((id, i) => numberOf.set(id, l.firstNo + i))

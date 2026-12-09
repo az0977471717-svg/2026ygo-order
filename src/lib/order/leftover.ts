@@ -20,12 +20,12 @@ type Db = PrismaClient | Prisma.TransactionClient
 export const RETURN_ACTIONS = ['TICKET_RETURN_APPROVE', 'TICKET_RETURN_BY_ADMIN']
 
 // 每個品項「退過已配到的這張卡」的玩家（退的時候那張卡已配到；操作紀錄 beforeVal.isAllocated）
-export async function returnedUsersBySku(db: Db, boxId: number, skuIds: number[]): Promise<Map<number, Set<string>>> {
+export async function returnedUsersBySku(db: Db, saleId: number, skuIds: number[]): Promise<Map<number, Set<string>>> {
     const result = new Map<number, Set<string>>()
     if (skuIds.length === 0) return result
     const logs = await db.auditLog.findMany({
         where: {
-            boxId,
+            saleId,
             actionType: { in: RETURN_ACTIONS },
             skuId: { in: skuIds },
             targetUserId: { not: null },
@@ -44,10 +44,10 @@ export async function returnedUsersBySku(db: Db, boxId: number, skuIds: number[]
 
 // 每個品項「管理員指定不遞補、還沒被買走」的張數：依操作紀錄先後重播（lib/order/leftover-math remainingReleased）
 // 大部分卡盒沒有指定過，先查有沒有指定，沒有就不再讀其他紀錄
-export async function releasedBySku(db: Db, boxId: number): Promise<Map<number, number>> {
+export async function releasedBySku(db: Db, saleId: number): Promise<Map<number, number>> {
     const releases = await db.auditLog.findMany({
         where: {
-            boxId,
+            saleId,
             actionType: 'TICKET_RETURN_BY_ADMIN',
             beforeVal: { path: ['isAllocated'], equals: true },
             afterVal: { path: ['backfill'], equals: false },
@@ -56,9 +56,9 @@ export async function releasedBySku(db: Db, boxId: number): Promise<Map<number, 
     })
     if (releases.length === 0) return new Map()
     const firstId = Math.min(...releases.map((r) => r.id))
-    // 同一卡盒的代退、買剩卡、公布配卡都先鎖卡盒才寫紀錄，依 id 排序就是發生的先後
+    // 同一次販售的代退、買剩卡、公布配卡都先鎖販售才寫紀錄，依 id 排序就是發生的先後
     const others = await db.auditLog.findMany({
-        where: { boxId, id: { gt: firstId }, actionType: { in: ['LEFTOVER_PURCHASE', 'ALLOCATION_PUBLISH'] } },
+        where: { saleId, id: { gt: firstId }, actionType: { in: ['LEFTOVER_PURCHASE', 'ALLOCATION_PUBLISH'] } },
         select: { id: true, actionType: true, afterVal: true },
     })
     const events: { id: number; event: ReleaseEvent }[] = [
@@ -76,20 +76,20 @@ export async function releasedBySku(db: Db, boxId: number): Promise<Map<number, 
 }
 
 // 還在排隊的明細：沒配到、還有效、玩家還沒結帳（「退過這張卡」另外依品項排除）
-function waitingWhere(boxId: number, skuId: number | { in: number[] }, excludedUserIds: string[] = []): Prisma.OrderCardTicketWhereInput {
+function waitingWhere(saleId: number, skuId: number | { in: number[] }, excludedUserIds: string[] = []): Prisma.OrderCardTicketWhereInput {
     return {
         skuId,
         status: 'ACTIVE',
         isAllocated: false,
-        order: { boxId, checkedOutAt: null, ...(excludedUserIds.length > 0 ? { userId: { notIn: excludedUserIds } } : {}) },
+        order: { saleId, checkedOutAt: null, ...(excludedUserIds.length > 0 ? { userId: { notIn: excludedUserIds } } : {}) },
     }
 }
 
 // 可以遞補的號碼牌，依號碼牌順序最多 take 筆
 // excluded：不遞補的玩家，一律包含 returnedUsersBySku 取得的「退過這張卡的玩家」（核准退卡時再加上退卡的本人）
-export function backfillCandidates(db: Db, boxId: number, skuId: number, take: number, excluded: Iterable<string>) {
+export function backfillCandidates(db: Db, saleId: number, skuId: number, take: number, excluded: Iterable<string>) {
     return db.orderCardTicket.findMany({
-        where: waitingWhere(boxId, skuId, [...excluded]),
+        where: waitingWhere(saleId, skuId, [...excluded]),
         orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
         take,
         select: { id: true, ticketNo: true, order: { select: { userId: true } } },
@@ -101,21 +101,21 @@ export function backfillCandidates(db: Db, boxId: number, skuId: number, take: n
 // 每個品項最多補「增加的張數」位，也不超過「目前開出張數 − 已配到 − 指定不遞補」：
 // 公布後調低張數不會收回已配到的卡，可能已經配超過，這時不再多配
 // 回傳每個品項補到的號碼牌
-export async function fillAfterIncrease(tx: Prisma.TransactionClient, boxId: number, added: Map<number, number>) {
+export async function fillAfterIncrease(tx: Prisma.TransactionClient, saleId: number, added: Map<number, number>) {
     const skuIds = [...added].filter(([, n]) => n > 0).map(([id]) => id)
     const promoted: { skuId: number; ticketIds: number[] }[] = []
     if (skuIds.length === 0) return promoted
     const [skus, allocated, returned, released] = await Promise.all([
-        tx.cardSku.findMany({ where: { id: { in: skuIds } }, select: { id: true, pulledQty: true } }),
+        tx.saleItem.findMany({ where: { saleId, skuId: { in: skuIds } }, select: { skuId: true, pulledQty: true } }),
         tx.orderCardTicket.groupBy({
             by: ['skuId'],
-            where: { skuId: { in: skuIds }, status: 'ACTIVE', isAllocated: true },
+            where: { skuId: { in: skuIds }, status: 'ACTIVE', isAllocated: true, order: { saleId } },
             _count: { _all: true },
         }),
-        returnedUsersBySku(tx, boxId, skuIds),
-        releasedBySku(tx, boxId),
+        returnedUsersBySku(tx, saleId, skuIds),
+        releasedBySku(tx, saleId),
     ])
-    const pulled = new Map(skus.map((s) => [s.id, s.pulledQty ?? 0]))
+    const pulled = new Map(skus.map((s) => [s.skuId, s.pulledQty ?? 0]))
     const allocatedCount = new Map(allocated.map((a) => [a.skuId, a._count._all]))
     const take = new Map<number, number>()
     for (const skuId of skuIds) {
@@ -131,7 +131,7 @@ export async function fillAfterIncrease(tx: Prisma.TransactionClient, boxId: num
 
     // 一次撈出這些品項所有排隊的號碼牌，在程式裡依品項挑（lib/order/leftover-math pickBackfill），不逐品項查
     const waiting = await tx.orderCardTicket.findMany({
-        where: waitingWhere(boxId, { in: [...take.keys()] }),
+        where: waitingWhere(saleId, { in: [...take.keys()] }),
         orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
         select: { id: true, skuId: true, ticketNo: true, order: { select: { userId: true } } },
     })
@@ -150,25 +150,27 @@ export async function fillAfterIncrease(tx: Prisma.TransactionClient, boxId: num
     return promoted
 }
 
-export async function getLeftovers(db: Db, boxId: number, skuIds?: number[]) {
-    const skus = await db.cardSku.findMany({
-        where: { card: { boxId }, pulledQty: { not: null }, ...(skuIds ? { id: { in: skuIds } } : {}) },
-        select: { id: true, pulledQty: true },
-    })
+export async function getLeftovers(db: Db, saleId: number, skuIds?: number[]) {
+    const skus = (
+        await db.saleItem.findMany({
+            where: { saleId, pulledQty: { not: null }, ...(skuIds ? { skuId: { in: skuIds } } : {}) },
+            select: { skuId: true, pulledQty: true },
+        })
+    ).map((i) => ({ id: i.skuId, pulledQty: i.pulledQty }))
     const ids = skus.map((s) => s.id)
     if (ids.length === 0) return new Map<number, number>()
     const [allocated, waiting, returned, released] = await Promise.all([
         db.orderCardTicket.groupBy({
             by: ['skuId'],
-            where: { skuId: { in: ids }, status: 'ACTIVE', isAllocated: true },
+            where: { skuId: { in: ids }, status: 'ACTIVE', isAllocated: true, order: { saleId } },
             _count: { _all: true },
         }),
         db.orderCardTicket.findMany({
-            where: waitingWhere(boxId, { in: ids }),
+            where: waitingWhere(saleId, { in: ids }),
             select: { skuId: true, order: { select: { userId: true } } },
         }),
-        returnedUsersBySku(db, boxId, ids),
-        releasedBySku(db, boxId),
+        returnedUsersBySku(db, saleId, ids),
+        releasedBySku(db, saleId),
     ])
 
     const allocatedCount = new Map<number, number>(allocated.map((a) => [a.skuId, a._count._all]))

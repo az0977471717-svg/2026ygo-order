@@ -1,4 +1,5 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
+import { loadSalePrices, withPrices } from '@/lib/sale/sale'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { cardName } from '@/lib/box/display-name'
@@ -33,7 +34,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code) })
+        // box：這盒的販售（目前一盒一次販售）；box.id = 販售 id、box.boxId = 卡盒 id
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code) })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -51,8 +53,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             if (!current?.allocatedAt) return { error: '尚未公布配卡結果，還不能結帳', status: 409 }
             if (!current.pricesLockedAt) return { error: '管理員還沒定版價格，定版後才能結帳', status: 409 }
 
-            const order = await tx.order.findUnique({
-                where: { boxId_userId: { boxId: box.id, userId: user.id } },
+            const found = await tx.order.findUnique({
+                where: { saleId_userId: { saleId: box.id, userId: user.id } },
                 include: {
                     tickets: {
                         where: { status: 'ACTIVE', isAllocated: true },
@@ -60,6 +62,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     },
                 },
             })
+            // 價格在販售品項上；鎖住販售後才讀，改價完成前不會用到舊價格
+            const order = found && { ...found, tickets: withPrices(await loadSalePrices(tx, box.id), found.tickets) }
             if (!order || order.tickets.length === 0) return { error: '沒有配到的卡，不需要結帳', status: 409 }
             const supplement = !!order.checkedOutAt
             // 這次要結帳的卡：還沒鎖定單價的（第一次結帳是全部；補結帳是結帳後買的剩卡）
@@ -132,7 +136,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: user.id,
                     targetUserId: user.id,
                     actionType: supplement ? 'ORDER_SUPPLEMENT_CHECKOUT' : 'ORDER_CHECKOUT',

@@ -1,4 +1,4 @@
-import { shopBoxWhere } from '@/lib/core/shop'
+import { shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { getCurrentUser } from '@/lib/core/current-user'
@@ -19,8 +19,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: '找不到此盒' }, { status: 404 })
         }
 
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
+        // 這盒的販售（目前一盒一次販售）；box.id = 販售 id
+        const box = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
             select: {
                 id: true,
                 status: true,
@@ -40,7 +41,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const [tickets, leftovers] = await Promise.all([
             user
                 ? prisma.orderCardTicket.findMany({
-                      where: { status: 'ACTIVE', order: { boxId: box.id, userId: user.id } },
+                      where: { status: 'ACTIVE', order: { saleId: box.id, userId: user.id } },
                       orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
                       select: { skuId: true, ticketNo: true },
                   })
@@ -51,11 +52,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const unpricedLeftovers =
             leftovers && leftovers.size > 0 && box.pricesLockedAt
                 ? (
-                      await prisma.cardSku.findMany({
-                          where: { id: { in: [...leftovers.keys()] }, referencePrice: null },
-                          select: { id: true },
+                      await prisma.saleItem.findMany({
+                          where: { saleId: box.id, skuId: { in: [...leftovers.keys()] }, referencePrice: null },
+                          select: { skuId: true },
                       })
-                  ).map((s) => s.id)
+                  ).map((s) => s.skuId)
                 : []
 
         const { id: _id, pricesLockedAt: _locked, ...status } = box

@@ -6,6 +6,7 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { matchExistingRarities, normalizeRarity } from '@/lib/box/card-import'
 import { MAX_CARD_NUMBER, MAX_NAME, MAX_RARITIES, MAX_RARITY } from '@/lib/box/card-input'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { syncSaleItems } from '@/lib/sale/sale'
 
 // 沒有列出 rarities 的卡會略過不匯入（N 是普卡，是實際的稀有度，不拿來當「沒寫」的預設值），並在結果列出
 const SKIPPED_LIST_MAX = 20
@@ -163,6 +164,8 @@ export async function POST(request: Request) {
                     .map((rarity) => ({ cardId, rarity }))
             })
             const createdSkus = skuData.length > 0 ? (await tx.cardSku.createMany({ data: skuData, skipDuplicates: true })).count : 0
+            // 新的品項也要出現在這盒的販售裡（價格、開出張數之後再填）
+            if (createdSkus > 0) await syncSaleItems(tx, box.id)
 
             await tx.auditLog.create({
                 data: {

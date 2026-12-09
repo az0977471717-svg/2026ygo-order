@@ -8,6 +8,7 @@ import { matchExistingRarities } from '@/lib/box/card-import'
 import { BoxConflict } from '@/lib/core/box-lock'
 import { deleteUnorderedCards } from '@/lib/box/card-delete'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { addSaleItemsForSkus } from '@/lib/sale/sale'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
 
 // 編輯 / 刪除單張卡
@@ -90,17 +91,27 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             })
             if (toRemove.length > 0) {
                 // 移除的稀有度的露天照片：在交易中讀，才不會漏掉剛上傳的照片
-                images = (
-                    await tx.cardSku.findMany({ where: { id: { in: toRemove.map((s) => s.id) } }, select: { rutenImageUrl: true } })
-                ).map((s) => s.rutenImageUrl)
-                // 交易中再確認一次沒有人訂，避免檢查後剛好有人下單
+                const removeIds = toRemove.map((s) => s.id)
+                images = (await tx.saleItem.findMany({ where: { skuId: { in: removeIds } }, select: { rutenImageUrl: true } })).map(
+                    (s) => s.rutenImageUrl
+                )
+                // 交易中再確認一次沒有人訂，避免檢查後剛好有人下單；販售品項先刪（外鍵順序）
+                if ((await tx.cardSku.count({ where: { id: { in: removeIds }, tickets: { some: {} } } })) > 0) {
+                    throw new Error('有稀有度剛剛被訂購，請重新整理')
+                }
+                await tx.saleItem.deleteMany({ where: { skuId: { in: removeIds } } })
                 const removed = await tx.cardSku.deleteMany({
                     where: { id: { in: toRemove.map((s) => s.id) }, tickets: { none: {} } },
                 })
                 if (removed.count !== toRemove.length) throw new Error('有稀有度剛剛被訂購，請重新整理')
             }
             if (toAdd.length > 0) {
-                await tx.cardSku.createMany({ data: toAdd.map((rarity) => ({ cardId: card.id, rarity })) })
+                const created = await tx.cardSku.createManyAndReturn({
+                    data: toAdd.map((rarity) => ({ cardId: card.id, rarity })),
+                    select: { id: true },
+                })
+                // 新的稀有度也要出現在這盒的販售裡（價格、開出張數之後再填）
+                await addSaleItemsForSkus(tx, card.boxId, created.map((c) => c.id))
             }
             await tx.auditLog.create({
                 data: {

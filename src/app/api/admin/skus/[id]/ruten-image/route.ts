@@ -25,14 +25,17 @@ import {
 
 const CONTENT_TYPE = 'image/jpeg'
 
-// 只找得到這家店的品項
+// 只找得到這家店的品項；照片存在這個品項所屬販售的販售品項上（目前一盒一次販售，取那一次）
+// 回傳的 id 是品項 id（網址上的 id），saleId 是販售 id
 async function loadSku(idParam: string, shopId: string) {
     const id = Number(idParam)
     if (!Number.isInteger(id)) return null
-    return prisma.cardSku.findFirst({
-        where: { id, card: { box: { shopId } } },
-        select: { id: true, rutenImageUrl: true, card: { select: { boxId: true, box: { select: { code: true } } } } },
+    const item = await prisma.saleItem.findFirst({
+        where: { skuId: id, sale: { box: { shopId } } },
+        orderBy: { saleId: 'asc' },
+        select: { saleId: true, rutenImageUrl: true, sku: { select: { card: { select: { boxId: true, box: { select: { code: true } } } } } } },
     })
+    return item && { id, saleId: item.saleId, rutenImageUrl: item.rutenImageUrl, card: item.sku.card }
 }
 
 function errorResponse(error: unknown) {
@@ -50,12 +53,16 @@ type Sku = NonNullable<Awaited<ReturnType<typeof loadSku>>>
 // 成功回傳 true；改成功後才清掉 R2 上的舊照片（回應送出後才刪，失敗只記 log，以資料庫為準）
 async function replaceImage(sku: Sku, next: string | null, actorUserId: string, shopId: string) {
     const changed = await prisma.$transaction(async (tx) => {
-        const r = await tx.cardSku.updateMany({ where: { id: sku.id, rutenImageUrl: sku.rutenImageUrl }, data: { rutenImageUrl: next } })
+        const r = await tx.saleItem.updateMany({
+            where: { saleId: sku.saleId, skuId: sku.id, rutenImageUrl: sku.rutenImageUrl },
+            data: { rutenImageUrl: next },
+        })
         if (r.count === 0) return false
         await tx.auditLog.create({
             data: {
                 shopId,
                 boxId: sku.card.boxId,
+                saleId: sku.saleId,
                 skuId: sku.id,
                 actorUserId,
                 actionType: 'RUTEN_IMAGE_UPDATE',

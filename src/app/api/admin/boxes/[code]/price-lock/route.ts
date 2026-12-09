@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -19,9 +19,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
         }
 
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere((await params).code),
-            select: { id: true },
+        // box：這盒的販售（目前一盒一次販售）
+        const box = await prisma.sale.findFirst({
+            where: await shopSaleWhere((await params).code),
+            select: { id: true, boxId: true },
         })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
@@ -36,20 +37,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 // 截單前不能定版（規則見 lib/box/price-lock-rules）
                 const denial = priceLockDenial(current)
                 if (denial) throw new BoxConflict(denial)
-                const unpriced = await tx.cardSku.findMany({
-                    where: { card: { boxId: box.id }, referencePrice: null, tickets: { some: { status: 'ACTIVE' } } },
-                    select: { rarity: true, card: { select: { cardNumber: true } } },
-                    orderBy: { id: 'asc' },
+                // 這次販售有人訂（有效的號碼牌）、還沒定價的品項
+                const unpriced = await tx.saleItem.findMany({
+                    where: {
+                        saleId: box.id,
+                        referencePrice: null,
+                        sku: { tickets: { some: { status: 'ACTIVE', order: { saleId: box.id } } } },
+                    },
+                    select: { sku: { select: { rarity: true, card: { select: { cardNumber: true } } } } },
+                    orderBy: { skuId: 'asc' },
                 })
                 if (unpriced.length > 0) {
-                    const list = unpriced.slice(0, 10).map((s) => `${s.card.cardNumber} ${s.rarity}`)
+                    const list = unpriced.slice(0, 10).map(({ sku }) => `${sku.card.cardNumber} ${sku.rarity}`)
                     throw new BoxConflict(
                         `還有 ${unpriced.length} 個有人訂購的品項沒有定價：${list.join('、')}${unpriced.length > 10 ? '…' : ''}`
                     )
                 }
             } else {
                 if (!current.pricesLockedAt) throw new BoxConflict('尚未定版')
-                const checkedOut = await tx.order.count({ where: { boxId: box.id, checkedOutAt: { not: null } } })
+                const checkedOut = await tx.order.count({ where: { saleId: box.id, checkedOutAt: { not: null } } })
                 if (checkedOut > 0) {
                     throw new BoxConflict(
                         `已有 ${checkedOut} 位玩家結帳，不能解除定版；需要改價請用「定版後改價」，會自動為已結帳的玩家記錄退款`
@@ -58,11 +64,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             }
 
             const now = new Date()
-            await tx.box.update({ where: { id: box.id }, data: { pricesLockedAt: body.lock ? now : null } })
+            await tx.sale.update({ where: { id: box.id }, data: { pricesLockedAt: body.lock ? now : null } })
             await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: auth.user.id,
                     actionType: body.lock ? 'PRICE_LOCK' : 'PRICE_UNLOCK',
                     beforeVal: { pricesLockedAt: current.pricesLockedAt },

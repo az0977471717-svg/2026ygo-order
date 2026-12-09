@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
-import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { BoxConflict, lockBoxCatalog } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
 import { parseRarityName, planRarityRename, type RenameCard } from '@/lib/box/rarity-rename'
@@ -16,6 +16,7 @@ import { parseRarityName, planRarityRename, type RenameCard } from '@/lib/box/ra
 //   - 一筆操作紀錄（RARITY_RENAME），刪掉的品項的露天照片在交易成功後清掉
 // 只有管理員能用
 
+// 價格、開出張數、露天資料在販售品項上（目前一盒一次販售）：取有值的那一筆，給確認視窗列出會一起刪掉的設定
 async function loadCards(tx: Pick<typeof prisma, 'card'>, boxId: number): Promise<RenameCard[]> {
     const cards = await tx.card.findMany({
         where: { boxId },
@@ -26,10 +27,7 @@ async function loadCards(tx: Pick<typeof prisma, 'card'>, boxId: number): Promis
                 select: {
                     id: true,
                     rarity: true,
-                    referencePrice: true,
-                    rutenPrice: true,
-                    rutenImageUrl: true,
-                    pulledQty: true,
+                    saleItems: { select: { referencePrice: true, rutenPrice: true, rutenImageUrl: true, pulledQty: true } },
                     _count: { select: { tickets: true } },
                 },
             },
@@ -37,7 +35,14 @@ async function loadCards(tx: Pick<typeof prisma, 'card'>, boxId: number): Promis
     })
     return cards.map((c) => ({
         cardNumber: c.cardNumber,
-        skus: c.skus.map(({ _count, ...s }) => ({ ...s, tickets: _count.tickets })),
+        skus: c.skus.map(({ _count, saleItems, ...s }) => ({
+            ...s,
+            referencePrice: saleItems.find((i) => i.referencePrice !== null)?.referencePrice ?? null,
+            rutenPrice: saleItems.find((i) => i.rutenPrice !== null)?.rutenPrice ?? null,
+            rutenImageUrl: saleItems.find((i) => i.rutenImageUrl)?.rutenImageUrl ?? null,
+            pulledQty: saleItems.find((i) => i.pulledQty !== null)?.pulledQty ?? null,
+            tickets: _count.tickets,
+        })),
     }))
 }
 
@@ -63,7 +68,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const approved = new Set<number>(Array.isArray(body?.mergeSkuIds) ? body.mergeSkuIds.map(Number) : [])
         const result = await prisma.$transaction(async (tx) => {
-            if (!(await lockBox(tx, box.id))) throw new BoxConflict('找不到此卡盒')
+            // 型錄操作：鎖住卡盒和它所有的販售
+            if (!(await lockBoxCatalog(tx, box.id))) throw new BoxConflict('找不到此卡盒')
             const plan = planRarityRename(await loadCards(tx, box.id), from, to.rarity)
             // 預覽後才出現的重複（或預覽時沒確認的）不刪，當成略過
             const merge = plan.merge.filter((m) => approved.has(m.skuId))
@@ -75,7 +81,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             let images: (string | null)[] = []
             if (merge.length > 0) {
                 const ids = merge.map((m) => m.skuId)
-                images = (await tx.cardSku.findMany({ where: { id: { in: ids } }, select: { rutenImageUrl: true } })).map((s) => s.rutenImageUrl)
+                images = (await tx.saleItem.findMany({ where: { skuId: { in: ids } }, select: { rutenImageUrl: true } })).map((s) => s.rutenImageUrl)
+                // 先確認都還沒人訂，再刪販售品項與品項（外鍵順序）
+                const ordered = await tx.cardSku.count({ where: { id: { in: ids }, tickets: { some: {} } } })
+                if (ordered > 0) throw new BoxConflict('有稀有度剛剛被訂購，請重新整理後再試')
+                await tx.saleItem.deleteMany({ where: { skuId: { in: ids } } })
                 const removed = await tx.cardSku.deleteMany({ where: { id: { in: ids }, tickets: { none: {} } } })
                 if (removed.count !== ids.length) throw new BoxConflict('有稀有度剛剛被訂購，請重新整理後再試')
             }

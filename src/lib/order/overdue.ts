@@ -5,6 +5,7 @@ import { userNameSelect } from '@/lib/core/shop'
 import { memberDisplayName } from '@/lib/box/display-name'
 import { daysSince, earliestPayable, staleCutoff } from '@/lib/order/overdue-rules'
 import type { Prisma } from '@/generated/prisma/client'
+import { loadPrices } from '@/lib/sale/sale'
 
 // 放太久沒處理的提醒（規則見 lib/order/overdue-rules）：後台首頁顯示筆數（countStale），財務頁列出名單（findStale）
 // 「放太久」直接在資料庫篩選（staleCutoff 之前開始的），首頁只數筆數、不撈名單，資料再多也只查符合的那幾筆
@@ -17,7 +18,7 @@ const UNPAID_TICKET = { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: 
 // 所以是「這盒定版在分界之前」而且「有一張待結帳的卡在分界之前配到」（舊資料沒有配到時間時用下單時間）
 function staleOrderWhere(shopId: string, cutoff: Date): Prisma.OrderWhereInput {
     return {
-        box: { shopId, pricesLockedAt: { not: null, lte: cutoff } },
+        sale: { box: { shopId }, pricesLockedAt: { not: null, lte: cutoff } },
         tickets: {
             some: {
                 ...UNPAID_TICKET,
@@ -29,7 +30,7 @@ function staleOrderWhere(shopId: string, cutoff: Date): Prisma.OrderWhereInput {
 
 // 開立超過 7 天還沒結清的退款 / 補收
 function staleAdjustmentWhere(shopId: string, cutoff: Date): Prisma.OrderAdjustmentWhereInput {
-    return { status: 'OPEN', createdAt: { lte: cutoff }, order: { box: { shopId } } }
+    return { status: 'OPEN', createdAt: { lte: cutoff }, order: { sale: { box: { shopId } } } }
 }
 
 // 後台首頁的提醒：只要筆數
@@ -50,13 +51,14 @@ export async function findStale(shopId: string, now: Date = new Date()) {
             where: staleOrderWhere(shopId, cutoff),
             select: {
                 userId: true,
+                saleId: true,
                 checkedOutAt: true,
                 user: { select: userNameSelect(shopId) },
-                box: { select: { code: true, name: true, pricesLockedAt: true } },
+                sale: { select: { pricesLockedAt: true, box: { select: { code: true, name: true } } } },
                 tickets: {
                     // 這盒所有待結帳的卡都列出（張數、金額要算全部，不只超過 7 天的那幾張）
                     where: UNPAID_TICKET,
-                    select: { createdAt: true, allocatedAt: true, returnRequestedAt: true, sku: { select: { referencePrice: true } } },
+                    select: { createdAt: true, allocatedAt: true, returnRequestedAt: true, skuId: true },
                 },
             },
         }),
@@ -68,25 +70,32 @@ export async function findStale(shopId: string, now: Date = new Date()) {
                 amount: true,
                 reason: true,
                 createdAt: true,
-                order: { select: { userId: true, user: { select: userNameSelect(shopId) }, box: { select: { code: true, name: true } } } },
+                order: {
+                    select: { userId: true, user: { select: userNameSelect(shopId) }, sale: { select: { box: { select: { code: true, name: true } } } } },
+                },
             },
         }),
     ])
 
+    const priceOf = await loadPrices(
+        prisma,
+        orders.flatMap((o) => o.tickets.map((t) => ({ saleId: o.saleId, skuId: t.skuId })))
+    )
     const unpaid = orders
         .map((o) => {
+            const price = (t: { skuId: number }) => priceOf(o.saleId, t.skuId)
             // 配到的時間：舊資料沒有記錄時用下單時間
-            const since = earliestPayable(o.box.pricesLockedAt!, o.tickets.map((t) => t.allocatedAt ?? t.createdAt))
+            const since = earliestPayable(o.sale.pricesLockedAt!, o.tickets.map((t) => t.allocatedAt ?? t.createdAt))
             return {
                 userId: o.userId,
                 userName: memberDisplayName(o.user),
-                boxCode: o.box.code,
-                boxName: o.box.name,
+                boxCode: o.sale.box.code,
+                boxName: o.sale.box.name,
                 qty: o.tickets.length,
                 // 應付金額：照帳單的算法，還沒結帳的卡用定版價（只給後台看，群組提醒訊息不放金額）
-                amount: o.tickets.reduce((sum, t) => sum + (t.sku.referencePrice ?? 0), 0),
+                amount: o.tickets.reduce((sum, t) => sum + (price(t) ?? 0), 0),
                 // 還沒定價的卡（例如定版後買、之後才定價的剩卡）不算進金額，畫面另外標示
-                unpricedQty: o.tickets.filter((t) => t.sku.referencePrice === null).length,
+                unpricedQty: o.tickets.filter((t) => price(t) === null).length,
                 supplement: !!o.checkedOutAt, // 已結帳過，這些是之後買的剩卡（補結帳）
                 pendingReturn: o.tickets.some((t) => t.returnRequestedAt), // 有退卡申請審核中，審完才能結帳
                 since,
@@ -101,8 +110,8 @@ export async function findStale(shopId: string, now: Date = new Date()) {
         reason: a.reason,
         userId: a.order.userId,
         userName: memberDisplayName(a.order.user),
-        boxCode: a.order.box.code,
-        boxName: a.order.box.name,
+        boxCode: a.order.sale.box.code,
+        boxName: a.order.sale.box.name,
         days: daysSince(a.createdAt, now),
     }))
 

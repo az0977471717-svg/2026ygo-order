@@ -22,8 +22,8 @@ export async function POST(request: Request) {
         }
 
         const rows = await prisma.orderAdjustment.findMany({
-            where: { id: { in: ids as number[] }, order: { box: { shopId: auth.user.shopId } } },
-            select: { id: true, amount: true, orderId: true, order: { select: { boxId: true, userId: true } } },
+            where: { id: { in: ids as number[] }, order: { sale: { box: { shopId: auth.user.shopId } } } },
+            select: { id: true, amount: true, orderId: true, order: { select: { saleId: true, userId: true, sale: { select: { boxId: true } } } } },
         })
         if (rows.length !== ids.length) return NextResponse.json({ success: false, error: '有幾筆找不到，請重新整理' }, { status: 404 })
         if (new Set(rows.map((r) => r.orderId)).size !== 1) {
@@ -34,7 +34,8 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: '退款和補收不能一起結清，請分開處理' }, { status: 400 })
         }
 
-        const { boxId, userId } = rows[0].order
+        const { saleId, userId } = rows[0].order
+        const boxId = rows[0].order.sale.boxId
         const closeNote = note || (refund ? '管理員標記已退款' : '管理員標記已收到補繳')
         await prisma.$transaction(async (tx) => {
             const updated = await tx.orderAdjustment.updateMany({
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
                 data: rows.map((r) => ({
                     shopId,
                     boxId,
+                    saleId,
                     actorUserId: auth.user.id,
                     targetUserId: userId,
                     actionType: 'ADJUSTMENT_CLOSE',

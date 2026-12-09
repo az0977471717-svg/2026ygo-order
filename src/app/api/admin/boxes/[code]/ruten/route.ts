@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import iconv from 'iconv-lite'
 import { prisma } from '@/lib/core/prisma'
@@ -37,10 +37,12 @@ import { keyFromPublicUrl } from '@/lib/ruten/r2'
 //   或記下已在露天把數量改成目前剩卡張數  body: { qtyAdjusted: [skuId] }
 
 async function findBox(code: string) {
-    const box = await prisma.box.findUnique({
-        where: await shopBoxWhere(code),
-        select: { id: true, code: true, name: true, status: true, allocatedAt: true, leftoverClosedAt: true },
+    // 這盒的販售（目前一盒一次販售）：id = 販售 id、boxId = 卡盒 id
+    const sale = await prisma.sale.findFirst({
+        where: await shopSaleWhere(code),
+        select: { id: true, boxId: true, status: true, allocatedAt: true, leftoverClosedAt: true, box: { select: { code: true, name: true } } },
     })
+    const box = sale && { ...sale, code: sale.box.code, name: sale.box.name }
     if (!box) return { error: NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 }) }
     const direct = box.status === 'DRAFT'
     if (!box.allocatedAt && !direct) {
@@ -76,21 +78,20 @@ function refImageOf(url: string | null) {
 
 async function loadItems(box: { id: number; name: string }): Promise<RutenItem[]> {
     const leftovers = await getLeftovers(prisma, box.id)
-    const skus = await prisma.cardSku.findMany({
+    const saleItems = await prisma.saleItem.findMany({
         // 有剩卡的品項，加上導出過的品項（剩卡變 0 時也要提醒到露天調整）
-        where: { OR: [{ id: { in: [...leftovers.keys()] } }, { card: { boxId: box.id }, rutenExportedAt: { not: null } }] },
+        where: { saleId: box.id, OR: [{ skuId: { in: [...leftovers.keys()] } }, { rutenExportedAt: { not: null } }] },
         select: {
-            id: true,
-            rarity: true,
             referencePrice: true,
             rutenPrice: true,
             rutenImageUrl: true,
             rutenExportedAt: true,
             rutenExportedQty: true,
-            card: { select: { cardNumber: true, name: true, nameZh: true, imageUrl: true } },
+            sku: { select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true, imageUrl: true } } } },
         },
     })
-    return skus
+    return saleItems
+        .map(({ sku, ...item }) => ({ ...item, id: sku.id, rarity: sku.rarity, card: sku.card }))
         .map((s) => ({
             skuId: s.id,
             cardNumber: s.card.cardNumber,
@@ -130,8 +131,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             },
             // 會匯出的品項中，開出張數還是一鍵預填、沒確認的品項數：張數可能比手上的卡多，導出前提醒，避免露天超賣
             // （帶入需求張數的品項剩卡為 0、不會匯出，不算）
-            prefilledCount: await prisma.cardSku.count({
-                where: { id: { in: items.filter((i) => i.qty > 0).map((i) => i.skuId) }, pulledQtyPrefilled: true },
+            prefilledCount: await prisma.saleItem.count({
+                where: { saleId: found.box.id, skuId: { in: items.filter((i) => i.qty > 0).map((i) => i.skuId) }, pulledQtyPrefilled: true },
             }),
             items,
         })
@@ -196,12 +197,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
         await prisma.$transaction([
             ...[...byQty].map(([qty, ids]) =>
-                prisma.cardSku.updateMany({ where: { id: { in: ids } }, data: { rutenExportedAt: exportedAt, rutenExportedQty: qty } })
+                prisma.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenExportedAt: exportedAt, rutenExportedQty: qty } })
             ),
             prisma.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'RUTEN_EXPORT',
                     afterVal: {
@@ -257,11 +259,11 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             items.push({ skuId, rutenPrice })
         }
 
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere((await params).code), select: { id: true, boxId: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const skuIds = [...new Set(items.map((i) => i.skuId))]
-        const valid = await prisma.cardSku.count({ where: { id: { in: skuIds }, card: { boxId: box.id } } })
+        const valid = await prisma.saleItem.count({ where: { saleId: box.id, skuId: { in: skuIds } } })
         if (valid !== skuIds.length) {
             return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
         }
@@ -270,12 +272,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         const byPrice = groupIdsBy(items, (i) => i.rutenPrice, (i) => i.skuId)
         await prisma.$transaction([
             ...[...byPrice].map(([rutenPrice, ids]) =>
-                prisma.cardSku.updateMany({ where: { id: { in: ids } }, data: { rutenPrice } })
+                prisma.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenPrice } })
             ),
             prisma.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'RUTEN_PRICE_UPDATE',
                     afterVal: { items },
@@ -300,13 +303,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const skuIds = parseSkuIds(clear ? body.clearExported : body?.qtyAdjusted)
         if (!skuIds) return NextResponse.json({ success: false, error: '缺少品項' }, { status: 400 })
 
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
+        const box = await prisma.sale.findFirst({ where: await shopSaleWhere((await params).code), select: { id: true, boxId: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
-        const skus = await prisma.cardSku.findMany({
-            where: { id: { in: skuIds }, card: { boxId: box.id } },
-            select: { id: true, rutenExportedAt: true, rutenExportedQty: true },
-        })
+        const skus = (
+            await prisma.saleItem.findMany({
+                where: { saleId: box.id, skuId: { in: skuIds } },
+                select: { skuId: true, rutenExportedAt: true, rutenExportedQty: true },
+            })
+        ).map(({ skuId, ...i }) => ({ ...i, id: skuId }))
         if (skus.length !== skuIds.length) {
             return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
         }
@@ -315,9 +320,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
 
         if (clear) {
             await prisma.$transaction([
-                prisma.cardSku.updateMany({ where: { id: { in: skuIds } }, data: { rutenExportedAt: null, rutenExportedQty: null } }),
+                prisma.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: skuIds } }, data: { rutenExportedAt: null, rutenExportedQty: null } }),
                 prisma.auditLog.create({
-                    data: { shopId, boxId: box.id, actorUserId: auth.user.id, actionType: 'RUTEN_EXPORT_CLEAR', beforeVal: before },
+                    data: { shopId, boxId: box.boxId, saleId: box.id, actorUserId: auth.user.id, actionType: 'RUTEN_EXPORT_CLEAR', beforeVal: before },
                 }),
             ])
             return NextResponse.json({ success: true })
@@ -332,12 +337,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
         await prisma.$transaction([
             ...[...byQty].map(([qty, ids]) =>
-                prisma.cardSku.updateMany({ where: { id: { in: ids } }, data: { rutenExportedQty: qty } })
+                prisma.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenExportedQty: qty } })
             ),
             prisma.auditLog.create({
                 data: {
                     shopId,
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'RUTEN_QTY_ADJUSTED',
                     beforeVal: before,

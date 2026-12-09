@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { getCurrentUser } from '@/lib/core/current-user'
@@ -28,7 +28,8 @@ async function prepare(request: Request, params: Promise<{ code: string }>) {
         return { error: NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 }) }
     }
     const { code } = await params
-    const box = await prisma.box.findUnique({ where: await shopBoxWhere(code) })
+    // box：這盒的販售（目前一盒一次販售）；box.id = 販售 id、box.boxId = 卡盒 id
+    const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code) })
     if (!box) return { error: NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 }) }
     if (box.status === 'ARCHIVED') {
         return { error: NextResponse.json({ success: false, error: '此卡盒已結團封存，只能結帳；如需退卡請聯絡管理員' }, { status: 409 }) }
@@ -37,9 +38,9 @@ async function prepare(request: Request, params: Promise<{ code: string }>) {
 }
 
 // 這次的明細必須都是自己在這個卡盒、還有效的
-async function loadOwnTickets(tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], ids: number[], userId: string, boxId: number) {
+async function loadOwnTickets(tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], ids: number[], userId: string, saleId: number) {
     const tickets = await tx.orderCardTicket.findMany({
-        where: { id: { in: ids }, status: 'ACTIVE', order: { userId, boxId } },
+        where: { id: { in: ids }, status: 'ACTIVE', order: { userId, saleId } },
         select: {
             id: true,
             skuId: true,
@@ -81,7 +82,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             await tx.auditLog.createMany({
                 data: tickets.map((t) => ({
                     shopId,
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: user.id,
                     targetUserId: user.id,
                     actionType: 'TICKET_RETURN_REQUEST',
@@ -117,7 +119,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             await tx.auditLog.createMany({
                 data: tickets.map((t) => ({
                     shopId,
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: user.id,
                     targetUserId: user.id,
                     actionType: 'TICKET_RETURN_WITHDRAW',

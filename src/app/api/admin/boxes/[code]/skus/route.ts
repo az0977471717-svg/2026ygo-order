@@ -1,4 +1,4 @@
-import { shopBoxWhere } from '@/lib/core/shop'
+import { shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { cardName } from '@/lib/box/display-name'
@@ -16,10 +16,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         const { code } = await params
         const empty = new URL(request.url).searchParams.get('empty') === '1'
 
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
-            select: { id: true, code: true, name: true, status: true, closeAt: true, allocatedAt: true, pricesLockedAt: true },
+        // 這盒的販售（目前一盒一次販售）；box.id = 販售 id、box.boxId = 卡盒 id
+        const sale = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
+            select: { id: true, boxId: true, status: true, closeAt: true, allocatedAt: true, pricesLockedAt: true, box: { select: { code: true, name: true } } },
         })
+        const box = sale && { ...sale, code: sale.box.code, name: sale.box.name }
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
@@ -27,7 +29,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         // 每個品項的有效張數，依是否配到分開計
         const counts = await prisma.orderCardTicket.groupBy({
             by: ['skuId', 'isAllocated'],
-            where: { status: 'ACTIVE', order: { boxId: box.id } },
+            where: { status: 'ACTIVE', order: { saleId: box.id } },
             _count: { _all: true },
         })
         const demand = new Map<number, { demand: number; allocated: number }>()
@@ -39,31 +41,30 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         }
         const orderedIds = [...demand.keys()]
 
-        const skus = await prisma.cardSku.findMany({
+        // 開出張數、價格在這次販售的販售品項上
+        const items = await prisma.saleItem.findMany({
             where: {
-                card: { boxId: box.id },
-                id: empty ? { notIn: orderedIds } : { in: orderedIds },
+                saleId: box.id,
+                skuId: empty ? { notIn: orderedIds } : { in: orderedIds },
             },
             select: {
-                id: true,
-                rarity: true,
                 pulledQty: true,
                 pulledQtyPrefilled: true,
                 referencePrice: true,
-                card: { select: { cardNumber: true, name: true, nameZh: true } },
+                sku: { select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true } } } },
             },
         })
 
-        const rows = skus
-            .map((s) => ({
+        const rows = items
+            .map(({ sku: s, ...i }) => ({
                 skuId: s.id,
                 cardNumber: s.card.cardNumber,
                 name: cardName(s.card),
                 nameJp: s.card.name,
                 rarity: s.rarity,
-                pulledQty: s.pulledQty,
-                prefilled: s.pulledQtyPrefilled,
-                price: s.referencePrice,
+                pulledQty: i.pulledQty,
+                prefilled: i.pulledQtyPrefilled,
+                price: i.referencePrice,
                 demand: demand.get(s.id)?.demand ?? 0,
                 allocated: demand.get(s.id)?.allocated ?? 0,
             }))
@@ -73,21 +74,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         if (empty) return NextResponse.json({ success: true, rows })
 
         const [emptyCount, prefilledEmptyCount, checkedOutCount, rarityRows, rarityGroups] = await Promise.all([
-            prisma.cardSku.count({ where: { card: { boxId: box.id }, id: { notIn: orderedIds } } }),
+            prisma.saleItem.count({ where: { saleId: box.id, skuId: { notIn: orderedIds } } }),
             // 無人訂購、開出張數還是預填沒確認的（區塊收合、沒載入時也要能在公布前提醒）
-            prisma.cardSku.count({
-                where: { card: { boxId: box.id }, id: { notIn: orderedIds }, pulledQty: { not: null }, pulledQtyPrefilled: true },
+            prisma.saleItem.count({
+                where: { saleId: box.id, skuId: { notIn: orderedIds }, pulledQty: { not: null }, pulledQtyPrefilled: true },
             }),
-            prisma.order.count({ where: { boxId: box.id, checkedOutAt: { not: null } } }),
+            prisma.order.count({ where: { saleId: box.id, checkedOutAt: { not: null } } }),
             // 這盒有哪些稀有度（批量定價的選項，不用先載入全部品項）
             prisma.cardSku.findMany({
-                where: { card: { boxId: box.id } },
+                where: { card: { boxId: box.boxId } },
                 distinct: ['rarity'],
                 orderBy: { id: 'asc' },
                 select: { rarity: true },
             }),
             // 每個稀有度有幾個品項（品項少的稀有度在定價頁顯示快捷按鈕）
-            prisma.cardSku.groupBy({ by: ['rarity'], where: { card: { boxId: box.id } }, _count: { _all: true } }),
+            prisma.cardSku.groupBy({ by: ['rarity'], where: { card: { boxId: box.boxId } }, _count: { _all: true } }),
         ])
         return NextResponse.json({
             success: true,

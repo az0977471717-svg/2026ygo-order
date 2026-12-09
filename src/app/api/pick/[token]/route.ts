@@ -17,8 +17,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
                 { status: 404, headers: { 'Cache-Control': 'no-store' } }
             )
         }
-        const box = await prisma.box.findUnique({ where: { id: link.boxId }, select: { code: true, name: true } })
-        const { groupMembers } = await loadPickState(link.boxId, [link])
+        const sale = await prisma.sale.findUnique({ where: { id: link.saleId }, select: { box: { select: { code: true, name: true } } } })
+        const box = sale?.box ?? null
+        const { groupMembers } = await loadPickState(link.saleId, [link])
         const members = groupMembers(link).map(({ id: _id, ...m }) => m)
 
         return NextResponse.json(

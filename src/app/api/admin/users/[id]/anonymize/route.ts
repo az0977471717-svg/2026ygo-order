@@ -39,7 +39,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
                     lineUserId: true,
                     orders: {
                         select: {
-                            boxId: true,
+                            saleId: true,
                             _count: { select: { adjustments: { where: { status: 'OPEN' } } } },
                         },
                     },
@@ -49,11 +49,13 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
             if (isStaffRole(member.role)) return { status: 409, error: '這位是管理員或助手，請先改回一般會員' }
             if (target.orders.length === 0) return { status: 409, error: '這位會員沒有下過單，請直接刪除' }
 
+            // 鎖住這些訂單的販售（共享鎖），狀態以鎖住後讀到的為準；卡盒代號只是顯示用
             const boxes = await tx.$queryRaw<{ code: string; status: string }[]>`
-                SELECT code, status FROM boxes
-                WHERE id IN (${Prisma.join(target.orders.map((o) => o.boxId))})
-                ORDER BY id
-                FOR SHARE`
+                SELECT b.code, s.status FROM sales s
+                JOIN boxes b ON b.id = s.box_id
+                WHERE s.id IN (${Prisma.join(target.orders.map((o) => o.saleId))})
+                ORDER BY s.id
+                FOR SHARE OF s`
             const activeBoxes = boxes.filter((b) => b.status !== 'ARCHIVED').map((b) => b.code)
             if (activeBoxes.length > 0) {
                 return { status: 409, error: `還有卡盒沒有結團（封存）：${activeBoxes.join('、')}，封存後才能清除個資` }

@@ -20,7 +20,8 @@ export type ReturnTicket = {
     isAllocated: boolean
     returnRequestedAt: Date | null
     unitPriceSnapshot: number | null
-    order: { boxId: number; userId: string; checkedOutAt: Date | null }
+    // saleId：販售 id；sale.boxId：卡盒 id（操作紀錄兩個都記）
+    order: { saleId: number; userId: string; checkedOutAt: Date | null; sale: { boxId: number } }
 }
 
 export async function reviewReturn(
@@ -29,7 +30,8 @@ export async function reviewReturn(
     approve: boolean,
     actorUserId: string
 ): Promise<{ promoted: { id: number; ticketNo: number } | null }> {
-    const boxId = ticket.order.boxId
+    const saleId = ticket.order.saleId
+    const boxId = ticket.order.sale.boxId
 
     if (!approve) {
         const updated = await tx.orderCardTicket.updateMany({
@@ -41,6 +43,7 @@ export async function reviewReturn(
             data: {
                 shopId: await getCurrentShopId(),
                 boxId,
+                saleId,
                 actorUserId,
                 targetUserId: ticket.order.userId,
                 actionType: 'TICKET_RETURN_REJECT',
@@ -61,6 +64,7 @@ export async function reviewReturn(
         data: {
             shopId: await getCurrentShopId(),
             boxId,
+            saleId,
             actorUserId,
             targetUserId: ticket.order.userId,
             actionType: 'TICKET_RETURN_APPROVE',
@@ -96,7 +100,8 @@ export async function adminReturn(
     await tx.auditLog.create({
         data: {
             shopId: await getCurrentShopId(),
-            boxId: ticket.order.boxId,
+            boxId: ticket.order.sale.boxId,
+            saleId: ticket.order.saleId,
             actorUserId,
             targetUserId: ticket.order.userId,
             actionType: 'TICKET_RETURN_BY_ADMIN',
@@ -119,7 +124,7 @@ export async function adminReturn(
 // fromRequest：核准申請時要求「還在申請中」；代為退卡時要求「沒有申請」
 // 條件更新：同時按兩次只有一次會成功；同時重新確認玩家還沒結帳
 async function cancelTicket(tx: Prisma.TransactionClient, ticket: ReturnTicket, { fromRequest, backfill }: { fromRequest: boolean; backfill: boolean }) {
-    const boxId = ticket.order.boxId
+    const saleId = ticket.order.saleId
     const updated = await tx.orderCardTicket.updateMany({
         where: {
             id: ticket.id,
@@ -135,9 +140,9 @@ async function cancelTicket(tx: Prisma.TransactionClient, ticket: ReturnTicket, 
     }
 
     if (!ticket.isAllocated || !backfill) return null
-    const returned = (await returnedUsersBySku(tx, boxId, [ticket.skuId])).get(ticket.skuId) ?? new Set<string>()
+    const returned = (await returnedUsersBySku(tx, saleId, [ticket.skuId])).get(ticket.skuId) ?? new Set<string>()
     returned.add(ticket.order.userId)
-    const next = (await backfillCandidates(tx, boxId, ticket.skuId, 1, returned))[0] ?? null
+    const next = (await backfillCandidates(tx, saleId, ticket.skuId, 1, returned))[0] ?? null
     if (next) {
         // 記下配到的時間：分卡分組連結產生後才遞補的卡，列在「後來加的」
         await tx.orderCardTicket.update({ where: { id: next.id }, data: { isAllocated: true, allocatedAt: new Date() } })
@@ -153,5 +158,5 @@ export const returnTicketSelect = {
     isAllocated: true,
     returnRequestedAt: true,
     unitPriceSnapshot: true,
-    order: { select: { boxId: true, userId: true, checkedOutAt: true } },
+    order: { select: { saleId: true, userId: true, checkedOutAt: true, sale: { select: { boxId: true } } } },
 } as const

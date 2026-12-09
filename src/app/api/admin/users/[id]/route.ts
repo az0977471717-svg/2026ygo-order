@@ -117,7 +117,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
             if (isStaffRole(target.role)) {
                 return { status: 409, error: '這位是管理員或助手，請先改回一般會員再刪除' }
             }
-            if ((await tx.order.count({ where: { userId: id, box: { shopId } } })) > 0) {
+            if ((await tx.order.count({ where: { userId: id, sale: { box: { shopId } } } })) > 0) {
                 return { status: 409, error: '這位會員下過單，不能刪除，請改用「清除個資」（會保留訂單與帳務紀錄）' }
             }
             if ((await staffRecordUserIds(tx, [id])).size > 0) {

@@ -1,4 +1,4 @@
-import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
+import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
@@ -13,15 +13,20 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 // 連結本身免登入、唯讀（/pick/[token]），當天 23:59（台灣時間）失效
 
 async function findBox(code: string) {
-    return prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, code: true, allocatedAt: true } })
+    // 這盒的販售（目前一盒一次販售）：id = 販售 id、boxId = 卡盒 id
+    const sale = await prisma.sale.findFirst({
+        where: await shopSaleWhere(code),
+        select: { id: true, boxId: true, allocatedAt: true, box: { select: { code: true } } },
+    })
+    return sale && { id: sale.id, boxId: sale.boxId, code: sale.box.code, allocatedAt: sale.allocatedAt }
 }
 
-async function currentState(boxId: number) {
+async function currentState(saleId: number) {
     const links = await prisma.pickLink.findMany({
-        where: { boxId, expiresAt: { gt: new Date() } },
+        where: { saleId, expiresAt: { gt: new Date() } },
         orderBy: { groupNo: 'asc' },
     })
-    const { numberOf, late, groupMembers } = await loadPickState(boxId, links)
+    const { numberOf, late, groupMembers } = await loadPickState(saleId, links)
     return {
         expiresAt: links[0]?.expiresAt ?? null,
         links: links.map((l) => {
@@ -76,11 +81,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const expiresAt = endOfTaipeiDay()
 
         await prisma.$transaction(async (tx) => {
-            await tx.pickLink.deleteMany({ where: { boxId: box.id } })
+            await tx.pickLink.deleteMany({ where: { saleId: box.id } })
             await tx.pickLink.createMany({
                 data: split.map((g, i) => ({
                     token: newPickToken(),
-                    boxId: box.id,
+                    saleId: box.id,
                     groupNo: i + 1,
                     groupCount: split.length,
                     memberIds: g.map((m) => m.id),
@@ -92,7 +97,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
-                    boxId: box.id,
+                    boxId: box.boxId,
+                    saleId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'PICK_LINKS_CREATE',
                     afterVal: { groups: split.length, members: members.length, expiresAt: expiresAt.toISOString() },
@@ -116,10 +122,10 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
         if ('error' in auth) return auth.error
         const box = await findBox((await params).code)
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
-        const removed = await prisma.pickLink.deleteMany({ where: { boxId: box.id } })
+        const removed = await prisma.pickLink.deleteMany({ where: { saleId: box.id } })
         if (removed.count > 0) {
             await prisma.auditLog.create({
-                data: { shopId: await getCurrentShopId(), boxId: box.id, actorUserId: auth.user.id, actionType: 'PICK_LINKS_REVOKE', afterVal: { removed: removed.count } },
+                data: { shopId: await getCurrentShopId(), boxId: box.boxId, saleId: box.id, actorUserId: auth.user.id, actionType: 'PICK_LINKS_REVOKE', afterVal: { removed: removed.count } },
             })
         }
         return NextResponse.json({ success: true, message: '已停用分卡連結' })

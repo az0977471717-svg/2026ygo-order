@@ -1,4 +1,4 @@
-import { shopBoxWhere } from '@/lib/core/shop'
+import { shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
@@ -11,27 +11,30 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const { code } = await params
-        const box = await prisma.box.findUnique({
-            where: await shopBoxWhere(code),
-            select: { id: true, pricesLockedAt: true, _count: { select: { cards: true } } },
+        // box：這盒的販售（目前一盒一次販售）
+        const box = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
+            select: { id: true, pricesLockedAt: true, box: { select: { _count: { select: { cards: true } } } } },
         })
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
 
-        const where = { status: 'ACTIVE', order: { boxId: box.id } }
+        const where = { status: 'ACTIVE', order: { saleId: box.id } }
         const [demandQty, bySku, byOrder, unpricedOrderedSkuCount] = await Promise.all([
             prisma.orderCardTicket.count({ where }),
             prisma.orderCardTicket.groupBy({ by: ['skuId'], where }),
             prisma.orderCardTicket.groupBy({ by: ['orderId'], where }),
             // 有人訂、還沒定價的品項（同定版的檢查條件）；沒人訂的品項不用定價
-            prisma.cardSku.count({ where: { card: { boxId: box.id }, referencePrice: null, tickets: { some: { status: 'ACTIVE' } } } }),
+            prisma.saleItem.count({
+                where: { saleId: box.id, referencePrice: null, sku: { tickets: { some: { status: 'ACTIVE', order: { saleId: box.id } } } } },
+            }),
         ])
 
         return NextResponse.json({
             success: true,
             stats: {
-                cardCount: box._count.cards,
+                cardCount: box.box._count.cards,
                 orderedSkuCount: bySku.length,
                 demandQty,
                 userCount: byOrder.length, // 一位玩家在一個卡盒只有一張訂單

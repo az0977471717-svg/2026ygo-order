@@ -75,7 +75,7 @@ export function downloadBlob(blob: Blob, filename: string) {
 }
 
 // 從 R2 抓照片打包成 ZIP（JPEG 已壓縮過，ZIP 不再壓縮）；任何一張抓不到就整包失敗，避免 CSV 對不到圖檔
-// 每個品項一張：實卡照，或導出時選了用參考卡圖補上的參考卡圖（lib/ruten/ruten exportImage）
+// 每個品項一張：實卡照，沒有的用參考卡圖（lib/ruten/ruten exportImage）
 export type ZipImage = { item: RutenItem; url: string; isRef: boolean }
 
 export async function buildImagesZip(images: ZipImage[]): Promise<Blob> {

@@ -47,7 +47,8 @@ export function usePhotoUpload(onSaved: (skuId: number, rutenImageUrl: string | 
     }
 
     const remove = async (item: RutenItem) => {
-        if (!(await ask(`移除 ${item.cardNumber} ${item.rarity} 的照片？`, { danger: true, confirmText: '移除' }))) return
+        const back = item.refImageUrl ? '拿掉後改回顯示參考圖（參考圖不會被刪）。' : '這張卡沒有參考圖，拿掉後「圖片1」會留空。'
+        if (!(await ask(`拿掉 ${item.cardNumber} ${item.rarity} 的實卡照？\n${back}`, { danger: true, confirmText: '拿掉實卡照' }))) return
         setBusy(item.skuId, true)
         try {
             const data = await fetch(`/api/admin/skus/${item.skuId}/ruten-image`, { method: 'DELETE' }).then((r) => r.json())

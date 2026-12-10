@@ -36,11 +36,19 @@ export function pickSummary(cards: WizardCard[], selected: ReadonlySet<number>) 
 }
 
 // 依卡號、日文或中文卡名搜尋；只看某些稀有度時，卡片至少有一個符合的稀有度
-export function filterCards(cards: WizardCard[], query: string, rarities: ReadonlySet<string> | null = null): WizardCard[] {
+// 只打數字（例 15）：找卡號最後的編號是 15 的卡（JP015），不會找到 JP115、JP150
+const numberOf = (cardNumber: string) => cardNumber.match(/(\d+)$/)?.[1]
+export function matchCard(c: Pick<WizardCard, 'cardNumber' | 'name' | 'nameZh'>, query: string) {
     const q = query.trim().toLowerCase()
+    if (!q) return true
+    if (/^\d+$/.test(q)) return Number(numberOf(c.cardNumber) ?? NaN) === Number(q)
+    return c.cardNumber.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || (c.nameZh ?? '').toLowerCase().includes(q)
+}
+
+export function filterCards(cards: WizardCard[], query: string, rarities: ReadonlySet<string> | null = null): WizardCard[] {
     return cards.filter(
         (c) =>
-            (!q || c.cardNumber.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || (c.nameZh ?? '').toLowerCase().includes(q)) &&
+            matchCard(c, query) &&
             (!rarities || c.skus.some((s) => rarities.has(s.rarity)))
     )
 }
@@ -73,4 +81,11 @@ export function timeError(openAt: string, closeAt: string, now: Date): string | 
     if (open >= close) return '截單時間必須晚於開放時間'
     if (close <= now) return '截單時間已經過了'
     return null
+}
+
+// 一鍵全填：這些品項都改成 n 張（0 = 清掉）
+export function fillQty(qty: Readonly<Record<number, number>>, skuIds: readonly number[], n: number): Record<number, number> {
+    const next = { ...qty }
+    for (const id of skuIds) next[id] = Math.max(0, Math.min(MAX_QTY, n))
+    return next
 }

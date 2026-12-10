@@ -16,7 +16,7 @@ export default function AdminOnly({ title, children }: { title: string; children
             <div className="max-w-2xl mx-auto p-4">
                 <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 text-center space-y-2">
                     <p className="text-sm font-bold text-slate-700">🔒 只有管理員可以使用這一頁</p>
-                    <p className="text-xs text-gray-500">這一步（卡盒設定、匯入卡表、公開、封存等）請管理員處理。</p>
+                    <p className="text-xs text-gray-500">這一步（預購設定、型錄與卡表、公開、結束等）請管理員處理。</p>
                 </div>
             </div>
         </main>

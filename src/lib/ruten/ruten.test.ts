@@ -9,6 +9,8 @@ import {
     buildRutenCsv,
     buildTitle,
     exportImage,
+    photoSummary,
+    sharedRefCards,
     finalRutenPrice,
     formulaPrice,
     rutenImageFileName,
@@ -135,20 +137,32 @@ describe('buildRutenCsv', () => {
     })
 })
 
-describe('exportImage：導出時用哪張圖', () => {
-    it('有實卡照一律用實卡照，不管有沒有選參考卡圖', () => {
+describe('exportImage：導出時用哪張圖（跟畫面顯示的一樣）', () => {
+    it('有實卡照一律用實卡照', () => {
         const i = item({ rutenImageUrl: 'https://r2/s.jpg', refImageUrl: 'https://r2/c.jpg' })
-        expect(exportImage(i, true)).toEqual({ url: 'https://r2/s.jpg', isRef: false })
-        expect(exportImage(i, false)).toEqual({ url: 'https://r2/s.jpg', isRef: false })
+        expect(exportImage(i)).toEqual({ url: 'https://r2/s.jpg', isRef: false })
     })
 
-    it('沒有實卡照：選了用參考卡圖才補，否則留空', () => {
-        const i = item({ refImageUrl: 'https://r2/c.jpg' })
-        expect(exportImage(i, true)).toEqual({ url: 'https://r2/c.jpg', isRef: true })
-        expect(exportImage(i, false)).toBeNull()
+    it('沒有實卡照：用參考卡圖', () => {
+        expect(exportImage(item({ refImageUrl: 'https://r2/c.jpg' }))).toEqual({ url: 'https://r2/c.jpg', isRef: true })
     })
 
     it('兩種圖都沒有：留空', () => {
-        expect(exportImage(item(), true)).toBeNull()
+        expect(exportImage(item())).toBeNull()
+    })
+
+    it('導出前統計：實卡照、參考圖、沒有圖', () => {
+        const list = [item({ rutenImageUrl: 'a' }), item({ refImageUrl: 'b' }), item({ refImageUrl: 'c' }), item()]
+        expect(photoSummary(list)).toEqual({ real: 1, ref: 2, none: 1 })
+    })
+
+    it('同一張卡兩個稀有度都用參考圖：列出卡號；有一個換了實卡照就不算', () => {
+        const list = [
+            item({ cardNumber: 'RV02-JP002', refImageUrl: 'b' }),
+            item({ cardNumber: 'RV02-JP002', refImageUrl: 'b' }),
+            item({ cardNumber: 'RV02-JP003', refImageUrl: 'c' }),
+            item({ cardNumber: 'RV02-JP003', refImageUrl: 'c', rutenImageUrl: 'r' }),
+        ]
+        expect(sharedRefCards(list)).toEqual(['RV02-JP002'])
     })
 })

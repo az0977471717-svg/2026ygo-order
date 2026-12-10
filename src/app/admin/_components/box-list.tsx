@@ -1,17 +1,17 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { BOX_TABS, boxChips, categoriesOf, groupByYear, inTab, matchBox, pushRecent, type BoxTab, type SaleSummary } from '@/lib/box/box-sales'
-import type { WikiPack } from '@/lib/box/wiki-search'
 
 // 卡盒清單（後台首頁的「切換」、卡盒功能頁頁首的切換卡盒共用），型錄多了也不用打字：
 // - 最近用過：最近選過的 5 盒（存在這台瀏覽器），一鍵切回
-// - 分頁：有在賣（至少一個進行中的販售，預設）／沒在賣／全部型錄（規則見 lib/box/box-sales）
+// - 分頁：販賣中（群友或露天買得到，預設）／準備中（其他全部）（規則見 lib/box/box-sales）
 // - 依發售年份分段、新到舊；一個分頁先列 30 盒，其餘按「顯示更多」
 // - 型錄有兩種以上分類時才出現分類篩選
-// - 搜尋代號或名稱：打字時三個分頁一起搜；型錄沒有符合的，可以到 wiki 找（只有管理員、要按「到 wiki 找」或 Enter，不會邊打邊查）
-// - 每盒標出所有進行中販售的狀態與待審核退卡
+// - 搜尋代號或名稱：打字時兩個分頁一起搜
+// - 每盒標出所有進行中販售的狀態；待審核退卡另起一行放在名稱下面
+// - canAdd（管理員、後台首頁）：清單最下面「沒找到要賣的卡盒？＋ 新增型錄」，帶著搜尋的字進加入型錄精靈
 
 export type BoxSummary = {
     code: string
@@ -67,16 +67,14 @@ export default function BoxList({
     value,
     onSelect,
     autoFocus,
-    toolbar,
-    wiki = false,
+    canAdd = false,
     listClassName = 'max-h-96',
 }: {
     boxes: BoxSummary[]
     value: string
     onSelect: (code: string) => void
     autoFocus?: boolean
-    toolbar?: ReactNode // 搜尋框右邊的按鈕（後台首頁的「＋ 加入型錄」）
-    wiki?: boolean // 型錄沒有時可以到 wiki 找（管理員）
+    canAdd?: boolean // 清單最下面給「＋ 新增型錄」（管理員）
     listClassName?: string
 }) {
     const [query, setQuery] = useState('')
@@ -84,8 +82,6 @@ export default function BoxList({
     const [category, setCategory] = useState<string | null>(null)
     const [limit, setLimit] = useState(PAGE)
     const [recent, setRecent] = useState<string[]>([])
-    const [packs, setPacks] = useState<{ query: string; list: WikiPack[] } | null>(null)
-    const [searchingWiki, setSearchingWiki] = useState(false)
 
     useEffect(() => {
         // localStorage 只有瀏覽器有：載入後再讀
@@ -107,26 +103,6 @@ export default function BoxList({
     const visible = takeGroups(groups, limit)
     const hidden = shown.length - Math.min(shown.length, limit)
 
-    const searchWiki = async () => {
-        const q = query.trim()
-        if (!wiki || !q || searchingWiki) return
-        setSearchingWiki(true)
-        try {
-            const data = await fetch('/api/admin/import/wiki-search', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ query: q }),
-            }).then((r) => r.json())
-            setPacks({ query: q, list: data.success ? data.packs : [] })
-        } catch (e) {
-            console.error(e)
-            setPacks({ query: q, list: [] })
-        } finally {
-            setSearchingWiki(false)
-        }
-    }
-    const wikiShown = packs && packs.query === query.trim() ? packs.list : null
-
     return (
         <div className="space-y-2.5">
             <div className="flex items-center gap-2">
@@ -137,15 +113,11 @@ export default function BoxList({
                         setQuery(e.target.value)
                         setLimit(PAGE)
                     }}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && shown.length === 0) searchWiki()
-                    }}
                     placeholder="搜尋代號或名稱（也可以直接點下面）"
                     aria-label="搜尋卡盒"
                     autoFocus={autoFocus}
                     className="flex-1 min-w-0 text-sm border rounded-lg px-3 py-2 bg-gray-50"
                 />
-                {toolbar}
             </div>
 
             {!searching && recent.length > 0 && (
@@ -182,9 +154,10 @@ export default function BoxList({
                                     setTab(t.key)
                                     setLimit(PAGE)
                                 }}
-                                className={`flex-1 text-xs py-2 rounded-md ${tab === t.key ? 'bg-white shadow-sm font-bold text-slate-800' : 'text-slate-600'}`}
+                                className={`flex-1 text-xs py-2 rounded-md leading-tight ${tab === t.key ? 'bg-white shadow-sm font-bold text-slate-800' : 'text-slate-600'}`}
                             >
-                                {t.label}（{n}）{returns > 0 && <span className="text-amber-700 font-bold">・退卡 {returns}</span>}
+                                {t.label}（{n}）
+                                {returns > 0 && <span className="block text-[10px] text-amber-700 font-bold">退卡待審核 {returns}</span>}
                             </button>
                         )
                     })}
@@ -231,10 +204,12 @@ export default function BoxList({
                                                             {c.label}
                                                         </span>
                                                     ))}
-                                                    {b.pendingReturns > 0 && <span className="text-[10px] font-bold text-amber-700">退卡 {b.pendingReturns}</span>}
                                                     {selected && <span className="ml-auto text-[10px] font-bold text-slate-500">目前選擇</span>}
                                                 </span>
                                                 <span className="block text-xs text-gray-500 scroll-line">{b.name}</span>
+                                                {b.pendingReturns > 0 && (
+                                                    <span className="block text-[11px] font-bold text-amber-700">↩ 退卡待審核 {b.pendingReturns} 筆</span>
+                                                )}
                                             </span>
                                         </button>
                                     </li>
@@ -254,45 +229,21 @@ export default function BoxList({
                 )}
                 {shown.length === 0 && (
                     <p className="px-3 py-4 text-xs text-gray-500 text-center">
-                        {searching ? '型錄裡沒有符合的卡盒' : tab === 'SELLING' ? '目前沒有在賣的卡盒，到「沒在賣」或「全部型錄」選一盒來賣' : '沒有卡盒'}
+                        {searching ? '型錄裡沒有符合的卡盒' : tab === 'SELLING' ? '目前沒有販賣中的卡盒，到「準備中」選一盒來賣' : '沒有準備中的卡盒'}
                     </p>
                 )}
             </div>
 
-            {/* 型錄沒有：到 wiki 找（加入型錄） */}
-            {wiki && searching && shown.length === 0 && (
-                <div className="border rounded-lg bg-white p-3 space-y-2">
-                    {wikiShown === null ? (
-                        <button
-                            type="button"
-                            onClick={searchWiki}
-                            disabled={searchingWiki}
-                            className="w-full text-xs font-bold py-2 rounded-lg border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                            {searchingWiki ? '搜尋 wiki 中...' : `到 wiki 找「${query.trim()}」（遊戲王）`}
-                        </button>
-                    ) : wikiShown.length === 0 ? (
-                        <p className="text-xs text-gray-500">wiki 也找不到，可以換卡盒英文 / 日文名稱，或手動加入型錄。</p>
-                    ) : (
-                        <>
-                            <p className="text-[11px] font-bold text-slate-500">型錄還沒有（從 wiki 找到）</p>
-                            <ul className="divide-y">
-                                {wikiShown.map((p) => (
-                                    <li key={p.url} className="flex items-center gap-2 py-2">
-                                        <span className="flex-1 min-w-0 text-xs">{p.title}</span>
-                                        <Link
-                                            href={`/admin/boxes/new?wiki=${encodeURIComponent(p.url)}&title=${encodeURIComponent(p.title)}`}
-                                            className="shrink-0 text-xs font-bold bg-slate-800 text-white px-3 py-2 rounded-lg"
-                                        >
-                                            加入型錄
-                                        </Link>
-                                    </li>
-                                ))}
-                            </ul>
-                        </>
-                    )}
-                    <Link href="/admin/boxes/new" className="block text-center text-xs text-emerald-700 underline py-1">
-                        手動加入型錄（其他卡牌、周邊）
+            {/* 型錄沒有要賣的：加入型錄精靈（搜尋打過的字帶過去） */}
+            {canAdd && (
+                <div className="border-2 border-dashed border-slate-300 rounded-xl p-3 text-center space-y-2">
+                    <p className="text-sm font-bold text-slate-700">沒找到要賣的卡盒？</p>
+                    <p className="text-[11px] text-gray-500">先把它加進型錄：打簡稱，代號、名稱、發售日、卡表自動帶入</p>
+                    <Link
+                        href={searching ? `/admin/boxes/new?q=${encodeURIComponent(query.trim())}` : '/admin/boxes/new'}
+                        className="inline-block bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-5 py-2.5 rounded-lg"
+                    >
+                        ＋ 新增型錄
                     </Link>
                 </div>
             )}

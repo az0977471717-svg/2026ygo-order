@@ -13,14 +13,15 @@ import { WIKI_ORIGIN } from '@/lib/box/wiki-search'
 import { parseOfficialUrl } from '@/lib/box/official-url'
 import OfficialUrlField from '@/app/admin/_components/official-url-field'
 
-// 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#import、#leftover、#archive、#delete
-// 卡盒設定：公開給玩家、卡盒資料（名稱 / 發售日 / 預購時間）、匯入卡表、卡片管理、結束與進階操作（剩卡加購 / 結束這次預購 / 刪除）
-// 預購時間、公開、剩卡加購、結束是單卡預購的；沒有單卡預購的卡盒（只在型錄或只上露天）只有卡盒資料、卡表、刪除
+// 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#leftover、#archive／#catalog、#import、#delete
+// 分兩個分頁：
+// - 🕒 預購設定（單卡預購的事）：公開給玩家、預購時間（#info）、結束與進階操作（剩卡加購 / 結束這次預購）
+// - 🃏 型錄與卡表（型錄的事）：型錄資料（名稱 / 發售日 / 官方商品頁，#catalog）、匯入卡表、卡片管理、刪除卡盒
+// 沒有單卡預購的卡盒（只在型錄或只上露天）只有「型錄與卡表」，不顯示分頁
 // 單卡預購建立時可以先不公開（準備中），玩家看不到，準備好後按「公開給玩家」
-// 分兩個分頁：⚙️ 卡盒設定（公開、卡盒資料、結束與進階操作）/ 🃏 卡表（匯入卡表、卡片管理）
-// - 網址 #cards、#import 開卡表分頁，其他錨點開卡盒設定；沒有錨點時，還沒有卡片的卡盒先開卡表
+// - 網址 #cards、#catalog、#import、#delete 開型錄與卡表，其他錨點開預購設定；沒有錨點時，還沒有卡片的卡盒先開型錄與卡表
 // 依卡盒狀態決定哪些區塊展開，其他收成一行摘要（點開才看得到內容）：
-// - 卡盒資料：準備中展開（最常改），其他狀態收起
+// - 預購時間：準備中展開（最常改），其他狀態收起；型錄資料：收起
 // - 匯入卡表：還沒有卡片時展開，有卡片後收起
 // - 結束與進階操作：收起（網址帶 #archive 等錨點時展開）
 // - 網址帶錨點進來（例如 #archive）時，展開對應的區塊再捲過去
@@ -59,8 +60,8 @@ function Fold({
 }
 
 type Tab = 'settings' | 'cards'
-const ADVANCED_ANCHORS = ['leftover', 'archive', 'delete']
-const CARDS_ANCHORS = ['cards', 'import']
+const ADVANCED_ANCHORS = ['leftover', 'archive']
+const CARDS_ANCHORS = ['cards', 'catalog', 'import', 'delete']
 
 // Date → <input type="datetime-local"> 需要的本地時間字串（YYYY-MM-DDTHH:mm）
 // 沒有時間（直接上露天的販售）回傳空字串
@@ -101,9 +102,10 @@ export default function Settings() {
     const [deleteConfirm, setDeleteConfirm] = useState('')
     // 區塊展開狀態：第一次載入時依卡盒狀態與網址錨點決定，之後重新載入不動
     const [infoOpen, setInfoOpen] = useState(false)
+    const [catalogOpen, setCatalogOpen] = useState(false)
     const [importOpen, setImportOpen] = useState(false)
     const [advancedOpen, setAdvancedOpen] = useState(false)
-    // 分頁：卡盒設定（公開、卡盒資料、結束與進階操作）/ 卡表（匯入卡表、卡片管理）
+    // 分頁：預購設定（公開、預購時間、結束與進階操作）/ 型錄與卡表（型錄資料、匯入卡表、卡片管理、刪除）
     const [tab, setTab] = useState<Tab>('settings')
     // 新增卡盒時選的 wiki 卡盒頁面：匯入卡表自動讀取一次
     const [autoWikiUrl, setAutoWikiUrl] = useState<string | null>(null)
@@ -125,8 +127,9 @@ export default function Settings() {
             if (wiki !== null) window.history.replaceState(null, '', window.location.pathname + window.location.hash)
             setAutoWikiUrl(autoWiki)
             // 網址錨點決定分頁；沒有錨點時，還沒有卡片就先到卡表分頁
-            setTab(autoWiki || CARDS_ANCHORS.includes(anchor) || (!anchor && b.cardCount === 0) ? 'cards' : 'settings')
+            setTab(b.kind !== 'PREORDER' || autoWiki || CARDS_ANCHORS.includes(anchor) || (!anchor && b.cardCount === 0) ? 'cards' : 'settings')
             setInfoOpen(b.status === 'DRAFT' || anchor === 'info')
+            setCatalogOpen(anchor === 'catalog')
             setImportOpen(!!autoWiki || b.cardCount === 0 || anchor === 'import')
             setAdvancedOpen(ADVANCED_ANCHORS.includes(anchor))
         }
@@ -180,11 +183,10 @@ export default function Settings() {
         }
     }
 
-    const handleSaveInfo = async () => {
-        // 沒有單卡預購：只改卡盒資料；單卡預購還沒填時間（舊資料）時都空著也只改卡盒資料
-        const noTimes = box.kind !== 'PREORDER' || (!box.openAt && !openAtInput && !closeAtInput && !closeNow)
-        if (!nameInput.trim() || !releaseInput || (!noTimes && (!openAtInput || (!closeAtInput && !closeNow)))) {
-            await notify(noTimes ? '請填寫名稱、發售日！' : '請填寫名稱、發售日、開放與截止時間！')
+    // 型錄資料：名稱、發售日、官方商品頁
+    const handleSaveCatalog = async () => {
+        if (!nameInput.trim() || !releaseInput) {
+            await notify('請填寫名稱、發售日！')
             return
         }
         const official = parseOfficialUrl(officialInput)
@@ -192,10 +194,36 @@ export default function Settings() {
             await notify(official.error)
             return
         }
+        const ok = await run(
+            () =>
+                fetch(`/api/admin/boxes/${encodeURIComponent(code)}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        name: nameInput.trim(),
+                        releaseDate: new Date(`${releaseInput}T00:00`).toISOString(),
+                        officialUrl: official.url ?? '',
+                    }),
+                }),
+            '更新失敗'
+        )
+        if (ok) {
+            await notify('型錄資料已更新！')
+            setCatalogOpen(false)
+            await reload()
+        }
+    }
+
+    // 預購時間：開放、截止（只送有改的）
+    const handleSaveTimes = async () => {
+        if (!openAtInput || (!closeAtInput && !closeNow)) {
+            await notify('請填寫開放與截止時間！')
+            return
+        }
         // datetime-local 是瀏覽器本地時間，轉成含時區的 ISO 字串再送出
         const openAt = new Date(openAtInput)
         const closeAt = closeNow ? new Date() : new Date(closeAtInput)
-        if (!noTimes && openAt >= closeAt) {
+        if (openAt >= closeAt) {
             await notify(closeNow ? '還沒到開放時間，不能設為現在截止！' : '截止時間必須晚於開放時間！')
             return
         }
@@ -208,17 +236,18 @@ export default function Settings() {
         )
             return
         // 時間只送有改的（輸入框只到分鐘，原樣送回會被當成修改，有人下單後會被擋下）
-        const openChanged = !noTimes && openAtInput !== toLocalInput(box.openAt)
-        const closeChanged = !noTimes && (closeNow || closeAtInput !== toLocalInput(box.closeAt))
+        const openChanged = openAtInput !== toLocalInput(box.openAt)
+        const closeChanged = closeNow || closeAtInput !== toLocalInput(box.closeAt)
+        if (!openChanged && !closeChanged) {
+            setInfoOpen(false)
+            return
+        }
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        name: nameInput.trim(),
-                        releaseDate: new Date(`${releaseInput}T00:00`).toISOString(),
-                        officialUrl: official.url ?? '',
                         ...(openChanged ? { openAt: openAt.toISOString() } : {}),
                         // 設為現在：送 closeNow，由伺服器用收到時自己的時間（不受這台電腦的時鐘快慢影響）
                         ...(closeNow ? { closeNow: true } : closeChanged ? { closeAt: closeAt.toISOString() } : {}),
@@ -227,7 +256,7 @@ export default function Settings() {
             '更新失敗'
         )
         if (ok) {
-            await notify('卡盒資料已更新！')
+            await notify('預購時間已更新！')
             setInfoOpen(false)
             await reload()
         }
@@ -235,7 +264,7 @@ export default function Settings() {
 
     const handlePublish = async (publish: boolean) => {
         if (publish && (!box.openAt || !box.closeAt)) {
-            await notify('還沒有預購時間：請先在「卡盒資料」填開放與截止時間，再公開開團')
+            await notify('還沒有預購時間：請先在「預購時間」填開放與截止時間，再公開')
             setInfoOpen(true)
             return
         }
@@ -300,18 +329,18 @@ export default function Settings() {
         if (ok) router.push('/admin')
     }
 
-    if (loading) return <div className="p-8 text-center text-gray-500">載入卡盒設定中...</div>
+    if (loading) return <div className="p-8 text-center text-gray-500">載入中...</div>
 
     if (error || !box) {
         return (
             <main className="min-h-screen bg-gray-100 text-gray-800">
-                <AdminHeader title="🗂️ 卡盒設定" backHref={adminHome(code)} />
+                <AdminHeader title="🗂️ 型錄與卡表" backHref={adminHome(code)} />
                 <p className="p-8 text-center text-gray-500">{error || '找不到此卡盒'}</p>
             </main>
         )
     }
 
-    // 沒有單卡預購（只在型錄或只上露天）：只有卡盒資料、卡表、刪除
+    // 沒有單卡預購（只在型錄或只上露天）：只有型錄與卡表
     const pre = box.kind === 'PREORDER'
     const badge = pre ? getBoxStatusBadge(box, undefined, { forAdmin: true }) : { label: '沒有單卡預購', className: 'bg-gray-100 text-gray-700' }
     const isArchived = box.status === 'ARCHIVED'
@@ -328,15 +357,14 @@ export default function Settings() {
             : new Date(v).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
     const advancedSummary = [
         box.status === 'ALLOCATING' && box.allocatedAt && `剩卡加購：${box.leftoverClosedAt ? '已停售' : '開放中'}`,
-        pre && (isArchived ? '單卡預購已結束' : '結束這次預購'),
-        '刪除卡盒',
+        isArchived ? '單卡預購已結束' : '結束這次預購',
     ]
         .filter(Boolean)
         .join('・')
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
-            <AdminHeader title="🗂️ 卡盒設定" backHref={adminHome(code)} />
+            <AdminHeader title={pre ? (tab === 'settings' ? '🕒 預購設定' : '🃏 型錄與卡表') : '🃏 型錄與卡表'} backHref={adminHome(code)} />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
                 {isArchived && (
@@ -346,7 +374,7 @@ export default function Settings() {
                 )}
                 {!pre && (
                     <div className="bg-slate-50 border border-slate-200 text-slate-700 text-xs p-3 rounded-lg">
-                        這盒沒有單卡預購，這裡只有卡盒資料與卡表。要賣到
+                        這盒沒有單卡預購，這裡是型錄資料與卡表。要賣到
                         <Link href={adminHome(code)} className="mx-1 underline font-bold">
                             後台首頁的這盒
                         </Link>
@@ -354,12 +382,13 @@ export default function Settings() {
                     </div>
                 )}
 
-                {/* 分頁：卡盒設定 / 卡表 */}
+                {/* 分頁：預購設定 / 型錄與卡表（沒有單卡預購時只有型錄與卡表，不顯示分頁） */}
+                {pre && (
                 <div role="tablist" className="flex gap-1 bg-slate-200 p-1 rounded-xl">
                     {(
                         [
-                            ['settings', '⚙️ 卡盒設定'],
-                            ['cards', `🃏 卡表（${box.cardCount} 張）`],
+                            ['settings', '🕒 預購設定'],
+                            ['cards', `🃏 型錄與卡表（${box.cardCount} 張）`],
                         ] as const
                     ).map(([t, label]) => (
                         <button
@@ -373,8 +402,9 @@ export default function Settings() {
                         </button>
                     ))}
                 </div>
+                )}
 
-                {tab === 'settings' && (
+                {pre && tab === 'settings' && (
                 <>
                 {/* 公開給玩家 */}
                 {pre && isDraft ? (
@@ -385,7 +415,7 @@ export default function Settings() {
                                 {box.cardCount > 0 ? '✅' : '⬜'} 卡片：{box.cardCount} 張
                                 {box.cardCount === 0 && (
                                     <button onClick={() => switchTab('cards')} className="ml-1 underline font-bold">
-                                        到「卡表」分頁匯入
+                                        到「型錄與卡表」分頁匯入
                                     </button>
                                 )}
                             </li>
@@ -398,7 +428,7 @@ export default function Settings() {
                                     <li>🕒 截止時間：{new Date(box.closeAt).toLocaleString()}</li>
                                 </>
                             ) : (
-                                <li>⬜ 預購時間：還沒填（在下面「卡盒資料」填好才能公開）</li>
+                                <li>⬜ 預購時間：還沒填（在下面「預購時間」填好才能公開）</li>
                             )}
                         </ul>
                         <button
@@ -421,16 +451,16 @@ export default function Settings() {
                     )
                 )}
 
-                {/* 卡盒資料（收起時顯示時間摘要；收起 = 放棄沒儲存的修改） */}
+                {/* 預購時間（收起時顯示時間摘要；收起 = 放棄沒儲存的修改） */}
                 <Fold
                     id="info"
                     title={
                         <span className="flex items-center gap-2">
-                            📝 卡盒資料
+                            🕒 預購時間
                             <span className={`${badge.className} text-xs font-semibold px-2.5 py-0.5 rounded`}>{badge.label}</span>
                         </span>
                     }
-                    summary={`${box.openAt ? `開放 ${short(box.openAt)}・截止 ${short(box.closeAt)}・` : ''}發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
+                    summary={box.openAt ? `開放 ${short(box.openAt)}・截止 ${short(box.closeAt)}` : '還沒填'}
                     open={infoOpen}
                     onToggle={() => {
                         if (infoOpen) apply({ box, error: '' })
@@ -439,18 +469,7 @@ export default function Settings() {
                 >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
                         <label className="space-y-1">
-                            <span>卡盒名稱</span>
-                            <input value={nameInput} onChange={(e) => setNameInput(e.target.value)} className={field} />
-                        </label>
-                        <label className="space-y-1">
-                            <span>發售日</span>
-                            <input type="date" value={releaseInput} onChange={(e) => setReleaseInput(e.target.value)} className={field} />
-                        </label>
-                        <OfficialUrlField value={officialInput} onChange={setOfficialInput} className={field} />
-                        {pre && (
-                        <>
-                        <label className="space-y-1">
-                            <span>預購開放時間{openLocked && '（已有人下單，不能修改）'}</span>
+                            <span>開放預購{openLocked && '（已有人下單，不能修改）'}</span>
                             <input
                                 type="datetime-local"
                                 value={openAtInput}
@@ -460,7 +479,7 @@ export default function Settings() {
                             />
                         </label>
                         <label className="space-y-1">
-                            <span>預購截止時間{closeLocked && '（已截單，不能修改）'}</span>
+                            <span>截單{closeLocked && '（已截單，不能修改）'}</span>
                             <div className="flex gap-2">
                                 {closeNow ? (
                                     <span className="flex-1 min-w-0 text-sm border rounded-lg px-2 py-1.5 bg-amber-50 border-amber-300 text-amber-800 font-bold">
@@ -487,20 +506,18 @@ export default function Settings() {
                                 )}
                             </div>
                         </label>
-                        </>
-                        )}
                     </div>
                     <p className="text-[10px] text-gray-400">
-                        {pre && '預購截止後到公布配卡前為加購期間；'}卡盒代號建立後不能修改。
-                        {hasOrders && !closeLocked && '有人下單後，截止時間只能延後或設為現在（立即截單），不能改到過去。'}
-                        {closeLocked && '截單後不能再改截止時間（單卡預購一盒一次，結束後不再開放）。'}
+                        截單後到公布配卡前為加購期間。
+                        {hasOrders && !closeLocked && '有人下單後，截單時間只能延後或設為現在（立即截單），不能改到過去。'}
+                        {closeLocked && '截單後不能再改截單時間（單卡預購一盒一次，結束後不再開放）。'}
                     </p>
                     <button
-                        onClick={handleSaveInfo}
-                        disabled={busy}
+                        onClick={handleSaveTimes}
+                        disabled={busy || openLocked && closeLocked}
                         className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-xs hover:bg-slate-900 shadow-sm disabled:opacity-50"
                     >
-                        💾 儲存卡盒資料
+                        💾 儲存預購時間
                     </button>
                 </Fold>
                 </>
@@ -508,6 +525,38 @@ export default function Settings() {
 
                 {tab === 'cards' && (
                 <>
+                {/* 型錄資料（收起 = 放棄沒儲存的修改） */}
+                <Fold
+                    id="catalog"
+                    title="📝 型錄資料"
+                    summary={`${box.name}・發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
+                    open={catalogOpen}
+                    onToggle={() => {
+                        if (catalogOpen) apply({ box, error: '' })
+                        setCatalogOpen(!catalogOpen)
+                    }}
+                >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
+                        <label className="space-y-1">
+                            <span>名稱</span>
+                            <input value={nameInput} onChange={(e) => setNameInput(e.target.value)} className={field} />
+                        </label>
+                        <label className="space-y-1">
+                            <span>發售日</span>
+                            <input type="date" value={releaseInput} onChange={(e) => setReleaseInput(e.target.value)} className={field} />
+                        </label>
+                        <OfficialUrlField value={officialInput} onChange={setOfficialInput} className={field} />
+                    </div>
+                    <p className="text-[10px] text-gray-400">卡盒代號 {box.code} 建立後不能修改。</p>
+                    <button
+                        onClick={handleSaveCatalog}
+                        disabled={busy}
+                        className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-xs hover:bg-slate-900 shadow-sm disabled:opacity-50"
+                    >
+                        💾 儲存型錄資料
+                    </button>
+                </Fold>
+
                 {/* 匯入卡表（wiki 網址 / 複製 wiki 文字 / AI 整理 JSON，預覽後匯入）；匯入成功後收起 */}
                 <Fold
                     id="import"
@@ -538,8 +587,8 @@ export default function Settings() {
                 </>
                 )}
 
-                {/* 結束與進階操作：剩卡加購、結束這次預購、刪除卡盒（平常少用，預設收起） */}
-                {tab === 'settings' && (
+                {/* 結束與進階操作：剩卡加購、結束這次預購（平常少用，預設收起） */}
+                {pre && tab === 'settings' && (
                 <Fold
                     title="⚙️ 結束與進階操作"
                     summary={advancedSummary}
@@ -558,7 +607,7 @@ export default function Settings() {
                 )}
 
                 {/* 結束這次單卡預購（結束的不再恢復） */}
-                {pre && (
+                {(
                 <div id="archive" className="scroll-mt-32 space-y-3 pt-3 first:pt-0 border-t first:border-t-0">
                     <h2 className="font-bold text-sm text-slate-700">🏁 結束這次預購</h2>
                     {isArchived ? (
@@ -584,12 +633,16 @@ export default function Settings() {
                 </div>
                 )}
 
-                {/* 刪除卡盒 */}
-                <div id="delete" className="scroll-mt-32 space-y-3 pt-3 border-t border-red-100">
+                </Fold>
+                )}
+
+                {/* 刪除卡盒（型錄與卡表分頁最下面） */}
+                {tab === 'cards' && (
+                <section id="delete" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-red-200 px-5 py-4 space-y-3">
                     <h2 className="font-bold text-sm text-red-700">🗑️ 刪除卡盒</h2>
                     {box.orderCount > 0 ? (
                         <p className="text-xs text-gray-500">
-                            已有 {box.orderCount} 位玩家下過單，不能刪除（保留號碼牌與帳務紀錄）。不再賣了請用上方的「結束這次預購」。
+                            已有 {box.orderCount} 位玩家下過單，不能刪除（保留號碼牌與帳務紀錄）。不再賣了請到「預購設定」結束這次預購。
                         </p>
                     ) : (
                         <>
@@ -614,8 +667,7 @@ export default function Settings() {
                             </div>
                         </>
                     )}
-                </div>
-                </Fold>
+                </section>
                 )}
             </div>
         </main>

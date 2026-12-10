@@ -191,10 +191,29 @@ export function rutenSearchUrl(keyword: string) {
     return `https://www.ruten.com.tw/search/${encodeURIComponent(keyword.trim())}/?sort=prc%2Fac&openExternalBrowser=1`
 }
 
-// 導出時這個品項用哪張圖：一律優先實卡照；沒有實卡照、而且導出時選了「用參考卡圖補上」才用參考卡圖
-// 回傳 null = 「圖片1」留空
-export function exportImage(item: Pick<RutenItem, 'rutenImageUrl' | 'refImageUrl'>, useRef: boolean): { url: string; isRef: boolean } | null {
+// 這個品項用哪張圖（露天導出頁顯示的就是導出的）：有實卡照用實卡照，沒有就用參考卡圖；都沒有回傳 null（「圖片1」留空）
+// 參考卡圖是卡片管理的卡圖，換實卡照、拿掉實卡照都不會動到它
+export function exportImage(item: Pick<RutenItem, 'rutenImageUrl' | 'refImageUrl'>): { url: string; isRef: boolean } | null {
     if (item.rutenImageUrl) return { url: item.rutenImageUrl, isRef: false }
-    if (useRef && item.refImageUrl) return { url: item.refImageUrl, isRef: true }
+    if (item.refImageUrl) return { url: item.refImageUrl, isRef: true }
     return null
+}
+
+// 導出前的圖片統計：實卡照、參考圖、沒有圖各幾項
+export function photoSummary(items: Pick<RutenItem, 'rutenImageUrl' | 'refImageUrl'>[]) {
+    const out = { real: 0, ref: 0, none: 0 }
+    for (const i of items) {
+        const img = exportImage(i)
+        if (!img) out.none++
+        else if (img.isRef) out.ref++
+        else out.real++
+    }
+    return out
+}
+
+// 同一張卡有兩個以上品項（不同稀有度）都用參考圖的卡號：參考圖不分稀有度，露天上會是同一張圖
+export function sharedRefCards(items: Pick<RutenItem, 'cardNumber' | 'rutenImageUrl' | 'refImageUrl'>[]): string[] {
+    const count = new Map<string, number>()
+    for (const i of items) if (exportImage(i)?.isRef) count.set(i.cardNumber, (count.get(i.cardNumber) ?? 0) + 1)
+    return [...count].filter(([, n]) => n > 1).map(([c]) => c)
 }

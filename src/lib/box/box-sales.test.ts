@@ -68,12 +68,18 @@ describe('一盒的販售', () => {
         expect(boxChips(box, now).map((c) => c.label)).toEqual(['沒在賣'])
     })
 
-    it('單卡預購還沒公開：標「單卡預購準備中」，算在賣', () => {
+    it('單卡預購還沒公開：標「單卡預購準備中」，放在「準備中」分頁（買不到）', () => {
         const box = { sales: [sale({ status: 'DRAFT' })] }
         expect(boxChips(box, now).map((c) => c.label)).toEqual(['單卡預購準備中'])
-        expect(inTab(box, 'SELLING')).toBe(true)
-        expect(inTab(box, 'IDLE')).toBe(false)
-        expect(inTab(box, 'ALL')).toBe(true)
+        expect(inTab(box, 'SELLING')).toBe(false)
+        expect(inTab(box, 'PREP')).toBe(true)
+    })
+
+    it('販賣中：單卡預購已公開，或露天上架中（露天上架沒有公開這一步）', () => {
+        expect(inTab({ sales: [sale({ status: 'OPEN' })] }, 'SELLING')).toBe(true)
+        expect(inTab({ sales: [stock()] }, 'SELLING')).toBe(true)
+        expect(inTab({ sales: [sale({ status: 'DRAFT' }), stock()] }, 'SELLING')).toBe(true)
+        expect(inTab({ sales: [] }, 'PREP')).toBe(true)
     })
 })
 

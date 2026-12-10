@@ -25,7 +25,7 @@ export type NavData = {
 // short：分頁上的兩個字；full：滑過顯示的完整名稱
 // 明細・分卡：還沒公布配卡叫「明細」（訂購明細），公布後叫「分卡」（分卡清單），跟後台首頁的功能按鈕一致
 const BOX_TABS = [
-    { seg: 'settings', icon: '🗂️', short: '設定', full: '卡盒設定', adminOnly: true },
+    { seg: 'settings', icon: '🕒', short: '設定', full: '預購設定・型錄與卡表', adminOnly: true },
     { seg: 'orders', icon: '📋', short: '明細', full: '訂購明細' },
     { seg: 'opening', icon: '🎴', short: '配卡', full: '開盒配卡' },
     { seg: 'bills', icon: '💰', short: '定價', full: '定價與費用' },
@@ -131,12 +131,14 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
                 label="卡盒功能"
                 items={tabs.map((t) => {
                     const pick = t.seg === 'orders' && allocated
+                    // 設定：有單卡預購叫「預購設定」（另一個分頁是型錄與卡表）；沒有的只有型錄與卡表，叫「型錄」
+                    const settings = t.seg === 'settings'
                     return {
                         key: t.seg,
                         href: `/admin/${t.seg}/${enc}`,
-                        icon: t.icon,
-                        label: pick ? '分卡' : t.short,
-                        full: pick ? '分卡清單' : t.full,
+                        icon: settings && noPreorder ? '🃏' : t.icon,
+                        label: pick ? '分卡' : settings && noPreorder ? '型錄' : t.short,
+                        full: pick ? '分卡清單' : settings ? (noPreorder ? '型錄與卡表' : '預購設定・型錄與卡表') : t.full,
                         active: t.seg === boxPage.seg,
                         badge: t.seg === 'returns' ? returns : undefined,
                         title: t.seg === 'returns' && returns > 0 ? `${returns} 筆退卡待審核` : undefined,

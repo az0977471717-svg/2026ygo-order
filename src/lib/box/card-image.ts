@@ -6,7 +6,7 @@ export const CARD_IMAGE_MAX_EDGE = 800
 export const CARD_IMAGE_MAX_BYTES = 1024 * 1024
 
 // 群友卡盒頁顯示哪張圖：有上傳卡圖就用卡圖；沒有時改用這張卡的露天實卡照（開盒後拍的，依品項順序取第一張有照片的）
-// 都沒有就不顯示。露天上架以實卡照為主，沒拍照的品項要導出時管理員選了才拿卡圖補（lib/ruten/ruten exportImage）
+// 都沒有就不顯示。露天上架以實卡照為主，沒拍照的品項先用卡圖當參考圖，可以換實卡照（lib/ruten/ruten exportImage）
 export function displayCardImage(imageUrl: string | null, skus: { rutenImageUrl: string | null }[]): string | null {
     return imageUrl ?? skus.find((s) => s.rutenImageUrl)?.rutenImageUrl ?? null
 }

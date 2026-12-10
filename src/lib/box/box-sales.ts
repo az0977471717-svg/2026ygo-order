@@ -31,7 +31,8 @@ export const sortedActive = (box: BoxSales) =>
     activeSales(box).sort((a, b) => Number(a.kind !== 'PREORDER') - Number(b.kind !== 'PREORDER') || b.id - a.id)
 // 紀錄：結束的販售，新到舊
 export const endedSales = (box: BoxSales) => box.sales.filter(isEnded).sort((a, b) => b.id - a.id)
-export const isSelling = (box: BoxSales) => activeSales(box).length > 0
+// 販賣中：群友或露天現在買得到（露天上架中、單卡預購已公開）；還沒公開的單卡預購不算
+export const isSelling = (box: BoxSales) => activeSales(box).some((s) => s.kind === 'STOCK' || s.status !== 'DRAFT')
 // 單卡預購一盒只開一次：開過（不論結束沒有）就不能再開
 export const canStartPreorder = (box: BoxSales) => preorderOf(box) === null
 // 進行中的露天上架（同時只能一次）；沒有回傳 null
@@ -64,17 +65,16 @@ export function boxChips(box: BoxSales, now: Date = new Date()): Chip[] {
 
 // ---------- 卡盒清單：分頁、搜尋、依年份分段 ----------
 
-export type BoxTab = 'SELLING' | 'IDLE' | 'ALL'
+// 販賣中 / 準備中（其他全部：單卡預購還沒公開、只在型錄還沒賣、賣完都結束的）
+export type BoxTab = 'SELLING' | 'PREP'
 export const BOX_TABS: { key: BoxTab; label: string }[] = [
-    { key: 'SELLING', label: '有在賣' },
-    { key: 'IDLE', label: '沒在賣' },
-    { key: 'ALL', label: '全部型錄' },
+    { key: 'SELLING', label: '販賣中' },
+    { key: 'PREP', label: '準備中' },
 ]
 
 type ListBox = BoxSales & { code: string; name: string; releaseDate: string; category: string }
 
 export function inTab(box: BoxSales, tab: BoxTab) {
-    if (tab === 'ALL') return true
     return tab === 'SELLING' ? isSelling(box) : !isSelling(box)
 }
 

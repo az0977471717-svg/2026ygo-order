@@ -16,7 +16,7 @@ import { allSkuIds, pickSummary, stockSummary, timeError, type WizardCard } from
 //   一盒只開一次；開過的導回後台首頁
 // - 上架露天（?kind=stock）：填手上每個品項幾張 → 建立後直接到這次上架的露天導出（?sale=）設定價格；
 //   同時只能開一次，已經有開著的導去那次的露天導出（補貨在那裡加張數）
-// - 卡盒還沒有卡表：先到卡盒設定匯入
+// - 卡盒還沒有卡表：先到型錄與卡表匯入
 // 離開再回來時 Next 會保留頁面狀態（Activity）：建立成功後把表單清掉（reset），回來不會看到上一次填的
 type Step = 'times' | 'pick' | 'confirm' | 'stock'
 
@@ -102,7 +102,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
             publish,
         })
         if (!ok) return
-        await notify(publish ? '已建立並公開，到開放時間群友就能在大廳看到。' : '已建立（準備中），之後到卡盒設定公開給群友。')
+        await notify(publish ? '已建立並公開，到開放時間群友就能在大廳看到。' : '已建立（準備中），之後到預購設定公開給群友。')
         reset()
         router.push(adminHome(code))
     }
@@ -142,14 +142,14 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                     <p>
                         {error ||
                             (cards?.length === 0
-                                ? '這盒還沒有卡表，先到卡盒設定匯入卡表。'
+                                ? '這盒還沒有卡表，先到「型錄與卡表」匯入卡表。'
                                 : '這盒已經開過單卡預購了（一盒只開一次）；剩下的卡可以「上架露天」。')}
                     </p>
                     <Link
                         href={cards?.length === 0 ? `/admin/settings/${enc}#import` : adminHome(code)}
                         className="inline-block bg-slate-800 text-white px-4 py-2 rounded-lg font-bold"
                     >
-                        {cards?.length === 0 ? '到卡盒設定匯入卡表' : '回到這盒'}
+                        {cards?.length === 0 ? '到型錄與卡表匯入卡表' : '回到這盒'}
                     </Link>
                 </div>
             </main>

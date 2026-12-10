@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
-import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildTitle, exportImage, formulaPrice, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
+import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildTitle, exportImage, formulaPrice, photoSummary, sharedRefCards, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import LeftoverSaleToggle, { setLeftoverSale } from '@/app/admin/_components/leftover-sale-toggle'
 import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, rutenApi, saveSettings, type Preview } from './export-helpers'
@@ -15,7 +15,6 @@ import JumpBar from './jump-bar'
 import { useJumpToRow } from '@/app/admin/_components/use-jump-to-row'
 import ItemRow from './item-row'
 import ExportChoiceDialog from './export-choice-dialog'
-import PhotoChoiceDialog, { type PhotoMode } from './photo-choice-dialog'
 import { usePhotoUpload } from './use-photo-upload'
 import { useIsAdmin } from '@/app/admin/_components/use-role'
 
@@ -30,8 +29,9 @@ import { useIsAdmin } from '@/app/admin/_components/use-role'
 // - 上架設定與公式記在這台裝置的瀏覽器，下次匯出不用重填
 // - 匯出預覽上方有固定的搜尋列：輸入卡號後幾碼或卡名，跳到該卡並選取露天價欄
 // - 手機輸入時：鍵盤打開期間隱藏底部的導出列；點價格欄後自動捲到不被搜尋列或鍵盤遮住的位置
-// - 露天主圖：每個品項可拍照或選圖（瀏覽器縮圖成 JPEG 後直接傳到 R2）；沒有照片只提醒，照樣可以導出（「圖片1」留空，之後到露天補）
-// - 沒有實卡照、但有參考卡圖（卡片管理的卡圖）的品項：導出前三選一「用參考卡圖補上／留空／取消」；有實卡照一律用實卡照
+// - 露天主圖：有實卡照用實卡照，沒有就先顯示並使用參考卡圖（卡片管理的卡圖，標「參考圖」）；點縮圖拍照或選圖換成實卡照
+//   （瀏覽器縮圖成 JPEG 後直接傳到 R2），實卡照按 ✕ 拿掉就回到參考圖；參考卡圖不會被刪或改。兩種都沒有的「圖片1」留空
+// - 照畫面上看到的導出：導出前提醒這次實卡照、參考圖、沒有圖各幾項，確認後才導出；同一張卡不同稀有度都用參考圖時在清單上方提醒
 // - 導出 = 下載 ruten_auction_new.csv + images.zip（瀏覽器從 R2 抓本次有照片的品項打包，圖片放在 ZIP 最外層）
 // - 防止重複刊登：導出過的品項預設不勾選；導出後剩卡張數變了會提醒到露天調整；沒有真的上傳到露天可清除導出標記
 //
@@ -50,10 +50,6 @@ export default function RutenExport() {
     const [busy, setBusy] = useState(false)
     // 群內剩卡加購還開著時，導出前的選擇視窗
     const [choiceOpen, setChoiceOpen] = useState(false)
-    // 沒有實卡照、但有參考卡圖時的三選一視窗；選完才繼續後面的提醒
-    const [photoChoice, setPhotoChoice] = useState<{ missing: number; withRef: number; resolve: (mode: PhotoMode | null) => void } | null>(null)
-    // 這次導出是否用參考卡圖補沒有實卡照的品項（群內加購選擇視窗之後才導出，所以記在 ref）
-    const useRefImages = useRef(false)
     // 勾選要導出的品項：沒改過的依預設（沒導出過的勾選）
     const [picked, setPicked] = useState<Record<number, boolean>>({})
     // 上次導出的圖片 ZIP：手機瀏覽器可能擋掉連續的第二個下載，保留讓管理員再下載一次
@@ -112,7 +108,10 @@ export default function RutenExport() {
     const isPicked = (i: RutenItem) => canExport(i) && (picked[i.skuId] ?? !i.exportedAt)
     const selected = exportable.filter(isPicked)
     const totalQty = selected.reduce((sum, i) => sum + i.qty, 0)
-    const missingPhotos = selected.filter((i) => !i.rutenImageUrl).length
+    // 圖片：沒有實卡照的用參考圖（photoSummary），兩種都沒有的才算沒照片
+    const photos = photoSummary(selected)
+    const missingPhotos = photos.none
+    const sharedRef = sharedRefCards(items.filter((i) => i.qty > 0))
     // 導出後剩卡張數變了（退卡、群內又買走等），要到露天手動調整數量
     const qtyChanged = items.filter((i) => i.exportedAt && i.exportedQty !== null && i.exportedQty !== i.qty)
     const exportedCount = items.filter((i) => i.exportedAt).length
@@ -212,17 +211,20 @@ export default function RutenExport() {
             await notify('請勾選要導出的品項')
             return
         }
-        useRefImages.current = false
-        if (missingPhotos > 0) {
-            const withRef = selected.filter((i) => !i.rutenImageUrl && i.refImageUrl).length
-            if (withRef > 0) {
-                const mode = await new Promise<PhotoMode | null>((resolve) => setPhotoChoice({ missing: missingPhotos, withRef, resolve }))
-                setPhotoChoice(null)
-                if (!mode) return
-                useRefImages.current = mode === 'ref'
-            } else if (!(await ask(`📷 勾選的品項中有 ${missingPhotos} 項沒有照片，露天的「圖片1」會留空，上架後可到露天後台補圖。\n\n確定導出？`))) {
+        // 有沒拍實卡照的（用參考圖或沒有圖）：列出這次的圖片組成，確認照這個版本導出
+        if (photos.ref + photos.none > 0) {
+            const lines = [
+                `・實卡照 ${photos.real} 項`,
+                photos.ref > 0 && `・參考圖 ${photos.ref} 項（沒拍實卡照，用卡片管理的卡圖；不分稀有度，可能和實際稀有度不同）`,
+                photos.none > 0 && `・沒有圖 ${photos.none} 項（「圖片1」留空，上架後可到露天後台補圖）`,
+            ].filter(Boolean)
+            if (
+                !(await ask(`📷 這次導出的圖片：\n${lines.join('\n')}\n\n有些品項沒有實卡照，確定要用這個版本導出？`, {
+                    confirmText: '照這個版本導出',
+                    cancelText: '先去換圖',
+                }))
+            )
                 return
-            }
         }
         if (
             preview &&
@@ -260,9 +262,9 @@ export default function RutenExport() {
             if (!(await saveOverrides())) return
             const skuIds = selected.map((i) => i.skuId)
             // 先打包照片：有照片抓不到就停在這裡，還沒產生 CSV、也不會記為已導出
-            // 實卡照優先；沒有實卡照、選了用參考卡圖補上的用參考卡圖
+            // 實卡照優先；沒有實卡照的用參考卡圖（跟畫面上顯示的一樣）
             const images = selected.flatMap((item) => {
-                const img = exportImage(item, useRefImages.current)
+                const img = exportImage(item)
                 return img ? [{ item, ...img }] : []
             })
             const refCount = images.filter((i) => i.isRef).length
@@ -472,7 +474,7 @@ export default function RutenExport() {
                     <p className="px-4 pb-2 text-[10px] text-gray-400">
                         露天價欄位留空 = 依公式計算（灰字為公式價）；填入數字 = 個別指定，會存起來下次沿用。沒有價格的剩卡會變淡、不會匯出。
                         <br />
-                        📷 點左側方格拍照或選圖，作為露天主圖（每個稀有度一張實卡照片）。導出過的品項預設不勾選，避免在露天重複刊登。
+                        📷 左側是露天主圖：沒拍實卡照的先用參考圖（標「參考圖」），點一下拍照或選圖換成實卡照；實卡照按 ✕ 拿掉就回到參考圖。導出過的品項預設不勾選，避免在露天重複刊登。
                     </p>
                     {exportable.length > 0 && (
                         <div className="flex flex-wrap gap-x-3 gap-y-1 px-4 pb-2 text-[11px]">
@@ -500,6 +502,13 @@ export default function RutenExport() {
                         </div>
                     )}
 
+                    {/* 同一張卡不同稀有度都用參考圖：露天上會是同一張圖 */}
+                    {sharedRef.length > 0 && (
+                        <p className="mx-4 mb-2 bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-3 py-2 text-[11px]">
+                            ⚠️ {sharedRef.length} 張卡有兩個以上稀有度都用參考圖（例：{sharedRef.slice(0, 3).join('、')}
+                            {sharedRef.length > 3 && '…'}）：參考圖不分稀有度，露天上看不出差別，高稀有度建議換實卡照。
+                        </p>
+                    )}
                     {items.length > 0 && <BatchPricePanel items={items} overrideValue={overrideValue} onApply={applyBatch} />}
                     {items.length > 0 && <JumpBar items={items} barRef={jump.barRef} top={jump.headerHeight} onJump={jump.jump} />}
                     {items.length === 0 ? (
@@ -567,8 +576,6 @@ export default function RutenExport() {
             {/* 露天照片共用的選檔框：手機會讓使用者選拍照或從相簿選 */}
             <input type="file" accept="image/*" className="hidden" {...photo.inputProps} />
 
-            {/* 沒有實卡照、但有參考卡圖：用參考卡圖補上／留空／取消 */}
-            {photoChoice && <PhotoChoiceDialog missing={photoChoice.missing} withRef={photoChoice.withRef} onChoose={photoChoice.resolve} />}
 
             {/* 群內剩卡加購還開著時，導出前先選擇 */}
             {choiceOpen && (

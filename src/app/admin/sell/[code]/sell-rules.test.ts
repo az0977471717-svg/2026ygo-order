@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
     allSkuIds,
     filterCards,
+    fillQty,
+    matchCard,
     parseQty,
     pickSummary,
     raritiesOf,
@@ -46,9 +48,23 @@ describe('開團勾卡', () => {
         expect(filterCards(cards, '', new Set(['UR', 'N'])).map((c) => c.id)).toEqual([1, 3])
         expect(raritiesOf(cards)).toEqual(['UR', 'SER', 'SR', 'N'])
     })
+
+    it('只打數字：找卡號編號相同的卡（15 → JP015，不是 JP115 / JP150）', () => {
+        const c = (cardNumber: string) => ({ cardNumber, name: '', nameZh: null })
+        expect(matchCard(c('RV02-JP015'), '15')).toBe(true)
+        expect(matchCard(c('RV02-JP015'), '015')).toBe(true)
+        expect(matchCard(c('RV02-JP115'), '15')).toBe(false)
+        expect(matchCard(c('RV02-JP150'), '15')).toBe(false)
+        expect(matchCard(c('RV02-JP015'), 'jp01')).toBe(true)
+    })
 })
 
 describe('露天張數', () => {
+    it('一鍵全填：指定的品項改成同一個張數，其他不動', () => {
+        expect(fillQty({ 1: 3, 2: 0 }, [2, 3], 1)).toEqual({ 1: 3, 2: 1, 3: 1 })
+        expect(fillQty({ 1: 3, 2: 1 }, [1, 2], 0)).toEqual({ 1: 0, 2: 0 })
+    })
+
     it('輸入框文字轉張數', () => {
         expect(parseQty('3')).toBe(3)
         expect(parseQty('')).toBe(0)

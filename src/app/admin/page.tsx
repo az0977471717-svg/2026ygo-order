@@ -171,8 +171,8 @@ export default function AdminPage() {
     }
 
     const addCatalog = admin && (
-        <Link href="/admin/boxes/new" className="shrink-0 text-xs bg-slate-800 text-white px-3 py-2 rounded-lg font-bold hover:bg-slate-900">
-            ＋ 加入型錄
+        <Link href="/admin/boxes/new" className="inline-block text-sm bg-emerald-600 text-white px-5 py-2.5 rounded-lg font-bold hover:bg-emerald-700">
+            ＋ 新增型錄
         </Link>
     )
 
@@ -233,11 +233,11 @@ export default function AdminPage() {
                                     <div className="space-y-1">
                                         <h2 className="text-xl font-black text-slate-800">要處理哪一盒？</h2>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            選了會看到這盒在賣什麼、下一步做什麼，也可以從那裡「賣這盒」。{admin && '型錄沒有的，按「＋ 加入型錄」。'}
+                                            選了會看到這盒在賣什麼、下一步做什麼，也可以從那裡「賣這盒」。
                                         </p>
                                     </div>
                                 )}
-                                <BoxList boxes={boxes} value={selectedCode} onSelect={select} wiki={admin} toolbar={addCatalog} listClassName="max-h-[60vh]" />
+                                <BoxList boxes={boxes} value={selectedCode} onSelect={select} canAdd={admin} listClassName="max-h-[60vh]" />
                             </div>
                         ) : (
                             <>
@@ -252,8 +252,8 @@ export default function AdminPage() {
                                         {stats?.cardCount === 0 && <p className="font-bold text-amber-700">⚠️ 尚未匯入卡表</p>}
                                     </div>
                                     {admin && (
-                                        <Link href={`/admin/settings/${enc}`} className="shrink-0 text-xs font-bold border rounded-lg px-3 py-2 hover:bg-slate-50">
-                                            🗂️ 卡表・卡盒設定
+                                        <Link href={`/admin/settings/${enc}#cards`} className="shrink-0 text-xs font-bold border rounded-lg px-3 py-2 hover:bg-slate-50">
+                                            🃏 型錄與卡表
                                         </Link>
                                     )}
                                 </section>

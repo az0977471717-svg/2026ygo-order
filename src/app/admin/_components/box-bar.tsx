@@ -31,8 +31,8 @@ function mergeChips<T extends { label: string }>(chips: T[]) {
 // 「目前卡盒」面板的內容：小字「目前卡盒」、大字代號、狀態、名稱，children 接在名稱下面（後台首頁放截單時間與訂購統計）
 // 卡盒功能頁頁首（BoxBar）與後台首頁共用；外框與底色（currentBoxColor）由呼叫端決定。全部用 span，才能放在按鈕裡
 // box：undefined = 載入中、null = 找不到
-// 在頁首裡會跟著捲動逐步收合（--p，見 globals.css 的 scroll-collapse）：「目前卡盒」與名稱那一行收起來、代號縮小，
-// 名稱改接在狀態後面（scroll-reveal）；後台首頁沒有 --p，維持完整的樣子
+// 狀態標籤在代號下面自己一行（放不下換行）。在頁首裡會跟著捲動逐步收合（--p，見 globals.css 的 scroll-collapse）：
+// 「目前型錄」、標籤、名稱那幾行收起來、代號縮小，第一個標籤（其他寫 +N）與名稱改接在代號後面（scroll-reveal）；後台首頁沒有 --p，維持完整的樣子
 export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo | null | undefined; children?: ReactNode }) {
     // 每個進行中的販售一個標籤（例：剩卡加購＋露天上架中）；同樣的合併成「露天上架中 ×2」（舊資料可能同時有兩次露天上架），不會撐爆一行
     const chips = box ? mergeChips(boxChips(box)) : []
@@ -46,14 +46,29 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
                 <span className="font-black tracking-wide leading-tight" style={{ fontSize: 'calc(30px - 12px * var(--p, 0))' }}>
                     {code}
                 </span>
-                {chips.map((c, i) => (
-                    <span key={i} className="shrink-0 text-xs font-bold px-1.5 py-0.5 rounded bg-white/70">
-                        {c.label}
-                        {c.count > 1 && ` ×${c.count}`}
-                    </span>
-                ))}
-                <span className="min-w-0 text-xs font-medium scroll-reveal">{name}</span>
+                {/* 收成一行時：只放第一個標籤（其他寫 +N）與名稱 */}
+                <span className="min-w-0 flex items-center gap-1.5 text-xs font-medium scroll-reveal">
+                    {chips[0] && (
+                        <span className="shrink-0 font-bold px-1.5 py-0.5 rounded bg-white/70">
+                            {chips[0].label}
+                            {chips[0].count > 1 && ` ×${chips[0].count}`}
+                            {chips.length > 1 && ` +${chips.length - 1}`}
+                        </span>
+                    )}
+                    <span className="min-w-0 truncate">{name}</span>
+                </span>
             </span>
+            {/* 狀態標籤自己一行，放不下換行（不跟代號擠在一起） */}
+            {chips.length > 0 && (
+                <span data-collapse className="flex flex-wrap gap-1 scroll-collapse">
+                    {chips.map((c, i) => (
+                        <span key={i} className="text-xs font-bold px-1.5 py-0.5 rounded bg-white/70 whitespace-nowrap">
+                            {c.label}
+                            {c.count > 1 && ` ×${c.count}`}
+                        </span>
+                    ))}
+                </span>
+            )}
             <span data-collapse className="block text-sm font-medium scroll-line scroll-collapse">
                 {name}
             </span>

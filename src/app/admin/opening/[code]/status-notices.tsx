@@ -31,7 +31,7 @@ export default function StatusNotices({
                         這盒<strong>還沒公開給群友</strong>（準備中）。只上露天、不開團的話，在下方填好開出張數後按「儲存張數」，
                         再到露天批量上架導出，數量 = 開出張數。
                     </p>
-                    <p className="text-xs">要開團的話請先到卡盒設定「公開給玩家」；準備中的卡盒不能公布配卡（公布後卡盒會出現在大廳）。</p>
+                    <p className="text-xs">要開團的話請先到預購設定「公開給玩家」；準備中的卡盒不能公布配卡（公布後卡盒會出現在大廳）。</p>
                     <button
                         onClick={onGoRuten}
                         disabled={saving}

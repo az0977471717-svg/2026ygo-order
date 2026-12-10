@@ -2,15 +2,15 @@
 // 前台頁面使用；此檔不可 import prisma（伺服器端的 API 另外檢查同樣的條件）
 //
 // - 截單前：可直接取消
-// - 截單後（加購期間）：加購的卡可直接取消；預購的卡申請退卡，管理員核准後生效
-// - 配卡公布後：配到的卡申請退卡；可結帳，結帳後金額鎖定，不能再退卡
+// - 截單後到公布配卡前（店長配卡中）：不能取消、不能申請退卡，訂單不會變動（截單後也不能再下單）
+// - 配卡公布後：配到的卡申請退卡，管理員核准後生效；可結帳，結帳後金額鎖定，不能再退卡
 //   結帳後又買剩卡：原本的結帳不變，新買的剩卡要「補結帳」，另外記一筆補繳
 // - 已結團（封存）：只能結帳，不能取消、申請或撤回退卡
 // - 退卡申請期限：價格定版當天 23:59（lib/returns/return-deadline）；過了只能請管理員代為退卡，已送出的申請仍可撤回
 // - 價格定版前顯示「預估」且不能結帳
 // - 取消 / 退卡一次選張數；同一張卡有多個號碼牌時，先處理排在最後面的號碼牌
 
-import { canPlayerCancelTicket, isPreorderOpen } from '../box/box-status'
+import { canPlayerCancelTicket, getBoxPhase, isPreorderOpen } from '../box/box-status'
 import { computeBill } from './bill'
 import { cardName } from '../box/display-name'
 import { isReturnClosed, returnDeadline } from '../returns/return-deadline'
@@ -57,6 +57,8 @@ export function orderRules({
 }) {
     const isPreorder = isPreorderOpen(box, now)
     const isPublished = !!box.allocatedAt
+    // 已截單、店長配卡中（還沒公布）：不能取消、不能申請退卡
+    const isAllocating = getBoxPhase(box, now) === 'CLOSED'
     const isArchived = box.status === 'ARCHIVED'
     // 價格定版後才是正式價格；定版前都是預估
     const isLocked = !!box.pricesLockedAt
@@ -65,9 +67,9 @@ export function orderRules({
     const returnClosed = isReturnClosed(box, now)
 
     const canCancel = (t: OrderTicket) => approved && !t.isAllocated && canPlayerCancelTicket(t, box, now)
-    // 可申請退卡：不能直接取消、預購期間外、未過期限、未結帳、沒有審核中；配卡公布後只有配到的卡要退
+    // 可申請退卡：配卡公布後、配到的卡、未過期限、未結帳、沒有審核中（截單到公布之間不能申請，店長配卡時訂單不會變動）
     const canReturn = (t: OrderTicket) =>
-        approved && !isArchived && !isPreorder && !returnClosed && !checkedOut && !canCancel(t) && !t.returnRequestedAt && (!isPublished || t.isAllocated)
+        approved && !isArchived && isPublished && t.isAllocated && !returnClosed && !checkedOut && !t.returnRequestedAt
 
     // 配到的卡總額：已結帳的卡用鎖定單價，其餘用目前定價
     const bill = computeBill(tickets, isPublished)
@@ -93,6 +95,7 @@ export function orderRules({
     return {
         isPreorder,
         isPublished,
+        isAllocating,
         isArchived,
         isLocked,
         returnDeadline: deadline,
@@ -130,17 +133,15 @@ export function groupBySku(tickets: OrderTicket[]): SkuGroup[] {
 }
 
 // 退卡為什麼是立即生效 / 需要管理員審核（顯示在選張數面板，說明頁也有同樣的說明）
-// - 立即生效（mode cancel）：截單前還在收單；加購期間的加購卡排在所有預購後面、還沒配卡，退了只影響自己
-// - 需審核（mode return）：截單時的預購張數是管理員訂貨、開盒的依據；公布後配到的卡退回會遞補給別人或變剩卡
+// - 立即生效（mode cancel）：截單前還在收單
+// - 需審核（mode return）：公布後配到的卡退回會遞補給別人或變剩卡（截單到公布之間不能申請）
 export function returnReason(mode: 'cancel' | 'return', { isPreorder, isPublished }: { isPreorder: boolean; isPublished: boolean }) {
     if (mode === 'cancel') {
-        return isPreorder
-            ? '截單前還在收單，退卡不影響其他人，立即生效。'
-            : '加購排在所有預購後面、還沒配卡，退卡只影響你自己的排隊，立即生效。'
+        return isPreorder ? '截單前還在收單，退卡不影響其他人，立即生效。' : '已截單，不能自己取消。'
     }
     return isPublished
         ? '這張卡已經配給你，退回會遞補給排在後面的群友或變成剩卡，需要店長處理。'
-        : '截單時的預購張數是店長訂貨、開盒的依據，截單後退掉預購的卡需要店長同意。'
+        : '店長正在開盒配卡，公布配卡後才能申請退卡。'
 }
 
 // 「公布後調低開出張數」的原因只給受影響的群友看：這個品項至少有一張沒配到的

@@ -45,7 +45,7 @@ export async function POST(request: Request) {
             submissionKey,
         })
 
-        const kind = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' ? '剩卡加購' : '加購'
+        const kind = phase === 'OPEN' ? '預購' : '剩卡加購'
         return NextResponse.json({
             success: true,
             message:

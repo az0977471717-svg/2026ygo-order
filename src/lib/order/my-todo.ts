@@ -77,12 +77,11 @@ export function orderProgress(o: MyOrder, now: Date = new Date()): { text: strin
     }
     const phase = getBoxPhase(o.box, now)
     if (phase === 'OPEN') return { text: '預購中・可修改', tone: 'open' }
-    if (phase === 'ADDON') return { text: '已截單・可加購', tone: 'open' }
+    if (phase === 'CLOSED') return { text: '已截單・店長配卡中', tone: 'wait' }
     return { text: '等待配卡', tone: 'wait' }
 }
 
-// 預購、截單後加購還能自己取消或加訂；之後只能查看、結帳、申請退卡
+// 預購中還能自己取消或加訂；截單後只能查看、結帳、（公布配卡後）申請退卡
 export function canEditOrder(o: MyOrder, now: Date = new Date()) {
-    const phase = getBoxPhase(o.box, now)
-    return phase === 'OPEN' || phase === 'ADDON'
+    return getBoxPhase(o.box, now) === 'OPEN'
 }

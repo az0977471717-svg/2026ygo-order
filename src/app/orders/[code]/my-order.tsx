@@ -20,7 +20,7 @@ import { CheckoutBar, MultiReturnBar } from './checkout-bar'
 // 我的訂單（單一卡盒）：明細與費用合併在同一張表，一張卡（同稀有度）一行
 // 能不能取消、申請退卡、結帳的規則在 lib/order/my-order-rules（有單元測試），這裡負責載入、送出與組合畫面
 // - 截單前：可直接取消
-// - 截單後（加購期間）：加購的卡可直接取消；預購的卡申請退卡，管理員核准後生效
+// - 截單後到公布配卡前（店長配卡中）：不能取消、申請退卡或下單；公布後配到的卡申請退卡，管理員核准後生效
 // - 配卡公布後：配到的卡申請退卡；可結帳，結帳後金額鎖定，不能再退卡
 //   結帳後又買剩卡：原本的結帳不變，新買的剩卡按「確認補結帳」另外記一筆補繳
 // - 已結團（封存）：只能結帳，不能取消、申請或撤回退卡
@@ -104,10 +104,10 @@ export default function MyOrder() {
     const approved = me?.status === 'APPROVED'
     const phase = getBoxPhase(box)
     const rules = orderRules({ box, tickets, approved, checkedOut: !!checkout })
-    const { isPreorder, isPublished, isArchived, isLocked, returnDeadline, returnClosed, canCancel, canReturn, bill, payBill, supplement, pendingReturnCount } = rules
+    const { isPreorder, isPublished, isAllocating, isArchived, isLocked, returnDeadline, returnClosed, canCancel, canReturn, bill, payBill, supplement, pendingReturnCount } = rules
 
-    // 下單入口：預購 / 加購 / 剩卡加購期間才顯示
-    const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'ADDON' ? '加購' : phase === 'LEFTOVER' ? '剩卡加購' : null
+    // 下單入口：預購 / 剩卡加購期間才顯示
+    const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' ? '剩卡加購' : null
 
     const handleConfirmRefund = async (a: Adjustment) => {
         if (!(await ask(`確定已收到退款 ${formatPrice(-a.amount)}？`, { confirmText: '已收到' }))) return
@@ -322,6 +322,14 @@ export default function MyOrder() {
                         除結帳外已無法修改，如有問題請聯絡店長。
                     </div>
                 )}
+                {/* 已截單、還沒公布配卡：店長配卡中，訂單固定 */}
+                {isAllocating && tickets.length > 0 && (
+                    <div className="bg-orange-50 border border-orange-300 text-orange-900 text-sm p-3 rounded-lg">
+                        <strong>⏳ 店長正在開盒配卡</strong>
+                        <br />
+                        配卡期間不能取消，也不能申請退卡，訂單不會變動。公布配卡後，配到的卡可以申請退卡（到價格定版當天 23:59）；特殊狀況請在群組聯絡店長。
+                    </div>
+                )}
                 {isPublished && tickets.length > 0 && (
                     <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-sm">
                         配卡結果已公布：訂購 {tickets.length} 張，配到 <strong className="text-emerald-700">{tickets.length - missedQty}</strong> 張
@@ -353,7 +361,7 @@ export default function MyOrder() {
                         </h3>
                         <span className="text-[10px] text-gray-400">
                             <span className="bg-blue-50 text-blue-700 px-1 rounded">#預購</span>{' '}
-                            <span className="bg-yellow-100 text-yellow-800 px-1 rounded">#加購</span>
+                            <span className="bg-yellow-100 text-yellow-800 px-1 rounded">#剩卡</span>
                         </span>
                     </div>
                     {/* 多項一次申請退卡、全部撤回 */}
@@ -451,8 +459,8 @@ export default function MyOrder() {
                         ? '預購已結束，只能結帳。'
                         : isPreorder
                           ? '截單前退卡立即生效；截單後預購的卡退卡需店長審核。'
-                          : phase === 'ADDON'
-                            ? '已截單：加購的卡在配卡公布前退卡立即生效；預購的卡退卡需店長審核。'
+                          : isAllocating
+                            ? '已截單：店長配卡中，公布配卡後配到的卡才能申請退卡（需店長審核）。'
                             : '退卡需店長審核，核准後生效；退卡申請期限為價格定版當天 23:59，結帳後無法再退卡。'}{' '}
                     同一張卡有多個號碼牌時，會先處理排在最後面的號碼牌。
                 </p>

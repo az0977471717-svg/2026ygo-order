@@ -263,7 +263,7 @@ export default function Settings() {
         }
         if (
             closeNow &&
-            !(await ask(`確定現在就截止預購？\n儲存後立即截單，之後送出的是加購（號碼牌排在預購之後）。`, {
+            !(await ask(`確定現在就截止預購？\n儲存後立即截單，群友就不能再下單或取消，等你公布配卡後才能買剩卡。`, {
                 danger: true,
                 confirmText: '立即截單',
             }))
@@ -565,7 +565,7 @@ export default function Settings() {
                         </label>
                     </div>
                     <p className="text-[10px] text-gray-400">
-                        截單後到公布配卡前為加購期間。
+                        截單後到公布配卡前群友不能下單、取消或申請退卡（配卡期間訂單不會變動）。
                         {hasOrders && !closeLocked && '有人下單後，截單時間只能延後或設為現在（立即截單），不能改到過去。'}
                         {closeLocked && '截單後不能再改截單時間（單卡預購一盒一次，結束後不再開放）。'}
                     </p>

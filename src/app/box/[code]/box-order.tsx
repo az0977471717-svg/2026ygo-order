@@ -13,7 +13,7 @@ import { ChevronLeftIcon, ExternalLinkIcon, ImageIcon, UserIcon } from '../../_c
 import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type PendingSubmission } from '@/lib/order/submission'
 import { buildDraft, draftStorageKey, restoreDraft } from '@/lib/order/order-draft'
 
-// 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前為加購，號碼牌接續預購往後排
+// 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前店長配卡中，只能檢視
 // 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
 // 已訂購的明細、取消 / 退卡、費用與結帳都在「我的訂單」（/orders/[code]）
 //
@@ -207,7 +207,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
 
     const totalQty = Object.values(qtyMap).reduce((sum, q) => sum + q, 0)
 
-    // 開放 / 截單時間到時重新載入即時資料：尚未開放的卡表自動出現、截單後自動換成加購畫面
+    // 開放 / 截單時間到時重新載入即時資料：尚未開放的卡表自動出現、截單後自動換成配卡中（只能檢視）
     const liveBox = live?.box ?? null
     useEffect(() => {
         if (!liveBox) return
@@ -221,7 +221,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const box = live ? { ...catalog, ...live.box } : null
     const tickets = live?.tickets ?? []
     const isOpen = box ? isBoxOrderable(box) : false
-    // isAddon：加購或剩卡加購（畫面用土黃色）；isLeftover：剩卡加購
+    // isAddon：剩卡加購（畫面用土黃色；以前截單後的加購也算，已取消）；isLeftover：剩卡加購
     const isAddon = box ? isOpen && !isPreorderOpen(box) : false
     const isLeftover = box ? getBoxPhase(box) === 'LEFTOVER' : false
     const kind = isLeftover ? '剩卡加購' : isAddon ? '加購' : '預購'
@@ -428,12 +428,15 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 rounded-lg">
                         {box.status === 'ARCHIVED'
                             ? '這盒的預購已結束，僅能檢視；已訂購的卡請到「我的訂單」結帳。'
-                            : '此卡盒目前不在預購或加購期間，僅能檢視。'}
-                    </div>
-                )}
-                {isAddon && !isLeftover && (
-                    <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm p-3 rounded-lg">
-                        預購已截單，現在送出的是<strong>加購</strong>：號碼牌接續預購往後排，配卡時排在所有預購之後。
+                            : getBoxPhase(box) === 'CLOSED'
+                              ? (
+                                    <>
+                                        <strong>預購已截單，店長正在開盒配卡。</strong>
+                                        <br />
+                                        這段期間不能下單、取消或申請退卡。公布配卡後，有剩的卡開放<strong>剩卡加購</strong>（先搶先得），配到的卡可以申請退卡（到價格定版當天 23:59）。
+                                    </>
+                                )
+                              : '此卡盒目前不在預購期間，僅能檢視。'}
                     </div>
                 )}
                 {isLeftover && !box?.leftoverClosedAt && (
@@ -461,7 +464,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                 （號碼牌 {[...new Set(tickets.map((t) => t.ticketNo))].map((n) => `#${n}`).join('、')}）
                             </span>
                         </span>
-                        <span className="shrink-0 text-xs font-bold">查看 / 修改 →</span>
+                        <span className="shrink-0 text-xs font-bold">{box && isPreorderOpen(box) ? '查看 / 修改 →' : '查看 →'}</span>
                     </Link>
                 )}
 
@@ -469,7 +472,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 {!notYet && (
                 <div className="space-y-4">
                     <h3 className="font-bold text-gray-700">
-                        📦 {box ? `開放${kind}卡表` : '卡表'}
+                        📦 {box && isOpen ? `開放${kind}卡表` : '卡表'}
                         {activeFilter.length > 0 && (
                             <span className="ml-2 text-xs font-normal text-gray-500">
                                 {activeFilter.join('、')}・{filteredCards.length} 張卡
@@ -531,6 +534,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                                     </span>
                                                 )}
                                             </span>
+                                            {/* 不能下單時（截單後配卡中、封存等）不顯示張數按鈕，只能看；即時資料載入前先照常顯示 */}
+                                            {(isOpen || !box) && (
                                             <div className="flex items-center gap-2">
                                                 <button
                                                     onClick={() => changeQty(sku.id, -1, skuMax(sku.id))}
@@ -550,6 +555,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                                     +
                                                 </button>
                                             </div>
+                                            )}
                                         </div>
                                     ))}
                                 </div>

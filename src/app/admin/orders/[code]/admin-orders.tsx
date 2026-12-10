@@ -197,7 +197,7 @@ export default function AdminOrders() {
                     )}
                 </div>
                 <p className="text-[10px] text-gray-400 px-1">
-                    <span className="bg-yellow-100 text-yellow-800 px-1 rounded">加購</span> 截單後送出・
+                    <span className="bg-yellow-100 text-yellow-800 px-1 rounded">剩卡</span> 公布配卡後買的・
                     <span className="text-amber-700">↩</span> 退卡審核中
                     {!published && '・× 取消一張（會寫入操作紀錄）'}
                 </p>
@@ -250,7 +250,7 @@ export default function AdminOrders() {
                                     <div className="shrink-0 w-14 text-center">
                                         <div className="font-black text-blue-700">#{g.ticketNo}</div>
                                         {g.isAddon && (
-                                            <div className="text-[10px] bg-yellow-100 text-yellow-800 rounded mt-0.5">加購</div>
+                                            <div className="text-[10px] bg-yellow-100 text-yellow-800 rounded mt-0.5">剩卡</div>
                                         )}
                                     </div>
                                     <div className="flex-1 min-w-0">

@@ -13,7 +13,7 @@ const box = (code: string, over: Record<string, unknown> = {}) => ({
 })
 
 describe('groupLobbyBoxes', () => {
-    it('依階段分區，順序為預購、截單後加購、剩卡加購、配卡中', () => {
+    it('依階段分區，順序為預購、剩卡加購、配卡中（截單後還沒公布的也算配卡中）', () => {
         const sections = groupLobbyBoxes(
             [
                 box('LEFT', { status: 'ALLOCATING', allocatedAt: past }),
@@ -25,9 +25,8 @@ describe('groupLobbyBoxes', () => {
         )
         expect(sections.map((s) => [s.key, s.boxes.map((b) => b.code)])).toEqual([
             ['OPEN', ['OPEN']],
-            ['ADDON', ['ADD']],
             ['LEFTOVER', ['LEFT']],
-            ['PAUSED', ['PAUSE']],
+            ['PAUSED', ['PAUSE', 'ADD']],
         ])
     })
 

@@ -58,14 +58,16 @@ describe('取消與申請退卡', () => {
         expect(r.canReturn(t)).toBe(false)
     })
 
-    it('加購期間：加購的卡直接取消，預購的卡要申請退卡', () => {
+    it('截單後到公布配卡前（店長配卡中）：不能取消，也不能申請退卡', () => {
         const pre = ticket()
-        const addon = ticket({ createdAt: addonAt })
+        const addon = ticket({ createdAt: addonAt }) // 以前規則留下的加購明細也一樣
         const r = rules(box(), [pre, addon], afterClose)
-        expect(r.canCancel(addon)).toBe(true)
-        expect(r.canReturn(addon)).toBe(false)
-        expect(r.canCancel(pre)).toBe(false)
-        expect(r.canReturn(pre)).toBe(true)
+        expect(r.isAllocating).toBe(true)
+        for (const t of [pre, addon]) {
+            expect(r.canCancel(t)).toBe(false)
+            expect(r.canReturn(t)).toBe(false)
+        }
+        expect(rules(published(), [pre], afterClose).isAllocating).toBe(false)
     })
 
     it('配卡公布後：只有配到的卡能申請退卡，沒配到的不能', () => {
@@ -175,8 +177,7 @@ describe('分組與號碼牌', () => {
 describe('returnReason：立即生效 / 需審核的原因', () => {
     it('依階段說明', () => {
         expect(returnReason('cancel', { isPreorder: true, isPublished: false })).toContain('截單前還在收單')
-        expect(returnReason('cancel', { isPreorder: false, isPublished: false })).toContain('加購排在所有預購後面')
-        expect(returnReason('return', { isPreorder: false, isPublished: false })).toContain('訂貨、開盒的依據')
+        expect(returnReason('return', { isPreorder: false, isPublished: false })).toContain('公布配卡後才能申請退卡')
         expect(returnReason('return', { isPreorder: false, isPublished: true })).toContain('已經配給你')
     })
 })

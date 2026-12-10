@@ -11,7 +11,7 @@ import type { LobbyBox } from '@/lib/box/catalog'
 import MemberNotice from './member-notice'
 import { closingSoonText, groupLobbyBoxes, msUntilLobbyRefresh, type LobbySectionKey } from './lobby-sections'
 
-// 卡盒依群友能做什麼分區（預購 / 截單後加購 / 剩卡加購 / 配卡中），有兩區以上時標題列有快速跳轉
+// 卡盒依群友能做什麼分區（預購 / 剩卡加購 / 配卡中），有兩區以上時標題列有快速跳轉
 // 說明、我的訂單、後台在底部導覽（player-nav）；已核准的會員資料與登出在「我的訂單」
 
 // 大廳：卡盒列表由伺服器預先渲染並快取（page.tsx），打開就看得到
@@ -65,7 +65,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
         })
     }, [])
 
-    // 開放 / 截單時間到時更新現在時間：尚未開放的卡盒自動出現、截單的卡盒自動換到加購區；
+    // 開放 / 截單時間到時更新現在時間：尚未開放的卡盒自動出現、截單的卡盒自動換到配卡中；
     // 離截單 2 小時內的倒數每分鐘更新
     useEffect(() => {
         if (!now) return
@@ -94,7 +94,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
             <header ref={headerRef} className="bg-white border-b border-gray-200 px-4 pt-4 pb-3 sticky top-0 z-10 typing-static">
                 <div className="max-w-md mx-auto">
                     <h1 className="text-lg font-black scroll-line">遊戲王群組團購大廳</h1>
-                    <p className="text-xs text-gray-600 scroll-line">選擇卡盒預購・截單後可加購</p>
+                    <p className="text-xs text-gray-600 scroll-line">選擇卡盒預購・配卡公布後可買剩卡</p>
                     {sections.length > 1 && (
                         <nav className="flex gap-2 mt-3 overflow-x-auto" aria-label="跳到分區">
                             {sections.map((s) => (
@@ -153,9 +153,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                       }
                                     : isLeftover
                                       ? { text: '已配卡・剩卡加購', className: 'bg-orange-100 text-orange-800' }
-                                      : isPaused
-                                        ? { text: '已截單・等待配卡公布', className: 'bg-gray-100 text-gray-600' }
-                                        : { text: '已截單・開放加購', className: 'bg-amber-100 text-amber-800' }
+                                      : { text: '已截單・店長配卡中', className: 'bg-gray-100 text-gray-600' }
                                 return (
                                     <div key={box.id} className="bg-white p-4 rounded-2xl shadow-sm space-y-3">
                                         <div className="flex items-center justify-between gap-2">
@@ -171,13 +169,13 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                                 <span>
                                                     我已訂 <strong>{myCounts[box.code]}</strong> 張
                                                 </span>
-                                                {/* 預購、截單後加購還能自己取消或加訂；配卡後只能查看（退卡另外申請） */}
+                                                {/* 預購中還能自己取消或加訂；截單後只能查看（退卡在公布配卡後另外申請） */}
                                                 <span className="text-xs font-bold text-emerald-700">
-                                                    {section.key === 'OPEN' || section.key === 'ADDON' ? '查看 / 修改 →' : '查看 →'}
+                                                    {section.key === 'OPEN' ? '查看 / 修改 →' : '查看 →'}
                                                 </span>
                                             </Link>
                                         )}
-                                        {/* 預購用實心按鈕；加購、剩卡用外框；配卡中灰色 */}
+                                        {/* 預購用實心按鈕；剩卡用外框；配卡中灰色 */}
                                         <Link
                                             href={`/box/${encodeURIComponent(box.code)}`}
                                             className={`block text-center py-2.5 rounded-xl font-bold text-sm ${
@@ -188,7 +186,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                                       : 'border-2 border-emerald-700 text-emerald-700 hover:bg-emerald-50'
                                             }`}
                                         >
-                                            {isLeftover ? '進入剩卡加購' : isPaused ? '進入卡盒' : isOpen ? '進入預購' : '進入加購'}
+                                            {isLeftover ? '進入剩卡加購' : isPaused ? '進入卡盒' : '進入預購'}
                                         </Link>
                                     </div>
                                 )

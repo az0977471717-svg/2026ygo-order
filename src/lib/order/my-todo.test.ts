@@ -53,14 +53,15 @@ describe('summarizeTodo', () => {
 describe('orderProgress', () => {
     it('依階段給標籤', () => {
         expect(orderProgress(order(), now)).toEqual({ text: '預購中・可修改', tone: 'open' })
-        expect(orderProgress(order({}, { closeAt: past }), now).text).toBe('已截單・可加購')
+        expect(orderProgress(order({}, { closeAt: past }), now)).toEqual({ text: '已截單・店長配卡中', tone: 'wait' })
         expect(orderProgress(order({ allocatedQty: 3 }, allocated), now).text).toBe('等待定價')
         expect(orderProgress(order({ allocatedQty: 3 }, { ...allocated, pricesLockedAt: past }), now).tone).toBe('action')
         expect(orderProgress(order({ allocatedQty: 0 }, allocated), now).text).toBe('沒有配到卡')
         expect(orderProgress(order({ checkedOutAt: past }, allocated), now).tone).toBe('done')
     })
-    it('預購、加購期間才能修改', () => {
+    it('只有預購期間能修改', () => {
         expect(canEditOrder(order(), now)).toBe(true)
+        expect(canEditOrder(order({}, { closeAt: past }), now)).toBe(false)
         expect(canEditOrder(order({}, allocated), now)).toBe(false)
     })
 })

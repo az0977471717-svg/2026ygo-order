@@ -5,7 +5,8 @@
 // 階段：
 // - NOT_YET：尚未開放
 // - OPEN：預購中（openAt ~ closeAt）
-// - ADDON：加購中（截單後、配卡公布前）；下單方式與預購相同，號碼牌接續該盒預購往後排
+// - CLOSED：已截單、店長配卡中（截單後、配卡公布前）；不能下單、取消或申請退卡，配卡期間訂單不會變動
+//   （以前這段是「加購」，2026-12 取消：截單後直接等公布配卡再買剩卡）
 // - LEFTOVER：剩卡加購（配卡公布後）；只能買開出有剩的卡，先搶先得，買到即算配到
 // - OTHER：其他資料庫狀態（準備中、已結算…），不能下單
 
@@ -18,7 +19,7 @@ type BoxTiming = {
     leftoverClosedAt?: string | Date | null // 群內剩卡加購關閉的時間
 }
 
-export type BoxPhase = 'NOT_YET' | 'OPEN' | 'ADDON' | 'LEFTOVER' | 'OTHER'
+export type BoxPhase = 'NOT_YET' | 'OPEN' | 'CLOSED' | 'LEFTOVER' | 'OTHER'
 
 export function getBoxPhase(box: BoxTiming, now: Date = new Date()): BoxPhase {
     if (box.status === 'ALLOCATING' && box.allocatedAt) return 'LEFTOVER'
@@ -26,7 +27,7 @@ export function getBoxPhase(box: BoxTiming, now: Date = new Date()): BoxPhase {
     // 沒有預購時間不會是開團中（公開時一定要填），保險起見當成其他狀態
     if (!box.openAt || !box.closeAt) return 'OTHER'
     if (now < new Date(box.openAt)) return 'NOT_YET'
-    if (now > new Date(box.closeAt)) return 'ADDON'
+    if (now > new Date(box.closeAt)) return 'CLOSED'
     return 'OPEN'
 }
 
@@ -35,20 +36,20 @@ export function isPreorderOpen(box: BoxTiming, now: Date = new Date()) {
     return getBoxPhase(box, now) === 'OPEN'
 }
 
-// 可以下單：預購、加購或剩卡加購期間（剩卡加購另外受剩餘張數限制）
+// 可以下單：預購或剩卡加購期間（剩卡加購另外受剩餘張數限制）；截單到公布配卡之間不能下單
 export function isBoxOrderable(box: BoxTiming, now: Date = new Date()) {
     const phase = getBoxPhase(box, now)
-    return phase === 'OPEN' || phase === 'ADDON' || phase === 'LEFTOVER'
+    return phase === 'OPEN' || phase === 'LEFTOVER'
 }
 
-// 截單後才送出的明細就是加購
+// 截單後才送出的明細就是加購（以前的規則留下的明細；現在截單後不能下單）
 export function isAddonTicket(ticket: { createdAt: string | Date }, box: BoxTiming) {
     return !!box.closeAt && new Date(ticket.createdAt) > new Date(box.closeAt)
 }
 
 // 玩家可以自己直接取消的明細（未配到為前提，由呼叫端另外檢查）：
 // - 預購期間：全部都可以
-// - 加購期間：只有加購的明細可以；截單前的預購明細要申請退卡
+// - 截單後：都不能自己取消（預購的卡在公布配卡後申請退卡）
 export function canPlayerCancelTicket(
     ticket: { createdAt: string | Date },
     box: BoxTiming,
@@ -56,7 +57,6 @@ export function canPlayerCancelTicket(
 ) {
     const phase = getBoxPhase(box, now)
     if (phase === 'OPEN') return true
-    if (phase === 'ADDON') return isAddonTicket(ticket, box)
     return false
 }
 
@@ -73,8 +73,11 @@ export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date(), { forA
     switch (getBoxPhase(box, now)) {
         case 'OPEN':
             return { label: '預購中', className: 'bg-emerald-100 text-emerald-800', stripe: 'bg-emerald-500' }
-        case 'ADDON':
-            return { label: '加購中', className: 'bg-yellow-100 text-yellow-800', stripe: 'bg-yellow-400' }
+        case 'CLOSED':
+            // 已截單、店長配卡中：後台用紫色跟其他灰色狀態分開；群友那邊灰色
+            return forAdmin
+                ? { label: '配卡中', className: 'bg-violet-100 text-violet-800', stripe: 'bg-violet-500' }
+                : { label: '配卡中', className: 'bg-gray-100 text-gray-700', stripe: 'bg-slate-500' }
         case 'LEFTOVER':
             return box.leftoverClosedAt
                 ? { label: forAdmin ? '剩卡停售' : '已配卡', className: 'bg-gray-100 text-gray-700', stripe: 'bg-gray-400' }
@@ -110,8 +113,8 @@ export function getPlayerAccess(box: BoxTiming, now: Date = new Date()): PlayerA
             return { visible: false, orderable: false, icon: '🔵', text: `群友還看不到，${fmtTime(box.openAt)} 自動開放` }
         case 'OPEN':
             return { visible: true, orderable: true, icon: '🟢', text: `群友可以預購，${fmtTime(box.closeAt)} 截單` }
-        case 'ADDON':
-            return { visible: true, orderable: true, icon: '🟢', text: '群友可以加購（已截單，號碼牌接在預購後面）' }
+        case 'CLOSED':
+            return { visible: true, orderable: false, icon: '🟣', text: '已截單：群友看得到，但不能下單、取消或申請退卡；公布配卡後開放剩卡加購' }
         case 'LEFTOVER':
             return box.leftoverClosedAt
                 ? { visible: false, orderable: false, icon: '⚪', text: '群內剩卡已停售，大廳不顯示（群友仍可看訂單、結帳）' }
@@ -131,7 +134,7 @@ export const isNotYetOpen = (box: BoxTiming, now: Date = new Date()) => getBoxPh
 
 // 距離最近一次「依時間換階段」還有幾毫秒（頁面設計時器、快取過期時間，時間到重新判斷）：
 // - 尚未開放 → 預購中：開放時間
-// - 預購中 → 截單後加購：截單時間（剛好在截單時間還算預購中，所以多等 1 毫秒）
+// - 預購中 → 已截單（配卡中）：截單時間（剛好在截單時間還算預購中，所以多等 1 毫秒）
 // 沒有會依時間換階段的卡盒回傳 null
 // 最長回傳 24 小時：setTimeout 上限約 24.8 天，太遠的時間到時再重算一次即可
 export const MAX_PHASE_WAIT_MS = 24 * 60 * 60 * 1000

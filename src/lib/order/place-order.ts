@@ -86,8 +86,9 @@ export async function placeOrder(input: {
             include: { box: { select: { shopId: true } } },
         })
         if (!sale) throw new OrderConflict('找不到此卡盒', 404)
-        if (!isBoxOrderable(sale)) throw new OrderConflict('此卡盒目前不開放下單')
         const phase = getBoxPhase(sale)
+        if (phase === 'CLOSED') throw new OrderConflict('已截單，店長正在開盒配卡；公布配卡後才能買剩卡')
+        if (!isBoxOrderable(sale)) throw new OrderConflict('此卡盒目前不開放下單')
         if (leftoverOnly && phase !== 'LEFTOVER') throw new OrderConflict('公布配卡後才能代加剩卡')
         const isLeftover = phase === 'LEFTOVER'
         const skuIds = [...new Set(items.map((i) => i.skuId))]

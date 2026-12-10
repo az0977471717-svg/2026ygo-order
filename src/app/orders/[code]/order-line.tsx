@@ -56,7 +56,7 @@ export default function OrderLine({
     const max = panel ? (panel.mode === 'cancel' ? cancellable : returnable) : 0
     const inMulti = multiQty !== null
 
-    // 號碼牌：同一個號碼牌多張顯示 ×張數；加購黃色、預購藍色
+    // 號碼牌：同一個號碼牌多張顯示 ×張數；截單後買的（剩卡加購）黃色、預購藍色
     const chips = [...new Map(billed.map((t) => [t.ticketNo, t])).values()]
         .sort((a, b) => a.ticketNo - b.ticketNo)
         .map((t) => {
@@ -66,7 +66,7 @@ export default function OrderLine({
                 <span
                     key={t.ticketNo}
                     className={`px-1 rounded ${addon ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-50 text-blue-700'}`}
-                    title={addon ? '加購' : '預購'}
+                    title={addon ? '剩卡加購（截單後買的）' : '預購'}
                 >
                     #{t.ticketNo}
                     {count > 1 && `×${count}`}

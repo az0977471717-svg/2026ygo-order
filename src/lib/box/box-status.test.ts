@@ -10,10 +10,10 @@ const after = new Date('2026-11-11T12:00:00+08:00')
 const box = (over: Record<string, unknown> = {}) => ({ status: 'OPEN', openAt, closeAt, allocatedAt: null, leftoverClosedAt: null, ...over })
 
 describe('getBoxPhase', () => {
-    it('公開的卡盒依時間分成尚未開放、預購、加購', () => {
+    it('公開的卡盒依時間分成尚未開放、預購、已截單（配卡中）', () => {
         expect(getBoxPhase(box(), before)).toBe('NOT_YET')
         expect(getBoxPhase(box(), during)).toBe('OPEN')
-        expect(getBoxPhase(box(), after)).toBe('ADDON')
+        expect(getBoxPhase(box(), after)).toBe('CLOSED')
     })
 
     it('剛好在截止時間還算預購中', () => {
@@ -34,9 +34,9 @@ describe('getBoxPhase', () => {
 })
 
 describe('可否下單', () => {
-    it('預購、加購、剩卡期間可以下單；只有截單前算預購', () => {
+    it('預購、剩卡期間可以下單；截單到公布配卡之間不能下單', () => {
         expect(isBoxOrderable(box(), during)).toBe(true)
-        expect(isBoxOrderable(box(), after)).toBe(true)
+        expect(isBoxOrderable(box(), after)).toBe(false)
         expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after }), after)).toBe(true)
         expect(isBoxOrderable(box(), before)).toBe(false)
         expect(isBoxOrderable(box({ status: 'DRAFT' }), during)).toBe(false)
@@ -59,8 +59,8 @@ describe('玩家自行取消', () => {
         expect(canPlayerCancelTicket(preorderTicket, box(), during)).toBe(true)
     })
 
-    it('加購期間只能取消加購的明細，預購的要申請退卡', () => {
-        expect(canPlayerCancelTicket(addonTicket, box(), after)).toBe(true)
+    it('截單後（店長配卡中）都不能自行取消', () => {
+        expect(canPlayerCancelTicket(addonTicket, box(), after)).toBe(false)
         expect(canPlayerCancelTicket(preorderTicket, box(), after)).toBe(false)
     })
 
@@ -79,7 +79,8 @@ describe('getBoxStatusBadge', () => {
     })
     it('依階段顯示標籤', () => {
         expect(getBoxStatusBadge(box(), during).label).toBe('預購中')
-        expect(getBoxStatusBadge(box(), after).label).toBe('加購中')
+        expect(getBoxStatusBadge(box(), after).label).toBe('配卡中')
+        expect(getBoxStatusBadge(box(), after, { forAdmin: true }).className).toContain('violet')
         expect(getBoxStatusBadge(box(), before).label).toBe('尚未開放')
         expect(getBoxStatusBadge(box({ status: 'DRAFT' }), during).label).toBe('準備中')
         expect(getBoxStatusBadge(box({ status: 'ARCHIVED' }), during).label).toBe('已結束')
@@ -142,9 +143,9 @@ describe('getPlayerAccess', () => {
         expect(getPlayerAccess(box(), before).text).toContain('自動開放')
     })
 
-    it('預購、加購期間：看得到也能下單', () => {
+    it('預購期間能下單；截單後看得到但不能下單', () => {
         expect(access({}, during)).toEqual([true, true])
-        expect(access({}, after)).toEqual([true, true])
+        expect(access({}, after)).toEqual([true, false])
     })
 
     it('配卡中（未公布）：看得到但不能下單', () => {

@@ -200,7 +200,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
                             throw new BoxConflict('已經截單，不能修改截止時間（單卡預購一盒一次，截單後不再開放）')
                         }
                         if (data.closeAt.getTime() < now - CLOSE_NOW_TOLERANCE_MS) {
-                            throw new BoxConflict('截止時間不能早於現在（已下的預購會被改成加購）；要立即截單請設為現在')
+                            throw new BoxConflict('截止時間不能早於現在（已下的預購會被算成截單後下的單）；要立即截單請設為現在')
                         }
                         // 「立即截單」：設成剛過去的這一分鐘時，以現在為準，避免最後幾十秒下的預購被算成加購
                         if (data.closeAt.getTime() < now) data.closeAt = new Date(now)

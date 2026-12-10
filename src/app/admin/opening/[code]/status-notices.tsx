@@ -3,7 +3,7 @@ import Link from 'next/link'
 // 開盒配卡頁上方依卡盒狀態的提醒（擇一或多個）：
 // - 準備中（不開團、只上露天）：填好開出張數後前往露天
 // - 未截單：需求還會變，截單後才能公布配卡
-// - 加購期間：公布配卡後就無法再加購
+// - 已截單、還沒公布：訂單固定（群友不能下單、取消或申請退卡）
 // - 已公布：只調剩卡按「儲存張數」即可；前往分卡清單
 
 export default function StatusNotices({
@@ -47,7 +47,11 @@ export default function StatusNotices({
                 </div>
             )}
             {!isDraft && isClosed && !allocatedAt && (
-                <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm p-3 rounded-lg">目前為加購期間，公布配卡後就無法再加購。</div>
+                <div className="bg-slate-50 border border-slate-300 text-slate-700 text-sm p-3 rounded-lg">
+                    <strong>🔒 已截單，訂單不會再變動</strong>
+                    <br />
+                    群友現在不能下單、取消或申請退卡，照畫面分卡就好。公布配卡後才開放剩卡加購與退卡申請。
+                </div>
             )}
             {allocatedAt && (
                 <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm p-3 rounded-lg space-y-2">

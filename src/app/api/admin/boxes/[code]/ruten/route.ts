@@ -1,3 +1,4 @@
+import { leftoverRutenMissing } from '@/lib/box/box-sales'
 import { getCurrentShopId, saleIdParam, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import iconv from 'iconv-lite'
@@ -51,6 +52,7 @@ async function findBox(code: string, saleId: number | null) {
             kind: true,
             status: true,
             allocatedAt: true,
+            pricesLockedAt: true,
             leftoverClosedAt: true,
             createdAt: true,
             box: { select: { code: true, name: true } },
@@ -60,15 +62,21 @@ async function findBox(code: string, saleId: number | null) {
     if (!box) return { error: NextResponse.json({ success: false, error: saleId ? '找不到這次露天上架' : '這盒沒有單卡預購' }, { status: 404 }) }
     const stock = box.kind === 'STOCK'
     const direct = stock || box.status === 'DRAFT'
-    if (!box.allocatedAt && !direct) {
-        return {
-            error: NextResponse.json(
-                {
-                    success: false,
-                    error: '開團中的卡盒要公布配卡後才能導出剩卡（群友還能加購或取消，張數會變）。要直接上露天請在後台首頁「賣這盒 → 上架露天」',
-                },
-                { status: 409 }
-            ),
+    // 剩卡轉露天照流程走（跟畫面同一條規則，lib/box/box-sales leftoverRutenMissing）：公布配卡、定版價格都做完才能讀取 / 導出
+    // 直接打網址或呼叫 API 也擋；露天上架（手上現貨）不受影響
+    if (!stock) {
+        const missing = leftoverRutenMissing({ allocatedAt: box.allocatedAt?.toISOString() ?? null, pricesLockedAt: box.pricesLockedAt?.toISOString() ?? null })
+        if (missing.length > 0) {
+            const steps = missing.map((m) => (m === 'allocate' ? '公布配卡' : '定版價格')).join('、')
+            return {
+                error: NextResponse.json(
+                    {
+                        success: false,
+                        error: `剩卡轉露天要等「${steps}」做完（剩卡 = 配完群友、價格定好後剩下的卡）。手上有現貨要先上露天，請在後台首頁「賣這盒 → 上架露天」`,
+                    },
+                    { status: 409 }
+                ),
+            }
         }
     }
     return { box: { ...box, direct, stock } }

@@ -16,7 +16,7 @@ import OfficialUrlField from '@/app/admin/_components/official-url-field'
 // 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#leftover、#archive／#catalog、#import、#delete
 // 分兩個分頁：
 // - 🕒 預購設定（單卡預購的事）：公開給玩家、預購時間（#info）、結束與進階操作（剩卡加購 / 結束這次預購）
-// - 🃏 型錄與卡表（型錄的事）：型錄資料（名稱 / 發售日 / 官方商品頁，#catalog）、匯入卡表、卡片管理、刪除卡盒
+// - 🃏 型錄與卡表（型錄的事）：型錄資料（名稱 / 發售日 / 官方商品頁，#catalog）、匯入卡表、卡片管理、刪除這個型錄
 // 沒有單卡預購的卡盒（只在型錄或只上露天）只有「型錄與卡表」，不顯示分頁
 // 單卡預購建立時可以先不公開（準備中），玩家看不到，準備好後按「公開給玩家」
 // - 網址 #cards、#catalog、#import、#delete 開型錄與卡表，其他錨點開預購設定；沒有錨點時，還沒有卡片的卡盒先開型錄與卡表
@@ -100,6 +100,7 @@ export default function Settings() {
     // 匯入後讓卡片管理重新載入
     const [cardsVersion, setCardsVersion] = useState(0)
     const [deleteConfirm, setDeleteConfirm] = useState('')
+    const [deleteOpen, setDeleteOpen] = useState(false)
     // 區塊展開狀態：第一次載入時依卡盒狀態與網址錨點決定，之後重新載入不動
     const [infoOpen, setInfoOpen] = useState(false)
     const [catalogOpen, setCatalogOpen] = useState(false)
@@ -132,6 +133,7 @@ export default function Settings() {
             setCatalogOpen(anchor === 'catalog')
             setImportOpen(!!autoWiki || b.cardCount === 0 || anchor === 'import')
             setAdvancedOpen(ADVANCED_ANCHORS.includes(anchor))
+            setDeleteOpen(anchor === 'delete')
         }
         setBox(b)
         setError(result.error)
@@ -636,25 +638,45 @@ export default function Settings() {
                 </Fold>
                 )}
 
-                {/* 刪除卡盒（型錄與卡表分頁最下面） */}
+                {/* 刪除這個型錄（型錄與卡表分頁最下面，平常收起來）：給建錯的型錄用
+                    規則：有群友下過單就不能刪（走「預購設定 → 結束」）；其他都可以（含露天上架），導出過露天的多一段警告 */}
                 {tab === 'cards' && (
-                <section id="delete" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-red-200 px-5 py-4 space-y-3">
-                    <h2 className="font-bold text-sm text-red-700">🗑️ 刪除卡盒</h2>
+                <section id="delete" className="scroll-mt-32 space-y-2">
+                    <button
+                        type="button"
+                        onClick={() => setDeleteOpen((v) => !v)}
+                        aria-expanded={deleteOpen}
+                        className="w-full text-center text-xs text-gray-500"
+                    >
+                        建錯型錄了？<span className="underline">刪除這個型錄 {deleteOpen ? '▴' : '▾'}</span>
+                    </button>
+                    {deleteOpen && (
+                    <div className="bg-white rounded-xl shadow-sm border border-red-200 px-5 py-4 space-y-3">
+                    <h2 className="font-bold text-sm text-red-700">🗑️ 刪除這個型錄</h2>
                     {box.orderCount > 0 ? (
                         <p className="text-xs text-gray-500">
-                            已有 {box.orderCount} 位玩家下過單，不能刪除（保留號碼牌與帳務紀錄）。不再賣了請到「預購設定」結束這次預購。
+                            已有 {box.orderCount} 位群友下過單，不能刪除（保留號碼牌與帳務紀錄）。不再賣了請到「預購設定」結束這次預購。
                         </p>
                     ) : (
                         <>
                             <p className="text-xs text-gray-500">
-                                給建錯的卡盒使用：連同 {box.cardCount} 張卡一起永久刪除，無法復原。請輸入卡盒代號 <strong>{box.code}</strong> 確認。
+                                給建錯的型錄使用：連同 {box.cardCount} 張卡、卡圖、這盒的販售（沒人下過單的預購、露天上架）一起永久刪除，無法復原。
+                            </p>
+                            {box.rutenExported?.items > 0 && (
+                                <p className="text-xs bg-red-50 border border-red-300 text-red-800 rounded-lg px-3 py-2">
+                                    ⚠️ 這盒導出過 <strong>{box.rutenExported.items} 項・{box.rutenExported.qty} 張</strong>到露天。
+                                    <strong>露天上的商品不會一起下架</strong>，刪掉後這裡就查不到導出紀錄和露天照片，請先到露天處理好再刪。
+                                </p>
+                            )}
+                            <p className="text-xs text-gray-500">
+                                請輸入代號 <strong>{box.code}</strong> 確認。
                             </p>
                             <div className="flex gap-2">
                                 <input
                                     value={deleteConfirm}
                                     onChange={(e) => setDeleteConfirm(e.target.value)}
                                     placeholder={box.code}
-                                    aria-label="輸入卡盒代號確認刪除"
+                                    aria-label="輸入代號確認刪除型錄"
                                     className="flex-1 min-w-0 text-sm border border-red-200 rounded-lg px-2 py-1.5"
                                 />
                                 <button
@@ -666,6 +688,8 @@ export default function Settings() {
                                 </button>
                             </div>
                         </>
+                    )}
+                    </div>
                     )}
                 </section>
                 )}

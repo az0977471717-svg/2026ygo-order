@@ -68,6 +68,9 @@ describe('summarize', () => {
         expect(
             summarize(log('TICKET_RETURN_BY_ADMIN', { skuId: 7, beforeVal: { isAllocated: true }, afterVal: { promotedUserId: 'u2', reason: '私訊說不要' } }), ctx)
         ).toBe('QCCU-JP001 SER：遞補給 阿明・私訊說不要')
+        expect(
+            summarize(log('CARD_IMAGE_REFERENCE_FILL', { afterVal: { cardNumbers: ['A-001', 'A-002'], firstAt: '2026-12-10T06:01:00Z', lastAt: '2026-12-10T06:03:00Z' } }), ctx)
+        ).toMatch(/^補了 2 張（\d\d:01–\d\d:03）$/)
         expect(summarize(log('TICKET_RETURN_BY_ADMIN', { skuId: 9, beforeVal: { isAllocated: true }, afterVal: { backfill: false } }), ctx)).toBe(
             '品項 #9：轉成剩卡'
         )

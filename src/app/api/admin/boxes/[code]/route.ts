@@ -11,6 +11,16 @@ import { parseOfficialUrl } from '@/lib/box/official-url'
 
 // 卡盒設定頁用的基本資料（不含卡片與明細），以及刪除 / 結束需要知道的數字
 // 販售的欄位（狀態、預購時間⋯）是這盒的單卡預購；沒有單卡預購時 kind = null、status = 'NONE'
+// 這盒所有販售導出過露天的品項與張數（刪除型錄時警告：露天上的商品不會一起下架）
+async function rutenExportedOf(boxId: number) {
+    const r = await prisma.saleItem.aggregate({
+        where: { sale: { boxId }, rutenExportedAt: { not: null } },
+        _count: { _all: true },
+        _sum: { rutenExportedQty: true },
+    })
+    return { items: r._count._all, qty: r._sum.rutenExportedQty ?? 0 }
+}
+
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -38,10 +48,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             // 沒有單卡預購（只在型錄或只上露天）：只回卡盒資料
             const found = await prisma.box.findUnique({
                 where: await shopBoxWhere(code),
-                select: { code: true, name: true, releaseDate: true, officialUrl: true, _count: { select: { cards: true } } },
+                select: { id: true, code: true, name: true, releaseDate: true, officialUrl: true, _count: { select: { cards: true } } },
             })
             if (!found) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
-            const { _count, ...info } = found
+            const { _count, id: boxId, ...info } = found
             return NextResponse.json({
                 success: true,
                 box: {
@@ -57,6 +67,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                     orderCount: 0,
                     pendingReturns: 0,
                     rutenExport: null,
+                    rutenExported: await rutenExportedOf(boxId),
                 },
             })
         }
@@ -76,7 +87,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const { _count, box, id: _id, ...saleInfo } = sale
         const { _count: boxCount, id: _boxId, ...boxInfo } = box
         void _id
-        void _boxId
+        const rutenExported = await rutenExportedOf(_boxId)
         return NextResponse.json({
             success: true,
             box: {
@@ -88,6 +99,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 rutenExport: lastRutenExport
                     ? { at: lastRutenExport.createdAt, rows: exportInfo?.rows ?? 0, qty: exportInfo?.qty ?? 0 }
                     : null,
+                rutenExported,
             },
         })
     } catch (error: any) {
@@ -305,7 +317,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
         deleteImagesAfterResponse(deleted.imageUrls)
         // 立即過期：不能讓大廳在背景重新產生前繼續顯示已刪除的卡盒（點進去會 404）
         revalidateBox(code, true)
-        return NextResponse.json({ success: true, message: `已刪除卡盒 ${code}（${deleted.cards} 張卡）` })
+        return NextResponse.json({ success: true, message: `已刪除型錄 ${code}（${deleted.cards} 張卡）` })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }

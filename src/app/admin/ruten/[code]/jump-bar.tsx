@@ -10,11 +10,14 @@ export default function JumpBar({
     barRef,
     top,
     onJump,
+    children,
 }: {
     items: RutenItem[]
     barRef: RefObject<HTMLDivElement | null>
     top: number
     onJump: (skuId: number) => void
+    // 固定列下方的提示（例：還有幾項沒露天價）
+    children?: React.ReactNode
 }) {
     const [query, setQuery] = useState('')
     const [showSuggest, setShowSuggest] = useState(false)
@@ -62,6 +65,7 @@ export default function JumpBar({
                     )}
                 </div>
             )}
+            {children}
         </div>
     )
 }

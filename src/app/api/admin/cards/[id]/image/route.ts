@@ -52,10 +52,39 @@ const changedElsewhere = () =>
 
 // 換圖或移除：只在卡圖還是讀到的那張時才改（兩台裝置同時換圖時，後到的會失敗）
 // 成功後才清掉 R2 上的舊圖（回應送出後才刪；外部網址略過）
+// 補參考卡圖（source = Yugipedia）一次補整盒：同一個人、同一盒、10 分鐘內的併進同一筆「補參考卡圖」紀錄（卡號加進 cardNumbers），
+// 不會一張一筆塞滿操作紀錄；中途關掉網頁，已補的也記得到。手動上傳 / 移除照舊一張一筆
+const REFERENCE_MERGE_MS = 10 * 60 * 1000
+
 async function replaceImage(card: Card, next: string | null, actorUserId: string, shopId: string, source?: string) {
     const changed = await prisma.$transaction(async (tx) => {
         const r = await tx.card.updateMany({ where: { id: card.id, imageUrl: card.imageUrl }, data: { imageUrl: next } })
         if (r.count === 0) return false
+        if (source === 'Yugipedia') {
+            const now = new Date()
+            const recent = await tx.auditLog.findFirst({
+                where: {
+                    shopId,
+                    boxId: card.boxId,
+                    actorUserId,
+                    actionType: 'CARD_IMAGE_REFERENCE_FILL',
+                    createdAt: { gte: new Date(now.getTime() - REFERENCE_MERGE_MS) },
+                },
+                orderBy: { id: 'desc' },
+                select: { id: true, afterVal: true },
+            })
+            const prev = (recent?.afterVal ?? {}) as { cardNumbers?: unknown; firstAt?: unknown }
+            const cardNumbers = Array.isArray(prev.cardNumbers) ? prev.cardNumbers.map(String) : []
+            const afterVal = {
+                source,
+                cardNumbers: cardNumbers.includes(card.cardNumber) ? cardNumbers : [...cardNumbers, card.cardNumber],
+                firstAt: typeof prev.firstAt === 'string' ? prev.firstAt : now.toISOString(),
+                lastAt: now.toISOString(),
+            }
+            if (recent) await tx.auditLog.update({ where: { id: recent.id }, data: { afterVal } })
+            else await tx.auditLog.create({ data: { shopId, boxId: card.boxId, actorUserId, actionType: 'CARD_IMAGE_REFERENCE_FILL', afterVal } })
+            return true
+        }
         await tx.auditLog.create({
             data: {
                 shopId,

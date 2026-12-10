@@ -23,7 +23,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     BOX_CREATE: { label: '加入型錄', category: 'BOX' },
     SALE_CREATE: { label: '開始販售', category: 'BOX' },
     BOX_UPDATE: { label: '修改卡盒設定', category: 'BOX' },
-    BOX_DELETE: { label: '刪除卡盒', category: 'BOX' },
+    BOX_DELETE: { label: '刪除型錄', category: 'BOX' },
     BOX_PUBLISH: { label: '公開卡盒', category: 'BOX' },
     BOX_UNPUBLISH: { label: '取消公開', category: 'BOX' },
     BOX_ARCHIVE: { label: '結束販售', category: 'BOX' },
@@ -35,6 +35,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     CARD_CREATE: { label: '新增卡片', category: 'CARDS' },
     CARD_UPDATE: { label: '修改卡片', category: 'CARDS' },
     CARD_IMAGE_UPDATE: { label: '更新卡圖', category: 'CARDS' },
+    CARD_IMAGE_REFERENCE_FILL: { label: '補參考卡圖（Yugipedia）', category: 'CARDS' },
     CARD_DELETE: { label: '刪除卡片', category: 'CARDS' },
     CARD_BATCH_DELETE: { label: '批次刪除卡片', category: 'CARDS' },
     RARITY_RENAME: { label: '批次改稀有度名稱', category: 'CARDS' },
@@ -245,6 +246,13 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return `${Array.isArray(after.items) ? after.items.length : 0} 個品項`
         case 'CARD_IMAGE_UPDATE':
             return `${str(after.cardNumber) ?? ''} ${after.imageUrl ? '上傳卡圖' : '移除卡圖'}`.trim()
+        case 'CARD_IMAGE_REFERENCE_FILL': {
+            // 一次補圖合併成一筆（api/admin/cards/[id]/image）：cardNumbers 補了哪幾張、firstAt / lastAt 起訖時間
+            const n = Array.isArray(after.cardNumbers) ? after.cardNumbers.length : 0
+            const t = (v: unknown) => (str(v) ? new Date(String(v)).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : null)
+            const [from, to] = [t(after.firstAt), t(after.lastAt)]
+            return `補了 ${n} 張${from && to ? `（${from === to ? from : `${from}–${to}`}）` : ''}`
+        }
         case 'RUTEN_IMAGE_UPDATE':
             return withSku(after.rutenImageUrl ? '上傳照片' : '移除照片')
         case 'USER_UPDATE': {

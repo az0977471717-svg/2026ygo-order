@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
@@ -105,6 +105,17 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     // 可以導出：還有剩卡、有價格（剩卡為 0 的是導出過、現在賣完的品項，只顯示提醒）
     const canExport = (i: RutenItem) => i.qty > 0 && finalOf(i) !== null
     const exportable = items.filter(canExport)
+    // 有剩卡、但沒有露天價（也算不出公式價）的：不會導出，導出前提醒、可以一項一項跳過去填
+    const noPrice = preview?.box?.ended ? [] : items.filter((i) => i.qty > 0 && finalOf(i) === null)
+    const [fixingPrice, setFixingPrice] = useState(false)
+    const lastJumped = useRef<number | null>(null)
+    const jumpToNoPrice = () => {
+        const target = noPrice.find((i) => i.skuId !== lastJumped.current) ?? noPrice[0]
+        if (!target) return
+        lastJumped.current = target.skuId
+        setFixingPrice(true)
+        jump.jump(target.skuId)
+    }
     const isPicked = (i: RutenItem) => canExport(i) && (picked[i.skuId] ?? !i.exportedAt)
     const selected = exportable.filter(isPicked)
     const totalQty = selected.reduce((sum, i) => sum + i.qty, 0)
@@ -206,6 +217,27 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         if (photo.anyUploading) {
             await notify('還有照片上傳中，請等上傳完成再導出')
             return
+        }
+        // 有剩卡但沒有露天價的：不會導出，先提醒；要去填就捲到第一項、點進價格欄
+        if (noPrice.length > 0) {
+            const list = noPrice
+                .slice(0, 8)
+                .map((i) => `${i.cardNumber} ${i.rarity} ${i.name}`)
+                .join('\n')
+            const fix = await ask(
+                `這 ${noPrice.length} 項有剩卡、但沒有露天價（也算不出公式價），不會導出：\n${list}${noPrice.length > 8 ? `\n…還有 ${noPrice.length - 8} 項` : ''}`,
+                {
+                    title: `有 ${noPrice.length} 項還沒有露天價`,
+                    confirmText: '去填價格',
+                    cancelText: selected.length > 0 ? `略過這 ${noPrice.length} 項，照樣導出` : '取消',
+                }
+            )
+            if (fix) {
+                lastJumped.current = null
+                jumpToNoPrice()
+                return
+            }
+            if (selected.length === 0) return
         }
         if (selected.length === 0) {
             await notify('請勾選要導出的品項')
@@ -512,7 +544,21 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                         </p>
                     )}
                     {items.length > 0 && <BatchPricePanel items={items} overrideValue={overrideValue} onApply={applyBatch} />}
-                    {items.length > 0 && <JumpBar items={items} barRef={jump.barRef} top={jump.headerHeight} onJump={jump.jump} />}
+                    {items.length > 0 && (
+                        <JumpBar items={items} barRef={jump.barRef} top={jump.headerHeight} onJump={jump.jump}>
+                            {fixingPrice && noPrice.length > 0 && (
+                                <div className="flex items-center gap-2 bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-3 py-1.5 text-xs">
+                                    <span className="flex-1">還有 {noPrice.length} 項沒露天價（不會導出）</span>
+                                    <button type="button" onClick={jumpToNoPrice} className="font-bold underline">
+                                        下一項 ↓
+                                    </button>
+                                    <button type="button" onClick={() => setFixingPrice(false)} aria-label="關閉提示" className="text-amber-700">
+                                        ✕
+                                    </button>
+                                </div>
+                            )}
+                        </JumpBar>
+                    )}
                     {items.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">
                             {preview.box.direct ? '還沒有填開出張數的品項，請先到開盒配卡填寫。' : '目前沒有剩卡。'}
@@ -566,7 +612,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     ) : (
                         <button
                             onClick={handleExportClick}
-                            disabled={busy || photo.anyUploading || selected.length === 0 || !!invalid || draftError || preview.box.ended}
+                            disabled={busy || photo.anyUploading || (selected.length === 0 && noPrice.length === 0) || !!invalid || draftError || preview.box.ended}
                             className="bg-orange-600 text-white px-5 py-2.5 rounded-lg font-bold text-sm hover:bg-orange-700 disabled:opacity-40"
                         >
                             {busy ? '處理中...' : '⬇️ 導出露天批量上架'}

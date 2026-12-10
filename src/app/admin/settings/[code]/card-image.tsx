@@ -1,5 +1,6 @@
 'use client'
 
+import { busyHeaders } from '@/app/admin/_components/box-task'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import { compressToJpeg } from '@/lib/ruten/image-compress'
@@ -15,20 +16,21 @@ import { CARD_IMAGE_MAX_BYTES, CARD_IMAGE_MAX_EDGE } from '@/lib/box/card-image'
 export type ImageCard = { id: number; cardNumber: string; imageUrl: string | null }
 
 // reference：補參考卡圖用（只補空的；已有卡圖回 null）
-export async function uploadCardImage(cardId: number, file: Blob, reference?: 'yugipedia'): Promise<string | null> {
+export async function uploadCardImage(cardId: number, file: Blob, reference?: 'yugipedia', boxCode?: string): Promise<string | null> {
     const jpeg = await compressToJpeg(file, CARD_IMAGE_MAX_BYTES, CARD_IMAGE_MAX_EDGE)
     const api = `/api/admin/cards/${cardId}/image`
     const sign = await fetch(api, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...busyHeaders(boxCode ?? '') },
         body: JSON.stringify({ size: jpeg.size }),
     }).then((r) => r.json())
     if (!sign.success) throw new Error(sign.error)
     const put = await fetch(sign.uploadUrl, { method: 'PUT', headers: { 'Content-Type': sign.contentType }, body: jpeg })
     if (!put.ok) throw new Error(`上傳到圖片空間失敗（HTTP ${put.status}）`)
+    // 補參考卡圖：帶這台的憑證（其他裝置暫時不能改這盒的卡片，這台自己的存圖放行）
     const saved = await fetch(api, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...busyHeaders(boxCode ?? '') },
         body: JSON.stringify({ imageUrl: sign.imageUrl, ...(reference ? { reference } : {}) }),
     }).then((r) => r.json())
     if (!saved.success) throw new Error(saved.error)

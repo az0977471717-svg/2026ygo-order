@@ -1,3 +1,4 @@
+import { blockIfBusy } from '@/lib/box/box-busy'
 import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
@@ -61,6 +62,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const { code } = await params
         const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        const blocked = await blockIfBusy(auth.user.shopId, box.id, request)
+        if (blocked) return blocked
 
         if (body?.confirm !== true) {
             return NextResponse.json({ success: true, plan: planRarityRename(await loadCards(prisma, box.id), from, to.rarity) })

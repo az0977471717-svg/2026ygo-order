@@ -1,3 +1,4 @@
+import { blockIfBusy } from '@/lib/box/box-busy'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -111,6 +112,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
         const card = await loadCard((await params).id, auth.user.shopId)
         if (!card) return notFound()
+        const blocked = await blockIfBusy(auth.user.shopId, card.boxId, request)
+        if (blocked) return blocked
 
         const body = await request.json().catch(() => ({}))
         const size = Number(body?.size)
@@ -143,6 +146,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
         const card = await loadCard((await params).id, auth.user.shopId)
         if (!card) return notFound()
+        const blocked = await blockIfBusy(auth.user.shopId, card.boxId, request)
+        if (blocked) return blocked
 
         const body = await request.json().catch(() => ({}))
         const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl : ''
@@ -175,13 +180,15 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     }
 }
 
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
         const card = await loadCard((await params).id, auth.user.shopId)
         if (!card) return notFound()
+        const blocked = await blockIfBusy(auth.user.shopId, card.boxId, request)
+        if (blocked) return blocked
 
         if (card.imageUrl && !(await replaceImage(card, null, auth.user.id, auth.user.shopId))) return changedElsewhere()
 

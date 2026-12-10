@@ -1,3 +1,4 @@
+import { blockIfBusy } from '@/lib/box/box-busy'
 import { getCurrentShopId, shopBoxWhere, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
@@ -130,6 +131,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const box = sale?.box ?? (await prisma.box.findUnique({ where: await shopBoxWhere(code) }))
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        }
+        // 改型錄資料（名稱、發售日、官方網址）：別台正在補參考卡圖 / 匯入時先不能改；預購時間不受影響
+        if (body?.name !== undefined || body?.releaseDate !== undefined || body?.officialUrl !== undefined) {
+            const blocked = await blockIfBusy(auth.user.shopId, box.id, request)
+            if (blocked) return blocked
         }
         if (!sale && (body?.openAt !== undefined || body?.closeAt !== undefined || body?.closeNow !== undefined)) {
             return NextResponse.json({ success: false, error: '這盒沒有單卡預購，沒有預購時間可以改' }, { status: 400 })
@@ -270,6 +276,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
         if (!found) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
+        const blocked = await blockIfBusy(auth.user.shopId, found.id, request)
+        if (blocked) return blocked
         const { sales, ...boxInfo } = found
         const sale = sales[0] ?? null
         const box = { ...boxInfo, openAt: sale?.openAt ?? null, closeAt: sale?.closeAt ?? null, status: sale?.status ?? null }

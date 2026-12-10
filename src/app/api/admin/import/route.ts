@@ -1,3 +1,4 @@
+import { blockIfBusy } from '@/lib/box/box-busy'
 import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
@@ -41,6 +42,8 @@ export async function POST(request: Request) {
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到指定的卡盒代號' }, { status: 404 })
         }
+        const blocked = await blockIfBusy(auth.user.shopId, box.id, request)
+        if (blocked) return blocked
 
         // 2. 先在記憶體整理資料：驗證、去除空白、合併重複卡號（同一條 SQL 不能更新同一列兩次）
         //    長度上限與後台單張編輯相同（lib/box/card-input），超過的列出來請管理員修改，不默默截斷

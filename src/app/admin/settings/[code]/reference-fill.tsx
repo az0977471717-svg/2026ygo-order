@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
+import { BoxTask, isBusyInfo } from '@/app/admin/_components/box-task'
+import { busyWho } from '@/lib/box/box-busy-rules'
 import { ask, notify } from '@/app/_components/dialog'
 import { uploadCardImage } from './card-image'
 import { applyYugipediaNames, type RenamedCard } from './yugipedia-names'
@@ -26,7 +28,8 @@ type Miss = { cardNumber: string; reason: string }
 // 卡號與卡名不符：name 是卡表的日文卡名、yugipediaName 是 Yugipedia 上這個卡號的；ordered：已經有人訂（不能套用）
 type Mismatch = Miss & { cardId: number; name: string; yugipediaName: string; ordered: boolean }
 // remaining：中途停下時還沒處理到的張數（之後再按一次會從這些繼續）
-type Result = { filled: number; skipped: number; notFound: Miss[]; mismatch: Mismatch[]; failed: string | null; stopped: boolean; remaining: number }
+// hint：停下時的下一步說明（沒有 = Yugipedia 拒絕時的「隔半小時再按」）
+type Result = { filled: number; skipped: number; notFound: Miss[]; mismatch: Mismatch[]; failed: string | null; stopped: boolean; remaining: number; hint?: string }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const LIST_MAX = 10
@@ -57,6 +60,12 @@ export default function ReferenceFill({
     const stopRef = useRef(false)
     // 離開這頁而停下：結束時不再跳視窗（人已經在別頁了）
     const leftRef = useRef(false)
+    // 補圖期間向伺服器登記「這台正在補」：其他裝置暫時不能改這盒的型錄和卡片（box-task / lib/box/box-busy）
+    const taskRef = useRef<BoxTask | null>(null)
+    const endTask = () => {
+        taskRef.current?.end()
+        taskRef.current = null
+    }
     const running = phase !== 'idle'
     useEffect(() => onRunningChange?.(running), [running, onRunningChange])
     // 卸載時一定解鎖（不然設定頁會一直鎖著）
@@ -77,10 +86,13 @@ export default function ReferenceFill({
         () => {
             leftRef.current = true
             stopRef.current = true
+            endTask()
         }
     )
 
     const finish = async (r: Result) => {
+        // 先結束登記：後面的視窗可能開很久，不讓其他裝置一直等
+        endTask()
         setPhase('idle')
         setCurrent('')
         setResult(r)
@@ -93,7 +105,7 @@ export default function ReferenceFill({
 已補好的 ${r.filled} 張會保留` +
                     (r.remaining > 0
                         ? `，還有 ${r.remaining} 張沒補。
-請隔半小時以上再按一次「補參考卡圖」，會從還沒補的繼續；急用的卡可以先手動上傳。`
+${r.hint ?? '請隔半小時以上再按一次「補參考卡圖」，會從還沒補的繼續；急用的卡可以先手動上傳。'}`
                         : '。'),
                 { title: '補參考卡圖停止' }
             )
@@ -165,6 +177,20 @@ export default function ReferenceFill({
         setResult(null)
         setPhase('planning')
         const r: Result = { filled: 0, skipped: 0, notFound: [], mismatch: [], failed: null, stopped: false, remaining: 0 }
+        const retryLater = '等那邊做完再按一次「補參考卡圖」，會從還沒圖的繼續。'
+
+        // 登記這台正在補；別台正在補或匯入就不開始
+        try {
+            const t = await BoxTask.start(code, 'FILL_IMAGES')
+            if (isBusyInfo(t)) {
+                setPhase('idle')
+                await notify(`這盒正在由 ${busyWho(t)} 處理，同一時間只能有一台在補圖或匯入。\n${retryLater}`, { title: '補參考卡圖' })
+                return
+            }
+            taskRef.current = t
+        } catch (e) {
+            return finish({ ...r, failed: e instanceof Error ? e.message : '請確認網路狀態', remaining: missing, hint: '請確認網路後再按一次。' })
+        }
 
         let items: Item[]
         try {
@@ -187,6 +213,15 @@ export default function ReferenceFill({
                 r.remaining = items.length - i
                 break
             }
+            // 這台太久沒回報（例如手機螢幕關掉超過 1 分鐘），其他裝置可能已經接手：停下
+            const task = taskRef.current
+            task?.setProgress(`${i} / ${items.length}`)
+            if (task && !(await task.check())) {
+                r.failed = '這台太久沒回應（例如手機螢幕關掉超過 1 分鐘），補圖先停下'
+                r.remaining = items.length - i
+                r.hint = '再按一次「補參考卡圖」，會從還沒圖的繼續。'
+                break
+            }
             const it = items[i]
             setCurrent(it.cardNumber)
             try {
@@ -201,7 +236,7 @@ export default function ReferenceFill({
                     }
                     r.notFound.push({ cardNumber: it.cardNumber, reason: err.error ?? `圖片讀取失敗（HTTP ${res.status}）` })
                 } else {
-                    const url = await uploadCardImage(it.cardId, await res.blob(), 'yugipedia')
+                    const url = await uploadCardImage(it.cardId, await res.blob(), 'yugipedia', code)
                     if (url) {
                         r.filled++
                         onFilled(it.cardId, url)

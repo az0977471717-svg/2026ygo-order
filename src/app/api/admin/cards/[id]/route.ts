@@ -1,3 +1,4 @@
+import { blockIfBusy } from '@/lib/box/box-busy'
 import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
@@ -43,6 +44,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
         const card = await loadCard((await params).id, auth.user.shopId)
         if (!card) return NextResponse.json({ success: false, error: '找不到此卡' }, { status: 404 })
+        const blocked = await blockIfBusy(auth.user.shopId, card.boxId, request)
+        if (blocked) return blocked
 
         const parsed = parseCardInput(await request.json().catch(() => ({})), true)
         if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
@@ -143,13 +146,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 }
 
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
         const card = await loadCard((await params).id, auth.user.shopId)
         if (!card) return NextResponse.json({ success: false, error: '找不到此卡' }, { status: 404 })
+        const blocked = await blockIfBusy(auth.user.shopId, card.boxId, request)
+        if (blocked) return blocked
 
         const imageUrls = await prisma.$transaction(async (tx) => {
             const result = await deleteUnorderedCards(tx, card.boxId, [card.id])

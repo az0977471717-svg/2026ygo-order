@@ -54,17 +54,26 @@ model ShopMember {
 //    怎麼賣（預購時間、狀態、價格、開出張數、訂單）記在販售 sales / sale_items，一個卡盒可以有多次販售
 //    （目前程式限制一個卡盒最多一次販售，見 lib/sale/sale）
 model Box {
-  id          Int      @id @default(autoincrement())
-  shopId      String   @map("shop_id")
-  code        String // 例: IMPH；同一家店內不重複
-  name        String
-  category    String   @default("YGO") // 類別：YGO 遊戲王；之後可能有其他卡牌遊戲、周邊（畫面尚未使用）
-  releaseDate DateTime @map("release_date")
-  officialUrl String?  @map("official_url") // 官方商品頁（yugioh-card.com），卡盒頁給群友看官方已公開的卡圖；null = 不顯示
-  createdAt   DateTime @default(now()) @map("created_at")
-  shop        Shop     @relation(fields: [shopId], references: [id])
-  cards       Card[]
-  sales       Sale[]
+  id            Int       @id @default(autoincrement())
+  shopId        String    @map("shop_id")
+  code          String // 例: IMPH；同一家店內不重複
+  name          String
+  category      String    @default("YGO") // 類別：YGO 遊戲王；之後可能有其他卡牌遊戲、周邊（畫面尚未使用）
+  releaseDate   DateTime  @map("release_date")
+  officialUrl   String?   @map("official_url") // 官方商品頁（yugioh-card.com），卡盒頁給群友看官方已公開的卡圖；null = 不顯示
+  createdAt     DateTime  @default(now()) @map("created_at")
+  // 進行中的長時間操作（補參考卡圖、加入型錄的自動匯入）：這段期間別的裝置不能改這盒的型錄與卡片（lib/box/box-busy）
+  // busyUntil 過了就當沒有（做的那台每 20 秒回報一次延長；關分頁、休眠、斷網 1 分鐘後自動恢復）
+  busyTask      String?   @map("busy_task") // FILL_IMAGES / IMPORT
+  busyToken     String?   @map("busy_token") // 做的那台的憑證；它自己的請求放行
+  busyUserId    String?   @map("busy_user_id")
+  busyDevice    String?   @map("busy_device") // 例：iPhone、Windows 電腦
+  busyProgress  String?   @map("busy_progress") // 例：32 / 95
+  busyStartedAt DateTime? @map("busy_started_at")
+  busyUntil     DateTime? @map("busy_until")
+  shop          Shop      @relation(fields: [shopId], references: [id])
+  cards         Card[]
+  sales         Sale[]
 
   @@unique([shopId, code])
   @@map("boxes")

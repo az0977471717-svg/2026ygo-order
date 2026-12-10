@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { getBoxStatusBadge } from '@/lib/box/box-status'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
@@ -12,6 +12,8 @@ import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
 import { WIKI_ORIGIN } from '@/lib/box/wiki-search'
 import { parseOfficialUrl } from '@/lib/box/official-url'
 import OfficialUrlField from '@/app/admin/_components/official-url-field'
+import { busyHeaders } from '@/app/admin/_components/box-task'
+import { busyWho, lastSeenText, taskLabel, type BusyInfo } from '@/lib/box/box-busy-rules'
 
 // 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#leftover、#archive／#catalog、#import、#delete
 // 分兩個分頁：
@@ -105,7 +107,32 @@ export default function Settings() {
     const [cardTask, setCardTask] = useState<'補參考卡圖' | '檢查卡表' | null>(null)
     const [importing, setImporting] = useState(false)
     const filling = cardTask === '補參考卡圖'
-    const locked = !!cardTask || importing
+    // 別台裝置正在補參考卡圖 / 匯入（伺服器登記，lib/box/box-busy）：每 15 秒、回到這個分頁時看一次；
+    // 這段期間這盒的型錄和卡片先不能改（伺服器也會擋），做完自動恢復並重新載入卡片
+    const [otherBusy, setOtherBusy] = useState<BusyInfo | null>(null)
+    const otherBusyRef = useRef<BusyInfo | null>(null)
+    const checkBusy = useCallback(async () => {
+        const d = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/busy`, { headers: busyHeaders(code) })
+            .then((r) => r.json())
+            .catch(() => null)
+        if (!d?.success) return
+        const next: BusyInfo | null = d.busy && !d.busy.mine ? d.busy : null
+        if (otherBusyRef.current && !next) setCardsVersion((v) => v + 1)
+        otherBusyRef.current = next
+        setOtherBusy(next)
+    }, [code])
+    useEffect(() => {
+        const first = setTimeout(checkBusy, 0)
+        const timer = setInterval(checkBusy, 15_000)
+        const onVisible = () => document.visibilityState === 'visible' && checkBusy()
+        document.addEventListener('visibilitychange', onVisible)
+        return () => {
+            clearTimeout(first)
+            clearInterval(timer)
+            document.removeEventListener('visibilitychange', onVisible)
+        }
+    }, [checkBusy])
+    const locked = !!cardTask || importing || !!otherBusy
     // 區塊展開狀態：第一次載入時依卡盒狀態與網址錨點決定，之後重新載入不動
     const [infoOpen, setInfoOpen] = useState(false)
     const [catalogOpen, setCatalogOpen] = useState(false)
@@ -389,11 +416,24 @@ export default function Settings() {
                     </div>
                 )}
 
-                {locked && (
+                {otherBusy ? (
+                    <div role="status" className="sticky top-2 z-10 bg-orange-50 border border-orange-300 text-orange-900 text-xs p-3 rounded-lg shadow-sm space-y-1.5">
+                        <p>
+                            ⏳ <strong>這盒正在{taskLabel(otherBusy.task)}</strong>
+                        </p>
+                        <p>
+                            {busyWho(otherBusy)}・<span className="text-orange-700">{lastSeenText(otherBusy.until)}</span>
+                        </p>
+                        <p>那邊做完或按停止前，這盒的型錄和卡片先不能改；做完會自動恢復，不用重新整理。</p>
+                        <button type="button" onClick={checkBusy} className="border border-orange-300 bg-white rounded-lg px-3 py-1 font-bold">
+                            🔄 重新看狀態
+                        </button>
+                    </div>
+                ) : locked && (
                     <div role="status" className="sticky top-2 z-10 bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs p-3 rounded-lg shadow-sm">
-                        🔒 <strong>{cardTask ? `${cardTask}中` : '讀取 / 匯入卡表中'}</strong>
-                        ，這頁其他操作先鎖住，{filling ? '補完或按「停止」' : '做完'}後就能用。
-                        {filling && '請留在這頁：離開會停止補圖（已補的保留，之後再按一次從還沒圖的繼續）。'}
+                        ⏳ <strong>{cardTask ? `${cardTask}中` : '讀取 / 匯入卡表中'}</strong>
+                        ：這頁其他操作先暫停，{filling ? '補完或按「停止」' : '做完'}後就能用。
+                        {filling && '其他裝置也暫時不能改這盒的型錄和卡片。請留在這頁：離開會停止補圖（已補的保留，之後再按一次從還沒圖的繼續）。'}
                     </div>
                 )}
 
@@ -668,7 +708,7 @@ export default function Settings() {
                         aria-expanded={deleteOpen}
                         className="w-full text-center text-xs text-gray-500"
                     >
-                        建錯型錄了？<span className="underline">刪除這個型錄 {locked ? '🔒' : deleteOpen ? '▴' : '▾'}</span>
+                        建錯型錄了？<span className="underline">刪除這個型錄 {locked ? '（暫停中）' : deleteOpen ? '▴' : '▾'}</span>
                     </button>
                     {deleteOpen && (
                     <div className="bg-white rounded-xl shadow-sm border border-red-200 px-5 py-4 space-y-3">

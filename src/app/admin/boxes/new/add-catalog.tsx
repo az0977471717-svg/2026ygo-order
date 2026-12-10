@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { rememberBox } from '@/app/admin/_components/box-list'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
+import { BoxTask, busyHeaders, isBusyInfo } from '@/app/admin/_components/box-task'
+import { busyWho } from '@/lib/box/box-busy-rules'
 import { notify } from '@/app/_components/dialog'
 import type { WikiPack } from '@/lib/box/wiki-search'
 import type { ImportRow } from '@/lib/box/card-import'
@@ -47,8 +49,8 @@ type Run = {
 
 const ZH_BATCH = 20
 
-async function postJson(url: string, body: unknown) {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+async function postJson(url: string, body: unknown, headers: Record<string, string> = {}) {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
     return res.json().catch(() => ({ success: false, error: '伺服器回應格式錯誤' }))
 }
 
@@ -82,6 +84,8 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     // 匯入中離開（use-leave-guard）：點頁面上的連結先問（說清楚會少掉什麼）；關分頁 / 重新整理用瀏覽器內建的確認；
     // 離開就停在目前這一步，不在背景接著匯入（回來到「型錄與卡表」再匯入一次）
     const leftRef = useRef(false)
+    // 型錄建好後向伺服器登記「這台正在匯入」：其他裝置暫時不能改這盒的型錄和卡片（box-task / lib/box/box-busy）
+    const taskRef = useRef<BoxTask | null>(null)
     const LEFT = '離開了這頁，匯入停在這一步；按「重試」從這裡繼續'
     useLeaveGuard(
         running,
@@ -96,6 +100,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
         }),
         () => {
             leftRef.current = true
+            taskRef.current?.end()
         }
     )
 
@@ -210,6 +215,9 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                 update({ created: true })
                 setCatalog((c) => [...(c ?? []), { code, name: found.name.trim() }])
             }
+            const t = await BoxTask.start(code, 'IMPORT')
+            if (isBusyInfo(t)) throw new Error(`這盒正在由 ${busyWho(t)} 處理，等那邊做完再按重試`)
+            taskRef.current = t
             update({ step: 'zh', zhDone: 0, zhFound: 0 })
             const zh = new Map<string, string>()
             let failed = false
@@ -223,8 +231,10 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                     failed = true
                 }
                 update({ zhDone: state.zhDone + part.length, zhFound: zh.size, zhFailed: failed })
+                t.setProgress(`中文卡名 ${state.zhDone} / ${state.zhTotal}`)
             }
             if (leftRef.current) throw new Error(LEFT)
+            if (!(await t.check())) throw new Error('這台太久沒回應（例如手機螢幕關掉超過 1 分鐘），匯入先停下，按重試從這裡繼續')
             update({ step: 'import' })
             const data = await postJson('/api/admin/import', {
                 boxCode: code,
@@ -235,13 +245,16 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                     imageUrl: r.imageUrl ?? '',
                     rarities: r.rarities,
                 })),
-            })
+            }, busyHeaders(code))
             if (!data.success) throw new Error(data.error)
             update({ step: 'done', imported: found.rows.length, zhMissing: found.rows.filter((r) => !r.nameZh && !zh.has(r.name)).length })
             rememberBox(code)
         } catch (e) {
             console.error(e)
             update({ error: e instanceof Error && e.message ? e.message : '請確認網路狀態' })
+        } finally {
+            taskRef.current?.end()
+            taskRef.current = null
         }
     }
 

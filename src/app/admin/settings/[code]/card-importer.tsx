@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { PreviewRow } from '@/lib/box/card-import'
+import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import { ask, notify } from '@/app/_components/dialog'
 import { cardPrefixMismatch } from '@/lib/box/box-identity'
 import type { WikiPack } from '@/lib/box/wiki-search'
@@ -84,12 +85,14 @@ export default function CardImporter({
     autoWikiUrl = null,
     onAutoRead,
     onImported,
+    onBusyChange,
 }: {
     code: string
     boxName: string
     autoWikiUrl?: string | null
     onAutoRead?: () => void
     onImported: () => void
+    onBusyChange?: (busy: boolean) => void // 讀取 / 匯入中：這頁其他操作先鎖住（settings）
 }) {
     const [mode, setMode] = useState<Mode>('url')
     const [url, setUrl] = useState('')
@@ -100,6 +103,13 @@ export default function CardImporter({
     const [overwriteZh, setOverwriteZh] = useState(false)
     const [zhFailed, setZhFailed] = useState(false)
     const [busy, setBusy] = useState(false)
+    useEffect(() => onBusyChange?.(busy), [busy, onBusyChange])
+    // 讀取 / 匯入中離開：伺服器那一步照樣會做完，只是看不到結果（use-leave-guard）
+    useLeaveGuard(busy, () => ({
+        title: '卡表還在讀取 / 匯入',
+        message: '離開的話，伺服器這一步還是會做完（匯入照樣會寫進去），但你看不到結果和要留意的清單。\n回來後到「卡片管理」確認卡片有沒有進來。',
+        confirmText: '仍然離開',
+    }))
     const [copied, setCopied] = useState(false)
     // AI 整理 JSON：卡表來源用截圖（不勾 = 用上面的網址）
     const [useScreenshot, setUseScreenshot] = useState(false)

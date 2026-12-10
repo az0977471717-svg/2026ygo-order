@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { rememberBox } from '@/app/admin/_components/box-list'
-import { ask, notify } from '@/app/_components/dialog'
+import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
+import { notify } from '@/app/_components/dialog'
 import type { WikiPack } from '@/lib/box/wiki-search'
 import type { ImportRow } from '@/lib/box/card-import'
 import { chunk, codeFromQuery, findDuplicate, guessCode, progressPercent, rowsSummary, type Duplicate } from './catalog-rules'
@@ -78,31 +79,24 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
             .catch(() => setCatalog([]))
     }, [])
 
-    // 匯入中離開：關分頁 / 重新整理用瀏覽器內建的確認；點頁面上的連結先問（說清楚會少掉什麼）
-    useEffect(() => {
-        if (!running || !run) return
-        const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault()
-        const onClick = async (e: MouseEvent) => {
-            const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null
-            if (!a || a.target === '_blank' || e.defaultPrevented) return
-            e.preventDefault()
-            e.stopPropagation()
-            const href = a.getAttribute('href') ?? '/admin'
-            const ok = await ask(
-                `離開的話：\n・型錄 ${run.code} ${run.created ? '已建好，會留著' : '可能還沒建好'}\n` +
-                    `・卡表還沒匯入，要到「型錄與卡表」再匯入一次\n` +
-                    `・沒查完的卡沒有中文卡名（已查 ${run.zhDone} / ${run.zhTotal}）\n・看不到完成後「要留意」的清單`,
-                { title: '還在匯入，確定要離開？', confirmText: '仍然離開', cancelText: '留下來，繼續匯入', danger: true }
-            )
-            if (ok) router.push(href)
+    // 匯入中離開（use-leave-guard）：點頁面上的連結先問（說清楚會少掉什麼）；關分頁 / 重新整理用瀏覽器內建的確認；
+    // 離開就停在目前這一步，不在背景接著匯入（回來到「型錄與卡表」再匯入一次）
+    const leftRef = useRef(false)
+    useLeaveGuard(
+        running,
+        () => ({
+            title: '還在匯入，確定要離開？',
+            message:
+                `離開的話：\n・型錄 ${run?.code ?? ''} ${run?.created ? '已建好，會留著' : '可能還沒建好'}\n` +
+                `・卡表還沒匯入，要到「型錄與卡表」再匯入一次\n` +
+                `・沒查完的卡沒有中文卡名（已查 ${run?.zhDone ?? 0} / ${run?.zhTotal ?? 0}）\n・看不到完成後「要留意」的清單`,
+            confirmText: '仍然離開',
+            cancelText: '留下來，繼續匯入',
+        }),
+        () => {
+            leftRef.current = true
         }
-        window.addEventListener('beforeunload', onBeforeUnload)
-        document.addEventListener('click', onClick, true)
-        return () => {
-            window.removeEventListener('beforeunload', onBeforeUnload)
-            document.removeEventListener('click', onClick, true)
-        }
-    }, [running, run, router])
+    )
 
     const resetAll = () => {
         setPacks(null)
@@ -199,6 +193,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
             state = { ...state, ...patch }
             setRun(state)
         }
+        leftRef.current = false
         update({})
         window.scrollTo(0, 0)
         try {
@@ -218,6 +213,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
             const zh = new Map<string, string>()
             let failed = false
             for (const part of chunk(names, ZH_BATCH)) {
+                if (leftRef.current) return
                 const data = await postJson('/api/admin/import/zh-names', { names: part }).catch(() => ({ success: false }))
                 if (data.success) {
                     for (const [jp, name] of Object.entries(data.names as Record<string, string>)) zh.set(jp, name)
@@ -227,6 +223,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                 }
                 update({ zhDone: state.zhDone + part.length, zhFound: zh.size, zhFailed: failed })
             }
+            if (leftRef.current) return
             update({ step: 'import' })
             const data = await postJson('/api/admin/import', {
                 boxCode: code,

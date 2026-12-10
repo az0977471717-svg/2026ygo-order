@@ -101,6 +101,10 @@ export default function Settings() {
     const [cardsVersion, setCardsVersion] = useState(0)
     const [deleteConfirm, setDeleteConfirm] = useState('')
     const [deleteOpen, setDeleteOpen] = useState(false)
+    // 長時間操作進行中（補參考卡圖 / 讀取或匯入卡表）：這頁其他會改卡片或型錄的操作先鎖住，只剩那個操作自己的「停止」
+    const [filling, setFilling] = useState(false)
+    const [importing, setImporting] = useState(false)
+    const locked = filling || importing
     // 區塊展開狀態：第一次載入時依卡盒狀態與網址錨點決定，之後重新載入不動
     const [infoOpen, setInfoOpen] = useState(false)
     const [catalogOpen, setCatalogOpen] = useState(false)
@@ -384,8 +388,17 @@ export default function Settings() {
                     </div>
                 )}
 
+                {locked && (
+                    <div role="status" className="sticky top-2 z-10 bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs p-3 rounded-lg shadow-sm">
+                        🔒 <strong>{filling ? '補參考卡圖中' : '讀取 / 匯入卡表中'}</strong>
+                        ，這頁其他操作先鎖住，{filling ? '補完或按「停止」' : '做完'}後就能用。
+                        {filling && '請留在這頁：離開會停止補圖（已補的保留，之後再按一次從還沒圖的繼續）。'}
+                    </div>
+                )}
+
                 {/* 分頁：預購設定 / 型錄與卡表（沒有單卡預購時只有型錄與卡表，不顯示分頁） */}
                 {pre && (
+                <fieldset disabled={locked} className="min-w-0">
                 <div role="tablist" className="flex gap-1 bg-slate-200 p-1 rounded-xl">
                     {(
                         [
@@ -404,6 +417,7 @@ export default function Settings() {
                         </button>
                     ))}
                 </div>
+                </fieldset>
                 )}
 
                 {pre && tab === 'settings' && (
@@ -528,6 +542,7 @@ export default function Settings() {
                 {tab === 'cards' && (
                 <>
                 {/* 型錄資料（收起 = 放棄沒儲存的修改） */}
+                <fieldset disabled={locked} className="min-w-0">
                 <Fold
                     id="catalog"
                     title="📝 型錄資料"
@@ -558,8 +573,10 @@ export default function Settings() {
                         💾 儲存型錄資料
                     </button>
                 </Fold>
+                </fieldset>
 
                 {/* 匯入卡表（wiki 網址 / 複製 wiki 文字 / AI 整理 JSON，預覽後匯入）；匯入成功後收起 */}
+                <fieldset disabled={filling} className="min-w-0">
                 <Fold
                     id="import"
                     title="📦 匯入卡表"
@@ -576,6 +593,7 @@ export default function Settings() {
                         boxName={box.name}
                         autoWikiUrl={autoWikiUrl}
                         onAutoRead={() => setAutoWikiUrl(null)}
+                        onBusyChange={setImporting}
                         onImported={() => {
                             setCardsVersion((v) => v + 1)
                             setImportOpen(false)
@@ -583,9 +601,10 @@ export default function Settings() {
                         }}
                     />
                 </Fold>
+                </fieldset>
 
                 {/* 卡片管理（展開才載入） */}
-                <CardManager key={cardsVersion} code={code} onChanged={reload} />
+                <CardManager key={cardsVersion} code={code} onChanged={reload} locked={importing} onFillingChange={setFilling} />
                 </>
                 )}
 
@@ -641,14 +660,14 @@ export default function Settings() {
                 {/* 刪除這個型錄（型錄與卡表分頁最下面，平常收起來）：給建錯的型錄用
                     規則：有群友下過單就不能刪（走「預購設定 → 結束」）；其他都可以（含露天上架），導出過露天的多一段警告 */}
                 {tab === 'cards' && (
-                <section id="delete" className="scroll-mt-32 space-y-2">
+                <fieldset id="delete" disabled={locked} className="min-w-0 scroll-mt-32 space-y-2">
                     <button
                         type="button"
                         onClick={() => setDeleteOpen((v) => !v)}
                         aria-expanded={deleteOpen}
                         className="w-full text-center text-xs text-gray-500"
                     >
-                        建錯型錄了？<span className="underline">刪除這個型錄 {deleteOpen ? '▴' : '▾'}</span>
+                        建錯型錄了？<span className="underline">刪除這個型錄 {locked ? '🔒' : deleteOpen ? '▴' : '▾'}</span>
                     </button>
                     {deleteOpen && (
                     <div className="bg-white rounded-xl shadow-sm border border-red-200 px-5 py-4 space-y-3">
@@ -691,7 +710,7 @@ export default function Settings() {
                     )}
                     </div>
                     )}
-                </section>
+                </fieldset>
                 )}
             </div>
         </main>

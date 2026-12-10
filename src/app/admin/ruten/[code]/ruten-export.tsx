@@ -17,6 +17,7 @@ import ItemRow from './item-row'
 import ExportChoiceDialog from './export-choice-dialog'
 import { usePhotoUpload } from './use-photo-upload'
 import { useIsAdmin } from '@/app/admin/_components/use-role'
+import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 
 // 導出露天批量上架：匯出成 ruten_auction_new.csv
 // - 單卡預購的剩卡（網址沒帶 ?sale=）：公布配卡後還有剩的卡，數量 = 剩餘張數
@@ -108,6 +109,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     // 有剩卡、但沒有露天價（也算不出公式價）的：不會導出，導出前提醒、可以一項一項跳過去填
     const noPrice = preview?.box?.ended ? [] : items.filter((i) => i.qty > 0 && finalOf(i) === null)
     const [fixingPrice, setFixingPrice] = useState(false)
+    // 導出中（打包照片、產生 CSV）離開：先問（use-leave-guard）；打包完、伺服器記成已導出之前離開，這次就不算導出
+    const [exporting, setExporting] = useState(false)
+    useLeaveGuard(exporting, () => ({
+        title: '還在導出',
+        message: '正在打包照片、產生 CSV。離開的話這次導出會中斷，可能沒有下載到檔案。\n回來後看「導出紀錄」：沒記成已導出的，再導一次就好。',
+        confirmText: '仍然離開',
+    }))
     const lastJumped = useRef<number | null>(null)
     const jumpToNoPrice = () => {
         const target = noPrice.find((i) => i.skuId !== lastJumped.current) ?? noPrice[0]
@@ -287,6 +295,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     const handleExport = async () => {
         saveSettings(settings)
         setBusy(true)
+        setExporting(true)
         // 伺服器已產生 CSV 並記為已導出：之後出錯也不能顯示「匯出失敗」，否則管理員可能再導一次
         let serverExported = false
         try {
@@ -359,6 +368,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     : '匯出請求失敗，請確認網路狀態'
             )
         } finally {
+            setExporting(false)
             setBusy(false)
         }
     }

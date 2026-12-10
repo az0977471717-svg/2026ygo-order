@@ -46,7 +46,20 @@ async function loadCards(code: string): Promise<Card[] | null> {
     }
 }
 
-export default function CardManager({ code, onChanged }: { code: string; onChanged: () => void }) {
+// locked：這頁有其他長時間操作（匯入卡表）進行中；補參考卡圖中也鎖住，只剩補圖的「停止」能按（onFillingChange 告訴設定頁）
+export default function CardManager({
+    code,
+    onChanged,
+    locked = false,
+    onFillingChange,
+}: {
+    code: string
+    onChanged: () => void
+    locked?: boolean
+    onFillingChange?: (filling: boolean) => void
+}) {
+    const [filling, setFilling] = useState(false)
+    const blocked = locked || filling
     const [cards, setCards] = useState<Card[] | null | undefined>(undefined) // undefined = 還沒載入
     const [keyword, setKeyword] = useState('')
     const [filter, setFilter] = useState<Filter>('all')
@@ -273,13 +286,15 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                 {!adding && (
                                     <button
                                         onClick={() => setAdding(emptyForm)}
-                                        className="shrink-0 text-xs bg-slate-800 text-white px-3 rounded-lg font-bold"
+                                        disabled={blocked}
+                                        className="shrink-0 text-xs bg-slate-800 text-white px-3 rounded-lg font-bold disabled:opacity-40"
                                     >
                                         ＋ 新增卡片
                                     </button>
                                 )}
                             </div>
 
+                            <fieldset disabled={blocked} className="min-w-0 space-y-3">
                             {adding && (
                                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
                                     <div className="text-xs font-bold text-slate-700">新增卡片</div>
@@ -317,11 +332,16 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                             </div>
 
                             <CardListCheck code={code} disabled={busy} onRenamed={applyRenamed} onMismatch={markMismatch} />
+                            </fieldset>
 
                             <ReferenceFill
                                 code={code}
                                 missing={cards.filter((c) => !c.imageUrl).length}
-                                disabled={busy}
+                                disabled={busy || locked}
+                                onRunningChange={(v) => {
+                                    setFilling(v)
+                                    onFillingChange?.(v)
+                                }}
                                 onFilled={(cardId, imageUrl) =>
                                     setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
                                 }
@@ -329,6 +349,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                 onMismatch={markMismatch}
                             />
 
+                            <fieldset disabled={blocked} className="min-w-0 space-y-3">
                             <RarityRename code={code} rarities={rarityCounts} disabled={busy} onDone={reload} />
 
                             <p className="text-[10px] text-gray-400">
@@ -478,6 +499,7 @@ export default function CardManager({ code, onChanged }: { code: string; onChang
                                     )
                                 })}
                             </div>
+                            </fieldset>
                         </>
                     )}
                     {images.fileInput}

@@ -1,6 +1,7 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import { ask, notify } from '@/app/_components/dialog'
 import { uploadCardImage } from './card-image'
 import { applyYugipediaNames, type RenamedCard } from './yugipedia-names'
@@ -38,6 +39,7 @@ export default function ReferenceFill({
     onFilled,
     onMismatch,
     onRenamed,
+    onRunningChange,
 }: {
     code: string
     missing: number // 還沒有卡圖的卡數
@@ -45,6 +47,7 @@ export default function ReferenceFill({
     onFilled: (cardId: number, imageUrl: string) => void
     onMismatch: (list: Miss[]) => void
     onRenamed: (cards: RenamedCard[]) => void // 套用 Yugipedia 卡名後，更新卡片列表的卡名
+    onRunningChange?: (running: boolean) => void // 補圖中：這頁其他操作先鎖住（settings）
 }) {
     const [phase, setPhase] = useState<'idle' | 'planning' | 'running'>('idle')
     const [done, setDone] = useState(0)
@@ -52,11 +55,30 @@ export default function ReferenceFill({
     const [current, setCurrent] = useState('')
     const [result, setResult] = useState<Result | null>(null)
     const stopRef = useRef(false)
+    // 離開這頁而停下：結束時不再跳視窗（人已經在別頁了）
+    const leftRef = useRef(false)
+    const running = phase !== 'idle'
+    useEffect(() => onRunningChange?.(running), [running, onRunningChange])
+    // 補圖中離開這頁就停（use-leave-guard）：點連結先問；上一頁 / 關分頁直接停，已補的保留
+    useLeaveGuard(
+        running,
+        () => ({
+            title: '補參考卡圖還沒做完',
+            message:
+                `現在補到 ${done} / ${total} 張。離開這頁會停止補圖：\n` +
+                '・已補的會保留\n・之後回來再按一次「補參考卡圖」，會從還沒圖的繼續',
+        }),
+        () => {
+            leftRef.current = true
+            stopRef.current = true
+        }
+    )
 
     const finish = async (r: Result) => {
         setPhase('idle')
         setCurrent('')
         setResult(r)
+        if (leftRef.current) return
         if (r.mismatch.length > 0 && !r.failed) await offerYugipediaNames(r.mismatch)
         if (r.failed)
             await notify(
@@ -131,6 +153,7 @@ export default function ReferenceFill({
     // 查網址、一張一張補（start 確認後、套用 Yugipedia 卡名後都會呼叫）
     const run = async () => {
         stopRef.current = false
+        leftRef.current = false
         setResult(null)
         setPhase('planning')
         const r: Result = { filled: 0, skipped: 0, notFound: [], mismatch: [], failed: null, stopped: false, remaining: 0 }

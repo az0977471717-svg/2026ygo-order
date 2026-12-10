@@ -83,9 +83,24 @@ export function timeError(openAt: string, closeAt: string, now: Date): string | 
     return null
 }
 
-// 一鍵全填：這些品項都改成 n 張（0 = 清掉）
-export function fillQty(qty: Readonly<Record<number, number>>, skuIds: readonly number[], n: number): Record<number, number> {
+// 依稀有度一次填：plan = { UR: 1, SR: 2 }（沒寫的稀有度不動）；onlyEmpty = 只填還沒填（0）的品項
+// 回傳新的張數與這次填了幾項、幾張（確認視窗用）
+export function fillByRarity(
+    cards: WizardCard[],
+    qty: Readonly<Record<number, number>>,
+    plan: Readonly<Record<string, number>>,
+    onlyEmpty: boolean
+): { next: Record<number, number>; items: number; total: number } {
     const next = { ...qty }
-    for (const id of skuIds) next[id] = Math.max(0, Math.min(MAX_QTY, n))
-    return next
+    let items = 0
+    let total = 0
+    for (const c of cards)
+        for (const s of c.skus) {
+            const n = plan[s.rarity]
+            if (n === undefined || (onlyEmpty && (qty[s.id] ?? 0) > 0)) continue
+            next[s.id] = Math.max(0, Math.min(MAX_QTY, n))
+            items++
+            total += next[s.id]
+        }
+    return { next, items, total }
 }

@@ -16,6 +16,7 @@ const saleSelect = {
     openAt: true,
     closeAt: true,
     allocatedAt: true,
+    pricesLockedAt: true,
     leftoverClosedAt: true,
     createdAt: true,
 } as const
@@ -35,7 +36,7 @@ type Row = {
     name: string
     category: string
     releaseDate: Date
-    sales: { id: number; kind: string; status: string; openAt: Date | null; closeAt: Date | null; allocatedAt: Date | null; leftoverClosedAt: Date | null; createdAt: Date }[]
+    sales: { id: number; kind: string; status: string; openAt: Date | null; closeAt: Date | null; allocatedAt: Date | null; pricesLockedAt: Date | null; leftoverClosedAt: Date | null; createdAt: Date }[]
 }
 
 const iso = (d: Date | null) => d?.toISOString() ?? null
@@ -78,6 +79,7 @@ async function summarize(rows: Row[], shopId: string) {
             openAt: iso(s.openAt),
             closeAt: iso(s.closeAt),
             allocatedAt: iso(s.allocatedAt),
+            pricesLockedAt: iso(s.pricesLockedAt),
             leftoverClosedAt: iso(s.leftoverClosedAt),
             createdAt: s.createdAt.toISOString(),
             totalQty: qtyOf.get(s.id) ?? 0,

@@ -39,7 +39,7 @@ import { useIsAdmin } from '@/app/admin/_components/use-role'
 // settings-sections（公式、上架設定）、batch-price-panel、jump-bar（搜尋列；捲動用 _components/use-jump-to-row）、item-row、export-choice-dialog、
 // use-photo-upload（拍照上傳）、export-helpers（載入、下載、打包 ZIP）
 
-export default function RutenExport() {
+export default function RutenExport({ switcher }: { switcher?: React.ReactNode }) {
     const { code } = useParams<{ code: string }>()
     const sale = useSearchParams().get('sale')
     const api = rutenApi(code, sale)
@@ -337,6 +337,7 @@ export default function RutenExport() {
         return (
             <main className="min-h-screen bg-gray-100 text-gray-800">
                 <AdminHeader title="🛒 導出露天批量上架工具" backHref={adminHome(code)} />
+                <div className="max-w-2xl mx-auto p-4">{switcher}</div>
                 <p className="p-8 text-center text-gray-500">{preview.error || '找不到此卡盒'}</p>
             </main>
         )
@@ -359,6 +360,7 @@ export default function RutenExport() {
             />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
+                {switcher}
                 {inLine && (
                     <div className="bg-rose-50 border border-rose-300 text-rose-900 text-xs p-3 rounded-lg space-y-2">
                         <p>
@@ -401,7 +403,7 @@ export default function RutenExport() {
                     <StockQtyPanel items={allItems} api={api} onSaved={async () => setPreview(await loadPreview(api))} />
                 )}
                 {/* 開團的卡盒：群內剩卡加購開關（剩卡轉露天時關閉，避免兩邊重複賣出） */}
-                {!preview.box.direct && admin && (
+                {!preview.box.direct && !preview.box.stock && admin && (
                     <LeftoverSaleToggle
                         code={preview.box.code}
                         closedAt={preview.box.leftoverClosedAt}

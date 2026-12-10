@@ -9,6 +9,7 @@ import {
     groupByYear,
     inTab,
     isSelling,
+    leftoverRutenMissing,
     matchBox,
     pushRecent,
     sortedActive,
@@ -24,6 +25,7 @@ const sale = (over: Partial<SaleSummary> = {}): SaleSummary => ({
     openAt: '2026-12-01T00:00:00+08:00',
     closeAt: '2026-12-20T22:00:00+08:00',
     allocatedAt: null,
+    pricesLockedAt: null,
     leftoverClosedAt: null,
     createdAt: '2026-12-01T00:00:00+08:00',
     totalQty: 0,
@@ -80,6 +82,15 @@ describe('一盒的販售', () => {
         expect(inTab({ sales: [stock()] }, 'SELLING')).toBe(true)
         expect(inTab({ sales: [sale({ status: 'DRAFT' }), stock()] }, 'SELLING')).toBe(true)
         expect(inTab({ sales: [] }, 'PREP')).toBe(true)
+    })
+})
+
+describe('剩卡轉露天照流程', () => {
+    it('公布配卡、定版都做完才能開始；還差的照順序列出', () => {
+        expect(leftoverRutenMissing(sale())).toEqual(['allocate', 'lock'])
+        expect(leftoverRutenMissing(sale({ allocatedAt: '2026-12-21' }))).toEqual(['lock'])
+        expect(leftoverRutenMissing(sale({ pricesLockedAt: '2026-12-21' }))).toEqual(['allocate'])
+        expect(leftoverRutenMissing(sale({ allocatedAt: '2026-12-21', pricesLockedAt: '2026-12-22' }))).toEqual([])
     })
 })
 

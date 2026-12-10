@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { ask, notify } from '@/app/_components/dialog'
 import { loadMe, logout, type Me } from '@/lib/core/me'
 import { isAdmin, isStaff } from '@/lib/core/roles'
@@ -9,9 +10,9 @@ import LoginButton from '@/app/login-button'
 import AdminHeader from '@/app/admin/_components/admin-header'
 import BoxList, { rememberBox, type BoxSummary } from '@/app/admin/_components/box-list'
 import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
-import BoxProgress from '@/app/admin/_components/box-progress'
+import BoxProgress, { buildProgress } from '@/app/admin/_components/box-progress'
 import { getPlayerAccess } from '@/lib/box/box-status'
-import { activeStock, canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type SaleSummary } from '@/lib/box/box-sales'
+import { activeStock, canStartPreorder, leftoverRutenMissing, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type SaleSummary } from '@/lib/box/box-sales'
 
 // 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與一次露天上架（規則見 lib/box/box-sales）
 // - 上方「目前卡盒 ＋ 切換」：按切換在原地展開卡盒清單（box-list：最近用過、有在賣 / 沒在賣 / 全部型錄、搜尋、加入型錄），
@@ -313,9 +314,31 @@ export default function AdminPage() {
 }
 
 // 單卡預購的卡片：群友看到什麼、時間與訂購統計、流程進度、功能按鈕（依流程順序；退卡申請隨時處理，放最後）
+// 剩卡轉露天照流程上鎖：公布配卡、定版都做完才能按（lib/box/box-sales leftoverRutenMissing）；鎖住時點了說明還差哪幾步
+// 目前這一步（流程進度的「下一步」）的功能按鈕加藍框
 function PreorderCard({ box, stats }: { box: BoxSummary; stats: Stats | null }) {
+    const router = useRouter()
     const enc = encodeURIComponent(box.code)
     const access = getPlayerAccess(box)
+    const sale = preorderOf(box)!
+    const missing = leftoverRutenMissing(sale)
+    const nextHref = stats ? buildProgress(box, stats).next.href.split('#')[0] : null
+    const explainLocked = async () => {
+        const first = missing[0]
+        const target = first === 'allocate' ? { href: `/admin/opening/${enc}`, label: '去開盒配卡' } : { href: `/admin/bills/${enc}`, label: '去定價定版' }
+        const mark = (done: boolean) => (done ? '✅' : '⬜')
+        const ok = await ask(
+            '剩卡是「配完群友、價格定好」之後剩下的卡，所以要照順序：\n' +
+                `${mark(sale.status !== 'DRAFT')} 1 公開預購\n` +
+                `${mark(!!sale.closeAt && new Date(sale.closeAt) <= new Date())} 2 截單\n` +
+                `${mark(!missing.includes('allocate'))} 3 開盒配卡、公布配卡\n` +
+                `${mark(!missing.includes('lock'))} 4 定價、定版價格\n` +
+                '🔒 5 剩卡轉露天\n\n' +
+                '手上有現貨想先上露天、不等預購流程？用這盒下方的「＋ 賣這盒 → 上架露天」。',
+            { title: '剩卡轉露天要等前面做完', confirmText: target.label, cancelText: '知道了' }
+        )
+        if (ok) router.push(target.href)
+    }
     const chip = saleChip(preorderOf(box)!)
     const actions = [
         {
@@ -327,7 +350,13 @@ function PreorderCard({ box, stats }: { box: BoxSummary; stats: Stats | null }) 
         },
         { href: `/admin/opening/${enc}`, icon: '🎴', label: '開盒配卡', hint: box.allocatedAt ? '已公布配卡' : '填開出張數・公布' },
         { href: `/admin/bills/${enc}`, icon: '💰', label: '定價與費用', hint: '單價・玩家費用' },
-        { href: `/admin/ruten/${enc}`, icon: '🛒', label: '剩卡轉露天', hint: box.allocatedAt ? '導出剩卡 CSV' : '公布配卡後可用' },
+        {
+            href: `/admin/ruten/${enc}`,
+            icon: '🛒',
+            label: '剩卡轉露天',
+            hint: missing.length === 0 ? '導出剩卡 CSV' : '第 5 步：配卡、定版後',
+            locked: missing.length > 0,
+        },
         {
             href: `/admin/returns/${enc}`,
             icon: '↩️',
@@ -362,20 +391,33 @@ function PreorderCard({ box, stats }: { box: BoxSummary; stats: Stats | null }) 
             </p>
             {stats && <BoxProgress box={box} stats={stats} />}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {actions.map((a) => (
-                    <Link
-                        key={a.href}
-                        href={a.href}
-                        className={`relative rounded-xl p-3 shadow-sm border text-center space-y-0.5 hover:shadow ${
-                            a.alert ? 'bg-amber-50 border-amber-300' : 'bg-white border-slate-200'
-                        }`}
-                    >
-                        <CountBadge n={a.alert ?? 0} />
-                        <div className="text-2xl">{a.icon}</div>
-                        <div className="text-sm font-bold text-slate-800">{a.label}</div>
-                        <div className={`text-[10px] ${a.alert ? 'text-amber-700 font-bold' : 'text-gray-400'}`}>{a.hint}</div>
-                    </Link>
-                ))}
+                {actions.map((a) =>
+                    'locked' in a && a.locked ? (
+                        <button
+                            key={a.href}
+                            type="button"
+                            onClick={explainLocked}
+                            className="relative rounded-xl p-3 border border-gray-200 bg-gray-100 text-center space-y-0.5 text-gray-400"
+                        >
+                            <div className="text-2xl opacity-50">{a.icon}</div>
+                            <div className="text-sm font-bold">{a.label} 🔒</div>
+                            <div className="text-[10px]">{a.hint}</div>
+                        </button>
+                    ) : (
+                        <Link
+                            key={a.href}
+                            href={a.href}
+                            className={`relative rounded-xl p-3 shadow-sm border text-center space-y-0.5 hover:shadow ${
+                                a.alert ? 'bg-amber-50 border-amber-300' : a.href === nextHref ? 'bg-white border-blue-600 ring-1 ring-blue-600' : 'bg-white border-slate-200'
+                            }`}
+                        >
+                            <CountBadge n={'alert' in a ? (a.alert ?? 0) : 0} />
+                            <div className="text-2xl">{a.icon}</div>
+                            <div className="text-sm font-bold text-slate-800">{a.label}</div>
+                            <div className={`text-[10px] ${'alert' in a && a.alert ? 'text-amber-700 font-bold' : 'text-gray-400'}`}>{a.hint}</div>
+                        </Link>
+                    )
+                )}
             </div>
         </section>
     )

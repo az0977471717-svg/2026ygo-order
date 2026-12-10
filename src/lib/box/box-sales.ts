@@ -13,6 +13,7 @@ export type SaleSummary = {
     openAt: string | null
     closeAt: string | null
     allocatedAt: string | null
+    pricesLockedAt: string | null
     leftoverClosedAt: string | null
     createdAt: string
     totalQty: number // 上架露天：目前手上張數合計；單卡預購不用（0）
@@ -37,6 +38,15 @@ export const isSelling = (box: BoxSales) => activeSales(box).some((s) => s.kind 
 export const canStartPreorder = (box: BoxSales) => preorderOf(box) === null
 // 進行中的露天上架（同時只能一次）；沒有回傳 null
 export const activeStock = (box: BoxSales) => box.sales.find((s) => s.kind === 'STOCK' && !isEnded(s)) ?? null
+
+// 剩卡轉露天照流程走：公布配卡、定版價格都做完才開始（剩卡 = 配完群友剩下的；露天價用群友價算，定版前群友價還會變）
+// 回傳還差的步驟（依順序，空陣列 = 可以開始）；結束了的預購照樣可以看剩卡導出
+export function leftoverRutenMissing(s: Pick<SaleSummary, 'allocatedAt' | 'pricesLockedAt'>): ('allocate' | 'lock')[] {
+    const missing: ('allocate' | 'lock')[] = []
+    if (!s.allocatedAt) missing.push('allocate')
+    if (!s.pricesLockedAt) missing.push('lock')
+    return missing
+}
 
 // 導出露天的狀況（後台首頁的露天上架卡片與販售紀錄）：「導出過 3 項・5 張」或「沒導出過」
 export const exportSummary = (s: Pick<SaleSummary, 'exportedItems' | 'exportedQty'>) =>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
     allSkuIds,
     filterCards,
-    fillQty,
+    fillByRarity,
     matchCard,
     parseQty,
     pickSummary,
@@ -60,10 +60,12 @@ describe('開團勾卡', () => {
 })
 
 describe('露天張數', () => {
-    it('一鍵全填：指定的品項改成同一個張數，其他不動', () => {
-        expect(fillQty({ 1: 3, 2: 0 }, [2, 3], 1)).toEqual({ 1: 3, 2: 1, 3: 1 })
-        expect(fillQty({ 1: 3, 2: 1 }, [1, 2], 0)).toEqual({ 1: 0, 2: 0 })
+    it('依稀有度一次填：沒寫的稀有度不動；只填還沒填的不蓋掉改過的', () => {
+        const cs = [card(1, 'A-001', [[11, 'UR'], [12, 'N']]), card(2, 'A-002', [[21, 'UR']])]
+        expect(fillByRarity(cs, { 21: 3 }, { UR: 1 }, false)).toEqual({ next: { 11: 1, 21: 1 }, items: 2, total: 2 })
+        expect(fillByRarity(cs, { 21: 3 }, { UR: 1, N: 2 }, true)).toEqual({ next: { 11: 1, 12: 2, 21: 3 }, items: 2, total: 3 })
     })
+
 
     it('輸入框文字轉張數', () => {
         expect(parseQty('3')).toBe(3)

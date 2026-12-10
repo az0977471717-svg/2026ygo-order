@@ -32,7 +32,7 @@ async function prepare(request: Request, params: Promise<{ code: string }>) {
     const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code) })
     if (!box) return { error: NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 }) }
     if (box.status === 'ARCHIVED') {
-        return { error: NextResponse.json({ success: false, error: '這盒的預購已結束，只能結帳；如需退卡請聯絡管理員' }, { status: 409 }) }
+        return { error: NextResponse.json({ success: false, error: '這盒的預購已結束，只能結帳；如需退卡請聯絡店長' }, { status: 409 }) }
     }
     return { user, box, ids: ids as number[] }
 }
@@ -66,7 +66,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             // 鎖住卡盒：與結帳、公布配卡依序執行；條件以鎖住後讀到的最新狀態為準（例如剛好公布配卡、封存）
             const current = await lockBox(tx, box.id)
             if (!current) throw new RequestConflict('找不到此卡盒')
-            if (current.status === 'ARCHIVED') throw new RequestConflict('這盒的預購已結束，只能結帳；如需退卡請聯絡管理員')
+            if (current.status === 'ARCHIVED') throw new RequestConflict('這盒的預購已結束，只能結帳；如需退卡請聯絡店長')
             const tickets = await loadOwnTickets(tx, ids, user.id, box.id)
             for (const t of tickets) {
                 const blocker = returnRequestBlocker(t, current)
@@ -94,7 +94,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             })
         })
 
-        return NextResponse.json({ success: true, message: `已送出 ${ids.length} 張退卡申請，等待管理員審核` })
+        return NextResponse.json({ success: true, message: `已送出 ${ids.length} 張退卡申請，等待店長審核` })
     } catch (error: unknown) {
         if (error instanceof RequestConflict) return NextResponse.json({ success: false, error: error.message }, { status: 409 })
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })

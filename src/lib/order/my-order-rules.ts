@@ -80,9 +80,9 @@ export function orderRules({
     const checkoutBlocker = !isPublished
         ? ''
         : !isLocked
-          ? '管理員還在定價，定版後才能結帳（目前金額為預估）。'
+          ? '店長還在定價，定版後才能結帳（目前金額為預估）。'
           : payBill.unpricedQty > 0
-            ? `還有 ${payBill.unpricedQty} 張卡尚未定價，管理員定價後才能結帳。`
+            ? `還有 ${payBill.unpricedQty} 張卡尚未定價，店長定價後才能結帳。`
             : pendingReturnCount > 0
               ? '有退卡申請審核中，審核完成或撤回後才能結帳。'
               : ''
@@ -139,8 +139,8 @@ export function returnReason(mode: 'cancel' | 'return', { isPreorder, isPublishe
             : '加購排在所有預購後面、還沒配卡，退卡只影響你自己的排隊，立即生效。'
     }
     return isPublished
-        ? '這張卡已經配給你，退回會遞補給排在後面的群友或變成剩卡，需要管理員處理。'
-        : '截單時的預購張數是管理員訂貨、開盒的依據，截單後退掉預購的卡需要管理員同意。'
+        ? '這張卡已經配給你，退回會遞補給排在後面的群友或變成剩卡，需要店長處理。'
+        : '截單時的預購張數是店長訂貨、開盒的依據，截單後退掉預購的卡需要店長同意。'
 }
 
 // 「公布後調低開出張數」的原因只給受影響的群友看：這個品項至少有一張沒配到的

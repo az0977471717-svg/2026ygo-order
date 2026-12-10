@@ -22,9 +22,9 @@ export function returnRequestBlocker(
     box: BoxForReturn
 ): string | null {
     if (!ticket.isAllocated && canPlayerCancelTicket(ticket, box)) return '這張卡可以直接取消，不用申請退卡'
-    if (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null) return '已結帳，無法退卡，如有問題請聯絡管理員'
+    if (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null) return '已結帳，無法退卡，如有問題請聯絡店長'
     if (isReturnClosed(box)) return RETURN_CLOSED_MESSAGE
     if (box.allocatedAt && !ticket.isAllocated) return '這張卡沒有配到，不需要退'
-    if (ticket.returnRequestedAt) return '已申請退卡，等待管理員審核中'
+    if (ticket.returnRequestedAt) return '已申請退卡，等待店長審核中'
     return null
 }

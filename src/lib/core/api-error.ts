@@ -33,16 +33,16 @@ export function serverErrorMessage(error: unknown): string {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
         if (PRISMA_MESSAGES[error.code]) return `${PRISMA_MESSAGES[error.code]}（代碼 ${error.code}）`
         if (CONNECT_CODES.has(error.code)) return `${CONNECT_MESSAGE}（代碼 ${error.code}）`
-        return `資料庫發生錯誤（代碼 ${error.code}）。${RETRY}，若持續發生請截圖給管理員`
+        return `資料庫發生錯誤（代碼 ${error.code}）。${RETRY}，若持續發生請截圖給店長`
     }
     if (error instanceof Prisma.PrismaClientInitializationError) {
         return `${CONNECT_MESSAGE}（代碼 ${error.errorCode ?? '連線失敗'}）`
     }
     if (error instanceof Prisma.PrismaClientUnknownRequestError || error instanceof Prisma.PrismaClientRustPanicError) {
-        return `資料庫發生未預期的錯誤。${RETRY}，若持續發生請截圖給管理員`
+        return `資料庫發生未預期的錯誤。${RETRY}，若持續發生請截圖給店長`
     }
     if (error instanceof Prisma.PrismaClientValidationError) {
-        return '送出的資料格式有誤，請重新整理後再試，若持續發生請截圖給管理員'
+        return '送出的資料格式有誤，請重新整理後再試，若持續發生請截圖給店長'
     }
     return error instanceof Error ? error.message : String(error)
 }

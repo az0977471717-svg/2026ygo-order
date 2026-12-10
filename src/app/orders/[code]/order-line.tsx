@@ -162,7 +162,7 @@ export default function OrderLine({
                     <p className="text-[11px] text-gray-600">{reasonOf(panel.mode)}</p>
                     <div className="flex items-center justify-end gap-2">
                         <span className="flex-1 text-red-700">
-                            退卡・{panel.mode === 'cancel' ? '立即生效' : '需管理員審核'}（最多 {max} 張）
+                            退卡・{panel.mode === 'cancel' ? '立即生效' : '需店長審核'}（最多 {max} 張）
                         </span>
                         <button
                             onClick={() => onPanelChange({ ...panel, qty: Math.max(1, panel.qty - 1) })}

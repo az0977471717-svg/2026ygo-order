@@ -20,7 +20,7 @@ export default function MaintenancePage() {
         return (
             <main className="min-h-screen flex items-center justify-center bg-gray-100 p-6 text-gray-700">
                 <div className="text-center space-y-3">
-                    <p>{status.maintenance ? '系統維護中，管理員可以正常使用。' : '系統目前沒有在維護。'}</p>
+                    <p>{status.maintenance ? '系統維護中，店長可以正常使用。' : '系統目前沒有在維護。'}</p>
                     {/* 整頁載入回大廳（刻意不用 Link） */}
                     {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                     <a href="/" className="underline text-emerald-600">
@@ -44,7 +44,7 @@ export default function MaintenancePage() {
                 </p>
                 {status?.since && <p className="text-[11px] text-gray-400">開始於 {new Date(status.since).toLocaleString()}</p>}
                 <div className="pt-2 border-t text-[11px] text-gray-400 space-y-2">
-                    <p>管理員請登入後繼續使用</p>
+                    <p>店長請登入後繼續使用</p>
                     <LoginButton className="inline-block bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold" />
                 </div>
             </div>

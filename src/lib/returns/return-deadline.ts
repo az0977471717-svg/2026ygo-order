@@ -30,4 +30,4 @@ export function formatReturnDeadline(deadline: Date) {
     return `${lastDay.getUTCMonth() + 1}/${lastDay.getUTCDate()}（${WEEKDAYS[lastDay.getUTCDay()]}）23:59`
 }
 
-export const RETURN_CLOSED_MESSAGE = '已過退卡申請期限（價格定版當天 23:59），如需退卡請聯絡管理員'
+export const RETURN_CLOSED_MESSAGE = '已過退卡申請期限（價格定版當天 23:59），如需退卡請聯絡店長'

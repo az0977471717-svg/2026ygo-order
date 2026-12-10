@@ -181,7 +181,7 @@ export default function MyOrder() {
         if (ids.length === 0) return
         const lines = picked.map((x) => `・${x.g.name} (${x.g.rarity}) × ${x.qty}`).join('\n')
         const promote = isPublished ? '\n退回的卡會遞補給排在後面的其他玩家。' : ''
-        const ok = await ask(`確定申請退回以下 ${ids.length} 張？\n${lines}\n\n管理員核准後才會生效。${promote}`, {
+        const ok = await ask(`確定申請退回以下 ${ids.length} 張？\n${lines}\n\n店長核准後才會生效。${promote}`, {
             title: '申請退卡',
             confirmText: '申請退卡',
             danger: true,
@@ -214,7 +214,7 @@ export default function MyOrder() {
         } else {
             const list = pickLatest(g.tickets, canReturn, panel.qty)
             const promote = isPublished ? '，退回的卡會遞補給排在後面的其他玩家' : ''
-            const ok = await ask(`確定申請退卡${label}？\n需要管理員審核，核准後才會生效${promote}。`, {
+            const ok = await ask(`確定申請退卡${label}？\n需要店長審核，核准後才會生效${promote}。`, {
                 title: '申請退卡',
                 confirmText: '申請退卡',
                 danger: true,
@@ -238,7 +238,7 @@ export default function MyOrder() {
 
     const handleCheckout = async () => {
         const message = supplement
-            ? `確定補結帳剩卡？\n${payBill.totalQty} 張剩卡，共 ${formatPrice(payBill.total)}\n原本的結帳金額不變，這筆會另外記成一筆補繳，付款後由管理員確認。`
+            ? `確定補結帳剩卡？\n${payBill.totalQty} 張剩卡，共 ${formatPrice(payBill.total)}\n原本的結帳金額不變，這筆會另外記成一筆補繳，付款後由店長確認。`
             : `確定結帳？\n${payBill.totalQty} 張卡，共 ${formatPrice(payBill.total)}\n結帳後金額不再變動，也不能再申請退卡。`
         // 結帳後金額不再變動、不能再退卡：用紅色確定按鈕
         const ok = await ask(message, {
@@ -319,7 +319,7 @@ export default function MyOrder() {
                     <div className="bg-gray-100 border border-gray-300 text-gray-700 text-sm p-3 rounded-lg">
                         這盒的預購已結束。
                         {payBill.totalQty === 0 ? '' : `還沒結帳的話請按下方「${supplement ? '確認補結帳' : '確認結帳'}」，`}
-                        除結帳外已無法修改，如有問題請聯絡管理員。
+                        除結帳外已無法修改，如有問題請聯絡店長。
                     </div>
                 )}
                 {isPublished && tickets.length > 0 && (
@@ -339,7 +339,7 @@ export default function MyOrder() {
                         className={`text-sm p-3 rounded-lg border ${returnClosed ? 'bg-gray-100 border-gray-300 text-gray-700' : 'bg-amber-50 border-amber-200 text-amber-900'}`}
                     >
                         {returnClosed
-                            ? `價格已於 ${new Date(box.pricesLockedAt!).toLocaleDateString()} 定版，請盡快結帳。已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡管理員。`
+                            ? `價格已於 ${new Date(box.pricesLockedAt!).toLocaleDateString()} 定版，請盡快結帳。已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡店長。`
                             : `價格已定版。覺得價格太高要退卡，請在 ${formatReturnDeadline(returnDeadline)} 前申請，過了期限就不能自己申請。`}
                     </div>
                 )}
@@ -450,10 +450,10 @@ export default function MyOrder() {
                     {isArchived
                         ? '預購已結束，只能結帳。'
                         : isPreorder
-                          ? '截單前退卡立即生效；截單後預購的卡退卡需管理員審核。'
+                          ? '截單前退卡立即生效；截單後預購的卡退卡需店長審核。'
                           : phase === 'ADDON'
-                            ? '已截單：加購的卡在配卡公布前退卡立即生效；預購的卡退卡需管理員審核。'
-                            : '退卡需管理員審核，核准後生效；退卡申請期限為價格定版當天 23:59，結帳後無法再退卡。'}{' '}
+                            ? '已截單：加購的卡在配卡公布前退卡立即生效；預購的卡退卡需店長審核。'
+                            : '退卡需店長審核，核准後生效；退卡申請期限為價格定版當天 23:59，結帳後無法再退卡。'}{' '}
                     同一張卡有多個號碼牌時，會先處理排在最後面的號碼牌。
                 </p>
             </div>

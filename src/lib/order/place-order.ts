@@ -132,7 +132,7 @@ export async function placeOrder(input: {
                 if (current.pricesLockedAt) {
                     const priced = await tx.saleItem.count({ where: { saleId: sale.id, skuId: { in: skuIds }, referencePrice: { not: null } } })
                     const unpriced = skuIds.length - priced
-                    if (unpriced > 0) throw new OrderConflict('有品項尚未定價，等管理員定價後才能購買，請重新整理')
+                    if (unpriced > 0) throw new OrderConflict('有品項尚未定價，等店長定價後才能購買，請重新整理')
                 }
                 const leftovers = await getLeftovers(tx, sale.id, skuIds)
                 for (const { skuId, qty } of items) {

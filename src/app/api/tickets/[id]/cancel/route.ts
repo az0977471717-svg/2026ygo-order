@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
                 return NextResponse.json({ success: false, error: '帳號未通過審核，無法操作' }, { status: 403 })
             }
             if (!canPlayerCancelTicket(ticket, ticket.order.sale)) {
-                return NextResponse.json({ success: false, error: '已截單，如需取消請聯絡管理員' }, { status: 409 })
+                return NextResponse.json({ success: false, error: '已截單，如需取消請聯絡店長' }, { status: 409 })
             }
         }
 

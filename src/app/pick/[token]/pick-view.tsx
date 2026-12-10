@@ -65,7 +65,7 @@ export default function PickView() {
 
             <div className="max-w-2xl mx-auto p-4 space-y-3">
                 <p className="text-[11px] text-gray-500 px-1">
-                    每位群友的卡依卡號排序，同一張卡合併成「× 張數」。<span className="text-amber-700">↩ 退卡審核中</span>的卡先不要給，問管理員。
+                    每位群友的卡依卡號排序，同一張卡合併成「× 張數」。<span className="text-amber-700">↩ 退卡審核中</span>的卡先不要給，問店長。
                 </p>
                 {data.members.length === 0 && <p className="text-xs text-gray-400 text-center py-6">這組目前沒有要分的卡。</p>}
                 {data.members.map((m) => (

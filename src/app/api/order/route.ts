@@ -30,7 +30,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: '請先使用 LINE 登入' }, { status: 401 })
         }
         if (user.status !== 'APPROVED') {
-            return NextResponse.json({ success: false, error: '帳號尚未通過管理員審核，無法預購' }, { status: 403 })
+            return NextResponse.json({ success: false, error: '帳號尚未通過店長審核，無法預購' }, { status: 403 })
         }
 
         // 3. 建立訂單與號碼牌（卡盒必須在可下單期間）

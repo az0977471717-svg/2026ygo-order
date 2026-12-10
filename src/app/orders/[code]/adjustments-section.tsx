@@ -47,13 +47,13 @@ export default function AdjustmentsSection({
                                     <span className="text-gray-400">✅ 已結清{a.closeNote ? `（${a.closeNote}）` : ''}</span>
                                 ) : refund ? (
                                     <>
-                                        <span className="text-amber-700">等待管理員退款</span>
+                                        <span className="text-amber-700">等待店長退款</span>
                                         <button onClick={() => onConfirmRefund(a)} className="bg-emerald-600 text-white px-2 py-0.5 rounded font-bold">
                                             已收到
                                         </button>
                                     </>
                                 ) : (
-                                    <span className="text-amber-700">待補繳，付款後由管理員確認</span>
+                                    <span className="text-amber-700">待補繳，付款後由店長確認</span>
                                 )}
                             </div>
                         </div>

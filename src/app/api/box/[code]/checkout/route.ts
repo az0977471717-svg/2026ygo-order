@@ -44,14 +44,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
         // 價格定版後才能結帳，避免有人用改價前、有人用改價後的價格結帳
         if (!box.pricesLockedAt) {
-            return NextResponse.json({ success: false, error: '管理員還沒定版價格，定版後才能結帳' }, { status: 409 })
+            return NextResponse.json({ success: false, error: '店長還沒定版價格，定版後才能結帳' }, { status: 409 })
         }
 
         const result = await prisma.$transaction(async (tx): Promise<CheckoutResult> => {
             // 鎖住卡盒：與改價、定版 / 解除定版、重新公布配卡依序執行，並以交易內的最新狀態重新檢查
             const current = await lockBox(tx, box.id)
             if (!current?.allocatedAt) return { error: '尚未公布配卡結果，還不能結帳', status: 409 }
-            if (!current.pricesLockedAt) return { error: '管理員還沒定版價格，定版後才能結帳', status: 409 }
+            if (!current.pricesLockedAt) return { error: '店長還沒定版價格，定版後才能結帳', status: 409 }
 
             const found = await tx.order.findUnique({
                 where: { saleId_userId: { saleId: box.id, userId: user.id } },
@@ -70,12 +70,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             const toLock = order.tickets.filter((t) => t.unitPriceSnapshot === null)
             if (toLock.length === 0) return { error: '已經結帳過了', status: 409 }
             if (order.tickets.some((t) => t.returnRequestedAt)) {
-                return { error: '有退卡申請審核中，請等管理員審核或撤回申請後再結帳', status: 409 }
+                return { error: '有退卡申請審核中，請等店長審核或撤回申請後再結帳', status: 409 }
             }
             const unpriced = toLock.filter((t) => t.sku.referencePrice === null)
             if (unpriced.length > 0) {
                 const names = [...new Set(unpriced.map((t) => `${cardName(t.sku.card)}（${t.sku.rarity}）`))]
-                return { error: `以下卡片尚未定價，請等管理員定價後再結帳：${names.join('、')}`, status: 409 }
+                return { error: `以下卡片尚未定價，請等店長定價後再結帳：${names.join('、')}`, status: 409 }
             }
 
             // 這次要付的金額：只算這次鎖定的卡，已結帳的卡不重複收
@@ -162,7 +162,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         return NextResponse.json({
             success: true,
             message: result.supplement
-                ? `補結帳完成：${result.qty} 張剩卡，金額 $${result.total.toLocaleString('zh-TW')}，付款後由管理員確認。`
+                ? `補結帳完成：${result.qty} 張剩卡，金額 $${result.total.toLocaleString('zh-TW')}，付款後由店長確認。`
                 : `結帳完成，金額 $${result.total.toLocaleString('zh-TW')}`,
         })
     } catch (error: any) {

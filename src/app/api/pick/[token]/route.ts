@@ -13,7 +13,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
         const link = await prisma.pickLink.findUnique({ where: { token } })
         if (!link || link.expiresAt <= new Date()) {
             return NextResponse.json(
-                { success: false, error: '這個分卡連結已失效（過期、停用或重新分組），請向管理員索取新的連結' },
+                { success: false, error: '這個分卡連結已失效（過期、停用或重新分組），請向店長索取新的連結' },
                 { status: 404, headers: { 'Cache-Control': 'no-store' } }
             )
         }

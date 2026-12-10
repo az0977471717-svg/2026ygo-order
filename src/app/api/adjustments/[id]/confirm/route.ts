@@ -23,7 +23,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
             return NextResponse.json({ success: false, error: '找不到此筆退款' }, { status: 404 })
         }
         if (adj.amount >= 0) {
-            return NextResponse.json({ success: false, error: '這筆是補繳，由管理員確認收款' }, { status: 409 })
+            return NextResponse.json({ success: false, error: '這筆是補繳，由店長確認收款' }, { status: 409 })
         }
 
         const updated = await prisma.orderAdjustment.updateMany({

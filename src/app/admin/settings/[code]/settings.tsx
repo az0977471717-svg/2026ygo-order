@@ -102,9 +102,10 @@ export default function Settings() {
     const [deleteConfirm, setDeleteConfirm] = useState('')
     const [deleteOpen, setDeleteOpen] = useState(false)
     // 長時間操作進行中（補參考卡圖 / 讀取或匯入卡表）：這頁其他會改卡片或型錄的操作先鎖住，只剩那個操作自己的「停止」
-    const [filling, setFilling] = useState(false)
+    const [cardTask, setCardTask] = useState<'補參考卡圖' | '檢查卡表' | null>(null)
     const [importing, setImporting] = useState(false)
-    const locked = filling || importing
+    const filling = cardTask === '補參考卡圖'
+    const locked = !!cardTask || importing
     // 區塊展開狀態：第一次載入時依卡盒狀態與網址錨點決定，之後重新載入不動
     const [infoOpen, setInfoOpen] = useState(false)
     const [catalogOpen, setCatalogOpen] = useState(false)
@@ -390,7 +391,7 @@ export default function Settings() {
 
                 {locked && (
                     <div role="status" className="sticky top-2 z-10 bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs p-3 rounded-lg shadow-sm">
-                        🔒 <strong>{filling ? '補參考卡圖中' : '讀取 / 匯入卡表中'}</strong>
+                        🔒 <strong>{cardTask ? `${cardTask}中` : '讀取 / 匯入卡表中'}</strong>
                         ，這頁其他操作先鎖住，{filling ? '補完或按「停止」' : '做完'}後就能用。
                         {filling && '請留在這頁：離開會停止補圖（已補的保留，之後再按一次從還沒圖的繼續）。'}
                     </div>
@@ -576,7 +577,7 @@ export default function Settings() {
                 </fieldset>
 
                 {/* 匯入卡表（wiki 網址 / 複製 wiki 文字 / AI 整理 JSON，預覽後匯入）；匯入成功後收起 */}
-                <fieldset disabled={filling} className="min-w-0">
+                <fieldset disabled={!!cardTask} className="min-w-0">
                 <Fold
                     id="import"
                     title="📦 匯入卡表"
@@ -586,7 +587,7 @@ export default function Settings() {
                             : '還沒有卡片，請先匯入'
                     }
                     open={importOpen}
-                    onToggle={() => setImportOpen(!importOpen)}
+                    onToggle={() => !importing && setImportOpen(!importOpen)}
                 >
                     <CardImporter
                         code={code}
@@ -604,7 +605,7 @@ export default function Settings() {
                 </fieldset>
 
                 {/* 卡片管理（展開才載入） */}
-                <CardManager key={cardsVersion} code={code} onChanged={reload} locked={importing} onFillingChange={setFilling} />
+                <CardManager key={cardsVersion} code={code} onChanged={reload} locked={importing} onFillingChange={setCardTask} />
                 </>
                 )}
 

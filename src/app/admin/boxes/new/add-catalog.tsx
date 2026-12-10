@@ -82,6 +82,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     // 匯入中離開（use-leave-guard）：點頁面上的連結先問（說清楚會少掉什麼）；關分頁 / 重新整理用瀏覽器內建的確認；
     // 離開就停在目前這一步，不在背景接著匯入（回來到「型錄與卡表」再匯入一次）
     const leftRef = useRef(false)
+    const LEFT = '離開了這頁，匯入停在這一步；按「重試」從這裡繼續'
     useLeaveGuard(
         running,
         () => ({
@@ -213,7 +214,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
             const zh = new Map<string, string>()
             let failed = false
             for (const part of chunk(names, ZH_BATCH)) {
-                if (leftRef.current) return
+                if (leftRef.current) throw new Error(LEFT)
                 const data = await postJson('/api/admin/import/zh-names', { names: part }).catch(() => ({ success: false }))
                 if (data.success) {
                     for (const [jp, name] of Object.entries(data.names as Record<string, string>)) zh.set(jp, name)
@@ -223,7 +224,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                 }
                 update({ zhDone: state.zhDone + part.length, zhFound: zh.size, zhFailed: failed })
             }
-            if (leftRef.current) return
+            if (leftRef.current) throw new Error(LEFT)
             update({ step: 'import' })
             const data = await postJson('/api/admin/import', {
                 boxCode: code,

@@ -56,10 +56,12 @@ export default function CardManager({
     code: string
     onChanged: () => void
     locked?: boolean
-    onFillingChange?: (filling: boolean) => void
+    onFillingChange?: (task: '補參考卡圖' | '檢查卡表' | null) => void
 }) {
     const [filling, setFilling] = useState(false)
-    const blocked = locked || filling
+    const [checking, setChecking] = useState(false)
+    const blocked = locked || filling || checking
+    useEffect(() => onFillingChange?.(filling ? '補參考卡圖' : checking ? '檢查卡表' : null), [filling, checking, onFillingChange])
     const [cards, setCards] = useState<Card[] | null | undefined>(undefined) // undefined = 還沒載入
     const [keyword, setKeyword] = useState('')
     const [filter, setFilter] = useState<Filter>('all')
@@ -331,17 +333,14 @@ export default function CardManager({
                                 ))}
                             </div>
 
-                            <CardListCheck code={code} disabled={busy} onRenamed={applyRenamed} onMismatch={markMismatch} />
+                            <CardListCheck code={code} disabled={busy} onRenamed={applyRenamed} onMismatch={markMismatch} onBusyChange={setChecking} />
                             </fieldset>
 
                             <ReferenceFill
                                 code={code}
                                 missing={cards.filter((c) => !c.imageUrl).length}
-                                disabled={busy || locked}
-                                onRunningChange={(v) => {
-                                    setFilling(v)
-                                    onFillingChange?.(v)
-                                }}
+                                disabled={busy || locked || checking}
+                                onRunningChange={setFilling}
                                 onFilled={(cardId, imageUrl) =>
                                     setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
                                 }

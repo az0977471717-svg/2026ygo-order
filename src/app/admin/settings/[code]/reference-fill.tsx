@@ -59,6 +59,12 @@ export default function ReferenceFill({
     const leftRef = useRef(false)
     const running = phase !== 'idle'
     useEffect(() => onRunningChange?.(running), [running, onRunningChange])
+    // 卸載時一定解鎖（不然設定頁會一直鎖著）
+    const reportRef = useRef(onRunningChange)
+    useEffect(() => {
+        reportRef.current = onRunningChange
+    })
+    useEffect(() => () => reportRef.current?.(false), [])
     // 補圖中離開這頁就停（use-leave-guard）：點連結先問；上一頁 / 關分頁直接停，已補的保留
     useLeaveGuard(
         running,
@@ -144,8 +150,10 @@ export default function ReferenceFill({
             { title: '卡號與卡名不符', confirmText: '套用並補圖', cancelText: '先不要' }
         )
         if (!ok) return
+        // 改卡名到重新補圖之間也算進行中（這頁其他操作繼續鎖著）
+        setPhase('planning')
         const renamed = await applyYugipediaNames(code, applicable, '，接著重新補圖')
-        if (!renamed) return
+        if (!renamed) return setPhase('idle')
         onRenamed(renamed)
         await run()
     }

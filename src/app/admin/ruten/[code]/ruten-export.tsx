@@ -109,13 +109,10 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     // 有剩卡、但沒有露天價（也算不出公式價）的：不會導出，導出前提醒、可以一項一項跳過去填
     const noPrice = preview?.box?.ended ? [] : items.filter((i) => i.qty > 0 && finalOf(i) === null)
     const [fixingPrice, setFixingPrice] = useState(false)
-    // 導出中（打包照片、產生 CSV）離開：先問（use-leave-guard）；打包完、伺服器記成已導出之前離開，這次就不算導出
+    // 導出中（打包照片、產生 CSV）：換到後台其他頁會在背景做完並自動下載，不用問；
+    // 關分頁 / 重新整理才會中斷，用瀏覽器內建的確認擋（use-leave-guard）
     const [exporting, setExporting] = useState(false)
-    useLeaveGuard(exporting, () => ({
-        title: '還在導出',
-        message: '正在打包照片、產生 CSV。離開的話這次導出會中斷，可能沒有下載到檔案。\n回來後看「導出紀錄」：沒記成已導出的，再導一次就好。',
-        confirmText: '仍然離開',
-    }))
+    useLeaveGuard(exporting || photo.anyUploading, null)
     const lastJumped = useRef<number | null>(null)
     const jumpToNoPrice = () => {
         const target = noPrice.find((i) => i.skuId !== lastJumped.current) ?? noPrice[0]

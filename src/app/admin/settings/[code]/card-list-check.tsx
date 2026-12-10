@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import { applyYugipediaNames, type RenamedCard } from './yugipedia-names'
 
@@ -40,13 +40,16 @@ export default function CardListCheck({
     disabled,
     onRenamed,
     onMismatch,
+    onBusyChange,
 }: {
     code: string
     disabled: boolean
     onRenamed: (cards: RenamedCard[]) => void
     onMismatch: (list: MismatchMark[]) => void
+    onBusyChange?: (busy: boolean) => void // 檢查 / 套用卡名中：這頁其他操作先鎖住
 }) {
     const [busy, setBusy] = useState(false)
+    useEffect(() => onBusyChange?.(busy), [busy, onBusyChange])
     const [check, setCheck] = useState<Check | null>(null)
 
     const run = async () => {

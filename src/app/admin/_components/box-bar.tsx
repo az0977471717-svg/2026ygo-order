@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmLeave } from '@/app/admin/_components/use-leave-guard'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { boxChips } from '@/lib/box/box-sales'
@@ -146,9 +147,11 @@ export default function BoxBar({ code, seg, box }: { code: string; seg: string; 
                             value={code}
                             autoFocus
                             listClassName="max-h-[60vh]"
-                            onSelect={(c) => {
+                            onSelect={async (c) => {
                                 setOpen(false)
                                 if (c === code) return
+                                // 這頁有進行中的長時間操作（補參考卡圖等）：先問（use-leave-guard）
+                                if (!(await confirmLeave())) return
                                 // 沒有單卡預購的卡盒只有卡盒設定與露天：其他功能頁（預購的）改回後台首頁的這盒
                                 const target = boxes.find((b) => b.code === c)
                                 const preorderOnly = seg !== 'settings' && seg !== 'ruten'

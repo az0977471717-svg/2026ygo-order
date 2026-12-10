@@ -104,6 +104,12 @@ export default function CardImporter({
     const [zhFailed, setZhFailed] = useState(false)
     const [busy, setBusy] = useState(false)
     useEffect(() => onBusyChange?.(busy), [busy, onBusyChange])
+    // 卸載時一定解鎖（匯入成功後這區會收起、元件卸載，finally 的 setBusy(false) 傳不出去）
+    const reportRef = useRef(onBusyChange)
+    useEffect(() => {
+        reportRef.current = onBusyChange
+    })
+    useEffect(() => () => reportRef.current?.(false), [])
     // 讀取 / 匯入中離開：伺服器那一步照樣會做完，只是看不到結果（use-leave-guard）
     useLeaveGuard(busy, () => ({
         title: '卡表還在讀取 / 匯入',

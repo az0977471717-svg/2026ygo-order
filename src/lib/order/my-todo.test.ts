@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canEditOrder, matchesTodo, needsCheckout, orderProgress, summarizeTodo, type MyOrder } from './my-todo'
+import { canEditOrder, lobbyStatus, matchesTodo, needsCheckout, orderProgress, summarizeTodo, type MyOrder, type MyOrderRow } from './my-todo'
 
 const past = '2026-11-01T12:00:00+08:00'
 const future = '2026-12-20T12:00:00+08:00'
@@ -63,5 +63,22 @@ describe('orderProgress', () => {
         expect(canEditOrder(order(), now)).toBe(true)
         expect(canEditOrder(order({}, { closeAt: past }), now)).toBe(false)
         expect(canEditOrder(order({}, allocated), now)).toBe(false)
+    })
+})
+
+describe('lobbyStatus：大廳「我的狀態」', () => {
+    const row = (over: Partial<MyOrder> = {}, box: Partial<MyOrder['box']> = {}): MyOrderRow => {
+        const o = order(over, box)
+        return { ...o, box: { ...o.box, name: '測試盒' }, orderedQty: 4, ticketNos: [1], total: 0, unpricedQty: 0 }
+    }
+    it('依階段講現在要做什麼', () => {
+        expect(lobbyStatus(row(), now)).toMatchObject({ text: '已訂 4 張・截單前可修改', tone: 'open', link: '修改 →' })
+        expect(lobbyStatus(row({}, { closeAt: past }), now)).toMatchObject({ text: '已訂 4 張・等店長公布配卡', tone: 'wait' })
+        expect(lobbyStatus(row({ allocatedQty: 3 }, allocated), now).text).toBe('配到 3 張・等店長定價')
+        expect(lobbyStatus(row({ allocatedQty: 3 }, { ...allocated, pricesLockedAt: past }), now)).toMatchObject({ text: '配到 3 張・待結帳', tone: 'action', link: '去結帳 →' })
+        expect(lobbyStatus(row({ allocatedQty: 3, pendingReturns: 1 }, { ...allocated, pricesLockedAt: past }), now).text).toBe('配到 3 張・退卡審核中 1 張')
+        expect(lobbyStatus(row({ allocatedQty: 0 }, allocated), now).text).toBe('這盒沒有配到卡')
+        expect(lobbyStatus(row({ checkedOutAt: past }, allocated), now).tone).toBe('done')
+        expect(lobbyStatus(row({ checkedOutAt: past, supplementQty: 1 }, allocated), now)).toMatchObject({ tone: 'action', link: '去補結帳 →' })
     })
 })

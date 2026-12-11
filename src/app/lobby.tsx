@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { isNotYetOpen } from '@/lib/box/box-status'
 import { isAdmin, isStaff } from '@/lib/core/roles'
-import { summarizeTodo, type MyOrderRow } from '@/lib/order/my-todo'
+import { lobbyStatus, summarizeTodo, type MyOrderRow, type ProgressTone } from '@/lib/order/my-todo'
 import PlayerNav from './_components/player-nav'
 import { loadMe, type Me } from '@/lib/core/me'
 import type { LobbyBox } from '@/lib/box/catalog'
@@ -20,21 +20,41 @@ import { closingSoonText, groupLobbyBoxes, msUntilLobbyRefresh, type LobbySectio
 // 尚未開放的卡盒不列出（群友看到按不了會以為壞了）：載入前依快取當下判斷，載入後依現在時間，
 // 開放時間一到自動出現（不用重新整理）
 
-// 我的訂單：各卡盒已訂購的張數（卡盒卡片上顯示），與要動手的卡盒數（底部導覽「我的訂單」上的紅色數字）
-async function loadMyOrders(): Promise<{ counts: Record<string, number>; actionBoxes: number }> {
+// 我的訂單：各卡盒的訂單（卡盒卡片上「我的狀態」那一行），與要動手的卡盒數（底部導覽「我的訂單」上的紅色數字）
+async function loadMyOrders(): Promise<{ rows: Record<string, MyOrderRow>; actionBoxes: number }> {
     try {
         const res = await fetch('/api/my/orders')
         const data = await res.json()
-        if (!data.success) return { counts: {}, actionBoxes: 0 }
+        if (!data.success) return { rows: {}, actionBoxes: 0 }
         const orders: MyOrderRow[] = data.orders
         return {
-            counts: Object.fromEntries(orders.map((o) => [o.box.code, o.orderedQty])),
+            rows: Object.fromEntries(orders.filter((o) => o.orderedQty > 0).map((o) => [o.box.code, o])),
             actionBoxes: summarizeTodo(orders).actionBoxes,
         }
     } catch (e) {
         console.error(e)
-        return { counts: {}, actionBoxes: 0 }
+        return { rows: {}, actionBoxes: 0 }
     }
+}
+
+// 剩卡加購卡盒的剩餘張數（即時）：{ 卡盒代號: { total, byRarity } }
+type LeftoverInfo = Record<string, { total: number; byRarity: [string, number][] }>
+async function loadLeftovers(): Promise<LeftoverInfo> {
+    try {
+        const data = await (await fetch('/api/lobby/leftovers')).json()
+        return data.success ? data.leftovers : {}
+    } catch (e) {
+        console.error(e)
+        return {}
+    }
+}
+
+// 「我的狀態」那一行的顏色：要動手的橘色
+const TONE_CLASS: Record<ProgressTone, string> = {
+    action: 'bg-orange-50 text-orange-800 hover:bg-orange-100',
+    open: 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
+    wait: 'bg-gray-50 text-gray-700 hover:bg-gray-100',
+    done: 'bg-green-50 text-green-800 hover:bg-green-100',
 }
 
 // 截單時間（依瀏覽器時區）：12/10 23:59
@@ -45,7 +65,10 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
     const [ready, setReady] = useState(false)
     const [me, setMe] = useState<Me | null>(null)
     const [loginError, setLoginError] = useState<string | null>(null)
-    const [myCounts, setMyCounts] = useState<Record<string, number>>({})
+    const [myRows, setMyRows] = useState<Record<string, MyOrderRow>>({})
+    const [leftovers, setLeftovers] = useState<LeftoverInfo | null>(null)
+    // 配卡中、自己沒訂的卡盒收成一行，點了才展開
+    const [showOthers, setShowOthers] = useState(false)
     const [actionBoxes, setActionBoxes] = useState(0)
     // 判斷階段用的現在時間；瀏覽器載入後才有，開放 / 截單時間到時更新
     const [now, setNow] = useState<Date | null>(null)
@@ -55,7 +78,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
             setMe(user)
             if (user) {
                 const mine = await loadMyOrders()
-                setMyCounts(mine.counts)
+                setMyRows(mine.rows)
                 setActionBoxes(mine.actionBoxes)
             }
             // LINE 登入失敗時，callback 會帶 ?loginError=原因 導回大廳
@@ -63,7 +86,8 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
             setNow(new Date())
             setReady(true)
         })
-    }, [])
+        if (boxes.some((b) => b.allocatedAt && !b.leftoverClosedAt)) loadLeftovers().then(setLeftovers)
+    }, [boxes])
 
     // 開放 / 截單時間到時更新現在時間：尚未開放的卡盒自動出現、截單的卡盒自動換到配卡中；
     // 離截單 2 小時內的倒數每分鐘更新
@@ -140,7 +164,8 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                 {section.title}
                                 <span className="text-xs font-normal text-gray-600">{section.boxes.length}</span>
                             </h2>
-                            {section.boxes.map((box) => {
+                            {/* 配卡中：只列自己有訂的，沒訂的收在下面一行 */}
+                            {(section.key === 'PAUSED' ? section.boxes.filter((b) => myRows[b.code]) : section.boxes).map((box) => {
                                 const isOpen = section.key === 'OPEN'
                                 const isLeftover = section.key === 'LEFTOVER'
                                 const isPaused = section.key === 'PAUSED'
@@ -161,20 +186,34 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                             <span className="text-[11px] text-gray-600">{box.code}</span>
                                         </div>
                                         <h3 className="text-lg font-bold leading-snug">{box.name}</h3>
-                                        {myCounts[box.code] > 0 && (
-                                            <Link
-                                                href={`/orders/${encodeURIComponent(box.code)}`}
-                                                className="flex items-center justify-between bg-gray-50 text-sm px-3 py-2 rounded-lg hover:bg-gray-100"
-                                            >
-                                                <span>
-                                                    我已訂 <strong>{myCounts[box.code]}</strong> 張
-                                                </span>
-                                                {/* 預購中還能自己取消或加訂；截單後只能查看（退卡在公布配卡後另外申請） */}
-                                                <span className="text-xs font-bold text-emerald-700">
-                                                    {section.key === 'OPEN' ? '查看 / 修改 →' : '查看 →'}
-                                                </span>
-                                            </Link>
+                                        {/* 剩卡：還剩幾張、各稀有度幾張（即時，載入後才顯示） */}
+                                        {isLeftover && leftovers?.[box.code] && (
+                                            <p className="text-xs text-orange-800">
+                                                {leftovers[box.code].total === 0 ? (
+                                                    '目前沒有剩卡'
+                                                ) : (
+                                                    <>
+                                                        <strong>剩 {leftovers[box.code].total} 張</strong>{' '}
+                                                        <span className="text-gray-600">
+                                                            {leftovers[box.code].byRarity.map(([r, n]) => `${r} ${n}`).join('・')}
+                                                        </span>
+                                                    </>
+                                                )}
+                                            </p>
                                         )}
+                                        {/* 我的狀態：依階段講現在要做什麼（lib/order/my-todo lobbyStatus），都連到這盒的我的訂單 */}
+                                        {myRows[box.code] && now && (() => {
+                                            const st = lobbyStatus(myRows[box.code], now)
+                                            return (
+                                                <Link
+                                                    href={`/orders/${encodeURIComponent(box.code)}`}
+                                                    className={`flex items-center justify-between gap-2 text-sm px-3 py-2 rounded-lg ${TONE_CLASS[st.tone]}`}
+                                                >
+                                                    <span>{st.text}</span>
+                                                    <span className="text-xs font-bold shrink-0">{st.link}</span>
+                                                </Link>
+                                            )
+                                        })()}
                                         {/* 預購用實心按鈕；剩卡用外框；配卡中灰色 */}
                                         <Link
                                             href={`/box/${encodeURIComponent(box.code)}`}
@@ -191,6 +230,40 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                     </div>
                                 )
                             })}
+                            {section.key === 'PAUSED' &&
+                                (() => {
+                                    const others = section.boxes.filter((b) => !myRows[b.code])
+                                    if (others.length === 0) return null
+                                    const hasMine = others.length < section.boxes.length
+                                    return (
+                                        <div className="bg-white rounded-2xl shadow-sm px-4">
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowOthers((v) => !v)}
+                                                aria-expanded={showOthers}
+                                                className="w-full flex items-center justify-between gap-2 py-3 text-sm text-gray-600"
+                                            >
+                                                <span>
+                                                    {hasMine ? '另有' : '共'} <strong>{others.length}</strong> 盒配卡中{me ? '（你沒有訂）' : ''}
+                                                </span>
+                                                <span className="text-xs shrink-0">{showOthers ? '收起 ▲' : '展開 ▼'}</span>
+                                            </button>
+                                            {showOthers &&
+                                                others.map((b) => (
+                                                    <Link
+                                                        key={b.id}
+                                                        href={`/box/${encodeURIComponent(b.code)}`}
+                                                        className="flex items-center justify-between gap-2 py-2.5 border-t border-gray-100 text-sm"
+                                                    >
+                                                        <span className="min-w-0 truncate">
+                                                            <strong>{b.code}</strong> <span className="text-xs text-gray-600">{b.name}</span>
+                                                        </span>
+                                                        <span className="text-xs text-gray-600 shrink-0">看卡表 →</span>
+                                                    </Link>
+                                                ))}
+                                        </div>
+                                    )
+                                })()}
                         </section>
                     ))
                 )}

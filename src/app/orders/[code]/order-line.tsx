@@ -78,8 +78,9 @@ export default function OrderLine({
         <div className="px-4 py-2.5 space-y-1.5">
             <div className="flex items-start gap-2">
                 <div className="flex-1 min-w-0">
-                    <div className="text-sm font-bold truncate">
-                        {g.name} <span className="text-xs font-normal bg-gray-100 px-1.5 rounded">{g.rarity}</span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-bold truncate">{g.name}</span>
+                        <span className="shrink-0 text-xs font-normal bg-gray-100 px-1.5 py-0.5 rounded">{g.rarity}</span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1 text-[11px] text-gray-500">
                         <span className="text-gray-400">{g.cardNumber}</span>
@@ -106,16 +107,16 @@ export default function OrderLine({
                     <button
                         onClick={() => onMultiQty(Math.max(0, multiQty - 1))}
                         disabled={busy || !multiQty}
-                        className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
+                        className="w-9 h-9 rounded-lg bg-white border font-bold text-base disabled:opacity-40"
                         aria-label={`減少 ${g.name} 退卡張數`}
                     >
                         −
                     </button>
-                    <span className="w-5 text-center font-bold">{multiQty}</span>
+                    <span className="w-6 text-center font-bold">{multiQty}</span>
                     <button
                         onClick={() => onMultiQty(Math.min(returnable, multiQty + 1))}
                         disabled={busy || multiQty >= returnable}
-                        className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
+                        className="w-9 h-9 rounded-lg bg-white border font-bold text-base disabled:opacity-40"
                         aria-label={`增加 ${g.name} 退卡張數`}
                     >
                         +
@@ -126,10 +127,10 @@ export default function OrderLine({
             {(cancellable > 0 || returnable > 0 || pending > 0) && !panel && !inMulti && (
                 <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
                     {pending > 0 && (
-                        <span className="flex items-center gap-1">
-                            <span className="text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">退卡審核中 {pending} 張</span>
+                        <span className="flex items-center gap-1.5">
+                            <span className="text-amber-700 bg-amber-100 px-2 py-1 rounded">退卡審核中 {pending} 張</span>
                             {!isArchived && (
-                                <button onClick={onWithdraw} disabled={busy} className="underline text-gray-500">
+                                <button onClick={onWithdraw} disabled={busy} className="min-h-9 px-2.5 py-1.5 underline text-gray-600 font-bold">
                                     撤回
                                 </button>
                             )}
@@ -139,54 +140,66 @@ export default function OrderLine({
                         <button
                             onClick={() => onOpenPanel('cancel')}
                             disabled={busy}
-                            className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
+                            className="min-h-9 text-red-600 border border-red-200 bg-white px-3 py-1.5 rounded-lg font-bold"
                         >
-                            退卡<span className="ml-1 text-[10px] text-gray-500">立即生效</span>
+                            退卡<span className="ml-1 text-[10px] font-normal text-gray-500">立即生效</span>
                         </button>
                     )}
                     {returnable > 0 && (
                         <button
                             onClick={() => onOpenPanel('return')}
                             disabled={busy}
-                            className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded"
+                            className="min-h-9 text-red-600 border border-red-200 bg-white px-3 py-1.5 rounded-lg font-bold"
                         >
-                            退卡<span className="ml-1 text-[10px] text-gray-500">需審核</span>
+                            退卡<span className="ml-1 text-[10px] font-normal text-gray-500">需審核</span>
                         </button>
                     )}
                 </div>
             )}
 
-            {/* 選張數：退卡（立即生效 / 需審核），上方說明為什麼 */}
+            {/* 選張數：退卡（立即生效 / 需審核），上下兩排排版避免 375px 擠壓 */}
             {panel && (
-                <div className="text-xs bg-red-50 rounded-lg p-2 space-y-1.5">
+                <div className="text-xs bg-red-50 rounded-lg p-2.5 space-y-2">
                     <p className="text-[11px] text-gray-600">{reasonOf(panel.mode)}</p>
-                    <div className="flex items-center justify-end gap-2">
-                        <span className="flex-1 text-red-700">
-                            退卡・{panel.mode === 'cancel' ? '立即生效' : '需店長審核'}（最多 {max} 張）
-                        </span>
-                        <button
-                            onClick={() => onPanelChange({ ...panel, qty: Math.max(1, panel.qty - 1) })}
-                            disabled={busy || panel.qty <= 1}
-                            className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
-                            aria-label="減少張數"
-                        >
-                            −
-                        </button>
-                        <span className="w-5 text-center font-bold">{panel.qty}</span>
-                        <button
-                            onClick={() => onPanelChange({ ...panel, qty: Math.min(max, panel.qty + 1) })}
-                            disabled={busy || panel.qty >= max}
-                            className="w-7 h-7 rounded bg-white border font-bold disabled:opacity-40"
-                            aria-label="增加張數"
-                        >
-                            +
-                        </button>
-                        <button onClick={onPanelSubmit} disabled={busy} className="bg-red-600 text-white px-3 py-1 rounded font-bold disabled:opacity-50">
-                            {busy ? '處理中...' : '確定'}
-                        </button>
-                        <button onClick={() => onPanelChange(null)} disabled={busy} className="text-gray-500 underline">
-                            關閉
-                        </button>
+                    <p className="font-bold text-red-700">
+                        退卡・{panel.mode === 'cancel' ? '立即生效' : '需店長審核'}（最多 {max} 張）
+                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                onClick={() => onPanelChange({ ...panel, qty: Math.max(1, panel.qty - 1) })}
+                                disabled={busy || panel.qty <= 1}
+                                className="w-9 h-9 rounded-lg bg-white border font-bold text-base disabled:opacity-40"
+                                aria-label="減少張數"
+                            >
+                                −
+                            </button>
+                            <span className="w-7 text-center font-bold text-sm">{panel.qty}</span>
+                            <button
+                                onClick={() => onPanelChange({ ...panel, qty: Math.min(max, panel.qty + 1) })}
+                                disabled={busy || panel.qty >= max}
+                                className="w-9 h-9 rounded-lg bg-white border font-bold text-base disabled:opacity-40"
+                                aria-label="增加張數"
+                            >
+                                +
+                            </button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => onPanelChange(null)}
+                                disabled={busy}
+                                className="min-h-9 px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-600 font-bold"
+                            >
+                                關閉
+                            </button>
+                            <button
+                                onClick={onPanelSubmit}
+                                disabled={busy}
+                                className="min-h-9 bg-red-600 text-white px-3.5 py-1.5 rounded-lg font-bold disabled:opacity-50"
+                            >
+                                {busy ? '處理中...' : '確定'}
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

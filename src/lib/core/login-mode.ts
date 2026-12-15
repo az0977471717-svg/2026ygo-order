@@ -19,3 +19,13 @@ export const TEST_LOGIN_PASSCODE_REQUIRED = TEST_LOGIN_ENABLED && (!IS_LOCAL_DEV
 
 // 測試模式：導到測試登入頁（可選管理員 / 群友與暱稱）；正式：LINE 登入
 export const LOGIN_TARGET = TEST_LOGIN_ENABLED ? '/test-login' : '/api/auth/line/login'
+
+// 登入前暫存「要導回的站內頁面」cookie 名稱
+export const LINE_NEXT_COOKIE = 'line_oauth_next'
+
+// 驗證登入後導回的站內相對路徑（防 Open Redirect：只允許單一 / 開頭且排除 API 與登入／維護頁）
+export function safeReturnPath(raw: string | null): string | null {
+    if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return null
+    if (raw.startsWith('/api/') || raw.startsWith('/test-login') || raw.startsWith('/maintenance')) return null
+    return raw
+}

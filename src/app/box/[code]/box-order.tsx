@@ -6,7 +6,7 @@ import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isNotYetOpen, isPreorde
 import { loadMe, type Me } from '@/lib/core/me'
 import type { BoxCatalog } from '@/lib/box/catalog'
 import { rarityRank } from '@/lib/box/rarity'
-import { cardName } from '@/lib/box/display-name'
+import { cardName, cardNameMatches } from '@/lib/box/display-name'
 import { formatPrice } from '@/lib/order/bill'
 import MemberNotice from '../../member-notice'
 import { ask, notify } from '../../_components/dialog'
@@ -146,6 +146,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const [me, setMe] = useState<Me | null>(null)
     // 選中的稀有度 tag；空陣列 = 全部
     const [rarityFilter, setRarityFilter] = useState<string[]>([])
+    const [cardQuery, setCardQuery] = useState('')
+    const [onlyPicked, setOnlyPicked] = useState(false)
     // 點卡圖放大
     const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null)
     // 載不到的卡圖網址（網址打錯、外部圖庫掛掉）：當作沒圖，不留空白框
@@ -220,9 +222,38 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 clearPending(code)
                 void notify('上次送出時網路不穩沒收到回應，但其實已經送出了。\n請到上方「我的訂單」確認張數。', { title: '已送出' })
             } else {
-                submissionKey.current = pending.key
-                setQtyMap(pending.qtyMap)
-                void notify('上次送出時沒收到回應，已幫你還原選的卡。\n確認後再按送出即可，不會重複下單。', { title: '還原已選的卡' })
+                const nextBox = { ...catalog, ...result.live.box }
+                if (!isBoxOrderable(nextBox) || user?.status !== 'APPROVED') {
+                    clearPending(code)
+                    void notify('上次送出時沒收到回應，且目前已停止下單，未送出的選卡已清除。', { title: '未送出' })
+                    return
+                }
+                const phase = getBoxPhase(nextBox)
+                const unpricedSet = new Set(result.live.unpricedLeftovers)
+                const leftoversMap = result.live.leftovers ?? {}
+                const restored: Record<number, number> = {}
+                let clamped = false
+                for (const [k, qty] of Object.entries(pending.qtyMap)) {
+                    const id = Number(k)
+                    const max = phase === 'LEFTOVER' ? (unpricedSet.has(id) ? 0 : (leftoversMap[id] ?? 0)) : 99
+                    const q = Math.min(qty, max)
+                    if (q !== qty) clamped = true
+                    if (q > 0) restored[id] = q
+                }
+                if (Object.keys(restored).length === 0) {
+                    clearPending(code)
+                    void notify('上次送出時沒收到回應，且原本選的剩卡目前已被搶完。', { title: '未送出' })
+                    return
+                }
+                // 張數若被裁切就重算冪等鍵（送出內容與原本不同）
+                submissionKey.current = clamped ? null : pending.key
+                setQtyMap(restored)
+                void notify(
+                    clamped
+                        ? '上次送出時沒收到回應，已幫你還原選的卡，並依最新剩餘張數自動調整。\n確認後再按送出即可。'
+                        : '上次送出時沒收到回應，已幫你還原選的卡。\n確認後再按送出即可，不會重複下單。',
+                    { title: '還原已選的卡' }
+                )
             }
         })
         return () => {
@@ -306,12 +337,17 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     rarityTags.sort((a, b) => rarityRank(a.rarity) - rarityRank(b.rarity))
     // 切到剩卡加購等情況時，已選但不存在的 tag 自動忽略
     const activeFilter = rarityFilter.filter((r) => rarityTags.some((t) => t.rarity === r))
-    const filteredCards =
-        activeFilter.length === 0
-            ? visibleCards
-            : visibleCards
-                  .map((card) => ({ ...card, skus: card.skus.filter((sku) => activeFilter.includes(sku.rarity)) }))
-                  .filter((card) => card.skus.length > 0)
+    const kw = cardQuery.trim().toLowerCase()
+    const pickingOnly = onlyPicked && totalQty > 0
+    const filteredCards = visibleCards
+        .filter((card) => !kw || card.cardNumber.toLowerCase().includes(kw) || cardNameMatches({ name: cardName(card), nameJp: card.name }, kw))
+        .map((card) => ({
+            ...card,
+            skus: card.skus.filter(
+                (sku) => (activeFilter.length === 0 || activeFilter.includes(sku.rarity)) && (!pickingOnly || (qtyMap[sku.id] ?? 0) > 0)
+            ),
+        }))
+        .filter((card) => card.skus.length > 0)
     const toggleRarity = (rarity: string) =>
         setRarityFilter((prev) => (prev.includes(rarity) ? prev.filter((r) => r !== rarity) : [...prev, rarity]))
     // 卡盒在可下單期間，且玩家是管理員核准過的會員，才能填張數與送出
@@ -328,29 +364,43 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     // 官方商品頁連結的文案：已經有卡圖（上傳的、補的參考圖或露天實卡照）時，提醒卡圖僅供參考
     const hasCardImage = catalog.cards.some((c) => c.imageUrl)
 
+    const handleClearCart = async () => {
+        if (totalQty === 0) return
+        if (!(await ask(`確定清空已選的 ${totalQty} 張卡嗎？`, { title: '清空已選', confirmText: '清空', danger: true }))) return
+        submissionKey.current = null
+        setQtyMap({})
+        setOnlyPicked(false)
+    }
+
     const handleSubmit = async () => {
         if (totalQty === 0 || submittingRef.current) return
-        // 定版後購買剩卡無反悔期：送出前先列出明細與金額並明確提醒
-        if (isLeftover && isPriceLocked) {
-            const skuInfo = new Map(
-                catalog.cards.flatMap((c) => c.skus.map((s) => [s.id, { card: c, rarity: s.rarity }] as const))
-            )
-            const lines = Object.entries(qtyMap)
-                .filter(([, qty]) => qty > 0)
-                .map(([k, qty]) => {
-                    const id = Number(k)
-                    const info = skuInfo.get(id)
-                    const p = leftoverPriceOf(id)
-                    const label = info ? `${cardName(info.card)}（${info.rarity}）` : `#${id}`
-                    return `${label} × ${qty}${p !== null ? `（${formatPrice(p * qty)}）` : ''}`
-                })
-            const totalLine = leftoverSummary ? `\n合計：${formatPrice(leftoverSummary.total)}（共 ${totalQty} 張）` : ''
-            const ok = await ask(
-                `${lines.join('\n')}${totalLine}\n\n⚠️ 價格已定版，購買剩卡後恕不開放線上申請退卡（無反悔期），如有問題需聯絡店長。確定要送出嗎？`,
-                { title: '確認剩卡加購', confirmText: '確認送出' }
-            )
-            if (!ok) return
-        }
+        // 送出前統一列出本次已選清單確認（避免誤觸，也讓開了篩選的群友看得到全部已選品項）
+        const skuInfo = new Map(catalog.cards.flatMap((c) => c.skus.map((s) => [s.id, { card: c, rarity: s.rarity }] as const)))
+        const lines = Object.entries(qtyMap)
+            .filter(([, qty]) => qty > 0)
+            .map(([k, qty]) => {
+                const id = Number(k)
+                const info = skuInfo.get(id)
+                const p = isLeftover ? leftoverPriceOf(id) : null
+                const label = info ? `${cardName(info.card)}（${info.rarity}）` : `#${id}`
+                return `• ${label} × ${qty}${p !== null ? `（${formatPrice(p * qty)}）` : ''}`
+            })
+        const summaryText =
+            isLeftover && leftoverSummary && (leftoverSummary.total > 0 || leftoverSummary.unpricedQty === 0)
+                ? `\n${isPriceLocked ? '合計' : '預估'}：${formatPrice(leftoverSummary.total)}（共 ${totalQty} 張）`
+                : `\n共 ${totalQty} 張`
+        const noteText =
+            isLeftover && isPriceLocked
+                ? '\n\n⚠️ 價格已定版，購買剩卡後恕不開放線上申請退卡（無反悔期），如有問題需聯絡店長。確定要送出嗎？'
+                : isLeftover
+                  ? '\n\n剩卡先搶先得，買到即配到。確定要送出嗎？'
+                  : '\n\n送出後會取得號碼牌；截單前都可以到「我的訂單」修改或取消。確定要送出嗎？'
+        const ok = await ask(`${lines.join('\n')}${summaryText}${noteText}`, {
+            title: `確認送出${kind}`,
+            confirmText: '確認送出',
+            cancelText: '再檢查一下',
+        })
+        if (!ok) return
         submittingRef.current = true
         setSubmitting(true)
         submissionKey.current ??= newSubmissionKey()
@@ -440,6 +490,31 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         </span>
                     </p>
                 </div>
+                {/* 搜尋卡名／卡號 ＋ 只看已選切換 */}
+                {!notYet && visibleCards.length > 0 && (
+                    <div className="max-w-md mx-auto flex items-center gap-1.5 px-4 pb-2">
+                        <input
+                            type="search"
+                            value={cardQuery}
+                            onChange={(e) => setCardQuery(e.target.value)}
+                            placeholder="🔍 搜卡號或卡名…"
+                            aria-label="搜尋卡號或卡名"
+                            className="flex-1 min-w-0 text-sm border border-gray-300 rounded-lg px-2.5 py-1.5 bg-gray-50"
+                        />
+                        {canOrder && totalQty > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setOnlyPicked((v) => !v)}
+                                aria-pressed={pickingOnly}
+                                className={`shrink-0 text-xs font-bold px-2.5 py-2 rounded-lg border ${
+                                    pickingOnly ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-emerald-50 text-emerald-800 border-emerald-600'
+                                }`}
+                            >
+                                只看已選 ({totalQty})
+                            </button>
+                        )}
+                    </div>
+                )}
                 {/* 稀有度 tag：可複選，橫向滑動；選中的用主色（深色模式也清楚） */}
                 {rarityTags.length > 1 && !notYet && (
                     <div className="max-w-md mx-auto flex gap-1.5 overflow-x-auto px-4 pb-3 text-xs" role="group" aria-label="依稀有度篩選">
@@ -568,7 +643,13 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     </h3>
                     {filteredCards.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">
-                            {isLeftover ? (box?.leftoverClosedAt ? '剩卡已停止群內加購。' : '目前沒有剩卡。') : '此卡盒尚未建立卡片。'}
+                            {kw || pickingOnly
+                                ? '沒有符合篩選條件的卡片。'
+                                : isLeftover
+                                  ? box?.leftoverClosedAt
+                                      ? '剩卡已停止群內加購。'
+                                      : '目前沒有剩卡。'
+                                  : '此卡盒尚未建立卡片。'}
                         </p>
                     ) : (
                         filteredCards.map((card) => (
@@ -602,8 +683,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                         {card.nameZh && <div className="text-[11px] text-gray-400">{card.name}</div>}
                                     </div>
                                     {card.skus.map((sku) => (
-                                        <div key={sku.id} className="flex justify-between items-center text-sm">
-                                            <span className="flex items-center gap-1.5">
+                                        <div key={sku.id} className="flex justify-between items-center gap-2 text-sm">
+                                            <span className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                                                 <span className="text-xs bg-gray-100 border border-gray-200 px-2 py-0.5 rounded">{sku.rarity}</span>
                                                 {isLeftover && (
                                                     <span className="text-[10px] text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded font-bold">
@@ -629,20 +710,20 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                             </span>
                                             {/* 不能下單時（截單後配卡中、封存等）不顯示張數按鈕，只能看；即時資料載入前先照常顯示 */}
                                             {(isOpen || !box) && (
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex items-center gap-1.5 shrink-0">
                                                 <button
                                                     onClick={() => changeQty(sku.id, -1, skuMax(sku.id))}
                                                     disabled={!canOrder || !qtyMap[sku.id]}
-                                                    className="w-7 h-7 rounded bg-gray-200 font-bold disabled:opacity-40"
+                                                    className="w-9 h-9 rounded-lg bg-gray-200 font-bold text-base disabled:opacity-40"
                                                     aria-label={`減少 ${cardName(card)} ${sku.rarity}`}
                                                 >
                                                     −
                                                 </button>
-                                                <span className="w-6 text-center">{qtyMap[sku.id] || 0}</span>
+                                                <span className="w-6 text-center font-bold">{qtyMap[sku.id] || 0}</span>
                                                 <button
                                                     onClick={() => changeQty(sku.id, 1, skuMax(sku.id))}
                                                     disabled={!canOrder || (qtyMap[sku.id] || 0) >= skuMax(sku.id)}
-                                                    className="w-7 h-7 rounded bg-emerald-600 text-white font-bold disabled:opacity-40"
+                                                    className="w-9 h-9 rounded-lg bg-emerald-600 text-white font-bold text-base disabled:opacity-40"
                                                     aria-label={`增加 ${cardName(card)} ${sku.rarity}`}
                                                 >
                                                     +
@@ -661,11 +742,11 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
 
             {/* 底部送出列 */}
             {canOrder && (
-                <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-4 typing-hidden">
-                    <div className="max-w-md mx-auto flex items-center gap-3">
+                <div className="fixed bottom-0 inset-x-0 z-20 bg-white border-t shadow-lg px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] typing-hidden">
+                    <div className="max-w-md mx-auto flex items-center gap-2">
                         <div className="text-sm text-gray-600 flex-1 min-w-0">
-                            <span>已選 {totalQty} 張</span>
-                            {isLeftover && totalQty > 0 && leftoverSummary && (
+                            <span className="font-bold text-gray-800">已選 {totalQty} 張</span>
+                            {isLeftover && totalQty > 0 && leftoverSummary ? (
                                 <span className="block text-xs font-bold text-slate-800">
                                     {leftoverSummary.total > 0 || leftoverSummary.unpricedQty === 0
                                         ? `${isPriceLocked ? '合計' : '預估'} ${formatPrice(leftoverSummary.total)}`
@@ -676,12 +757,24 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                         </span>
                                     )}
                                 </span>
+                            ) : (
+                                totalQty > 0 && <span className="block text-[11px] text-gray-500">尚未送出（會暫存草稿）</span>
                             )}
                         </div>
+                        {totalQty > 0 && (
+                            <button
+                                type="button"
+                                onClick={handleClearCart}
+                                disabled={submitting}
+                                className="shrink-0 text-xs font-bold text-gray-600 border border-gray-300 px-2.5 py-2.5 rounded-lg disabled:opacity-40"
+                            >
+                                清空
+                            </button>
+                        )}
                         <button
                             onClick={handleSubmit}
                             disabled={submitting || totalQty === 0}
-                            className={`${isAddon ? 'bg-yellow-600 hover:bg-yellow-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white px-6 py-2 rounded-lg font-bold text-sm disabled:opacity-50`}
+                            className={`shrink-0 ${isAddon ? 'bg-yellow-600 hover:bg-yellow-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white px-5 py-2.5 rounded-lg font-bold text-sm disabled:opacity-50`}
                         >
                             {submitting ? '送出中...' : `送出${kind}`}
                         </button>

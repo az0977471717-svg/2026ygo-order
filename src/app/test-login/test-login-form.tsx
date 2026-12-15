@@ -64,8 +64,11 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
                 return
             }
             saveRecent({ nickname: item.nickname, role: item.role })
-            // 整頁導向，讓各頁重新讀取登入狀態
-            window.location.assign(item.role === 'PLAYER' ? '/' : '/admin')
+            // 整頁導向，讓各頁重新讀取登入狀態；若有站內 ?next= 優先導回原頁
+            const rawNext = new URLSearchParams(window.location.search).get('next')
+            const safeNext =
+                rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/api/') ? rawNext : null
+            window.location.assign(safeNext ?? (item.role === 'PLAYER' ? '/' : '/admin'))
         } catch (e) {
             console.error(e)
             setError('登入失敗，請確認網路狀態')
@@ -76,19 +79,19 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
 
     const field = 'w-full text-sm border rounded-lg px-3 py-2 bg-gray-50'
     const choice = (on: boolean) =>
-        `flex-1 py-2 rounded-lg border text-sm font-bold ${on ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`
+        `flex-1 py-2 rounded-lg border text-sm font-bold ${on ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-gray-700 border-gray-300'}`
 
     return (
         <main className="min-h-screen bg-gray-100 text-gray-800">
             <header className="bg-amber-500 text-white p-4 shadow-md">
                 <h1 className="text-lg font-bold">🧪 測試登入</h1>
-                <p className="text-xs text-amber-50">這是測試版本，資料不是正式的，可以放心操作</p>
+                <p className="text-xs text-white/90">這是測試版本，資料不是正式的，可以放心操作</p>
             </header>
 
             <div className="max-w-md mx-auto p-4 space-y-4">
                 {recent.length > 0 && (
                     <section className="bg-white p-4 rounded-xl shadow-sm space-y-2">
-                        <h2 className="text-sm font-bold text-slate-700">最近用過的帳號</h2>
+                        <h2 className="text-sm font-bold text-gray-700">最近用過的帳號</h2>
                         <div className="flex flex-wrap gap-2">
                             {recent.map((r) => (
                                 <button
@@ -169,7 +172,7 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
                                     onClick={() => setShowPasscode((v) => !v)}
                                     aria-pressed={showPasscode}
                                     aria-label={showPasscode ? '隱藏通行碼' : '顯示通行碼'}
-                                    className="absolute inset-y-0 right-0 px-3 text-xs text-slate-600 font-bold"
+                                    className="absolute inset-y-0 right-0 px-3 text-xs text-gray-600 font-bold"
                                 >
                                     {showPasscode ? '🙈 隱藏' : '👁 顯示'}
                                 </button>

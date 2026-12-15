@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { isConfiguredAdmin, upsertMemberOnLogin } from '@/lib/core/current-user'
 import { LINE_STATE_COOKIE, SESSION_COOKIE, createSessionValue, sessionCookieOptions } from '@/lib/core/session'
-import { TEST_LOGIN_ENABLED } from '@/lib/core/login-mode'
+import { LINE_NEXT_COOKIE, safeReturnPath, TEST_LOGIN_ENABLED } from '@/lib/core/login-mode'
 
 // 第 2 步：LINE 授權完成後導回這裡，用 code 換取玩家的 LINE 資料
 export async function GET(request: Request) {
@@ -58,10 +58,13 @@ export async function GET(request: Request) {
             { update: isConfiguredAdmin(profile.userId) ? { role: 'ADMIN', status: 'APPROVED' } : undefined },
         )
 
-        // 4. 寫入登入 cookie，導回大廳
-        const response = NextResponse.redirect(new URL('/', request.url))
+        // 4. 寫入登入 cookie，若有登入前暫存的站內目標頁就導回原頁，否則回大廳
+        const cookieStore = await cookies()
+        const next = safeReturnPath(cookieStore.get(LINE_NEXT_COOKIE)?.value ?? null)
+        const response = NextResponse.redirect(new URL(next ?? '/', request.url))
         response.cookies.set(SESSION_COOKIE, createSessionValue(user.id), sessionCookieOptions)
         response.cookies.delete(LINE_STATE_COOKIE)
+        response.cookies.delete(LINE_NEXT_COOKIE)
         return response
     } catch (error) {
         console.error(error)

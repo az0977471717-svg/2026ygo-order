@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { loadMe, logout, type Me } from '@/lib/core/me'
+import { loadMeResult, logout, type Me } from '@/lib/core/me'
 import { isStaff, isStaffRole, ROLE_LABELS, type Role } from '@/lib/core/roles'
 import { displayName } from '@/lib/box/display-name'
 import { formatPrice } from '@/lib/order/bill'
@@ -19,14 +19,15 @@ import { DarkModeToggle } from '../_components/player-theme'
 // - 最下面：深色模式開關（只改這台裝置，見 lib/core/player-theme）
 // - 底部導覽（player-nav）
 
-async function loadOrders(): Promise<MyOrderRow[]> {
+async function loadOrders(): Promise<{ ok: boolean; orders: MyOrderRow[] }> {
     try {
         const res = await fetch('/api/my/orders')
+        if (!res.ok) return { ok: false, orders: [] }
         const data = await res.json()
-        return data.success ? data.orders : []
+        return data.success ? { ok: true, orders: data.orders } : { ok: false, orders: [] }
     } catch (e) {
         console.error(e)
-        return []
+        return { ok: false, orders: [] }
     }
 }
 
@@ -78,22 +79,45 @@ export default function OrdersPage() {
     const [me, setMe] = useState<Me | null>(null)
     const [orders, setOrders] = useState<MyOrderRow[]>([])
     const [loading, setLoading] = useState(true)
+    const [loadError, setLoadError] = useState(false)
+    const [reloadKey, setReloadKey] = useState(0)
     // 點「要處理的事」其中一格：只列出符合的卡盒
     const [filter, setFilter] = useState<TodoKey | null>(null)
 
     useEffect(() => {
         let ignore = false
-        loadMe().then(async (user) => {
-            const list = user?.status === 'APPROVED' ? await loadOrders() : []
+        loadMeResult().then(async (res) => {
             if (ignore) return
-            setMe(user)
-            setOrders(list)
-            setLoading(false)
+            if (!res.ok) {
+                setLoadError(true)
+                setLoading(false)
+                return
+            }
+            const user = res.user
+            if (user?.status === 'APPROVED') {
+                const list = await loadOrders()
+                if (ignore) return
+                if (!list.ok) {
+                    setMe(user)
+                    setLoadError(true)
+                    setLoading(false)
+                    return
+                }
+                setMe(user)
+                setOrders(list.orders)
+                setLoadError(false)
+                setLoading(false)
+            } else {
+                setMe(user)
+                setOrders([])
+                setLoadError(false)
+                setLoading(false)
+            }
         })
         return () => {
             ignore = true
         }
-    }, [])
+    }, [reloadKey])
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入我的訂單中...</div>
 
@@ -108,7 +132,23 @@ export default function OrdersPage() {
         <main className="min-h-screen bg-gray-100 pb-24 text-gray-800">
             <div className="max-w-md mx-auto p-4 space-y-4">
                 <h1 className="sr-only">我的訂單</h1>
-                {!approved ? (
+                {loadError ? (
+                    <div className="bg-white p-6 rounded-2xl shadow-sm text-center space-y-3">
+                        <p className="text-sm text-amber-800 font-bold">網路不穩，載入訂單失敗</p>
+                        <p className="text-xs text-gray-500">請確認網路狀態後再試一次。</p>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setLoading(true)
+                                setLoadError(false)
+                                setReloadKey((k) => k + 1)
+                            }}
+                            className="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-bold"
+                        >
+                            重新載入
+                        </button>
+                    </div>
+                ) : !approved ? (
                     <MemberNotice me={me} />
                 ) : (
                     <>

@@ -34,12 +34,12 @@ export default function LineBrowserNotice() {
         setShow(false)
     }
     return (
-        <div role="status" className="sticky top-0 z-30 bg-amber-50 border-b border-amber-300 text-amber-900 text-sm px-4 py-2.5">
+        <div role="status" className="bg-amber-50 border-b border-amber-300 text-amber-900 text-sm px-4 py-2.5">
             <div className="max-w-md mx-auto flex items-start gap-3">
                 <p className="flex-1">
-                    在 LINE 裡切去回訊息，畫面會被關掉、選到一半的卡會不見。建議點右下角<strong>「⋯」→「用預設瀏覽器開啟」</strong>（第一次要按一下允許登入）。
+                    在 LINE 裡切去回訊息，畫面會被關掉、選到一半的卡會不見。建議點角落<strong>「⋯」或選單 →「用預設瀏覽器開啟」</strong>（第一次要按一下允許登入）。
                 </p>
-                <button onClick={dismiss} className="shrink-0 text-xs font-bold underline py-1">
+                <button onClick={dismiss} className="shrink-0 text-xs font-bold underline py-2 px-2.5 -mr-2">
                     知道了
                 </button>
             </div>

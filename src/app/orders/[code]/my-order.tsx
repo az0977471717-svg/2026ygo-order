@@ -110,7 +110,9 @@ export default function MyOrder() {
     const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' && !box.leftoverClosedAt ? '剩卡加購' : null
 
     const handleConfirmRefund = async (a: Adjustment) => {
+        if (busy) return
         if (!(await ask(`確定已收到退款 ${formatPrice(-a.amount)}？`, { confirmText: '已收到' }))) return
+        setBusy(true)
         try {
             const res = await fetch(`/api/adjustments/${a.id}/confirm`, { method: 'POST' })
             const result = await res.json()
@@ -119,9 +121,12 @@ export default function MyOrder() {
                 return
             }
             await reload()
+            await notify('已確認收到退款。', { title: '確認完成' })
         } catch (e) {
             console.error(e)
             await notify('請求失敗，請確認網路狀態', { title: '操作失敗' })
+        } finally {
+            setBusy(false)
         }
     }
 
@@ -278,6 +283,9 @@ export default function MyOrder() {
     const missedQty = missedGroups.reduce((sum, g) => sum + g.missed.length, 0)
     // 可以申請退卡的品項數；多項一次申請時選了幾張、幾項
     const returnableGroupCount = billedGroups.filter((g) => g.tickets.some(canReturn)).length
+    const hasPostLockLeftover =
+        isLocked && billedGroups.some((g) => g.billed.some((t) => new Date(t.createdAt) >= new Date(box.pricesLockedAt!)))
+    const hasReturnableOrPending = billedGroups.some((g) => g.billed.some((t) => canReturn(t) || !!t.returnRequestedAt))
     const multiQty = multi ? Object.values(multi).reduce((sum, n) => sum + n, 0) : 0
     const multiItems = multi ? Object.values(multi).filter((n) => n > 0).length : 0
 
@@ -341,14 +349,16 @@ export default function MyOrder() {
                     </div>
                 )}
 
-                {/* 退卡申請期限：定版後、還沒結帳時提醒（期限是定版當天 23:59） */}
+                {/* 退卡申請期限：定版後、還沒結帳時提醒（期限是定版當天 23:59；純定版後剩卡則說明無反悔期） */}
                 {returnDeadline && !checkout && !isArchived && bill.totalQty > 0 && (
                     <div
-                        className={`text-sm p-3 rounded-lg border ${returnClosed ? 'bg-gray-100 border-gray-300 text-gray-700' : 'bg-amber-50 border-amber-200 text-amber-900'}`}
+                        className={`text-sm p-3 rounded-lg border ${returnClosed || !hasReturnableOrPending ? 'bg-gray-100 border-gray-300 text-gray-700' : 'bg-amber-50 border-amber-200 text-amber-900'}`}
                     >
                         {returnClosed
                             ? `價格已於 ${new Date(box.pricesLockedAt!).toLocaleDateString()} 定版，請盡快結帳。已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡店長。`
-                            : `價格已定版。覺得價格太高要退卡，請在 ${formatReturnDeadline(returnDeadline)} 前申請，過了期限就不能自己申請。`}
+                            : hasReturnableOrPending
+                              ? `價格已定版。覺得價格太高要退卡，請在 ${formatReturnDeadline(returnDeadline)} 前申請，過了期限就不能自己申請。${hasPostLockLeftover ? '（定版後購買的剩卡不開放線上申請退卡）' : ''}`
+                              : '價格已定版，請確認下方金額並結帳；定版後購買的剩卡不開放線上申請退卡，如有問題請聯絡店長。'}
                     </div>
                 )}
 
@@ -451,7 +461,7 @@ export default function MyOrder() {
                     )}
                 </section>
 
-                <AdjustmentsSection adjustments={adjustments} checkout={checkout} onConfirmRefund={handleConfirmRefund} />
+                <AdjustmentsSection adjustments={adjustments} checkout={checkout} busy={busy} onConfirmRefund={handleConfirmRefund} />
                 <MissedSection groups={missedGroups} qtyChanges={qtyChanges} />
 
                 <p className="text-[10px] text-gray-400 px-1">
@@ -461,7 +471,7 @@ export default function MyOrder() {
                           ? '截單前退卡立即生效；截單後預購的卡退卡需店長審核。'
                           : isAllocating
                             ? '已截單：店長配卡中，公布配卡後配到的卡才能申請退卡（需店長審核）。'
-                            : '退卡需店長審核，核准後生效；退卡申請期限為價格定版當天 23:59，結帳後無法再退卡。'}{' '}
+                            : '退卡需店長審核，核准後生效；退卡申請期限為價格定版當天 23:59（定版後買的剩卡不開放線上退卡），結帳後無法再退卡。'}{' '}
                     同一張卡有多個號碼牌時，會先處理排在最後面的號碼牌。
                 </p>
             </div>

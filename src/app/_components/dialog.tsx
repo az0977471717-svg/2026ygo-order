@@ -77,7 +77,7 @@ export function DialogHost() {
 
     return (
         <div
-            className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
             role={isAsk ? 'alertdialog' : 'dialog'}
             aria-modal="true"
             aria-labelledby={title ? 'app-dialog-title' : undefined}
@@ -96,6 +96,7 @@ export function DialogHost() {
                 <div className="flex gap-2">
                     {isAsk && (
                         <button
+                            type="button"
                             onClick={() => close(entry, false)}
                             className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg font-bold text-sm"
                         >
@@ -103,6 +104,7 @@ export function DialogHost() {
                         </button>
                     )}
                     <button
+                        type="button"
                         ref={confirmRef}
                         onClick={() => close(entry, true)}
                         className={`flex-1 text-white py-2.5 rounded-lg font-bold text-sm ${

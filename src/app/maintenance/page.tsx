@@ -45,7 +45,7 @@ export default function MaintenancePage() {
                 {status?.since && <p className="text-[11px] text-gray-400">開始於 {new Date(status.since).toLocaleString()}</p>}
                 <div className="pt-2 border-t text-[11px] text-gray-400 space-y-2">
                     <p>店長請登入後繼續使用</p>
-                    <LoginButton className="inline-block bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold" />
+                    <LoginButton className="inline-block bg-slate-200 text-gray-800 px-3 py-1.5 rounded-lg font-bold" />
                 </div>
             </div>
         </main>

@@ -6,7 +6,7 @@ import { isNotYetOpen } from '@/lib/box/box-status'
 import { isAdmin, isStaff } from '@/lib/core/roles'
 import { lobbyStatus, summarizeTodo, type MyOrderRow, type ProgressTone } from '@/lib/order/my-todo'
 import PlayerNav from './_components/player-nav'
-import { loadMe, type Me } from '@/lib/core/me'
+import { loadMeResult, type Me } from '@/lib/core/me'
 import type { LobbyBox } from '@/lib/box/catalog'
 import MemberNotice from './member-notice'
 import { closingSoonText, groupLobbyBoxes, msUntilLobbyRefresh, type LobbySectionKey } from './lobby-sections'
@@ -21,19 +21,21 @@ import { closingSoonText, groupLobbyBoxes, msUntilLobbyRefresh, type LobbySectio
 // 開放時間一到自動出現（不用重新整理）
 
 // 我的訂單：各卡盒的訂單（卡盒卡片上「我的狀態」那一行），與要動手的卡盒數（底部導覽「我的訂單」上的紅色數字）
-async function loadMyOrders(): Promise<{ rows: Record<string, MyOrderRow>; actionBoxes: number }> {
+async function loadMyOrders(): Promise<{ ok: boolean; rows: Record<string, MyOrderRow>; actionBoxes: number }> {
     try {
         const res = await fetch('/api/my/orders')
+        if (!res.ok) return { ok: false, rows: {}, actionBoxes: 0 }
         const data = await res.json()
-        if (!data.success) return { rows: {}, actionBoxes: 0 }
+        if (!data.success) return { ok: false, rows: {}, actionBoxes: 0 }
         const orders: MyOrderRow[] = data.orders
         return {
+            ok: true,
             rows: Object.fromEntries(orders.filter((o) => o.orderedQty > 0).map((o) => [o.box.code, o])),
             actionBoxes: summarizeTodo(orders).actionBoxes,
         }
     } catch (e) {
         console.error(e)
-        return { rows: {}, actionBoxes: 0 }
+        return { ok: false, rows: {}, actionBoxes: 0 }
     }
 }
 
@@ -54,7 +56,7 @@ const TONE_CLASS: Record<ProgressTone, string> = {
     action: 'bg-orange-50 text-orange-800 hover:bg-orange-100',
     open: 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
     wait: 'bg-gray-50 text-gray-700 hover:bg-gray-100',
-    done: 'bg-green-50 text-green-800 hover:bg-green-100',
+    done: 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
 }
 
 // 截單時間（依瀏覽器時區）：12/10 23:59
@@ -64,6 +66,8 @@ const fmtClose = (iso: string) =>
 export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
     const [ready, setReady] = useState(false)
     const [me, setMe] = useState<Me | null>(null)
+    const [loadError, setLoadError] = useState(false)
+    const [reloadKey, setReloadKey] = useState(0)
     const [loginError, setLoginError] = useState<string | null>(null)
     const [myRows, setMyRows] = useState<Record<string, MyOrderRow>>({})
     const [leftovers, setLeftovers] = useState<LeftoverInfo | null>(null)
@@ -74,20 +78,49 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
     const [now, setNow] = useState<Date | null>(null)
 
     useEffect(() => {
-        loadMe().then(async (user) => {
-            setMe(user)
-            if (user?.status === 'APPROVED') {
-                const mine = await loadMyOrders()
-                setMyRows(mine.rows)
-                setActionBoxes(mine.actionBoxes)
-            }
-            // LINE 登入失敗時，callback 會帶 ?loginError=原因 導回大廳
-            setLoginError(new URLSearchParams(window.location.search).get('loginError'))
+        let ignore = false
+        // 立刻更新時間與登入錯誤（不等 /api/me 串行請求），讀完 loginError 順手清掉網址參數避免重整殘留
+        const url = new URL(window.location.href)
+        const err = url.searchParams.get('loginError')
+        if (err) {
+            url.searchParams.delete('loginError')
+            window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+        }
+        Promise.resolve().then(() => {
+            if (ignore) return
+            if (err) setLoginError(err)
             setNow(new Date())
+        })
+
+        loadMeResult().then(async (res) => {
+            if (ignore) return
+            if (!res.ok) {
+                setLoadError(true)
+                setReady(true)
+                return
+            }
+            setLoadError(false)
+            setMe(res.user)
+            if (res.user?.status === 'APPROVED') {
+                const mine = await loadMyOrders()
+                if (ignore) return
+                if (!mine.ok) setLoadError(true)
+                else {
+                    setMyRows(mine.rows)
+                    setActionBoxes(mine.actionBoxes)
+                }
+            }
             setReady(true)
         })
-        if (boxes.some((b) => b.allocatedAt && !b.leftoverClosedAt)) loadLeftovers().then(setLeftovers)
-    }, [boxes])
+        if (boxes.some((b) => b.allocatedAt && !b.leftoverClosedAt)) {
+            loadLeftovers().then((l) => {
+                if (!ignore) setLeftovers(l)
+            })
+        }
+        return () => {
+            ignore = true
+        }
+    }, [boxes, reloadKey])
 
     // 開放 / 截單時間到時更新現在時間：尚未開放的卡盒自動出現、截單的卡盒自動換到配卡中；
     // 離截單 2 小時內的倒數每分鐘更新
@@ -141,8 +174,23 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                 {loginError && (
                     <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{loginError}</div>
                 )}
-                {/* 未登入、待審核、停用才提示；已核准的會員資料在「我的訂單」 */}
-                {ready && me?.status !== 'APPROVED' && <MemberNotice me={me} />}
+                {loadError && (
+                    <div className="bg-amber-50 border border-amber-300 text-amber-900 text-sm p-3 rounded-lg flex items-center justify-between gap-2">
+                        <span>網路不穩，載入個人狀態或訂單失敗。</span>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setLoadError(false)
+                                setReloadKey((k) => k + 1)
+                            }}
+                            className="shrink-0 bg-white border border-amber-400 px-3 py-1.5 rounded-lg text-xs font-bold"
+                        >
+                            重試
+                        </button>
+                    </div>
+                )}
+                {/* 未登入、待審核、停用才提示（載入失敗時不誤顯示「請先登入」）；已核准的會員資料在「我的訂單」 */}
+                {ready && !loadError && me?.status !== 'APPROVED' && <MemberNotice me={me} />}
                 {visibleBoxes.length === 0 ? (
                     <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-4">
                         <p className="text-sm text-gray-600">目前尚無開放中的卡盒資料。</p>

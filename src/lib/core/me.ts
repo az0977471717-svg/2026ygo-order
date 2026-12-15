@@ -11,15 +11,23 @@ export type Me = {
     status: string
 }
 
-export async function loadMe(): Promise<Me | null> {
+export type MeResult = { ok: true; user: Me | null } | { ok: false }
+
+export async function loadMeResult(): Promise<MeResult> {
     try {
         const res = await fetch('/api/me')
+        if (!res.ok) return { ok: false }
         const data = await res.json()
-        return data.success ? data.user : null
+        return data.success ? { ok: true, user: data.user } : { ok: false }
     } catch (e) {
         console.error(e)
-        return null
+        return { ok: false }
     }
+}
+
+export async function loadMe(): Promise<Me | null> {
+    const r = await loadMeResult()
+    return r.ok ? r.user : null
 }
 
 export async function logout() {

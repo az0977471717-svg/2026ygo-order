@@ -9,10 +9,12 @@ export type Checkout = { checkedOutAt: string; checkoutTotal: number | null } | 
 export default function AdjustmentsSection({
     adjustments,
     checkout,
+    busy = false,
     onConfirmRefund,
 }: {
     adjustments: Adjustment[]
     checkout: Checkout
+    busy?: boolean
     onConfirmRefund: (a: Adjustment) => void
 }) {
     if (adjustments.length === 0) return null
@@ -48,7 +50,11 @@ export default function AdjustmentsSection({
                                 ) : refund ? (
                                     <>
                                         <span className="text-amber-700">等待店長退款</span>
-                                        <button onClick={() => onConfirmRefund(a)} className="bg-emerald-600 text-white px-2 py-0.5 rounded font-bold">
+                                        <button
+                                            onClick={() => onConfirmRefund(a)}
+                                            disabled={busy}
+                                            className="min-h-9 bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
+                                        >
                                             已收到
                                         </button>
                                     </>

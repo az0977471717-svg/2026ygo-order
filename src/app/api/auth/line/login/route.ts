@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto'
 import { NextResponse } from 'next/server'
 import { LINE_STATE_COOKIE } from '@/lib/core/session'
-import { TEST_LOGIN_ENABLED } from '@/lib/core/login-mode'
+import { LINE_NEXT_COOKIE, safeReturnPath, TEST_LOGIN_ENABLED } from '@/lib/core/login-mode'
 
 // 第 1 步：把玩家導向 LINE 授權頁
 export async function GET(request: Request) {
@@ -26,13 +26,17 @@ export async function GET(request: Request) {
     authorizeUrl.searchParams.set('state', state)
     authorizeUrl.searchParams.set('scope', 'profile openid')
 
+    const next = safeReturnPath(new URL(request.url).searchParams.get('next'))
     const response = NextResponse.redirect(authorizeUrl)
-    response.cookies.set(LINE_STATE_COOKIE, state, {
+    const oauthCookie = {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
+        sameSite: 'lax' as const,
         path: '/',
         maxAge: 10 * 60,
-    })
+    }
+    response.cookies.set(LINE_STATE_COOKIE, state, oauthCookie)
+    if (next) response.cookies.set(LINE_NEXT_COOKIE, next, oauthCookie)
+    else response.cookies.delete(LINE_NEXT_COOKIE)
     return response
 }

@@ -7,7 +7,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
     return (
-        <LegalPage title="隱私權政策" updatedAt="2026-11-02">
+        <LegalPage title="隱私權政策" updatedAt="2026-12-16">
             <p>
                 本網站（遊戲王群組預購）為群組成員之間的卡片預購登記工具，非商業服務。以下說明我們會蒐集哪些資料，以及如何使用。
             </p>
@@ -42,7 +42,7 @@ export default function PrivacyPage() {
             <section>
                 <h2>四、資料保存</h2>
                 <p>
-                    資料存放於本網站使用的雲端主機與資料庫服務。只有店長能在後台查看會員與預購資料。
+                    資料存放於本網站使用的雲端主機與資料庫服務。僅店長與經授權的助手能在後台查看會員與預購資料；開盒分卡時，店長亦可能產生僅供檢視暱稱與配卡品項的分卡連結供現場協助分卡人員使用（不含聯絡方式或帳務金額）。
                 </p>
             </section>
 

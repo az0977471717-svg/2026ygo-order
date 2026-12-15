@@ -202,7 +202,7 @@ export function CardImageBar({
                     移除
                 </button>
             )}
-            <span className="flex-1 min-w-0 text-[11px] text-emerald-800">電腦可直接按 Ctrl+V 貼上剛截的圖，或把圖片拖到格子上</span>
+            <span className="hidden sm:inline flex-1 min-w-0 text-[11px] text-emerald-800">電腦可直接按 Ctrl+V 貼上剛截的圖，或把圖片拖到格子上</span>
             <button onClick={onClose} className="text-gray-500 underline">
                 完成
             </button>

@@ -12,7 +12,7 @@ import PriceSearchPanel from './price-search-panel'
 import BatchPriceForm from './batch-price-form'
 import PriceRow, { type Repricing } from './price-row'
 import PlayerBillsTab from './player-bills-tab'
-import { ask } from '@/app/_components/dialog'
+import { ask, notify } from '@/app/_components/dialog'
 import { isEarlyLock, priceLockDenial } from '@/lib/box/price-lock-rules'
 import { formatReturnDeadline, returnDeadline } from '@/lib/returns/return-deadline'
 
@@ -41,6 +41,8 @@ export default function Bills() {
     const [emptyStatus, setEmptyStatus] = useState<'idle' | 'loading' | 'error' | 'loaded'>('idle')
     const [showEmpty, setShowEmpty] = useState(false)
     const [onlyUnpriced, setOnlyUnpriced] = useState(false)
+    // 跨截單點自動解鎖「定版價格」，無需手動重整
+    const [phaseNow, setPhaseNow] = useState<Date | undefined>(undefined)
     // 改價後玩家金額會變：換這個數字讓「依玩家」分頁重設，下次切過去重新載入
     const [playersVersion, setPlayersVersion] = useState(0)
     // 定版後改價：正在改價的品項
@@ -79,6 +81,14 @@ export default function Bills() {
     }
 
     const box = result?.box ?? null
+    const boxCloseAt = box?.closeAt ?? null
+    useEffect(() => {
+        if (!boxCloseAt) return
+        const ms = new Date(boxCloseAt).getTime() - Date.now()
+        if (ms <= 0 || ms > 24 * 60 * 60 * 1000) return
+        const timer = window.setTimeout(() => setPhaseNow(new Date()), ms + 500)
+        return () => window.clearTimeout(timer)
+    }, [boxCloseAt])
     const demandRows = result?.rows ?? []
     const isPublished = !!box?.allocatedAt
     const isLocked = !!box?.pricesLockedAt
@@ -159,15 +169,15 @@ export default function Bills() {
             })
             const data = await res.json()
             if (!data.success) {
-                alert(`${failLabel}: ${data.error}`)
+                await notify(`${failLabel}: ${data.error}`, { title: '操作失敗' })
                 return false
             }
-            if (data.message) alert(data.message)
+            if (data.message) await notify(data.message)
             await reloadPrices()
             return true
         } catch (e) {
             console.error(e)
-            alert(`${failLabel}，請確認網路狀態`)
+            await notify(`${failLabel}，請確認網路狀態`, { title: '操作失敗' })
             return false
         } finally {
             setBusy(false)
@@ -216,7 +226,7 @@ export default function Bills() {
             })
             const data = await res.json()
             if (!data.success) {
-                alert('儲存失敗: ' + data.error)
+                await notify('儲存失敗: ' + data.error, { title: '操作失敗' })
                 return
             }
             // 只重新載入目前已載入的部分；玩家費用下次切過去時重新載入
@@ -224,7 +234,7 @@ export default function Bills() {
             setDrafts({})
         } catch (e) {
             console.error(e)
-            alert('儲存請求失敗，請確認網路狀態')
+            await notify('儲存請求失敗，請確認網路狀態', { title: '操作失敗' })
         } finally {
             setSaving(false)
         }
@@ -303,7 +313,7 @@ export default function Bills() {
                             checkedOutCount={box.checkedOutCount}
                             dirty={dirty}
                             unpricedDemandRows={unpricedDemandRows}
-                            lockDenial={priceLockDenial(box)}
+                            lockDenial={priceLockDenial(box, phaseNow)}
                             busy={busy || saving}
                             readOnly={readOnly}
                             onLock={handleLock}

@@ -104,8 +104,8 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
         }
     )
 
-    const resetAll = () => {
-        setPacks(null)
+    const resetAll = (keepPacks = false) => {
+        if (!keepPacks) setPacks(null)
         setNotFound(null)
         setManual(false)
         setManualCodeInput('')
@@ -504,7 +504,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                             {!found.code && <p className="text-xs text-red-600">讀不到卡盒代號（wiki 沒寫略號、卡號也看不出來），沒辦法自動加入，請換一盒或回報。</p>}
                         </div>
                         <div className="flex gap-2">
-                            <button onClick={resetAll} className="flex-1 bg-white border border-slate-300 rounded-xl py-3 text-sm font-bold">
+                            <button onClick={() => resetAll(true)} className="flex-1 bg-white border border-slate-300 rounded-xl py-3 text-sm font-bold">
                                 不是，重查
                             </button>
                             <button

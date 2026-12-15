@@ -51,6 +51,8 @@ export default function Opening() {
     const [keyword, setKeyword] = useState('')
     const [statusFilter, setStatusFilter] = useState<'all' | 'unfilled' | 'prefilled' | 'short'>('all')
     const [rarityFilter, setRarityFilter] = useState('')
+    // 跨截單點自動刷新，讓「公布配卡」無需重整即解鎖
+    const [phaseNow, setPhaseNow] = useState<Date | undefined>(undefined)
     const emptyBatch = useEmptyBatchState()
 
     const apply = (r: SkuResult) => {
@@ -113,9 +115,18 @@ export default function Opening() {
         })
     )
 
+    const closeAt = box?.closeAt
+    useEffect(() => {
+        if (!closeAt) return
+        const ms = new Date(closeAt).getTime() - Date.now()
+        if (ms <= 0 || ms > 24 * 60 * 60 * 1000) return
+        const timer = window.setTimeout(() => setPhaseNow(new Date()), ms + 500)
+        return () => window.clearTimeout(timer)
+    }, [closeAt])
+
     const demandRows = result?.rows ?? []
     const totalDemand = demandRows.reduce((sum, r) => sum + r.demand, 0)
-    const isClosed = box?.closeAt ? new Date() > new Date(box.closeAt) : false
+    const isClosed = box?.closeAt ? (phaseNow ?? new Date()) > new Date(box.closeAt) : false
     const isDraft = box?.status === 'DRAFT'
     const isArchived = box?.status === 'ARCHIVED'
     const checkedOutCount = box?.checkedOutCount ?? 0
@@ -390,8 +401,8 @@ export default function Opening() {
                     </div>
                 )}
 
-                {/* 加速：未填的先帶入需求張數，再逐項改不符合的 */}
-                {!isArchived && !append.active && !isDraft && demandRows.length > 0 && (
+                {/* 加速：未填的先帶入需求張數，再逐項改不符合的（公布配卡後且沒有未填項時收起不佔首屏） */}
+                {!isArchived && !append.active && !isDraft && demandRows.length > 0 && (!isPublished || unfilledDemand.length > 0) && (
                     <div className="bg-white rounded-xl shadow-sm p-3 space-y-2">
                         <button
                             onClick={() => prefillRows(unfilledDemand, (r) => r.demand)}

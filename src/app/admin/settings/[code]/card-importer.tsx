@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PreviewRow } from '@/lib/box/card-import'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
+import { copyText } from '@/lib/core/clipboard'
 import { ask, notify } from '@/app/_components/dialog'
 import { cardPrefixMismatch } from '@/lib/box/box-identity'
 import type { WikiPack } from '@/lib/box/wiki-search'
@@ -153,11 +154,10 @@ export default function CardImporter({
 
     const copyPrompt = async () => {
         const prompt = buildPrompt(useScreenshot ? 'screenshot' : { url })
-        try {
-            await navigator.clipboard.writeText(prompt)
+        if (await copyText(prompt)) {
             setCopied(true)
             setTimeout(() => setCopied(false), 2000)
-        } catch {
+        } else {
             await notify(`無法自動複製，請手動選取下面的文字複製：\n\n${prompt}`, { title: '複製失敗' })
         }
     }

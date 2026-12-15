@@ -14,6 +14,13 @@ const states = (b: ProgressBox, s: ProgressStats) =>
 const next = (b: ProgressBox, s: ProgressStats) => buildProgress(b, s, now).next
 
 describe('buildProgress', () => {
+    it('準備中且 0 張卡：先引導匯入卡表', () => {
+        const b = box({ status: 'DRAFT' })
+        const n = next(b, stats({ cardCount: 0 }))
+        expect(n.href).toBe('/admin/settings/IMPH#import')
+        expect(n.tone).toBe('warn')
+    })
+
     it('準備中：下一步公開', () => {
         const b = box({ status: 'DRAFT' })
         expect(states(b, stats())).toMatchObject({ publish: 'current', close: 'todo' })

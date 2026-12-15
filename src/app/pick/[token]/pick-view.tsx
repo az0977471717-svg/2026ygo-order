@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation'
 // 分卡分組連結（免登入、唯讀）：開盒當天給幫忙分卡的人
 // 只列這組群友（#編號 範圍）配到的卡；每位群友的卡依卡號排序，照桌上卡號排列一次拿完
 // 管理員重新分組或停用後，這個連結就失效
+// 勾選進度存在這支手機的 localStorage（不寫資料庫），方便現場追蹤分完哪幾位
 
 type Item = { cardNumber: string; name: string; rarity: string; qty: number; pending: number }
 type Member = { no: number; name: string; qty: number; items: Item[] }
@@ -19,10 +20,32 @@ type Data = {
     members: Member[]
 }
 
+const storageKey = (token: string) => `pick-done:${token}`
+
+function readDone(token: string): number[] {
+    try {
+        const raw = localStorage.getItem(storageKey(token))
+        if (!raw) return []
+        const arr = JSON.parse(raw)
+        return Array.isArray(arr) ? arr.filter((n): n is number => Number.isInteger(n)) : []
+    } catch {
+        return []
+    }
+}
+
+function saveDone(token: string, nos: number[]) {
+    try {
+        if (nos.length === 0) localStorage.removeItem(storageKey(token))
+        else localStorage.setItem(storageKey(token), JSON.stringify(nos))
+    } catch {}
+}
+
 export default function PickView() {
     const { token } = useParams<{ token: string }>()
     const [data, setData] = useState<Data | null>(null)
     const [error, setError] = useState('')
+    const [doneNos, setDoneNos] = useState<number[]>(() => (typeof window === 'undefined' ? [] : readDone(token)))
+    const [hideDone, setHideDone] = useState(false)
 
     useEffect(() => {
         let ignore = false
@@ -39,6 +62,14 @@ export default function PickView() {
         }
     }, [token])
 
+    const toggleDone = (no: number) => {
+        setDoneNos((prev) => {
+            const next = prev.includes(no) ? prev.filter((x) => x !== no) : [...prev, no]
+            saveDone(token, next)
+            return next
+        })
+    }
+
     if (error) {
         return (
             <main className="min-h-screen flex items-center justify-center bg-gray-100 p-6">
@@ -49,6 +80,10 @@ export default function PickView() {
     if (!data) return <div className="p-8 text-center text-gray-500">載入分卡清單中...</div>
 
     const totalQty = data.members.reduce((sum, m) => sum + m.qty, 0)
+    const doneSet = new Set(doneNos)
+    const doneCount = data.members.filter((m) => doneSet.has(m.no)).length
+    const shownMembers = hideDone ? data.members.filter((m) => !doneSet.has(m.no)) : data.members
+    const percent = data.members.length > 0 ? Math.round((doneCount / data.members.length) * 100) : 0
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
@@ -58,42 +93,97 @@ export default function PickView() {
                     <span className="text-sm font-normal text-slate-300">（共 {data.groupCount} 組）</span>
                 </h1>
                 <p className="text-xs text-slate-300">
-                    #{data.firstNo}～#{data.lastNo}・{data.members.length} 位・{totalQty} 張・有效到{' '}
-                    {new Date(data.expiresAt).toLocaleString()}
+                    第 {data.firstNo}～{data.lastNo} 號・{data.members.length} 位・{totalQty} 張・有效到{' '}
+                    {new Date(data.expiresAt).toLocaleString('zh-TW', {
+                        hour12: false,
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                    })}
                 </p>
             </header>
 
             <div className="max-w-2xl mx-auto p-4 space-y-3">
+                {/* 本機分卡進度條（存在這支手機，方便現場追蹤不漏分） */}
+                {data.members.length > 0 && (
+                    <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-slate-700">
+                                已分好 <strong className="text-emerald-700">{doneCount}</strong> / {data.members.length} 位（{percent}%）
+                            </span>
+                            <label className="flex items-center gap-1.5 text-slate-600 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={hideDone}
+                                    onChange={(e) => setHideDone(e.target.checked)}
+                                    className="w-4 h-4 accent-emerald-600"
+                                />
+                                <span>隱藏已完成</span>
+                            </label>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-full bg-emerald-600 transition-all" style={{ width: `${percent}%` }} />
+                        </div>
+                    </div>
+                )}
+
                 <p className="text-[11px] text-gray-500 px-1">
-                    每位群友的卡依卡號排序，同一張卡合併成「× 張數」。<span className="text-amber-700">↩ 退卡審核中</span>的卡先不要給，問店長。
+                    每位群友的卡依卡號排序，同一張卡合併成「× 張數」；勾選進度只記在這支手機。<span className="text-amber-700">↩ 退卡審核中</span>的卡先不要給，問店長。
                 </p>
-                {data.members.length === 0 && <p className="text-xs text-gray-400 text-center py-6">這組目前沒有要分的卡。</p>}
-                {data.members.map((m) => (
-                    <section key={m.no} className="bg-white rounded-xl shadow-sm border border-slate-200">
-                        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b">
-                            <span className="font-bold min-w-0 truncate">
-                                <span className="text-blue-700 font-black mr-2">#{m.no}</span>
-                                {m.name}
-                            </span>
-                            <span className="text-xs text-gray-500 shrink-0">
-                                <strong className="text-emerald-700 text-base">{m.qty}</strong> 張
-                            </span>
-                        </div>
-                        <div className="divide-y divide-gray-100 text-sm">
-                            {m.items.map((i) => (
-                                <div key={`${i.cardNumber}-${i.rarity}`} className="flex items-center gap-2 px-4 py-2">
-                                    <span className="text-xs text-gray-500 w-28 shrink-0">{i.cardNumber}</span>
-                                    <span className="flex-1 min-w-0 truncate">
-                                        {i.name}
-                                        {i.pending > 0 && <span className="ml-1 text-amber-700 text-xs">↩{i.pending}</span>}
+                {data.members.length === 0 ? (
+                    <p className="text-xs text-gray-400 text-center py-6">這組目前沒有要分的卡。</p>
+                ) : shownMembers.length === 0 ? (
+                    <p className="text-sm text-emerald-700 font-bold text-center py-8">🎉 這組 {data.members.length} 位都分完了！</p>
+                ) : (
+                    shownMembers.map((m) => {
+                        const done = doneSet.has(m.no)
+                        return (
+                            <section
+                                key={m.no}
+                                className={`bg-white rounded-xl shadow-sm border transition-opacity ${
+                                    done ? 'border-emerald-200 opacity-60' : 'border-slate-200'
+                                }`}
+                            >
+                                <label className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b cursor-pointer select-none">
+                                    <span className="flex items-center gap-2 min-w-0">
+                                        <input
+                                            type="checkbox"
+                                            checked={done}
+                                            onChange={() => toggleDone(m.no)}
+                                            aria-label={`標記第 ${m.no} 號 ${m.name} 已分完`}
+                                            className="w-5 h-5 shrink-0 accent-emerald-600"
+                                        />
+                                        <span className="shrink-0 bg-blue-600 text-white text-xs font-black px-1.5 py-0.5 rounded">
+                                            第 {m.no} 號
+                                        </span>
+                                        <span className={`font-bold truncate ${done ? 'line-through text-gray-400' : ''}`}>{m.name}</span>
                                     </span>
-                                    <span className="shrink-0 text-xs bg-slate-100 px-1.5 rounded">{i.rarity}</span>
-                                    <span className="shrink-0 w-10 text-right font-bold">× {i.qty}</span>
+                                    <span className="text-xs text-gray-500 shrink-0">
+                                        <strong className="text-emerald-700 text-base">{m.qty}</strong> 張
+                                    </span>
+                                </label>
+                                <div className="divide-y divide-gray-100 text-sm">
+                                    {m.items.map((i) => (
+                                        <div key={`${i.cardNumber}-${i.rarity}`} className="px-3.5 py-2 space-y-0.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                    <span className="text-xs font-mono text-gray-500 truncate">{i.cardNumber}</span>
+                                                    <span className="shrink-0 text-xs font-bold bg-indigo-50 text-indigo-700 px-1.5 rounded">
+                                                        {i.rarity}
+                                                    </span>
+                                                    {i.pending > 0 && <span className="shrink-0 text-amber-700 text-xs">↩{i.pending}</span>}
+                                                </div>
+                                                <span className="shrink-0 font-bold text-emerald-700">× {i.qty}</span>
+                                            </div>
+                                            <div className="text-sm text-gray-800 leading-snug">{i.name}</div>
+                                        </div>
+                                    ))}
                                 </div>
-                            ))}
-                        </div>
-                    </section>
-                ))}
+                            </section>
+                        )
+                    })
+                )}
             </div>
         </main>
     )

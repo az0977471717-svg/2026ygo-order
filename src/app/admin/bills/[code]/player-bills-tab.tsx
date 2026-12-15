@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { formatPrice, type BillLine } from '@/lib/order/bill'
 import { reminderMessage } from '@/lib/order/unpaid-reminder'
+import { copyText } from '@/lib/core/clipboard'
 import { notify } from '@/app/_components/dialog'
 
 // 定價頁「依玩家」分頁：每位玩家一行摘要（切到這個分頁才載入），點開才載入該玩家的單卡明細
@@ -136,11 +137,10 @@ export default function PlayerBillsTab({
             },
             `${window.location.origin}/orders`
         )
-        try {
-            await navigator.clipboard.writeText(msg)
+        if (await copyText(msg)) {
             setCopied(true)
             setTimeout(() => setCopied(false), 2000)
-        } catch {
+        } else {
             await notify(`無法自動複製，請手動選取下面的文字複製：\n\n${msg}`, { title: '複製失敗' })
         }
     }

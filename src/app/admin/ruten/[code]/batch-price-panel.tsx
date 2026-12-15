@@ -20,6 +20,7 @@ export default function BatchPricePanel({
     const [batchRarities, setBatchRarities] = useState<string[]>([])
     const [onlyEmpty, setOnlyEmpty] = useState(true)
     const [price, setPrice] = useState('')
+    const [appliedHint, setAppliedHint] = useState('')
 
     const rarities = sortRarities([...new Set(items.map((i) => i.rarity))], (r) => r)
     const targets = items.filter((i) => batchRarities.includes(i.rarity) && (!onlyEmpty || overrideValue(i) === ''))
@@ -33,6 +34,7 @@ export default function BatchPricePanel({
             targets.map((i) => i.skuId),
             String(priceNum)
         )
+        setAppliedHint(`已套用 $${priceNum} 到 ${targets.length} 個品項（記得按底部「💾 存價」）`)
     }
 
     return (
@@ -66,11 +68,11 @@ export default function BatchPricePanel({
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
                         <label className="flex items-center gap-1">
-                            <input type="radio" checked={onlyEmpty} onChange={() => setOnlyEmpty(true)} />
+                            <input type="radio" name="ruten-batch-mode" checked={onlyEmpty} onChange={() => setOnlyEmpty(true)} />
                             只填還沒指定的
                         </label>
                         <label className="flex items-center gap-1">
-                            <input type="radio" checked={!onlyEmpty} onChange={() => setOnlyEmpty(false)} />
+                            <input type="radio" name="ruten-batch-mode" checked={!onlyEmpty} onChange={() => setOnlyEmpty(false)} />
                             覆蓋已指定的
                         </label>
                     </div>
@@ -95,8 +97,9 @@ export default function BatchPricePanel({
                             {batchRarities.length === 0 ? '請先選稀有度' : `套用到 ${targets.length} 個品項`}
                         </button>
                     </div>
+                    {appliedHint && <p className="text-[11px] font-bold text-emerald-700">✓ {appliedHint}</p>}
                     <p className="text-[10px] text-gray-400">
-                        套用後只是填進下方的露天價欄（黃色），可再逐項調整，按「💾 儲存露天價」或導出時才會存起來。
+                        套用後只是填進下方的露天價欄（黃色），可再逐項調整，按「💾 存價」或導出時才會存起來。
                     </p>
                 </div>
             )}

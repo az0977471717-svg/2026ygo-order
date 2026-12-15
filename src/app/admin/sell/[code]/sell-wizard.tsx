@@ -181,9 +181,9 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
     const pick = pickSummary(cards, selected)
     const stock = stockSummary(qty)
     const timeProblem = timeError(openAt, closeAt, new Date())
-    // 進度條：跟舊的選卡盒精靈同一套「型錄 → 用途 → 選卡 → 確認」，型錄與用途在後台首頁選好了，直接打勾
-    const labels = [`型錄 ${box.code}`, kind === 'STOCK' ? '上架露天' : '單卡預購', ...(kind === 'STOCK' ? ['填張數'] : ['預購時間', '選卡', '確認'])]
-    const at = { times: 2, pick: 3, confirm: 4, stock: 2 }[step]
+    // 進度條：精簡字數，確保 375px 手機上 4 格完整顯示不截字
+    const labels = kind === 'STOCK' ? ['型錄', '填張數'] : ['型錄', '時間', '選卡', '確認']
+    const at = { times: 1, pick: 2, confirm: 3, stock: 1 }[step]
     // 換用途：另一種現在能開才給連結
     const other = kind === 'STOCK' ? (canStartPreorder(box) ? 'preorder' : null) : activeStock(box) ? null : 'stock'
 

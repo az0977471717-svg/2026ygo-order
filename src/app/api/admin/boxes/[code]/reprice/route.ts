@@ -5,6 +5,7 @@ import { cardName } from '@/lib/box/display-name'
 import { requireAdmin } from '@/lib/core/current-user'
 import { MAX_PRICE, formatPrice } from '@/lib/order/bill'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { computeRepriceRefund } from '@/lib/order/reprice-refund'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 定版後改價  body: { skuId, price, reason, kind }
@@ -103,12 +104,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 },
                 select: { orderId: true, unitPriceSnapshot: true },
             })
-            const paid = new Map<number, { qty: number; total: number }>()
+            const paid = new Map<number, number[]>()
             for (const t of tickets) {
-                const p = paid.get(t.orderId) ?? { qty: 0, total: 0 }
-                p.qty++
-                p.total += t.unitPriceSnapshot ?? 0
-                paid.set(t.orderId, p)
+                const list = paid.get(t.orderId) ?? []
+                list.push(t.unitPriceSnapshot ?? 0)
+                paid.set(t.orderId, list)
             }
             if (paid.size === 0) {
                 await writeAudit([])
@@ -124,10 +124,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             const refunded = new Map(previous.map((p) => [p.orderId, -(p._sum.amount ?? 0)]))
 
             const refunds: { orderId: number; amount: number }[] = []
-            for (const [orderId, p] of paid) {
-                // 已付（扣掉先前的改價退款），但不超過改價前的價格：行情調整降掉的那段不再補退
-                const basis = Math.min(p.total - (refunded.get(orderId) ?? 0), priceBefore === null ? Infinity : priceBefore * p.qty)
-                const refund = basis - price * p.qty
+            for (const [orderId, snapshots] of paid) {
+                const refund = computeRepriceRefund({
+                    snapshots,
+                    priceBefore,
+                    newPrice: price,
+                    priorRefunded: refunded.get(orderId) ?? 0,
+                })
                 if (refund > 0) refunds.push({ orderId, amount: refund })
             }
             if (refunds.length > 0) {

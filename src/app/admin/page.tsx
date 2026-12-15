@@ -267,9 +267,11 @@ export default function AdminPage() {
                                         <p>
                                             發售日 {new Date(box.releaseDate).toLocaleDateString()}
                                             {box.category !== 'YGO' && `・${box.category}`}
-                                            {stats && `・卡表 ${stats.cardCount} 張卡`}
+                                            {(stats?.cardCount ?? box.cardCount) !== undefined && `・卡表 ${stats?.cardCount ?? box.cardCount} 張卡`}
                                         </p>
-                                        {stats?.cardCount === 0 && <p className="font-bold text-amber-700">⚠️ 尚未匯入卡表</p>}
+                                        {(stats?.cardCount ?? box.cardCount) === 0 && (
+                                            <p className="font-bold text-amber-700">⚠️ 尚未匯入卡表</p>
+                                        )}
                                     </div>
                                     {admin && (
                                         <Link href={`/admin/settings/${enc}#cards`} className="shrink-0 text-xs font-bold border rounded-lg px-3 py-2 hover:bg-slate-50">

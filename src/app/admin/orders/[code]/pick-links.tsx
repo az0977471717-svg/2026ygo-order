@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { ask, notify } from '@/app/_components/dialog'
+import { copyText } from '@/lib/core/clipboard'
 
 // 分卡清單頁的「分卡分組連結」（公布配卡後）
 // 開盒當天幫忙分卡的人不用是管理員：依人數切成幾組，每組一個免登入的唯讀連結，口頭說好誰分第幾組（#幾號～#幾號）
@@ -14,24 +16,6 @@ type LateItem = { cardNumber: string; name: string; rarity: string; qty: number;
 type Late = { id: string; no: number; name: string; qty: number; isNew: boolean; items: LateItem[] }
 type State = { links: Link[]; late: Late[]; expiresAt: string | null; numbers: Record<string, number> | null }
 
-async function copyText(text: string) {
-    try {
-        await navigator.clipboard.writeText(text)
-        return true
-    } catch {
-        const el = document.createElement('textarea')
-        el.value = text
-        el.setAttribute('readonly', '')
-        el.style.position = 'fixed'
-        el.style.opacity = '0'
-        document.body.appendChild(el)
-        el.select()
-        const ok = document.execCommand('copy')
-        el.remove()
-        return ok
-    }
-}
-
 export default function PickLinks({
     code,
     memberCount,
@@ -44,12 +28,15 @@ export default function PickLinks({
     onNumbers: (numbers: Record<string, number> | null) => void // 固定的編號，給分卡清單顯示
 }) {
     const [state, setState] = useState<State | null>(null)
+    const [loadError, setLoadError] = useState('')
+    const [retryTick, setRetryTick] = useState(0)
     const [groups, setGroups] = useState('4')
     const [busy, setBusy] = useState(false)
     const [copied, setCopied] = useState<string | null>(null)
     const api = `/api/admin/boxes/${encodeURIComponent(code)}/pick-links`
 
     const apply = (d: State) => {
+        setLoadError('')
         setState(d)
         onNumbers(d.numbers)
     }
@@ -59,21 +46,27 @@ export default function PickLinks({
         fetch(api)
             .then((res) => res.json())
             .then((d) => {
-                if (!ignore && d.success) {
+                if (ignore) return
+                if (d.success) {
+                    setLoadError('')
                     setState(d)
                     onNumbers(d.numbers)
+                } else {
+                    setLoadError(d.error || '載入分組連結失敗')
                 }
             })
-            .catch(() => {})
+            .catch(() => {
+                if (!ignore) setLoadError('載入分組連結失敗，請確認網路狀態')
+            })
         return () => {
             ignore = true
         }
-    }, [api, refreshKey, onNumbers])
+    }, [api, refreshKey, retryTick, onNumbers])
 
     const urlOf = (l: Link) => `${window.location.origin}/pick/${l.token}`
 
     const run = async (method: 'POST' | 'DELETE', confirmText: string) => {
-        if (!confirm(confirmText)) return
+        if (!(await ask(confirmText, { title: method === 'DELETE' ? '停用分組連結' : '產生分組連結', danger: method === 'DELETE' }))) return
         setBusy(true)
         try {
             const res = await fetch(api, {
@@ -83,14 +76,14 @@ export default function PickLinks({
             })
             const d = await res.json()
             if (!d.success) {
-                alert('失敗: ' + d.error)
+                await notify('失敗: ' + d.error, { title: '操作失敗' })
                 return
             }
-            if (d.message) alert(d.message)
+            if (d.message) await notify(d.message)
             apply(method === 'POST' ? d : { links: [], late: [], expiresAt: null, numbers: null })
         } catch (e) {
             console.error(e)
-            alert('請求失敗，請確認網路狀態')
+            await notify('請求失敗，請確認網路狀態', { title: '操作失敗' })
         } finally {
             setBusy(false)
         }
@@ -99,7 +92,7 @@ export default function PickLinks({
     const copy = async (l: Link) => {
         const text = `${code} 分卡第 ${l.groupNo} 組（#${l.firstNo}～#${l.lastNo}）：${urlOf(l)}`
         if (!(await copyText(text))) {
-            alert(`複製失敗，請手動複製：\n${urlOf(l)}`)
+            await notify(`複製失敗，請手動複製：\n${urlOf(l)}`, { title: '複製失敗' })
             return
         }
         setCopied(l.token)
@@ -119,6 +112,22 @@ export default function PickLinks({
                 產生後編號固定；之後才買的剩卡列在「後來加的」，最後再拿。連結當天 23:59 失效，重新產生時舊連結會全部失效。
             </p>
 
+            {loadError && (
+                <div className="flex items-center justify-between gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                    <span>{loadError}</span>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setLoadError('')
+                            setRetryTick((t) => t + 1)
+                        }}
+                        className="shrink-0 bg-white border border-red-300 px-2.5 py-1 rounded font-bold"
+                    >
+                        重試
+                    </button>
+                </div>
+            )}
+
             {hasLinks && state && (
                 <div className="border rounded-lg divide-y text-xs">
                     {state.links.map((l) => (
@@ -127,10 +136,15 @@ export default function PickLinks({
                             <span className="flex-1 min-w-0 text-gray-600">
                                 #{l.firstNo}～#{l.lastNo}・{l.memberCount} 位・{l.qty} 張
                             </span>
-                            <a href={urlOf(l)} target="_blank" rel="noopener noreferrer" className="underline text-slate-600 shrink-0">
+                            <a
+                                href={urlOf(l)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="shrink-0 border border-slate-200 rounded px-2.5 py-1.5 text-slate-600 font-bold hover:bg-slate-50"
+                            >
                                 開啟
                             </a>
-                            <button onClick={() => copy(l)} className="shrink-0 bg-slate-800 text-white px-2 py-1 rounded font-bold">
+                            <button onClick={() => copy(l)} className="shrink-0 bg-slate-800 text-white px-2.5 py-1.5 rounded font-bold">
                                 {copied === l.token ? '已複製' : '📋 複製'}
                             </button>
                         </div>

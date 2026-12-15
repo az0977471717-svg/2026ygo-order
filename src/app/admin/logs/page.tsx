@@ -159,7 +159,8 @@ function Logs() {
             a.href = url
             a.download = name
             a.click()
-            URL.revokeObjectURL(url)
+            // 延後釋放，避免 iOS Safari 尚未開始下載就失效
+            window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
         } catch (e) {
             console.error(e)
             await notify('下載失敗，請確認網路狀態', { title: '下載失敗' })
@@ -250,13 +251,24 @@ function Logs() {
                             />
                             包含群友的操作（下單、結帳、申請退卡等）
                         </label>
-                        <button
-                            onClick={download}
-                            disabled={downloading}
-                            className="shrink-0 text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
-                        >
-                            {downloading ? '下載中...' : '⬇️ 下載 CSV'}
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                            {(filters.box || filters.actor || filters.member || filters.category || filters.players) && (
+                                <button
+                                    type="button"
+                                    onClick={() => update(EMPTY_FILTERS)}
+                                    className="text-xs border border-slate-300 text-slate-600 px-2.5 py-1.5 rounded-lg font-bold bg-white"
+                                >
+                                    清除篩選
+                                </button>
+                            )}
+                            <button
+                                onClick={download}
+                                disabled={downloading}
+                                className="shrink-0 text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
+                            >
+                                {downloading ? '下載中...' : '⬇️ 下載 CSV'}
+                            </button>
+                        </div>
                     </div>
                 </div>
 

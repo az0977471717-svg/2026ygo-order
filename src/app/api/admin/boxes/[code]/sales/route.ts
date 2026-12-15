@@ -68,9 +68,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                         : { boxId: box.id, kind: 'STOCK', status: 'DRAFT' },
                 select: { id: true },
             })
-            // 實卡照跟著品項走：之前的販售拍過的照片帶過來
+            // 實卡照跟著品項走：依販售建立順序由舊到新讀取，Map 會保留最近一次販售拍過的照片
             const photos = await tx.saleItem.findMany({
                 where: { sale: { boxId: box.id }, rutenImageUrl: { not: null } },
+                orderBy: { saleId: 'asc' },
                 select: { skuId: true, rutenImageUrl: true },
             })
             const photoOf = new Map(photos.map((p) => [p.skuId, p.rutenImageUrl]))

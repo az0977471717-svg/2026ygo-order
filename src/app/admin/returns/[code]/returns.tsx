@@ -166,20 +166,22 @@ export default function Returns() {
                                                             {row.tickets.map((t) => `#${t.ticketNo}`).join(' ')}
                                                         </div>
                                                     </div>
-                                                    <button
-                                                        onClick={() => review(row.tickets, true, what)}
-                                                        disabled={busy}
-                                                        className="border border-emerald-600 text-emerald-700 px-2.5 py-0.5 rounded disabled:opacity-50"
-                                                    >
-                                                        核准
-                                                    </button>
-                                                    <button
-                                                        onClick={() => review(row.tickets, false, what)}
-                                                        disabled={busy}
-                                                        className="border border-red-200 text-red-700 px-2.5 py-0.5 rounded disabled:opacity-50"
-                                                    >
-                                                        駁回
-                                                    </button>
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <button
+                                                            onClick={() => review(row.tickets, true, what)}
+                                                            disabled={busy}
+                                                            className="border border-emerald-600 bg-emerald-50 text-emerald-800 px-3.5 py-2 rounded-lg font-bold disabled:opacity-50"
+                                                        >
+                                                            核准
+                                                        </button>
+                                                        <button
+                                                            onClick={() => review(row.tickets, false, what)}
+                                                            disabled={busy}
+                                                            className="border border-red-300 bg-white text-red-700 px-3.5 py-2 rounded-lg font-bold disabled:opacity-50"
+                                                        >
+                                                            駁回
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             )
                                         })}

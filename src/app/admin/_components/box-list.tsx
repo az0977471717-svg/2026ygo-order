@@ -17,6 +17,7 @@ export type BoxSummary = {
     code: string
     name: string
     category: string
+    cardCount?: number
     releaseDate: string
     sales: SaleSummary[]
     // 單卡預購的狀態與時間（沒有單卡預購時 kind = null、status = 'NONE'），見 lib/box/admin-boxes

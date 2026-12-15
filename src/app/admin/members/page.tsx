@@ -356,7 +356,7 @@ export default function MembersPage() {
                                             aria-label={`${u.lineDisplayName} 的群組暱稱`}
                                             className="flex-1 min-w-0 text-xs border rounded px-2 py-1 bg-gray-50"
                                         />
-                                        {nicknameDrafts[u.id] !== undefined && (
+                                        {nicknameDrafts[u.id] !== undefined && draft !== (u.groupNickname ?? '') && (
                                             <button
                                                 onClick={() => updateMember(u.id, { groupNickname: draft })}
                                                 className="text-xs bg-slate-200 px-2 py-1 rounded shrink-0"

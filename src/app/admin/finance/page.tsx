@@ -115,6 +115,17 @@ export default function FinancePage() {
         }
     }, [])
 
+    // 已在財務頁時點頁首 ⏰（#stale）或提醒（#open）：網址 # 變了就切到對應分頁
+    useEffect(() => {
+        const onHash = () => {
+            const h = window.location.hash
+            if (h === '#stale') setTab('remind')
+            else if (h === '#open') setTab('adjust')
+        }
+        window.addEventListener('hashchange', onHash)
+        return () => window.removeEventListener('hashchange', onHash)
+    }, [])
+
     // 選卡盒後載入這盒所有有訂單的玩家（含全數退卡／沒配到者，新增調整用）；用序號忽略快速切盒的舊回應
     const chooseSeq = useRef(0)
     const chooseBox = async (boxCode: string) => {
@@ -250,8 +261,14 @@ export default function FinancePage() {
     // 未結清的玩家：有超過 7 天的排前面（依最久的天數）
     const openPlayers = [...byPlayer.entries()].sort(([, a], [, b]) => Number(b.stale > 0) - Number(a.stale > 0) || b.oldestDays - a.oldestDays)
     const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
-    const formValid =
-        form.boxCode && form.userId && Number.isInteger(Number(form.amount)) && Number(form.amount) > 0 && form.reason.trim()
+    // 新增調整缺填提示：列出還沒填好的欄位，按鈕下方顯示
+    const formMissing = [
+        !form.boxCode && '卡盒',
+        !form.userId && '玩家',
+        !(Number.isInteger(Number(form.amount)) && Number(form.amount) > 0) && '金額（正整數）',
+        !form.reason.trim() && '原因',
+    ].filter(Boolean) as string[]
+    const formValid = formMissing.length === 0
     // 還有事要處理的卡盒：還沒公布配卡、有人待結帳、有未結清的退款 / 補收
     const isActiveBox = (b: BoxSummary) => !b.allocatedAt || b.pendingCheckoutCount > 0 || b.openCount > 0
     const activeBoxes = boxes.filter(isActiveBox)
@@ -413,6 +430,7 @@ export default function FinancePage() {
                             >
                                 新增
                             </button>
+                            {!formValid && <p className="text-xs text-slate-500">還沒填：{formMissing.join('、')}</p>}
                         </div>
                     )}
 

@@ -27,6 +27,7 @@ const boxSelect = {
     name: true,
     category: true,
     releaseDate: true,
+    _count: { select: { cards: true } },
     sales: { orderBy: { id: 'asc' }, select: saleSelect },
 } as const
 
@@ -36,6 +37,7 @@ type Row = {
     name: string
     category: string
     releaseDate: Date
+    _count: { cards: number }
     sales: { id: number; kind: string; status: string; openAt: Date | null; closeAt: Date | null; allocatedAt: Date | null; pricesLockedAt: Date | null; leftoverClosedAt: Date | null; createdAt: Date }[]
 }
 
@@ -73,7 +75,7 @@ async function summarize(rows: Row[], shopId: string) {
         const boxId = t.order.sale.boxId
         returnsByBox.set(boxId, (returnsByBox.get(boxId) ?? 0) + 1)
     }
-    return rows.map(({ id, sales, releaseDate, ...b }) => {
+    return rows.map(({ id, sales, releaseDate, _count, ...b }) => {
         const list: SaleSummary[] = sales.map((s) => ({
             ...s,
             openAt: iso(s.openAt),
@@ -90,6 +92,7 @@ async function summarize(rows: Row[], shopId: string) {
         const preorder = list.find((s) => s.kind === 'PREORDER')
         return {
             ...b,
+            cardCount: _count.cards,
             releaseDate: releaseDate.toISOString(),
             sales: list,
             kind: preorder ? 'PREORDER' : null,

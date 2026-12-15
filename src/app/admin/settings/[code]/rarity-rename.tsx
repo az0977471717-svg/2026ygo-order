@@ -57,7 +57,12 @@ export default function RarityRename({
             }
 
             const ordered = plan.rename.filter((r) => r.tickets > 0)
-            const parts = [`把 ${plan.rename.length} 張卡的「${from}」改成「${target}」？`]
+            // 純合併（沒有要改名的卡）時不要出現「把 0 張卡…改成…」
+            const parts = [
+                plan.rename.length > 0
+                    ? `把 ${plan.rename.length} 張卡的「${from}」改成「${target}」？`
+                    : `「${from}」要合併到「${target}」？`,
+            ]
             if (ordered.length > 0) {
                 parts.push(
                     `其中 ${ordered.length} 張已經有人訂（共 ${ordered.reduce((n, r) => n + r.tickets, 0)} 筆），照樣修改，訂單會改顯示「${target}」：\n` +
@@ -131,7 +136,7 @@ export default function RarityRename({
                     list="rarity-rename-options"
                     placeholder="新名稱，例 SER"
                     aria-label="新的稀有度名稱"
-                    className="w-28 border rounded px-1.5 py-1 bg-white"
+                    className="w-36 sm:w-40 border rounded px-1.5 py-1 bg-white"
                 />
                 <datalist id="rarity-rename-options">
                     {COMMON_RARITIES.map((r) => (

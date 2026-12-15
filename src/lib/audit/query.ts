@@ -110,7 +110,10 @@ export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogR
         if (typeof after?.promotedUserId === 'string') userIds.add(after.promotedUserId)
         if (l.skuId !== null) skuIds.add(l.skuId)
         // 單一品項的定價，摘要會顯示品項名稱
-        if (l.actionType === 'SKU_PRICE_UPDATE' && after && Object.keys(after).length === 1) skuIds.add(Number(Object.keys(after)[0]))
+        if (l.actionType === 'SKU_PRICE_UPDATE' && after && Object.keys(after).length === 1) {
+            const skuId = Number(Object.keys(after)[0])
+            if (Number.isInteger(skuId)) skuIds.add(skuId)
+        }
         if (l.boxId !== null) boxIds.add(l.boxId)
     }
 

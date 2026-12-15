@@ -55,6 +55,14 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
     let next: Next
     if (isArchived)
         next = { title: '單卡預購已結束', text: '群友只能結帳；剩下的卡可以「上架露天」', href: `/admin/orders/${enc}`, action: '訂購明細', tone: 'archived' }
+    else if (isDraft && stats.cardCount === 0)
+        next = {
+            title: '先匯入卡表',
+            text: '這盒還沒有卡片，請先到「型錄與卡表」匯入卡表再公開',
+            href: `${settings}#import`,
+            action: '匯入卡表',
+            tone: 'warn',
+        }
     else if (isDraft)
         next = { title: '公開給玩家', text: '公開後，到開放時間群友就能預購', href: `${settings}#publish`, action: '公開', tone: 'info' }
     else if (notYetOpen)
@@ -156,11 +164,13 @@ export default function BoxProgress({ box, stats, admin = true }: { box: Progres
                 {steps.map((s, i) => {
                     const last = i === steps.length - 1
                     const lockedForAssistant = !admin && isAdminRoute(s.href)
+                    const rutenBlocked = s.key === 'ruten' && (!box.allocatedAt || !stats.pricesLockedAt)
+                    const nonClickable = lockedForAssistant || rutenBlocked
                     const content = (
                         <>
                             <span
                                 className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-bold ${
-                                    lockedForAssistant ? '' : 'group-hover:scale-110 transition-transform'
+                                    nonClickable ? '' : 'group-hover:scale-110 transition-transform'
                                 } ${DOT[s.state]}`}
                             >
                                 {s.state === 'done' ? '✓' : s.state === 'warn' ? '!' : i + 1}
@@ -189,8 +199,13 @@ export default function BoxProgress({ box, stats, admin = true }: { box: Progres
                                     className={`absolute top-3.5 left-1/2 w-full h-0.5 ${s.state === 'done' ? 'bg-emerald-400' : 'bg-slate-200'}`}
                                 />
                             )}
-                            {lockedForAssistant ? (
-                                <div className="relative flex flex-col items-center gap-1 opacity-80">{content}</div>
+                            {nonClickable ? (
+                                <div
+                                    title={rutenBlocked ? '公布配卡與定版價格後才能導出剩卡到露天' : undefined}
+                                    className="relative flex flex-col items-center gap-1 opacity-75"
+                                >
+                                    {content}
+                                </div>
                             ) : (
                                 <Link href={s.href} className="relative flex flex-col items-center gap-1 group">
                                     {content}

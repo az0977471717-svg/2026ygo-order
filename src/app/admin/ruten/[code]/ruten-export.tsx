@@ -627,7 +627,11 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     )}
                     {items.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">
-                            {preview.box.direct ? '還沒有填開出張數的品項，請先到開盒配卡填寫。' : '目前沒有剩卡。'}
+                            {preview.box.stock
+                                ? '目前手上張數都是 0，請在上方「📦 手上張數 → 調整張數」填入張數。'
+                                : preview.box.direct
+                                  ? '還沒有填開出張數的品項，請先到開盒配卡填寫。'
+                                  : '目前沒有剩卡。'}
                         </p>
                     ) : (
                         <div className="divide-y divide-gray-100 text-xs">

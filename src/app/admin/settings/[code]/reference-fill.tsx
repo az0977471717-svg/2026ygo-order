@@ -80,7 +80,7 @@ export default function ReferenceFill({
         () => ({
             title: '補參考卡圖還沒做完',
             message:
-                `現在補到 ${done} / ${total} 張。離開這頁會停止補圖：\n` +
+                (phase === 'planning' ? '正在整理清單…離開這頁會停止補圖：\n' : `現在補到 ${done} / ${total} 張。離開這頁會停止補圖：\n`) +
                 '・已補的會保留\n・之後回來再按一次「補參考卡圖」，會從還沒圖的繼續',
         }),
         () => {

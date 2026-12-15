@@ -40,6 +40,7 @@ export type OrderBox = {
     closeAt: string
     allocatedAt: string | null
     pricesLockedAt: string | null
+    leftoverClosedAt?: string | null
 }
 
 export function orderRules({

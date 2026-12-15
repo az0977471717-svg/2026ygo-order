@@ -108,6 +108,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
         const { user, box, ids } = p
 
         await prisma.$transaction(async (tx) => {
+            const current = await lockBox(tx, box.id)
+            if (!current || current.status === 'ARCHIVED') throw new RequestConflict('這盒已結束，無法撤回退卡申請')
             const tickets = await loadOwnTickets(tx, ids, user.id, box.id)
             if (tickets.some((t) => !t.returnRequestedAt)) throw new RequestConflict('有申請已經審核完成或撤回了，請重新整理')
             const updated = await tx.orderCardTicket.updateMany({

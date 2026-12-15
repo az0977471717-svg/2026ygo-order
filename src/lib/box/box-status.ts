@@ -22,7 +22,7 @@ type BoxTiming = {
 export type BoxPhase = 'NOT_YET' | 'OPEN' | 'CLOSED' | 'LEFTOVER' | 'OTHER'
 
 export function getBoxPhase(box: BoxTiming, now: Date = new Date()): BoxPhase {
-    if (box.status === 'ALLOCATING' && box.allocatedAt) return 'LEFTOVER'
+    if (box.status === 'ALLOCATING') return box.allocatedAt ? 'LEFTOVER' : 'CLOSED'
     if (box.status !== 'OPEN') return 'OTHER'
     // 沒有預購時間不會是開團中（公開時一定要填），保險起見當成其他狀態
     if (!box.openAt || !box.closeAt) return 'OTHER'
@@ -36,10 +36,12 @@ export function isPreorderOpen(box: BoxTiming, now: Date = new Date()) {
     return getBoxPhase(box, now) === 'OPEN'
 }
 
-// 可以下單：預購或剩卡加購期間（剩卡加購另外受剩餘張數限制）；截單到公布配卡之間不能下單
-export function isBoxOrderable(box: BoxTiming, now: Date = new Date()) {
+// 可以下單：預購或開放中的剩卡加購（群內停售後僅管理員代加放行）；截單到公布配卡之間不能下單
+export function isBoxOrderable(box: BoxTiming, now: Date = new Date(), { byAdmin = false }: { byAdmin?: boolean } = {}) {
     const phase = getBoxPhase(box, now)
-    return phase === 'OPEN' || phase === 'LEFTOVER'
+    if (phase === 'OPEN') return true
+    if (phase === 'LEFTOVER') return byAdmin || !box.leftoverClosedAt
+    return false
 }
 
 // 截單後才送出的明細就是加購（以前的規則留下的明細；現在截單後不能下單）

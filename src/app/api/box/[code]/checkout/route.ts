@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { cardName } from '@/lib/box/display-name'
 import { getCurrentUser } from '@/lib/core/current-user'
-import { lockBox } from '@/lib/core/box-lock'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { groupIdsBy } from '@/lib/core/group-ids'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -95,7 +95,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     where: { id: order.id, checkedOutAt: null },
                     data: { checkedOutAt: now, checkoutTotal: total },
                 })
-                if (updated.count === 0) throw new Error('已經結帳過了')
+                if (updated.count === 0) throw new BoxConflict('已經結帳過了')
             }
 
             // 依單價分組鎖定，品項很多時也只需要少數幾次查詢
@@ -114,7 +114,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 where: { orderId: order.id, status: 'ACTIVE', isAllocated: true },
             })
             if (locked !== toLock.length || allocatedNow !== order.tickets.length) {
-                throw new Error('配到的卡剛剛有變動，請重新整理後再結帳')
+                throw new BoxConflict('配到的卡剛剛有變動，請重新整理後再結帳')
             }
 
             // 補結帳：另外記一筆補繳，原本的結帳金額不變
@@ -166,6 +166,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 : `結帳完成，金額 $${result.total.toLocaleString('zh-TW')}`,
         })
     } catch (error: any) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        }
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

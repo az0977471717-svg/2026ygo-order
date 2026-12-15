@@ -24,6 +24,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 closeAt: true,
                 allocatedAt: true,
                 pricesLockedAt: true,
+                leftoverClosedAt: true,
                 box: { select: { code: true, name: true } },
             },
         })
@@ -36,6 +37,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             closeAt: sale.closeAt,
             allocatedAt: sale.allocatedAt,
             pricesLockedAt: sale.pricesLockedAt,
+            leftoverClosedAt: sale.leftoverClosedAt,
         }
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })

@@ -84,7 +84,7 @@ export default function OrdersPage() {
     useEffect(() => {
         let ignore = false
         loadMe().then(async (user) => {
-            const list = user ? await loadOrders() : []
+            const list = user?.status === 'APPROVED' ? await loadOrders() : []
             if (ignore) return
             setMe(user)
             setOrders(list)

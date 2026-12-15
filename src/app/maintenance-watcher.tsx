@@ -16,8 +16,9 @@ export default function MaintenanceWatcher() {
     useEffect(() => {
         let stopped = false
         const check = async () => {
-            // 分卡分組連結（/pick/*）維護期間也能用，不需要切換畫面
-            if (window.location.pathname.startsWith('/pick/')) return
+            // 分卡分組連結（/pick/*）與測試登入頁（/test-login）維護期間也能開，不需要強制重整
+            const path = window.location.pathname
+            if (path.startsWith('/pick/') || path === '/test-login' || path.startsWith('/test-login/')) return
             const status = await loadMaintenance()
             if (stopped || !status) return
             const onScreen = !!document.getElementById(MAINTENANCE_SCREEN_ID)

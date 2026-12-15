@@ -76,7 +76,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
     useEffect(() => {
         loadMe().then(async (user) => {
             setMe(user)
-            if (user) {
+            if (user?.status === 'APPROVED') {
                 const mine = await loadMyOrders()
                 setMyRows(mine.rows)
                 setActionBoxes(mine.actionBoxes)

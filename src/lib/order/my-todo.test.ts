@@ -26,10 +26,17 @@ describe('needsCheckout', () => {
         expect(needsCheckout(order({ allocatedQty: 0 }, { ...allocated, pricesLockedAt: past }))).toBe(false)
         expect(needsCheckout(order())).toBe(false)
     })
-    it('已結帳：只有剩卡待補結帳時要結帳', () => {
+    it('退卡審核中或有未定價品項時不算待結帳（避免亮無法消掉的紅點）', () => {
+        const locked = { ...allocated, pricesLockedAt: past }
+        expect(needsCheckout(order({ allocatedQty: 3, pendingReturns: 1 }, locked))).toBe(false)
+        expect(needsCheckout(order({ allocatedQty: 3, unpricedQty: 1 }, locked))).toBe(false)
+        expect(needsCheckout(order({ allocatedQty: 4, checkedOutAt: past, supplementQty: 1, unpricedQty: 1 }, locked))).toBe(false)
+    })
+    it('已結帳：只有已定版且剩卡都已定價的待補結帳才要結帳', () => {
         const locked = { ...allocated, pricesLockedAt: past }
         expect(needsCheckout(order({ allocatedQty: 3, checkedOutAt: past }, locked))).toBe(false)
         expect(needsCheckout(order({ allocatedQty: 4, checkedOutAt: past, supplementQty: 1 }, locked))).toBe(true)
+        expect(needsCheckout(order({ allocatedQty: 4, checkedOutAt: past, supplementQty: 1 }, allocated))).toBe(false)
     })
 })
 
@@ -56,6 +63,10 @@ describe('orderProgress', () => {
         expect(orderProgress(order({}, { closeAt: past }), now)).toEqual({ text: '已截單・店長配卡中', tone: 'wait' })
         expect(orderProgress(order({ allocatedQty: 3 }, allocated), now).text).toBe('等待定價')
         expect(orderProgress(order({ allocatedQty: 3 }, { ...allocated, pricesLockedAt: past }), now).tone).toBe('action')
+        expect(orderProgress(order({ allocatedQty: 3, pendingReturns: 1 }, { ...allocated, pricesLockedAt: past }), now)).toEqual({
+            text: '退卡審核中',
+            tone: 'wait',
+        })
         expect(orderProgress(order({ allocatedQty: 0 }, allocated), now).text).toBe('沒有配到卡')
         expect(orderProgress(order({ checkedOutAt: past }, allocated), now).tone).toBe('done')
     })
@@ -79,6 +90,18 @@ describe('lobbyStatus：大廳「我的狀態」', () => {
         expect(lobbyStatus(row({ allocatedQty: 3, pendingReturns: 1 }, { ...allocated, pricesLockedAt: past }), now).text).toBe('配到 3 張・退卡審核中 1 張')
         expect(lobbyStatus(row({ allocatedQty: 0 }, allocated), now).text).toBe('這盒沒有配到卡')
         expect(lobbyStatus(row({ checkedOutAt: past }, allocated), now).tone).toBe('done')
-        expect(lobbyStatus(row({ checkedOutAt: past, supplementQty: 1 }, allocated), now)).toMatchObject({ tone: 'action', link: '去補結帳 →' })
+        expect(lobbyStatus(row({ checkedOutAt: past, openCharge: 150 }, allocated), now)).toMatchObject({
+            text: '待補繳 $150',
+            tone: 'action',
+            link: '查看 →',
+        })
+        expect(lobbyStatus(row({ checkedOutAt: past, supplementQty: 1 }, { ...allocated, pricesLockedAt: past }), now)).toMatchObject({
+            tone: 'action',
+            link: '去補結帳 →',
+        })
+        expect(lobbyStatus(row({ checkedOutAt: past, supplementQty: 1 }, allocated), now)).toMatchObject({
+            text: '剩卡等店長定價',
+            tone: 'wait',
+        })
     })
 })

@@ -26,6 +26,7 @@ export type MyOrder = {
     openRefund: number
     openCharge: number
     pendingReturns: number
+    unpricedQty?: number
 }
 
 // /api/my/orders 回傳的一盒（畫面用到的欄位）
@@ -39,8 +40,10 @@ export type MyOrderRow = MyOrder & {
 
 export type TodoKey = 'checkout' | 'charge' | 'refund' | 'returns'
 
-export const needsCheckout = (o: MyOrder) =>
-    o.checkedOutAt ? o.supplementQty > 0 : !!o.box.allocatedAt && (o.allocatedQty ?? 0) > 0 && !!o.box.pricesLockedAt
+export const needsCheckout = (o: MyOrder) => {
+    if (!o.box.pricesLockedAt || o.pendingReturns > 0 || (o.unpricedQty ?? 0) > 0) return false
+    return o.checkedOutAt ? o.supplementQty > 0 : !!o.box.allocatedAt && (o.allocatedQty ?? 0) > 0
+}
 
 export function matchesTodo(o: MyOrder, key: TodoKey) {
     switch (key) {
@@ -69,11 +72,16 @@ export function summarizeTodo(orders: MyOrder[]) {
 // 每盒的進度標籤；tone 對應顏色：action 群友要動手、open 還能下單 / 修改、done 完成、wait 等管理員
 export type ProgressTone = 'action' | 'open' | 'done' | 'wait'
 export function orderProgress(o: MyOrder, now: Date = new Date()): { text: string; tone: ProgressTone } {
-    if (o.checkedOutAt && o.supplementQty > 0) return { text: '剩卡待補結帳', tone: 'action' }
+    if (o.checkedOutAt && o.supplementQty > 0) {
+        return o.box.pricesLockedAt && (o.unpricedQty ?? 0) === 0
+            ? { text: '剩卡待補結帳', tone: 'action' }
+            : { text: '剩卡等待定價', tone: 'wait' }
+    }
     if (o.checkedOutAt) return { text: '已結帳', tone: 'done' }
     if (o.box.allocatedAt) {
         if (o.allocatedQty === 0) return { text: '沒有配到卡', tone: 'wait' }
-        return o.box.pricesLockedAt ? { text: '待結帳', tone: 'action' } : { text: '等待定價', tone: 'wait' }
+        if (o.pendingReturns > 0) return { text: '退卡審核中', tone: 'wait' }
+        return o.box.pricesLockedAt && (o.unpricedQty ?? 0) === 0 ? { text: '待結帳', tone: 'action' } : { text: '等待定價', tone: 'wait' }
     }
     const phase = getBoxPhase(o.box, now)
     if (phase === 'OPEN') return { text: '預購中・可修改', tone: 'open' }
@@ -89,13 +97,25 @@ export function canEditOrder(o: MyOrder, now: Date = new Date()) {
 // 大廳卡盒卡片上「我的狀態」那一行：講現在要做什麼；tone 同 orderProgress（action 橘色＝要動手），
 // link：右邊連結文字（都連到這盒的「我的訂單」頁）
 export function lobbyStatus(o: MyOrderRow, now: Date = new Date()): { text: string; tone: ProgressTone; link: string } {
-    if (o.checkedOutAt && o.supplementQty > 0) return { text: '剩卡待補結帳', tone: 'action', link: '去補結帳 →' }
-    if (o.checkedOutAt) return { text: '✅ 已結帳', tone: 'done', link: '查看 →' }
+    if (o.checkedOutAt && o.supplementQty > 0) {
+        return o.box.pricesLockedAt && o.unpricedQty === 0
+            ? { text: '剩卡待補結帳', tone: 'action', link: '去補結帳 →' }
+            : { text: '剩卡等店長定價', tone: 'wait', link: '查看 →' }
+    }
+    if (o.checkedOutAt) {
+        if (o.openCharge > 0) {
+            return { text: `待補繳 $${o.openCharge.toLocaleString('zh-TW')}`, tone: 'action', link: '查看 →' }
+        }
+        if (o.openRefund > 0) {
+            return { text: `待退款 $${o.openRefund.toLocaleString('zh-TW')}`, tone: 'wait', link: '查看 →' }
+        }
+        return { text: '✅ 已結帳', tone: 'done', link: '查看 →' }
+    }
     if (o.box.allocatedAt) {
         const got = o.allocatedQty ?? 0
         if (got === 0) return { text: '這盒沒有配到卡', tone: 'wait', link: '查看 →' }
         if (o.pendingReturns > 0) return { text: `配到 ${got} 張・退卡審核中 ${o.pendingReturns} 張`, tone: 'wait', link: '查看 →' }
-        if (o.box.pricesLockedAt) return { text: `配到 ${got} 張・待結帳`, tone: 'action', link: '去結帳 →' }
+        if (o.box.pricesLockedAt && o.unpricedQty === 0) return { text: `配到 ${got} 張・待結帳`, tone: 'action', link: '去結帳 →' }
         return { text: `配到 ${got} 張・等店長定價`, tone: 'wait', link: '查看 →' }
     }
     if (getBoxPhase(o.box, now) === 'OPEN') return { text: `已訂 ${o.orderedQty} 張・截單前可修改`, tone: 'open', link: '修改 →' }

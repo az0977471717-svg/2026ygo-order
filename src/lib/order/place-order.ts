@@ -88,7 +88,10 @@ export async function placeOrder(input: {
         if (!sale) throw new OrderConflict('找不到此卡盒', 404)
         const phase = getBoxPhase(sale)
         if (phase === 'CLOSED') throw new OrderConflict('已截單，店長正在開盒配卡；公布配卡後才能買剩卡')
-        if (!isBoxOrderable(sale)) throw new OrderConflict('此卡盒目前不開放下單')
+        if (phase === 'LEFTOVER' && sale.leftoverClosedAt && !byAdmin) {
+            throw new OrderConflict('群內剩卡加購已停止，請重新整理')
+        }
+        if (!isBoxOrderable(sale, undefined, { byAdmin })) throw new OrderConflict('此卡盒目前不開放下單')
         if (leftoverOnly && phase !== 'LEFTOVER') throw new OrderConflict('公布配卡後才能代加剩卡')
         const isLeftover = phase === 'LEFTOVER'
         const skuIds = [...new Set(items.map((i) => i.skuId))]
@@ -111,8 +114,12 @@ export async function placeOrder(input: {
             // 鎖住卡盒後再確認一次：同一個 key 的另一次送出可能剛好在等鎖期間完成
             const previous = await replay(tx)
             if (previous) return previous
-            if (!current || !isBoxOrderable(current) || getBoxPhase(current) !== phase) {
-                throw new OrderConflict('卡盒狀態剛剛有變動，請重新整理後再送出')
+            if (!current || !isBoxOrderable(current, undefined, { byAdmin }) || getBoxPhase(current) !== phase) {
+                throw new OrderConflict(
+                    current && isLeftover && current.leftoverClosedAt && !byAdmin
+                        ? '群內剩卡加購已停止，請重新整理'
+                        : '卡盒狀態剛剛有變動，請重新整理後再送出'
+                )
             }
 
             // 所有品項必須是這次販售有賣的（開團時沒勾的卡沒有販售品項）；鎖住卡盒後才檢查，避免檢查後品項剛好被刪除

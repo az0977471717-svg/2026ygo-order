@@ -49,24 +49,28 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             getBoxPhase(box) === 'LEFTOVER' ? (box.leftoverClosedAt ? new Map<number, number>() : getLeftovers(prisma, box.id)) : null,
         ])
 
-        const unpricedLeftovers =
-            leftovers && leftovers.size > 0 && box.pricesLockedAt
-                ? (
-                      await prisma.saleItem.findMany({
-                          where: { saleId: box.id, skuId: { in: [...leftovers.keys()] }, referencePrice: null },
-                          select: { skuId: true },
-                      })
-                  ).map((s) => s.skuId)
+        const leftoverSaleItems =
+            leftovers && leftovers.size > 0
+                ? await prisma.saleItem.findMany({
+                      where: { saleId: box.id, skuId: { in: [...leftovers.keys()] } },
+                      select: { skuId: true, referencePrice: true },
+                  })
                 : []
+        const leftoverPrices: Record<number, number> = {}
+        const unpricedLeftovers: number[] = []
+        for (const s of leftoverSaleItems) {
+            if (s.referencePrice !== null) leftoverPrices[s.skuId] = s.referencePrice
+            else if (box.pricesLockedAt) unpricedLeftovers.push(s.skuId)
+        }
 
-        const { id: _id, pricesLockedAt: _locked, ...status } = box
+        const { id: _id, ...status } = box
         void _id
-        void _locked
         return NextResponse.json({
             success: true,
             box: status,
             tickets,
             leftovers: leftovers ? Object.fromEntries(leftovers) : null,
+            leftoverPrices,
             unpricedLeftovers,
         })
     } catch (error: any) {

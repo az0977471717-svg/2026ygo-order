@@ -4,6 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { isStaff } from '@/lib/core/roles'
 import { getCurrentUser } from '@/lib/core/current-user'
 import { canPlayerCancelTicket } from '@/lib/box/box-status'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 取消一張號碼牌（改為 CANCELLED，不刪資料，分配時只計算 ACTIVE 的號碼牌）
@@ -58,12 +59,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
 
         await prisma.$transaction(async (tx) => {
+            // 鎖住販售後再重檢階段與封存狀態，避免在截單／公布配卡／封存瞬間競態取消
+            const currentSale = await lockBox(tx, ticket.order.saleId)
+            if (!currentSale) throw new BoxConflict('找不到此卡盒')
+            if (currentSale.status === 'ARCHIVED') throw new BoxConflict('這次販售已結束，無法取消號碼牌')
+            if (!isAdmin && !canPlayerCancelTicket(ticket, currentSale)) {
+                throw new BoxConflict('已截單，如需取消請聯絡店長')
+            }
+
             // 條件更新：同時送出兩次取消時，只有一次會成功
             const result = await tx.orderCardTicket.updateMany({
                 where: { id: ticketId, status: 'ACTIVE', isAllocated: false },
                 data: { status: 'CANCELLED', cancelledAt: new Date() },
             })
-            if (result.count === 0) throw new Error('此號碼牌已取消或已分配')
+            if (result.count === 0) throw new BoxConflict('此號碼牌已取消或已分配')
 
             await tx.auditLog.create({
                 data: {
@@ -83,6 +92,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
         return NextResponse.json({ success: true, message: `號碼牌 #${ticket.ticketNo} 的這張卡已取消` })
     } catch (error: any) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        }
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

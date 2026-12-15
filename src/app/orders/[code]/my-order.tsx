@@ -106,8 +106,8 @@ export default function MyOrder() {
     const rules = orderRules({ box, tickets, approved, checkedOut: !!checkout })
     const { isPreorder, isPublished, isAllocating, isArchived, isLocked, returnDeadline, returnClosed, canCancel, canReturn, bill, payBill, supplement, pendingReturnCount } = rules
 
-    // 下單入口：預購 / 剩卡加購期間才顯示
-    const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' ? '剩卡加購' : null
+    // 下單入口：預購或開放中的剩卡加購期間才顯示（群內停售後不顯示）
+    const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' && !box.leftoverClosedAt ? '剩卡加購' : null
 
     const handleConfirmRefund = async (a: Adjustment) => {
         if (!(await ask(`確定已收到退款 ${formatPrice(-a.amount)}？`, { confirmText: '已收到' }))) return

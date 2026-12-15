@@ -24,12 +24,12 @@ describe('getBoxPhase', () => {
         expect(getBoxPhase(box({ status: 'ALLOCATING', allocatedAt: after }), after)).toBe('LEFTOVER')
     })
 
-    it('準備中、封存的卡盒不能下單，不受時間影響', () => {
+    it('準備中、封存的卡盒不能下單，不受時間影響；配卡中尚未公布視為已截單（CLOSED）', () => {
         for (const status of ['DRAFT', 'ARCHIVED', 'SETTLED']) {
             expect(getBoxPhase(box({ status }), during)).toBe('OTHER')
         }
-        // 配卡中但還沒公布（allocatedAt 為 null）也不能下單
-        expect(getBoxPhase(box({ status: 'ALLOCATING' }), after)).toBe('OTHER')
+        // 配卡中但還沒公布（allocatedAt 為 null）：同樣屬於已截單、店長配卡中
+        expect(getBoxPhase(box({ status: 'ALLOCATING' }), after)).toBe('CLOSED')
     })
 })
 
@@ -38,6 +38,8 @@ describe('可否下單', () => {
         expect(isBoxOrderable(box(), during)).toBe(true)
         expect(isBoxOrderable(box(), after)).toBe(false)
         expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after }), after)).toBe(true)
+        expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after, leftoverClosedAt: after }), after)).toBe(false)
+        expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after, leftoverClosedAt: after }), after, { byAdmin: true })).toBe(true)
         expect(isBoxOrderable(box(), before)).toBe(false)
         expect(isBoxOrderable(box({ status: 'DRAFT' }), during)).toBe(false)
 
@@ -162,7 +164,14 @@ describe('getPlayerAccess', () => {
     })
 
     it('能下單的判斷跟下單 API 一致', () => {
-        for (const over of [{}, { status: 'DRAFT' }, { status: 'ALLOCATING' }, { status: 'ALLOCATING', allocatedAt: after }, { status: 'ARCHIVED' }]) {
+        for (const over of [
+            {},
+            { status: 'DRAFT' },
+            { status: 'ALLOCATING' },
+            { status: 'ALLOCATING', allocatedAt: after },
+            { status: 'ALLOCATING', allocatedAt: after, leftoverClosedAt: after },
+            { status: 'ARCHIVED' },
+        ]) {
             for (const now of [before, during, after]) {
                 expect(getPlayerAccess(box(over), now).orderable).toBe(isBoxOrderable(box(over), now))
             }

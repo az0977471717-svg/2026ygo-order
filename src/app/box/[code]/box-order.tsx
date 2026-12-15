@@ -1,14 +1,15 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import Link from 'next/link'
 import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isNotYetOpen, isPreorderOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
 import { loadMe, type Me } from '@/lib/core/me'
 import type { BoxCatalog } from '@/lib/box/catalog'
 import { rarityRank } from '@/lib/box/rarity'
 import { cardName } from '@/lib/box/display-name'
+import { formatPrice } from '@/lib/order/bill'
 import MemberNotice from '../../member-notice'
-import { notify } from '../../_components/dialog'
+import { ask, notify } from '../../_components/dialog'
 import { ChevronLeftIcon, ExternalLinkIcon, ImageIcon, UserIcon } from '../../_components/icons'
 import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type PendingSubmission } from '@/lib/order/submission'
 import { buildDraft, draftStorageKey, restoreDraft } from '@/lib/order/order-draft'
@@ -30,9 +31,17 @@ import { buildDraft, draftStorageKey, restoreDraft } from '@/lib/order/order-dra
 // 或還原已選的卡與同一個鍵（再按送出也不會重複）
 
 type Live = {
-    box: { status: string; openAt: string; closeAt: string; allocatedAt: string | null; leftoverClosedAt: string | null }
+    box: {
+        status: string
+        openAt: string
+        closeAt: string
+        allocatedAt: string | null
+        pricesLockedAt: string | null
+        leftoverClosedAt: string | null
+    }
     tickets: { skuId: number; ticketNo: number }[]
     leftovers: Record<string, number> | null
+    leftoverPrices: Record<string, number>
     // 價格定版後還沒定價的剩卡：顯示但不能買
     unpricedLeftovers: number[]
 }
@@ -58,9 +67,9 @@ function readPending(code: string): PendingSubmission | null {
         return null
     }
 }
-function savePending(code: string, pending: PendingSubmission) {
+function savePending(code: string, pending: Omit<PendingSubmission, 'savedAt'>) {
     try {
-        sessionStorage.setItem(pendingStorageKey(code), JSON.stringify(pending))
+        sessionStorage.setItem(pendingStorageKey(code), JSON.stringify({ ...pending, savedAt: Date.now() }))
     } catch {}
 }
 function clearPending(code: string) {
@@ -109,6 +118,7 @@ async function loadLive(code: string): Promise<{ live: Live | null; error: strin
                     box: data.box,
                     tickets: data.tickets,
                     leftovers: data.leftovers,
+                    leftoverPrices: data.leftoverPrices ?? {},
                     unpricedLeftovers: data.unpricedLeftovers ?? [],
                 },
                 error: '',
@@ -152,10 +162,39 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         return () => window.removeEventListener('keydown', onKey)
     }, [zoom])
 
-    const applyLive = (result: Awaited<ReturnType<typeof loadLive>>) => {
-        setLive(result.live)
-        setLiveError(result.error)
-    }
+    const applyLive = useCallback(
+        (result: Awaited<ReturnType<typeof loadLive>>) => {
+            setLive(result.live)
+            setLiveError(result.error)
+            if (!result.live) return
+            const nextBox = { ...catalog, ...result.live.box }
+            const orderable = isBoxOrderable(nextBox)
+            const leftoverPhase = getBoxPhase(nextBox) === 'LEFTOVER'
+            if (!orderable) {
+                submissionKey.current = null
+                setQtyMap({})
+                return
+            }
+            if (leftoverPhase) {
+                const unpricedSet = new Set(result.live.unpricedLeftovers)
+                const leftoversMap = result.live.leftovers ?? {}
+                setQtyMap((prev) => {
+                    let changed = false
+                    const next: Record<number, number> = {}
+                    for (const [k, qty] of Object.entries(prev)) {
+                        const id = Number(k)
+                        const max = unpricedSet.has(id) ? 0 : (leftoversMap[id] ?? 0)
+                        const clamped = Math.min(qty, max)
+                        if (clamped !== qty) changed = true
+                        if (clamped > 0) next[id] = clamped
+                    }
+                    if (changed) submissionKey.current = null
+                    return changed ? next : prev
+                })
+            }
+        },
+        [catalog]
+    )
 
     useEffect(() => {
         let ignore = false
@@ -190,7 +229,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             ignore = true
         }
         // catalog 是伺服器傳進來的卡表，同一盒不會變
-    }, [code, catalog])
+    }, [code, catalog, applyLive])
 
     // 已選的卡一有變動就存起來（只存目前可下單的階段）
     const draftPhase = live ? getBoxPhase({ ...catalog, ...live.box }) : null
@@ -215,7 +254,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         if (ms === null) return
         const timer = setTimeout(() => loadLive(code).then(applyLive), ms + 500)
         return () => clearTimeout(timer)
-    }, [liveBox, code])
+    }, [liveBox, code, applyLive])
 
     // 狀態以即時資料為準（頁面快取中的狀態可能較舊）；即時資料載入前不判斷
     const box = live ? { ...catalog, ...live.box } : null
@@ -224,9 +263,27 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     // isAddon：剩卡加購（畫面用土黃色；以前截單後的加購也算，已取消）；isLeftover：剩卡加購
     const isAddon = box ? isOpen && !isPreorderOpen(box) : false
     const isLeftover = box ? getBoxPhase(box) === 'LEFTOVER' : false
+    const isPriceLocked = !!box?.pricesLockedAt
     const kind = isLeftover ? '剩卡加購' : isAddon ? '加購' : '預購'
     const leftoverOf = (skuId: number) => live?.leftovers?.[skuId] ?? 0
+    const leftoverPriceOf = (skuId: number): number | null => {
+        const p = live?.leftoverPrices?.[skuId]
+        return typeof p === 'number' ? p : null
+    }
     const isUnpriced = (skuId: number) => isLeftover && (live?.unpricedLeftovers ?? []).includes(skuId)
+    // 剩卡加購小計（已定價的張數加總，與尚未定價張數）
+    const leftoverSummary = isLeftover
+        ? Object.entries(qtyMap).reduce(
+              (acc, [k, qty]) => {
+                  if (qty <= 0) return acc
+                  const p = leftoverPriceOf(Number(k))
+                  if (p === null) acc.unpricedQty += qty
+                  else acc.total += p * qty
+                  return acc
+              },
+              { total: 0, unpricedQty: 0 }
+          )
+        : null
     // 剩卡加購：最多買剩餘張數；尚未定價的剩卡不能買
     const skuMax = (skuId: number) => (isLeftover ? (isUnpriced(skuId) ? 0 : leftoverOf(skuId)) : 99)
     // 剩卡加購只列出還有剩的品項
@@ -273,12 +330,33 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
 
     const handleSubmit = async () => {
         if (totalQty === 0 || submittingRef.current) return
+        // 定版後購買剩卡無反悔期：送出前先列出明細與金額並明確提醒
+        if (isLeftover && isPriceLocked) {
+            const skuInfo = new Map(
+                catalog.cards.flatMap((c) => c.skus.map((s) => [s.id, { card: c, rarity: s.rarity }] as const))
+            )
+            const lines = Object.entries(qtyMap)
+                .filter(([, qty]) => qty > 0)
+                .map(([k, qty]) => {
+                    const id = Number(k)
+                    const info = skuInfo.get(id)
+                    const p = leftoverPriceOf(id)
+                    const label = info ? `${cardName(info.card)}（${info.rarity}）` : `#${id}`
+                    return `${label} × ${qty}${p !== null ? `（${formatPrice(p * qty)}）` : ''}`
+                })
+            const totalLine = leftoverSummary ? `\n合計：${formatPrice(leftoverSummary.total)}（共 ${totalQty} 張）` : ''
+            const ok = await ask(
+                `${lines.join('\n')}${totalLine}\n\n⚠️ 價格已定版，購買剩卡後恕不開放線上申請退卡（無反悔期），如有問題需聯絡店長。確定要送出嗎？`,
+                { title: '確認剩卡加購', confirmText: '確認送出' }
+            )
+            if (!ok) return
+        }
         submittingRef.current = true
         setSubmitting(true)
         submissionKey.current ??= newSubmissionKey()
         // 送出前我最大的號碼牌：沒收到回應時，用來判斷這次是不是其實已經送出
         const lastTicketNo = Math.max(0, ...tickets.map((t) => t.ticketNo))
-        savePending(code, { key: submissionKey.current, qtyMap, lastTicketNo, savedAt: Date.now() })
+        savePending(code, { key: submissionKey.current, qtyMap, lastTicketNo })
         const body = JSON.stringify({
             boxId: catalog.id,
             items: Object.entries(qtyMap)
@@ -314,11 +392,14 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 submissionKey.current = null
                 void notify(`${data.message}\n可在上方「我的訂單」查看與修改。`, { title: `${kind}完成` })
                 setQtyMap({})
+                applyLive(await loadLive(code))
             } else {
-                void notify(`${kind}失敗: ${data.error}`, { title: '操作失敗' })
+                const refreshed = await loadLive(code)
+                // 剩卡搶購失敗時，同步更新並裁切已歸零／不足的品項，避免畫面藏掉卻卡死無法重送
+                applyLive(refreshed)
+                const extra = isLeftover ? '\n已更新為最新剩卡張數並自動調整已選數量，確認後可直接再送出。' : ''
+                void notify(`${kind}失敗: ${data.error}${extra}`, { title: '操作失敗' })
             }
-            // 成功或失敗（例如剩卡被搶走）都重新載入即時資料
-            applyLive(await loadLive(code))
         } finally {
             submittingRef.current = false
             setSubmitting(false)
@@ -424,7 +505,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         {box && <p className="text-sm">{new Date(box.openAt).toLocaleString()} 開放，屆時卡表會自動出現</p>}
                     </div>
                 )}
-                {box && !isOpen && !notYet && (
+                {box && !isOpen && !notYet && !isLeftover && (
                     <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 rounded-lg">
                         {box.status === 'ARCHIVED'
                             ? '這盒的預購已結束，僅能檢視；已訂購的卡請到「我的訂單」結帳。'
@@ -440,9 +521,15 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     </div>
                 )}
                 {isLeftover && !box?.leftoverClosedAt && (
-                    // 一行就好，版面留給下單；太長時左右滑動
-                    <div className="bg-orange-50 border border-orange-300 text-orange-800 text-sm px-3 py-2 rounded-lg scroll-line">
-                        配卡已公布・以下是<strong>剩卡</strong>，先搶先得，買到即配到
+                    <div className="bg-orange-50 border border-orange-300 text-orange-800 text-sm px-3 py-2 rounded-lg space-y-0.5">
+                        <p>
+                            配卡已公布・以下是<strong>剩卡</strong>，先搶先得，買到即配到
+                        </p>
+                        {isPriceLocked && (
+                            <p className="text-xs text-orange-900 font-bold">
+                                ⚠️ 價格已定版，購買剩卡恕不開放線上申請退卡（無反悔期）。
+                            </p>
+                        )}
                     </div>
                 )}
                 {isLeftover && box?.leftoverClosedAt && (
@@ -523,6 +610,12 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                                         剩 {leftoverOf(sku.id)} 張
                                                     </span>
                                                 )}
+                                                {isLeftover && leftoverPriceOf(sku.id) !== null && (
+                                                    <span className="text-[11px] font-bold text-slate-700">
+                                                        {formatPrice(leftoverPriceOf(sku.id) as number)}
+                                                        {!isPriceLocked && <span className="font-normal text-[10px] text-gray-500"> 預估</span>}
+                                                    </span>
+                                                )}
                                                 {isUnpriced(sku.id) && (
                                                     <span className="text-[10px] text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">
                                                         尚未定價
@@ -570,7 +663,21 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             {canOrder && (
                 <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-4 typing-hidden">
                     <div className="max-w-md mx-auto flex items-center gap-3">
-                        <span className="text-sm text-gray-600 flex-1">已選 {totalQty} 張</span>
+                        <div className="text-sm text-gray-600 flex-1 min-w-0">
+                            <span>已選 {totalQty} 張</span>
+                            {isLeftover && totalQty > 0 && leftoverSummary && (
+                                <span className="block text-xs font-bold text-slate-800">
+                                    {leftoverSummary.total > 0 || leftoverSummary.unpricedQty === 0
+                                        ? `${isPriceLocked ? '合計' : '預估'} ${formatPrice(leftoverSummary.total)}`
+                                        : ''}
+                                    {leftoverSummary.unpricedQty > 0 && (
+                                        <span className="font-normal text-gray-500">
+                                            {leftoverSummary.total > 0 ? '・' : ''}含 {leftoverSummary.unpricedQty} 張尚未定價
+                                        </span>
+                                    )}
+                                </span>
+                            )}
+                        </div>
                         <button
                             onClick={handleSubmit}
                             disabled={submitting || totalQty === 0}

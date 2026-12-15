@@ -108,17 +108,24 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
                     </section>
                 )}
 
-                <section className="bg-white p-4 rounded-xl shadow-sm space-y-3">
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault()
+                        if (busy || !nickname.trim() || (passcodeRequired && !passcode)) return
+                        void login({ nickname: nickname.trim(), role, status })
+                    }}
+                    className="bg-white p-4 rounded-xl shadow-sm space-y-3"
+                >
                     <div className="space-y-1">
                         <span className="text-xs text-gray-600">身分</span>
                         <div className="flex gap-2">
-                            <button onClick={() => setRole('PLAYER')} className={choice(role === 'PLAYER')}>
+                            <button type="button" onClick={() => setRole('PLAYER')} className={choice(role === 'PLAYER')}>
                                 🃏 群友
                             </button>
-                            <button onClick={() => setRole('ASSISTANT')} className={choice(role === 'ASSISTANT')}>
+                            <button type="button" onClick={() => setRole('ASSISTANT')} className={choice(role === 'ASSISTANT')}>
                                 🧰 助手
                             </button>
-                            <button onClick={() => setRole('ADMIN')} className={choice(role === 'ADMIN')}>
+                            <button type="button" onClick={() => setRole('ADMIN')} className={choice(role === 'ADMIN')}>
                                 ⚙️ 管理員
                             </button>
                         </div>
@@ -139,10 +146,10 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
                         <div className="space-y-1">
                             <span className="text-xs text-gray-600">新帳號的狀態（只在第一次建立時套用）</span>
                             <div className="flex gap-2">
-                                <button onClick={() => setStatus('APPROVED')} className={choice(status === 'APPROVED')}>
+                                <button type="button" onClick={() => setStatus('APPROVED')} className={choice(status === 'APPROVED')}>
                                     已核准（直接下單）
                                 </button>
-                                <button onClick={() => setStatus('PENDING')} className={choice(status === 'PENDING')}>
+                                <button type="button" onClick={() => setStatus('PENDING')} className={choice(status === 'PENDING')}>
                                     待審核
                                 </button>
                             </div>
@@ -183,13 +190,13 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
                     {error && <p className="text-sm text-red-600">{error}</p>}
 
                     <button
-                        onClick={() => login({ nickname: nickname.trim(), role, status })}
+                        type="submit"
                         disabled={busy || !nickname.trim() || (passcodeRequired && !passcode)}
                         className="w-full bg-amber-500 text-white py-2.5 rounded-lg font-bold disabled:opacity-40"
                     >
                         {busy ? '登入中...' : `以${ROLE_NAME[role]}「${nickname.trim() || '…'}」登入`}
                     </button>
-                </section>
+                </form>
 
                 <p className="text-center text-xs text-gray-400">
                     <Link href="/" className="underline">

@@ -39,7 +39,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             pricesLockedAt: sale.pricesLockedAt,
             leftoverClosedAt: sale.leftoverClosedAt,
         }
-        if (!box) {
+        if (!box || box.status === 'DRAFT') {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
 

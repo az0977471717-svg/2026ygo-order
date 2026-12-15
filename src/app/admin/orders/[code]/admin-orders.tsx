@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { cardNameMatches } from '@/lib/box/display-name'
 import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import { ask, notify } from '@/app/_components/dialog'
 import PickLinks from './pick-links'
 import ProxyOrder from './proxy-order'
 
@@ -121,16 +122,21 @@ export default function AdminOrders() {
 
     // 管理員取消一張（同號碼牌同卡有多張時，取消最後一筆）
     const handleCancel = async (m: Member, g: TicketGroup, item: Item) => {
-        if (!confirm(`確定取消 ${m.name} 號碼牌 #${g.ticketNo} 的「${item.name}（${item.rarity}）」1 張？`)) return
+        const ok = await ask(`確定取消 ${m.name} 號碼牌 #${g.ticketNo} 的「${item.name}（${item.rarity}）」1 張？`, {
+            title: '取消號碼牌',
+            confirmText: '確定取消',
+            danger: true,
+        })
+        if (!ok) return
         setBusy(true)
         try {
             const res = await fetch(`/api/tickets/${item.cancelIds[0]}/cancel`, { method: 'POST' })
             const data = await res.json()
-            if (!data.success) alert('取消失敗: ' + data.error)
+            if (!data.success) await notify('取消失敗: ' + data.error, { title: '操作失敗' })
             await reload()
         } catch (e) {
             console.error(e)
-            alert('取消請求失敗，請確認伺服器狀態')
+            await notify('取消請求失敗，請確認伺服器狀態', { title: '操作失敗' })
         } finally {
             setBusy(false)
         }

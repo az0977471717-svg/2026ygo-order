@@ -58,16 +58,23 @@ export function notify(message: string, options: NotifyOptions = {}): Promise<vo
 export function DialogHost() {
     const entry = useSyncExternalStore(subscribe, current, () => null)
     const confirmRef = useRef<HTMLButtonElement>(null)
+    const cancelRef = useRef<HTMLButtonElement>(null)
 
-    // 開啟時把焦點放在確定按鈕（Enter 直接確定）；Esc = 取消
+    // 開啟時鎖背景捲動；一般確認聚焦「確定」，危險確認改聚焦「取消」防誤按 Enter；Esc = 取消
     useEffect(() => {
         if (!entry) return
-        confirmRef.current?.focus()
+        const isDanger = entry.kind === 'ask' && !!entry.options.danger
+        ;(isDanger ? cancelRef.current : confirmRef.current)?.focus()
+        const prevOverflow = document.body.style.overflow
+        document.body.style.overflow = 'hidden'
         const onKey = (e: KeyboardEvent) => {
             if (e.key === 'Escape') close(entry, false)
         }
         window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
+        return () => {
+            document.body.style.overflow = prevOverflow
+            window.removeEventListener('keydown', onKey)
+        }
     }, [entry])
 
     if (!entry) return null
@@ -97,8 +104,9 @@ export function DialogHost() {
                     {isAsk && (
                         <button
                             type="button"
+                            ref={cancelRef}
                             onClick={() => close(entry, false)}
-                            className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg font-bold text-sm"
+                            className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg font-bold text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                         >
                             {entry.options.cancelText ?? '取消'}
                         </button>

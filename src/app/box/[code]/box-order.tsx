@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isNotYetOpen, isPreorderOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
 import { loadMe, type Me } from '@/lib/core/me'
 import type { BoxCatalog } from '@/lib/box/catalog'
@@ -131,7 +132,12 @@ async function loadLive(code: string): Promise<{ live: Live | null; error: strin
     }
 }
 
+// 短時間格式（MM/DD HH:mm），避免手機頁首截斷截單時間
+const fmtShortTime = (iso: string) =>
+    new Date(iso).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+
 export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
+    const router = useRouter()
     const code = catalog.code
     const [live, setLive] = useState<Live | null>(null)
     const [liveError, setLiveError] = useState('')
@@ -154,14 +160,19 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const [brokenImages, setBrokenImages] = useState<Set<string>>(() => new Set())
     const markBroken = (url: string) => setBrokenImages((prev) => (prev.has(url) ? prev : new Set(prev).add(url)))
 
-    // 放大時按 Esc 關閉
+    // 放大時鎖背景捲動並支援按 Esc 關閉
     useEffect(() => {
         if (!zoom) return
+        const prevOverflow = document.body.style.overflow
+        document.body.style.overflow = 'hidden'
         const onKey = (e: KeyboardEvent) => {
             if (e.key === 'Escape') setZoom(null)
         }
         window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
+        return () => {
+            document.body.style.overflow = prevOverflow
+            window.removeEventListener('keydown', onKey)
+        }
     }, [zoom])
 
     const applyLive = useCallback(
@@ -440,9 +451,20 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             clearPending(code)
             if (data.success) {
                 submissionKey.current = null
-                void notify(`${data.message}\n可在上方「我的訂單」查看與修改。`, { title: `${kind}完成` })
                 setQtyMap({})
-                applyLive(await loadLive(code))
+                const refreshPromise = loadLive(code).then(applyLive)
+                if (isLeftover) {
+                    void ask(`${data.message}\n要直接前往本盒訂單查看或結帳嗎？`, {
+                        title: `${kind}完成`,
+                        confirmText: '前往本盒訂單 →',
+                        cancelText: '繼續逛',
+                    }).then((go) => {
+                        if (go) router.push(orderUrl)
+                    })
+                } else {
+                    void notify(`${data.message}\n可在上方「我的訂單」查看與修改。`, { title: `${kind}完成` })
+                }
+                await refreshPromise
             } else {
                 const refreshed = await loadLive(code)
                 // 剩卡搶購失敗時，同步更新並裁切已歸零／不足的品項，避免畫面藏掉卻卡死無法重送
@@ -486,7 +508,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         )}
                         <span className="scroll-line">
                             盒號 {catalog.code}
-                            {box && `・截單 ${new Date(box.closeAt).toLocaleString()}`}
+                            {box && `・截單 ${fmtShortTime(box.closeAt)}`}
                         </span>
                     </p>
                 </div>
@@ -782,15 +804,23 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 </div>
             )}
 
-            {/* 卡圖放大：點任何地方或按 Esc 關閉 */}
+            {/* 卡圖放大：點背景、右上角 ✕ 或按 Esc 關閉（並鎖背景捲動） */}
             {zoom && (
                 <div
                     role="dialog"
                     aria-modal="true"
                     aria-label={zoom.alt}
                     onClick={() => setZoom(null)}
-                    className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-6 cursor-zoom-out"
+                    className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-6 cursor-zoom-out"
                 >
+                    <button
+                        type="button"
+                        onClick={() => setZoom(null)}
+                        aria-label="關閉放大卡圖"
+                        className="fixed top-[max(1rem,env(safe-area-inset-top))] right-4 w-10 h-10 rounded-full bg-black/60 text-white text-lg font-bold flex items-center justify-center border border-white/25"
+                    >
+                        ✕
+                    </button>
                     <img src={zoom.src} alt={zoom.alt} className="max-w-full max-h-[85vh] rounded-lg shadow-xl" />
                 </div>
             )}

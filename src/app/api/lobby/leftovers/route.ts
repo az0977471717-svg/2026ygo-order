@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { getCurrentShopId } from '@/lib/core/shop'
 import { getBoxPhase } from '@/lib/box/box-status'
+import { rarityRank } from '@/lib/box/rarity'
 import { getLeftovers } from '@/lib/order/leftover'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -38,7 +39,10 @@ export async function GET() {
                         total += n
                         byRarity.set(i.sku.rarity, (byRarity.get(i.sku.rarity) ?? 0) + n)
                     }
-                    result[s.box.code] = { total, byRarity: [...byRarity] }
+                    result[s.box.code] = {
+                        total,
+                        byRarity: [...byRarity].sort((a, b) => rarityRank(a[0]) - rarityRank(b[0])),
+                    }
                 })
         )
         return NextResponse.json({ success: true, leftovers: result })

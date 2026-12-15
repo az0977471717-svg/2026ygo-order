@@ -17,6 +17,7 @@ export default function OrderLine({
     group: g,
     billed,
     box,
+    checkedOut = false,
     qtyChanges,
     priceChanges,
     cancellable,
@@ -36,6 +37,7 @@ export default function OrderLine({
     group: SkuGroup
     billed: OrderTicket[] // 計費的卡：公布前是全部，公布後是配到的
     box: OrderBox
+    checkedOut?: boolean
     qtyChanges: QtyChange[]
     priceChanges: PriceChange[]
     cancellable: number
@@ -81,6 +83,9 @@ export default function OrderLine({
                     <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-sm font-bold truncate">{g.name}</span>
                         <span className="shrink-0 text-xs font-normal bg-gray-100 px-1.5 py-0.5 rounded">{g.rarity}</span>
+                        {checkedOut && billed.some((t) => t.unitPriceSnapshot === null) && (
+                            <span className="shrink-0 text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">待補結帳</span>
+                        )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1 text-[11px] text-gray-500">
                         <span className="text-gray-400">{g.cardNumber}</span>

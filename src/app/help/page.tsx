@@ -463,7 +463,7 @@ export default function HelpPage() {
                                 <li>要直接修改資料庫的資料，不希望有人同時操作</li>
                             </ul>
                             <p>
-                                只想暫停某一盒：用預購設定的截單時間「設為現在」停止預購 / 加購，或關閉「群內剩卡加購」停止剩卡購買。
+                                只想暫停某一盒：用預購設定的截單時間「設為現在」停止預購，或關閉「群內剩卡加購」停止剩卡購買。
                             </p>
                             <p>
                                 開啟方式：<strong>後台的「🛠️ 系統」分頁 →「🛠️ 系統維護」</strong>（只有管理員看得到），並填寫維護說明（例：系統修正中，預計 22:00 結束）。
@@ -516,9 +516,9 @@ export default function HelpPage() {
                     </section>
                 </AdminOnly>
 
-                <p className="text-center text-xs text-gray-400 space-x-3">
-                    <Link href="/terms" className="hover:underline">使用條款</Link>
-                    <Link href="/privacy" className="hover:underline">隱私權政策</Link>
+                <p className="text-center text-xs text-gray-600 space-x-4">
+                    <Link href="/terms" className="underline hover:text-gray-800">使用條款</Link>
+                    <Link href="/privacy" className="underline hover:text-gray-800">隱私權政策</Link>
                 </p>
             </div>
             {/* 底部導覽：載入後自己確認身分，管理員 / 助手一樣有後台分頁 */}

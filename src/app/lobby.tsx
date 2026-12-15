@@ -262,19 +262,24 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                                 </Link>
                                             )
                                         })()}
-                                        {/* 預購用實心按鈕；剩卡用外框；配卡中灰色 */}
-                                        <Link
-                                            href={`/box/${encodeURIComponent(box.code)}`}
-                                            className={`block text-center py-2.5 rounded-xl font-bold text-sm ${
-                                                isOpen
-                                                    ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                                                    : isPaused
-                                                      ? 'border-2 border-gray-300 text-gray-600 hover:bg-gray-50'
-                                                      : 'border-2 border-emerald-700 text-emerald-700 hover:bg-emerald-50'
-                                            }`}
-                                        >
-                                            {isLeftover ? '進入剩卡加購' : isPaused ? '進入卡盒' : '進入預購'}
-                                        </Link>
+                                        {/* 預購用實心按鈕；有剩卡用綠框；已售完／配卡中灰色 */}
+                                        {(() => {
+                                            const emptyLeftover = isLeftover && leftovers?.[box.code]?.total === 0
+                                            return (
+                                                <Link
+                                                    href={`/box/${encodeURIComponent(box.code)}`}
+                                                    className={`block text-center py-2.5 rounded-xl font-bold text-sm ${
+                                                        isOpen
+                                                            ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                                                            : isPaused || emptyLeftover
+                                                              ? 'border-2 border-gray-300 text-gray-600 hover:bg-gray-50'
+                                                              : 'border-2 border-emerald-700 text-emerald-700 hover:bg-emerald-50'
+                                                    }`}
+                                                >
+                                                    {emptyLeftover ? '查看卡盒' : isLeftover ? '進入剩卡加購' : isPaused ? '進入卡盒' : '進入預購'}
+                                                </Link>
+                                            )
+                                        })()}
                                     </div>
                                 )
                             })}

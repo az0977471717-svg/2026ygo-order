@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { getBoxPhase, getBoxStatusBadge } from '@/lib/box/box-status'
+import { getBoxPhase, getBoxStatusBadge, msUntilNextPhaseChange } from '@/lib/box/box-status'
 import { loadMe, type Me } from '@/lib/core/me'
 import { formatPrice } from '@/lib/order/bill'
 import { formatReturnDeadline } from '@/lib/returns/return-deadline'
@@ -87,6 +87,28 @@ export default function MyOrder() {
         }
     }, [code])
 
+    // 跨截單點自動重載，避免畫面還停留於可取消狀態
+    const boxOpenAt = data?.box?.openAt ?? null
+    const boxCloseAt = data?.box?.closeAt ?? null
+    const boxStatus = data?.box?.status ?? null
+    const boxAllocatedAt = data?.box?.allocatedAt ?? null
+    useEffect(() => {
+        if (!boxOpenAt || !boxCloseAt || !boxStatus) return
+        const ms = msUntilNextPhaseChange([
+            {
+                status: boxStatus,
+                openAt: boxOpenAt,
+                closeAt: boxCloseAt,
+                allocatedAt: boxAllocatedAt,
+            },
+        ])
+        if (ms === null) return
+        const timer = window.setTimeout(() => {
+            loadOrder(code).then(setData)
+        }, ms + 500)
+        return () => window.clearTimeout(timer)
+    }, [code, boxOpenAt, boxCloseAt, boxStatus, boxAllocatedAt])
+
     if (!data) return <div className="p-8 text-center text-gray-500">載入訂單中...</div>
 
     const { box, tickets, checkout, adjustments, qtyChanges, priceChanges, error } = data
@@ -130,23 +152,20 @@ export default function MyOrder() {
         }
     }
 
-    // 依序送出多張卡的取消（畫面上叫「退卡・立即生效」）；遇到失敗就停下並提示
-    const runBatch = async (list: OrderTicket[], request: (t: OrderTicket) => Promise<Response>, verb: string) => {
+    // 一次取消多張號碼牌（同一筆交易：全部成功或全部不動，避免弱網只取消一半）
+    const sendBatchCancel = async (ticketIds: number[]) => {
         setBusy(true)
-        let done = 0
         try {
-            for (const t of list) {
-                const res = await request(t)
-                const result = await res.json()
-                if (!result.success) {
-                    await notify(`${verb}失敗（已完成 ${done} 張）: ${result.error}`, { title: '操作失敗' })
-                    break
-                }
-                done++
-            }
+            const res = await fetch(`/api/box/${encodeURIComponent(code)}/cancel-tickets`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ticketIds }),
+            })
+            const result = await res.json()
+            if (!result.success) await notify(`退卡失敗: ${result.error}`, { title: '操作失敗' })
         } catch (e) {
             console.error(e)
-            await notify(`${verb}請求失敗（已完成 ${done} 張），請確認網路狀態`, { title: '操作失敗' })
+            await notify('退卡請求失敗，請確認網路狀態', { title: '操作失敗' })
         } finally {
             setPanel(null)
             await reload()
@@ -185,7 +204,7 @@ export default function MyOrder() {
         const ids = picked.flatMap((x) => pickLatest(x.g.tickets, canReturn, x.qty).map((t) => t.id))
         if (ids.length === 0) return
         const lines = picked.map((x) => `・${x.g.name} (${x.g.rarity}) × ${x.qty}`).join('\n')
-        const promote = isPublished ? '\n退回的卡會遞補給排在後面的其他玩家。' : ''
+        const promote = isPublished ? '\n退回的卡會遞補給排在後面的其他群友。' : ''
         const ok = await ask(`確定申請退回以下 ${ids.length} 張？\n${lines}\n\n店長核准後才會生效。${promote}`, {
             title: '申請退卡',
             confirmText: '申請退卡',
@@ -215,10 +234,10 @@ export default function MyOrder() {
                 danger: true,
             })
             if (!ok) return
-            await runBatch(list, (t) => fetch(`/api/tickets/${t.id}/cancel`, { method: 'POST' }), '退卡')
+            await sendBatchCancel(list.map((t) => t.id))
         } else {
             const list = pickLatest(g.tickets, canReturn, panel.qty)
-            const promote = isPublished ? '，退回的卡會遞補給排在後面的其他玩家' : ''
+            const promote = isPublished ? '，退回的卡會遞補給排在後面的其他群友' : ''
             const ok = await ask(`確定申請退卡${label}？\n需要店長審核，核准後才會生效${promote}。`, {
                 title: '申請退卡',
                 confirmText: '申請退卡',
@@ -306,7 +325,14 @@ export default function MyOrder() {
                     </div>
                     <h1 className="text-lg font-black leading-snug scroll-line">{box.name}</h1>
                     <p className="text-xs text-gray-600 mt-0.5 scroll-line">
-                        盒號 {box.code}・截單 {new Date(box.closeAt).toLocaleString()}
+                        盒號 {box.code}・截單{' '}
+                        {new Date(box.closeAt).toLocaleString('zh-TW', {
+                            hour12: false,
+                            month: '2-digit',
+                            day: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                        })}
                     </p>
                 </div>
             </header>
@@ -415,6 +441,7 @@ export default function MyOrder() {
                                     group={g}
                                     billed={g.billed}
                                     box={box}
+                                    checkedOut={!!checkout}
                                     qtyChanges={qtyChanges.filter((c) => c.skuId === g.skuId)}
                                     priceChanges={priceChanges.filter((c) => c.skuId === g.skuId)}
                                     cancellable={g.tickets.filter(canCancel).length}

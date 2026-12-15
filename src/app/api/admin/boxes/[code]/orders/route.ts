@@ -44,6 +44,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             where: await shopSaleWhere(code),
             select: {
                 id: true,
+                status: true,
                 closeAt: true,
                 allocatedAt: true,
                 pricesLockedAt: true,
@@ -141,6 +142,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             box: {
                 code: box.code,
                 name: box.name,
+                status: box.status,
                 allocatedAt: box.allocatedAt,
                 pricesLockedAt: box.pricesLockedAt,
                 leftoverClosedAt: box.leftoverClosedAt,

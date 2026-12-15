@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
-import { CLEANUP_PENDING_DAYS, cleanupCutoff, scrubAuditPersonalData } from '@/lib/members/member-cleanup'
+import { CLEANUP_PENDING_DAYS, cleanupCutoff, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 批次清除：移除這家店「待審核超過 CLEANUP_PENDING_DAYS 天、且從來沒在這家店下過單」的成員
@@ -14,6 +14,8 @@ export async function POST() {
 
         const shopId = auth.user.shopId
         const deleted = await prisma.$transaction(async (tx) => {
+            // 有後台操作紀錄（審核、改價、調整帳）的帳號不可整筆刪除，排除在外
+            const staffIds = [...(await staffRecordUserIds(tx))]
             // 一條 SQL 刪除並回傳實際刪掉的 id：刪除當下才判斷條件，剛好被核准或下單的帳號不會被刪，
             // 也不會被清掉操作紀錄裡的暱稱、不會被記成已刪除
             const removed = await tx.$queryRaw<{ id: string }[]>`
@@ -22,6 +24,7 @@ export async function POST() {
                   AND m.status = 'PENDING'
                   AND m.role = 'PLAYER'
                   AND m.created_at < ${cleanupCutoff()}
+                  AND NOT (m.user_id = ANY(${staffIds}::text[]))
                   AND NOT EXISTS (
                       SELECT 1 FROM orders o
                       JOIN sales s ON s.id = o.sale_id

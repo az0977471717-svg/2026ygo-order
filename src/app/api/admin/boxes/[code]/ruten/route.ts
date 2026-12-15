@@ -189,8 +189,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const found = await findBox((await params).code, saleIdParam(request))
         if ('error' in found) return found.error
         const { box } = found
-        if (box.stock && box.status === 'ARCHIVED') {
-            return NextResponse.json({ success: false, error: '這次露天上架已經結束，不能再導出' }, { status: 409 })
+        if (box.status === 'ARCHIVED') {
+            return NextResponse.json({ success: false, error: '這次販售已經結束，不能再導出' }, { status: 409 })
         }
 
         // 只導出勾選、還有剩卡的品項；群友價與露天價都沒有的無法上架（露天的商品價格必填）
@@ -290,11 +290,12 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             items.push({ skuId, rutenPrice })
         }
 
-        const box = await prisma.sale.findFirst({
-            where: await shopSaleWhere((await params).code, saleIdParam(request)),
-            select: { id: true, boxId: true, kind: true, status: true },
-        })
-        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        const found = await findBox((await params).code, saleIdParam(request))
+        if ('error' in found) return found.error
+        const { box } = found
+        if (box.status === 'ARCHIVED') {
+            return NextResponse.json({ success: false, error: '這次販售已經結束，無法修改露天價' }, { status: 409 })
+        }
 
         const skuIds = [...new Set(items.map((i) => i.skuId))]
         const valid = await prisma.saleItem.count({ where: { saleId: box.id, skuId: { in: skuIds } } })
@@ -338,11 +339,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const skuIds = parseSkuIds(clear ? body.clearExported : body?.qtyAdjusted)
         if (!skuIds) return NextResponse.json({ success: false, error: '缺少品項' }, { status: 400 })
 
-        const box = await prisma.sale.findFirst({
-            where: await shopSaleWhere((await params).code, saleIdParam(request)),
-            select: { id: true, boxId: true, kind: true, status: true },
-        })
-        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        const found = await findBox((await params).code, saleIdParam(request))
+        if ('error' in found) return found.error
+        const { box } = found
+        if (box.status === 'ARCHIVED') {
+            return NextResponse.json({ success: false, error: '這次販售已經結束，無法更新導出狀態' }, { status: 409 })
+        }
 
         const skus = (
             await prisma.saleItem.findMany({

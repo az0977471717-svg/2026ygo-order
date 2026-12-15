@@ -35,7 +35,14 @@ type Member = {
     tickets: TicketGroup[]
 }
 type Result = {
-    box: { code: string; name: string; allocatedAt: string | null; pricesLockedAt: string | null; leftoverClosedAt: string | null } | null
+    box: {
+        code: string
+        name: string
+        status: string
+        allocatedAt: string | null
+        pricesLockedAt: string | null
+        leftoverClosedAt: string | null
+    } | null
     members: Member[]
     error: string
 }
@@ -136,6 +143,7 @@ export default function AdminOrders() {
     }
 
     const published = !!result.box.allocatedAt
+    const isArchived = result.box.status === 'ARCHIVED'
     const visible = (i: Item) => i.state !== 'missed' || showMissed
     const filtered = filterMembers(result.members, keyword)
         // 公布後沒配到的卡預設隱藏，整位會員都沒有可顯示的卡就不列
@@ -166,12 +174,17 @@ export default function AdminOrders() {
             />
 
             <div className="max-w-2xl mx-auto p-4 space-y-3">
+                {isArchived && (
+                    <div className="bg-slate-100 border border-slate-300 text-slate-700 text-xs p-3 rounded-lg">
+                        📦 這次單卡預購已結束，目前僅供查看，不能再代加剩卡或取消號碼牌。
+                    </div>
+                )}
                 {/* 開盒當天：切成幾組免登入的分卡連結給幫忙的人 */}
                 {published && (
                     <PickLinks code={result.box.code} memberCount={memberCount} refreshKey={refreshKey} onNumbers={setPickNumbers} />
                 )}
-                {/* 現場有人要多買剩卡：管理員代加（只限公布配卡後） */}
-                {published && (
+                {/* 現場有人要多買剩卡：管理員代加（只限公布配卡後且未結束） */}
+                {published && !isArchived && (
                     <ProxyOrder
                         code={result.box.code}
                         pricesLocked={!!result.box.pricesLockedAt}
@@ -199,7 +212,7 @@ export default function AdminOrders() {
                 <p className="text-[10px] text-gray-400 px-1">
                     <span className="bg-yellow-100 text-yellow-800 px-1 rounded">剩卡</span> 公布配卡後買的・
                     <span className="text-amber-700">↩</span> 退卡審核中
-                    {!published && '・× 取消一張（會寫入操作紀錄）'}
+                    {!published && !isArchived && '・× 取消一張（會寫入操作紀錄）'}
                 </p>
 
                 {filtered.length === 0 && (
@@ -224,7 +237,7 @@ export default function AdminOrders() {
                                 )}
                             </span>
                             <span className="text-xs text-gray-500 shrink-0">
-                                {published && (
+                                {published && !isArchived && (
                                     <button
                                         onClick={() => setProxyPreset({ id: m.id, name: m.name, seq: Date.now() })}
                                         className="mr-2 text-[11px] text-slate-600 border border-slate-300 px-1.5 py-0.5 rounded"
@@ -276,7 +289,7 @@ export default function AdminOrders() {
                                                     <span className={`shrink-0 font-bold ${missed ? 'text-gray-400' : 'text-emerald-700'}`}>
                                                         × {item.qty}
                                                     </span>
-                                                    {!published && item.cancelIds.length > 0 && (
+                                                    {!published && !isArchived && item.cancelIds.length > 0 && (
                                                         <button
                                                             onClick={() => handleCancel(m, g, item)}
                                                             disabled={busy}

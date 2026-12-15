@@ -262,7 +262,7 @@ export default function AdminPage() {
                                 {/* 進行中的販售 */}
                                 {active.map((s) =>
                                     s.kind === 'PREORDER' ? (
-                                        <PreorderCard key={s.id} box={box} stats={stats} />
+                                        <PreorderCard key={s.id} box={box} stats={stats} admin={admin} />
                                     ) : (
                                         <StockCard key={s.id} code={box.code} sale={s} admin={admin} onEnd={() => endStock(s)} />
                                     )
@@ -316,7 +316,7 @@ export default function AdminPage() {
 // 單卡預購的卡片：群友看到什麼、時間與訂購統計、流程進度、功能按鈕（依流程順序；退卡申請隨時處理，放最後）
 // 剩卡轉露天照流程上鎖：公布配卡、定版都做完才能按（lib/box/box-sales leftoverRutenMissing）；鎖住時點了說明還差哪幾步
 // 目前這一步（流程進度的「下一步」）的功能按鈕加藍框
-function PreorderCard({ box, stats }: { box: BoxSummary; stats: Stats | null }) {
+function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | null; admin: boolean }) {
     const router = useRouter()
     const enc = encodeURIComponent(box.code)
     const access = getPlayerAccess(box)
@@ -327,14 +327,14 @@ function PreorderCard({ box, stats }: { box: BoxSummary; stats: Stats | null }) 
         const first = missing[0]
         const target = first === 'allocate' ? { href: `/admin/opening/${enc}`, label: '去開盒配卡' } : { href: `/admin/bills/${enc}`, label: '去定價定版' }
         const mark = (done: boolean) => (done ? '✅' : '⬜')
+        const stockHint = admin ? '\n\n手上有現貨想先上露天、不等預購流程？用這盒下方的「＋ 賣這盒 → 上架露天」。' : ''
         const ok = await ask(
             '剩卡是「配完群友、價格定好」之後剩下的卡，所以要照順序：\n' +
                 `${mark(sale.status !== 'DRAFT')} 1 公開預購\n` +
                 `${mark(!!sale.closeAt && new Date(sale.closeAt) <= new Date())} 2 截單\n` +
                 `${mark(!missing.includes('allocate'))} 3 開盒配卡、公布配卡\n` +
                 `${mark(!missing.includes('lock'))} 4 定價、定版價格\n` +
-                '🔒 5 剩卡轉露天\n\n' +
-                '手上有現貨想先上露天、不等預購流程？用這盒下方的「＋ 賣這盒 → 上架露天」。',
+                `🔒 5 剩卡轉露天${stockHint}`,
             { title: '剩卡轉露天要等前面做完', confirmText: target.label, cancelText: '知道了' }
         )
         if (ok) router.push(target.href)
@@ -389,7 +389,7 @@ function PreorderCard({ box, stats }: { box: BoxSummary; stats: Stats | null }) 
                     </span>
                 )}
             </p>
-            {stats && <BoxProgress box={box} stats={stats} />}
+            {stats && <BoxProgress box={box} stats={stats} admin={admin} />}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {actions.map((a) =>
                     'locked' in a && a.locked ? (

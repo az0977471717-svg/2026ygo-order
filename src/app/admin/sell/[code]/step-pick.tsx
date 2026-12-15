@@ -24,6 +24,7 @@ export default function StepPick({
         const next = new Set(selected)
         for (const c of shown)
             for (const s of c.skus) {
+                if (only && !only.has(s.rarity)) continue
                 if (on) next.add(s.id)
                 else next.delete(s.id)
             }
@@ -49,10 +50,10 @@ export default function StepPick({
                     className="flex-1 min-w-40 text-sm border rounded-lg px-3 py-2 bg-white"
                 />
                 <button onClick={() => setShown(true)} className="text-xs font-bold px-3 py-2 rounded-lg border bg-white">
-                    全選
+                    {only ? '全選篩選稀有度' : '全選'}
                 </button>
                 <button onClick={() => setShown(false)} className="text-xs px-3 py-2 rounded-lg border bg-white">
-                    全不選
+                    {only ? '全不選篩選稀有度' : '全不選'}
                 </button>
             </div>
             {rarities.length > 1 && (

@@ -47,6 +47,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             }
         }
 
+        if (ticket.order.sale.status === 'ARCHIVED') {
+            return NextResponse.json({ success: false, error: '這次販售已結束，無法取消號碼牌' }, { status: 409 })
+        }
         if (ticket.status !== 'ACTIVE') {
             return NextResponse.json({ success: false, error: '此號碼牌已取消' }, { status: 409 })
         }

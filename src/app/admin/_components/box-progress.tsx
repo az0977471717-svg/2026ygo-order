@@ -126,9 +126,11 @@ const DOT: Record<StepState, string> = {
     todo: 'bg-white border-slate-300 text-slate-400',
 }
 
-export default function BoxProgress({ box, stats }: { box: ProgressBox; stats: ProgressStats }) {
+export default function BoxProgress({ box, stats, admin = true }: { box: ProgressBox; stats: ProgressStats; admin?: boolean }) {
     const { steps, next } = buildProgress(box, stats)
     const tone = TONE[next.tone]
+    const isAdminRoute = (href: string) => href.startsWith('/admin/settings/')
+    const nextAdminOnly = !admin && isAdminRoute(next.href)
     return (
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-4">
             {/* 下一步 */}
@@ -138,15 +140,46 @@ export default function BoxProgress({ box, stats }: { box: ProgressBox; stats: P
                     <p className="text-base font-black leading-snug">{next.title}</p>
                     <p className="text-xs opacity-80">{next.text}</p>
                 </div>
-                <Link href={next.href} className={`shrink-0 text-xs text-white px-3 py-2 rounded-lg font-bold ${tone.button}`}>
-                    {next.action} →
-                </Link>
+                {nextAdminOnly ? (
+                    <span className="shrink-0 text-xs px-3 py-2 rounded-lg font-bold bg-white/70 border border-current/20 opacity-80">
+                        請管理員處理
+                    </span>
+                ) : (
+                    <Link href={next.href} className={`shrink-0 text-xs text-white px-3 py-2 rounded-lg font-bold ${tone.button}`}>
+                        {next.action} →
+                    </Link>
+                )}
             </div>
 
             {/* 主線進度條 */}
             <ol className="flex">
                 {steps.map((s, i) => {
                     const last = i === steps.length - 1
+                    const lockedForAssistant = !admin && isAdminRoute(s.href)
+                    const content = (
+                        <>
+                            <span
+                                className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-bold ${
+                                    lockedForAssistant ? '' : 'group-hover:scale-110 transition-transform'
+                                } ${DOT[s.state]}`}
+                            >
+                                {s.state === 'done' ? '✓' : s.state === 'warn' ? '!' : i + 1}
+                            </span>
+                            <span
+                                className={`text-[11px] text-center leading-tight ${
+                                    s.state === 'current' || s.state === 'scheduled' || s.state === 'warn'
+                                        ? 'font-bold text-slate-800'
+                                        : s.state === 'done'
+                                          ? 'text-emerald-700'
+                                          : 'text-slate-400'
+                                }`}
+                            >
+                                {s.label}
+                                {s.state === 'early' && <span className="block text-[10px] text-sky-600">可先做</span>}
+                                {s.state === 'scheduled' && <span className="block text-[10px] text-sky-600">等待開放</span>}
+                            </span>
+                        </>
+                    )
                     return (
                         <li key={s.key} className="relative flex-1 min-w-0">
                             {/* 跟下一步之間的連接線：這一步做完就是綠色 */}
@@ -156,26 +189,13 @@ export default function BoxProgress({ box, stats }: { box: ProgressBox; stats: P
                                     className={`absolute top-3.5 left-1/2 w-full h-0.5 ${s.state === 'done' ? 'bg-emerald-400' : 'bg-slate-200'}`}
                                 />
                             )}
-                            <Link href={s.href} className="relative flex flex-col items-center gap-1 group">
-                                <span
-                                    className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-bold group-hover:scale-110 transition-transform ${DOT[s.state]}`}
-                                >
-                                    {s.state === 'done' ? '✓' : s.state === 'warn' ? '!' : i + 1}
-                                </span>
-                                <span
-                                    className={`text-[11px] text-center leading-tight ${
-                                        s.state === 'current' || s.state === 'scheduled' || s.state === 'warn'
-                                            ? 'font-bold text-slate-800'
-                                            : s.state === 'done'
-                                              ? 'text-emerald-700'
-                                              : 'text-slate-400'
-                                    }`}
-                                >
-                                    {s.label}
-                                    {s.state === 'early' && <span className="block text-[10px] text-sky-600">可先做</span>}
-                                    {s.state === 'scheduled' && <span className="block text-[10px] text-sky-600">等待開放</span>}
-                                </span>
-                            </Link>
+                            {lockedForAssistant ? (
+                                <div className="relative flex flex-col items-center gap-1 opacity-80">{content}</div>
+                            ) : (
+                                <Link href={s.href} className="relative flex flex-col items-center gap-1 group">
+                                    {content}
+                                </Link>
+                            )}
                         </li>
                     )
                 })}

@@ -51,6 +51,8 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     const [busy, setBusy] = useState(false)
     // 群內剩卡加購還開著時，導出前的選擇視窗
     const [choiceOpen, setChoiceOpen] = useState(false)
+    // 有剩卡但還沒設露天價時，導出前的三選一視窗（去填價格 / 略過照樣導出 / 取消）
+    const [noPriceDialog, setNoPriceDialog] = useState(false)
     // 勾選要導出的品項：沒改過的依預設（沒導出過的勾選）
     const [picked, setPicked] = useState<Record<number, boolean>>({})
     // 上次導出的圖片 ZIP：手機瀏覽器可能擋掉連續的第二個下載，保留讓管理員再下載一次
@@ -209,8 +211,17 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         }
     }
 
+    useEffect(() => {
+        if (!noPriceDialog) return
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setNoPriceDialog(false)
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [noPriceDialog])
+
     // 按「導出」：檢查 → 預填提醒 → 開團且群內加購還開著時先選擇 → 導出
-    const handleExportClick = async () => {
+    const handleExportClick = async (skipNoPriceCheck = false) => {
         if (invalid) {
             await notify(invalid)
             return
@@ -223,26 +234,10 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
             await notify('還有照片上傳中，請等上傳完成再導出')
             return
         }
-        // 有剩卡但沒有露天價的：不會導出，先提醒；要去填就捲到第一項、點進價格欄
-        if (noPrice.length > 0) {
-            const list = noPrice
-                .slice(0, 8)
-                .map((i) => `${i.cardNumber} ${i.rarity} ${i.name}`)
-                .join('\n')
-            const fix = await ask(
-                `這 ${noPrice.length} 項有剩卡、但沒有露天價（也算不出公式價），不會導出：\n${list}${noPrice.length > 8 ? `\n…還有 ${noPrice.length - 8} 項` : ''}`,
-                {
-                    title: `有 ${noPrice.length} 項還沒有露天價`,
-                    confirmText: '去填價格',
-                    cancelText: selected.length > 0 ? `略過這 ${noPrice.length} 項，照樣導出` : '取消',
-                }
-            )
-            if (fix) {
-                lastJumped.current = null
-                jumpToNoPrice()
-                return
-            }
-            if (selected.length === 0) return
+        // 有剩卡但沒有露天價的：不會導出，先顯示三選一對話框（按取消或 Esc 不會繼續導出）
+        if (!skipNoPriceCheck && noPrice.length > 0) {
+            setNoPriceDialog(true)
+            return
         }
         if (selected.length === 0) {
             await notify('請勾選要導出的品項')
@@ -434,15 +429,22 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                         </Link>
                     </div>
                 ) : (
-                    <p className="text-xs text-gray-500">
-                        匯出公布配卡後還有剩的卡，數量為剩餘張數。露天價和群友價分開：可在下方個別指定，沒指定的依「露天價公式」從群友價計算。
-                    </p>
+                    <div className="space-y-1 text-xs">
+                        {preview.box.ended && (
+                            <div className="bg-slate-100 border border-slate-300 text-slate-700 p-3 rounded-lg">
+                                <strong>📦 這次單卡預購已結束</strong>：目前為唯讀狀態，無法再修改露天價、變更實卡照或導出。
+                            </div>
+                        )}
+                        <p className="text-gray-500">
+                            匯出公布配卡後還有剩的卡，數量為剩餘張數。露天價和群友價分開：可在下方個別指定，沒指定的依「露天價公式」從群友價計算。
+                        </p>
+                    </div>
                 )}
                 {preview.box.stock && !preview.box.ended && (
                     <StockQtyPanel items={allItems} api={api} onSaved={async () => setPreview(await loadPreview(api))} />
                 )}
                 {/* 開團的卡盒：群內剩卡加購開關（剩卡轉露天時關閉，避免兩邊重複賣出） */}
-                {!preview.box.direct && !preview.box.stock && admin && (
+                {!preview.box.direct && !preview.box.stock && !preview.box.ended && admin && (
                     <LeftoverSaleToggle
                         code={preview.box.code}
                         closedAt={preview.box.leftoverClosedAt}
@@ -464,7 +466,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     導出會下載 <code>ruten_auction_new.csv</code> 和 <code>{IMAGES_ZIP_NAME}</code>（有照片的品項），在露天「批量新登商品」分別選擇 CSV 和 ZIP 上傳。
                     第一次使用建議先勾 2～3 項試匯入，確認照片有帶進去。
                 </p>
-                {qtyChanged.length > 0 && (
+                {qtyChanged.length > 0 && !preview.box.ended && (
                     <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs p-3 rounded-lg space-y-1">
                         <p>
                             ⚠️ 有 <strong>{qtyChanged.length}</strong> 項導出後剩卡張數變了，請到露天後台調整數量（不要重新導出，會重複刊登）：
@@ -502,7 +504,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                         <h2 className="font-bold text-sm text-slate-700">
                             👀 匯出預覽（勾選 {selected.length} / {exportable.length} 項）
                         </h2>
-                        {dirty && (
+                        {!preview.box.ended && dirty && (
                             <button
                                 onClick={handleSaveOverrides}
                                 disabled={busy || draftError}
@@ -517,7 +519,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                         <br />
                         📷 左側是露天主圖：沒拍實卡照的先用參考圖（標「參考圖」），點一下拍照或選圖換成實卡照；實卡照按 ✕ 拿掉就回到參考圖。導出過的品項預設不勾選，避免在露天重複刊登。
                     </p>
-                    {exportable.length > 0 && (
+                    {!preview.box.ended && exportable.length > 0 && (
                         <div className="flex flex-wrap gap-x-3 gap-y-1 px-4 pb-2 text-[11px]">
                             <button
                                 onClick={() => setPicked(Object.fromEntries(exportable.map((i) => [i.skuId, !i.exportedAt])))}
@@ -550,7 +552,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                             {sharedRef.length > 3 && '…'}）：參考圖不分稀有度，露天上看不出差別，高稀有度建議換實卡照。
                         </p>
                     )}
-                    {items.length > 0 && <BatchPricePanel items={items} overrideValue={overrideValue} onApply={applyBatch} />}
+                    {!preview.box.ended && items.length > 0 && <BatchPricePanel items={items} overrideValue={overrideValue} onApply={applyBatch} />}
                     {items.length > 0 && (
                         <JumpBar items={items} barRef={jump.barRef} top={jump.headerHeight} onJump={jump.jump}>
                             {fixingPrice && noPrice.length > 0 && (
@@ -585,6 +587,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                                     highlighted={jump.highlight === i.skuId}
                                     uploading={!!photo.uploading[i.skuId]}
                                     busy={busy}
+                                    readOnly={preview.box?.ended ?? false}
                                     onPick={(checked) => setPicked((p) => ({ ...p, [i.skuId]: checked }))}
                                     onOpenPhoto={() => photo.openPicker(i)}
                                     onRemovePhoto={() => photo.remove(i)}
@@ -618,7 +621,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                         </button>
                     ) : (
                         <button
-                            onClick={handleExportClick}
+                            onClick={() => void handleExportClick(false)}
                             disabled={busy || photo.anyUploading || (selected.length === 0 && noPrice.length === 0) || !!invalid || draftError || preview.box.ended}
                             className="bg-orange-600 text-white px-5 py-2.5 rounded-lg font-bold text-sm hover:bg-orange-700 disabled:opacity-40"
                         >
@@ -631,6 +634,44 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
             {/* 露天照片共用的選檔框：手機會讓使用者選拍照或從相簿選 */}
             <input type="file" accept="image/*" className="hidden" {...photo.inputProps} />
 
+
+            {noPriceDialog && (
+                <div className="fixed inset-0 z-30 bg-black/40 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true">
+                    <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-3">
+                        <h2 className="font-bold text-slate-800">有 {noPrice.length} 項還沒有露天價</h2>
+                        <p className="text-xs text-gray-600 whitespace-pre-line">
+                            {`這 ${noPrice.length} 項有剩卡、但沒有露天價（也算不出公式價），不會導出：\n${noPrice
+                                .slice(0, 8)
+                                .map((i) => `${i.cardNumber} ${i.rarity} ${i.name}`)
+                                .join('\n')}${noPrice.length > 8 ? `\n…還有 ${noPrice.length - 8} 項` : ''}`}
+                        </p>
+                        <button
+                            onClick={() => {
+                                setNoPriceDialog(false)
+                                lastJumped.current = null
+                                jumpToNoPrice()
+                            }}
+                            className="w-full bg-orange-600 text-white py-2.5 rounded-lg font-bold text-sm"
+                        >
+                            去填價格
+                        </button>
+                        {selected.length > 0 && (
+                            <button
+                                onClick={() => {
+                                    setNoPriceDialog(false)
+                                    void handleExportClick(true)
+                                }}
+                                className="w-full border border-slate-300 text-slate-700 py-2.5 rounded-lg font-bold text-sm"
+                            >
+                                略過這 {noPrice.length} 項，照樣導出（{selected.length} 項）
+                            </button>
+                        )}
+                        <button onClick={() => setNoPriceDialog(false)} className="w-full text-xs text-gray-500 underline py-1">
+                            取消
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* 群內剩卡加購還開著時，導出前先選擇 */}
             {choiceOpen && (

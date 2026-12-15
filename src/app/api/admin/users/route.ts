@@ -40,7 +40,7 @@ export async function GET() {
         // 批次清除的對象數量（條件與 /api/admin/users/cleanup 相同）
         const cutoff = cleanupCutoff()
         const cleanupCount = users.filter(
-            (u) => u.status === 'PENDING' && u.role === 'PLAYER' && u.orderCount === 0 && u.createdAt < cutoff
+            (u) => u.status === 'PENDING' && u.role === 'PLAYER' && u.orderCount === 0 && !staff.has(u.id) && u.createdAt < cutoff
         ).length
 
         return NextResponse.json({

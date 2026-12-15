@@ -99,6 +99,16 @@ describe('取消與申請退卡', () => {
         // 還沒定版沒有期限
         expect(rules(published(), [got], new Date('2026-12-31T12:00:00+08:00')).canReturn(got)).toBe(true)
     })
+
+    it('定版後購買的剩卡不給反悔期（即使還在定版當天 23:59 前且未結帳）', () => {
+        const lockAt = '2026-11-16T14:00:00+08:00'
+        const preLock = ticket({ isAllocated: true, createdAt: '2026-11-16T13:59:59+08:00' })
+        const postLock = ticket({ isAllocated: true, createdAt: '2026-11-16T14:00:00+08:00' })
+        const b = published({ pricesLockedAt: lockAt })
+        const r = rules(b, [preLock, postLock], new Date('2026-11-16T20:00:00+08:00'))
+        expect(r.canReturn(preLock)).toBe(true)
+        expect(r.canReturn(postLock)).toBe(false)
+    })
 })
 
 describe('結帳', () => {

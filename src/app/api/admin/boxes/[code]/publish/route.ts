@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
+import { lockBox } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 公開給玩家 / 取消公開  body: { publish: boolean }
@@ -38,9 +39,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (body.publish && box.box._count.cards === 0) {
             return NextResponse.json({ success: false, error: '還沒有任何卡片，請先匯入或新增卡片再公開' }, { status: 409 })
         }
-        // 開團要有預購時間（不開團、直接上露天的可以不填）
+        // 開團要有預購時間（不開團、直接上露天的可以不填），且截止時間必須在未來
         if (body.publish && (!box.openAt || !box.closeAt)) {
             return NextResponse.json({ success: false, error: '請先在卡盒資料填好預購開放與截止時間再公開' }, { status: 409 })
+        }
+        if (body.publish && box.closeAt && new Date() >= box.closeAt) {
+            return NextResponse.json({ success: false, error: '截止時間已經過了，請先修改預購時間再公開' }, { status: 409 })
         }
         if (body.publish && body.confirmRutenExported !== true) {
             const exported = await prisma.auditLog.count({ where: { saleId: box.id, actionType: 'RUTEN_EXPORT' } })
@@ -57,6 +61,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
 
         const updated = await prisma.$transaction(async (tx) => {
+            // 鎖住販售：避免取消公開檢查「無訂單」到寫入之間剛好有群友送出下單
+            const current = await lockBox(tx, box.id)
+            if (!current || current.status !== from) return 'CHANGED'
+            if (body.publish && (!current.openAt || !current.closeAt || new Date() >= current.closeAt)) return 'EXPIRED'
             // 取消公開前在交易中再確認沒有訂單，避免檢查後剛好有人下單
             if (!body.publish && (await tx.order.count({ where: { saleId: box.id } })) > 0) return 'HAS_ORDERS'
             // 公開 = 開團預購
@@ -78,6 +86,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             })
             return 'OK'
         })
+        if (updated === 'EXPIRED') {
+            return NextResponse.json({ success: false, error: '截止時間已經過了，請先修改預購時間再公開' }, { status: 409 })
+        }
         if (updated === 'HAS_ORDERS') {
             return NextResponse.json(
                 { success: false, error: '已經有玩家下單，不能取消公開；要停止請用「結束這次預購」' },

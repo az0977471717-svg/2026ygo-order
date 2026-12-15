@@ -46,8 +46,8 @@ export default function StaleSection({ unpaid }: { unpaid: UnpaidRow[] }) {
         })
 
     const copy = async (boxCode: string) => {
-        // 用沒有篩選過的名單：搜尋只影響畫面，不會讓訊息少列人
-        const group = groupUnpaidByBox(unpaid).find((g) => g.boxCode === boxCode)
+        // 所見即所得：只複製目前畫面（搜尋篩選後）且勾選的群友，和按鈕人數一致
+        const group = groups.find((g) => g.boxCode === boxCode)
         if (!group) return
         const picked = group.rows.filter((r) => !excluded.has(keyOf(r)))
         if (picked.length === 0) {

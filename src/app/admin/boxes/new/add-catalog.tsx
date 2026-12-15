@@ -67,6 +67,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     const [dup, setDup] = useState<Duplicate<Catalog> | null>(null)
     const [run, setRun] = useState<Run | null>(null)
     // 手動填
+    const [manualCodeInput, setManualCodeInput] = useState('')
     const [manualName, setManualName] = useState('')
     const [manualDate, setManualDate] = useState('')
 
@@ -108,6 +109,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
         setPacks(null)
         setNotFound(null)
         setManual(false)
+        setManualCodeInput('')
         setFound(null)
         setEditName(false)
         setDup(null)
@@ -215,6 +217,11 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                 update({ created: true })
                 setCatalog((c) => [...(c ?? []), { code, name: found.name.trim() }])
             }
+            if (found.rows.length === 0) {
+                update({ step: 'done', imported: 0, zhMissing: 0 })
+                rememberBox(code)
+                return
+            }
             const t = await BoxTask.start(code, 'IMPORT')
             if (isBusyInfo(t)) throw new Error(`這盒正在由 ${busyWho(t)} 處理，等那邊做完再按重試`)
             taskRef.current = t
@@ -258,8 +265,8 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
         }
     }
 
-    // 手動填（wiki 查不到）：代號就是查詢的簡稱，不能改
-    const manualCode = codeFromQuery(notFound ?? query)
+    // 手動填（wiki 查不到）：代號由手動填欄位決定，可隨時修正
+    const manualCode = codeFromQuery(manualCodeInput)
     const createManual = async (code: string) => {
         setDup(null)
         setBusy('建立型錄中…')
@@ -278,6 +285,9 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
             await notify(`${code} 加進型錄了。接著到「型錄與卡表」匯入卡表（貼上 wiki 文字或 JSON）。`)
             resetAll()
             router.push(`/admin/settings/${encodeURIComponent(code)}#import`)
+        } catch (e) {
+            console.error(e)
+            await notify('建立型錄失敗，請確認網路狀態', { title: '加入失敗' })
         } finally {
             setBusy(null)
         }
@@ -380,16 +390,32 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                     wiki 查不到「{notFound}」。打錯了的話改上面的字再查一次；是 wiki 還沒收錄的新盒，可以手動填。
                                 </p>
                                 {!manual ? (
-                                    <button onClick={() => setManual(true)} className="w-full border border-slate-300 bg-white rounded-xl py-2.5 text-sm font-bold">
+                                    <button
+                                        onClick={() => {
+                                            setManualCodeInput(query.trim())
+                                            setManual(true)
+                                        }}
+                                        className="w-full border border-slate-300 bg-white rounded-xl py-2.5 text-sm font-bold"
+                                    >
                                         手動填
                                     </button>
                                 ) : (
                                     <section className="bg-white rounded-xl p-4 space-y-3 text-xs text-gray-600">
-                                        <p>
-                                            卡盒代號：<strong className="text-base text-gray-800">{manualCode ?? '—'}</strong>
-                                            <span className="ml-1">（照查詢的簡稱，不能改）</span>
-                                        </p>
-                                        {!manualCode && <p className="text-red-600">簡稱只能有英數字、- 和 _（最多 32 字），請改上面的字。</p>}
+                                        <label className="block space-y-1">
+                                            <span>卡盒代號（英數字、- 和 _，最多 32 字）</span>
+                                            <input
+                                                value={manualCodeInput}
+                                                onChange={(e) => setManualCodeInput(e.target.value)}
+                                                maxLength={32}
+                                                placeholder="例：DP29、AC04"
+                                                className="w-full text-sm font-bold uppercase border rounded-lg px-2 py-1.5 bg-gray-50"
+                                            />
+                                        </label>
+                                        {manualCode ? (
+                                            <p className="text-[11px] text-emerald-700">建立代號：<strong>{manualCode}</strong></p>
+                                        ) : (
+                                            <p className="text-red-600">代號只能有英數字、- 和 _（最多 32 字），請修改上方代號欄位。</p>
+                                        )}
                                         <label className="block space-y-1">
                                             <span>名稱</span>
                                             <input value={manualName} onChange={(e) => setManualName(e.target.value)} className="w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50" />

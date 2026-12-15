@@ -67,9 +67,10 @@ export function orderRules({
     const returnClosed = isReturnClosed(box, now)
 
     const canCancel = (t: OrderTicket) => approved && !t.isAllocated && canPlayerCancelTicket(t, box, now)
-    // 可申請退卡：配卡公布後、配到的卡、未過期限、未結帳、沒有審核中（截單到公布之間不能申請，店長配卡時訂單不會變動）
+    // 可申請退卡：配卡公布後、配到的卡、未過期限、非定版後買的剩卡、未結帳、沒有審核中（截單到公布之間不能申請，店長配卡時訂單不會變動）
+    const isPostLockLeftover = (t: OrderTicket) => !!box.pricesLockedAt && new Date(t.createdAt) >= new Date(box.pricesLockedAt)
     const canReturn = (t: OrderTicket) =>
-        approved && !isArchived && isPublished && t.isAllocated && !returnClosed && !checkedOut && !t.returnRequestedAt
+        approved && !isArchived && isPublished && t.isAllocated && !isPostLockLeftover(t) && !returnClosed && !checkedOut && !t.returnRequestedAt
 
     // 配到的卡總額：已結帳的卡用鎖定單價，其餘用目前定價
     const bill = computeBill(tickets, isPublished)

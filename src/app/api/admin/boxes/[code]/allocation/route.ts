@@ -173,7 +173,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 // 準備中（沒有公開給群友）的卡盒不能公布：公布會把狀態改成配卡中，卡盒會出現在大廳並開放剩卡加購
                 // 只上露天、不開團的卡盒填好開出張數後直接到露天上架導出
                 if (current.status === 'DRAFT') {
-                    throw new BoxConflict('這盒還沒公開給群友。只上露天的話，填好開出張數後直接到「露天批量上架」導出；要開團請先公開')
+                    throw new BoxConflict('這盒還沒公開給群友，請先到預購設定公開；若不開團、只上露天，請從後台點「賣這盒 → 上架露天」')
                 }
                 if (!current.closeAt || new Date() <= current.closeAt) throw new BoxConflict('尚未截單，無法公布配卡結果')
                 // 已有玩家結帳時，重新計算可能改到已結帳的卡，因此不允許重新公布

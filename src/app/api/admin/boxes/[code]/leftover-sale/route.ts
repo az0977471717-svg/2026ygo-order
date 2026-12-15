@@ -19,9 +19,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
         }
         const { code } = await params
-        const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true, allocatedAt: true, leftoverClosedAt: true } })
+        const box = await prisma.sale.findFirst({
+            where: await shopSaleWhere(code),
+            select: { id: true, boxId: true, status: true, allocatedAt: true, leftoverClosedAt: true },
+        })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
-        if (!box.allocatedAt) {
+        if (box.status === 'ARCHIVED') {
+            return NextResponse.json({ success: false, error: '這盒的單卡預購已結束，無法更改剩卡加購狀態' }, { status: 409 })
+        }
+        if (box.status !== 'ALLOCATING' || !box.allocatedAt) {
             return NextResponse.json({ success: false, error: '公布配卡後才有群內剩卡加購' }, { status: 409 })
         }
 

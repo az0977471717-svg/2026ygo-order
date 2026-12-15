@@ -33,8 +33,9 @@ describe('動作類型', () => {
         expect(missing).toEqual([])
     })
 
-    it('保留不刪的動作都是已知的類型', () => {
+    it('保留不刪的動作都是已知的類型，且包含 USER_UPDATE 供角色歷史推算', () => {
         for (const t of KEEP_ACTIONS) expect(ACTIONS[t]).toBeDefined()
+        expect(KEEP_ACTIONS).toContain('USER_UPDATE')
     })
 
     it('依分類與是否包含群友操作篩選', () => {

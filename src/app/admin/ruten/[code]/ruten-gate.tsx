@@ -96,5 +96,5 @@ export default function RutenGate() {
         )
     }
 
-    return <RutenExport switcher={switcher} />
+    return <RutenExport key={current.id} switcher={switcher} />
 }

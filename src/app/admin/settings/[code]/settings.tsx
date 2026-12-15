@@ -316,6 +316,14 @@ export default function Settings() {
         ) {
             return
         }
+        if (publish && (!box.openAt || !box.closeAt)) {
+            await notify('請先填好開放預購與截止時間再公開')
+            return
+        }
+        if (publish && box.closeAt && new Date() >= new Date(box.closeAt)) {
+            await notify('截止時間已經過了，請先在下方修改預購時間再公開')
+            return
+        }
         const msg = publish
             ? new Date() < new Date(box.openAt)
                 ? `確定公開 ${code} 給玩家？\n還沒到開放時間：玩家在 ${opens} 開放後才會在大廳看到此卡盒並下單，開放前看不到。`
@@ -336,8 +344,19 @@ export default function Settings() {
 
     // 結束這次單卡預購（結束的販售不再恢復）
     const handleArchive = async () => {
-        const msg = `確定結束 ${code} 的單卡預購？\n結束後群友只能結帳，不能再下單、取消或退卡，大廳也不再顯示；資料全部保留在販售紀錄。\n結束後不能再開單卡預購（一盒一次），剩下的卡可以「上架露天」。`
-        if (!(await ask(msg, { danger: true, confirmText: '結束這次預購' }))) return
+        const risks: string[] = []
+        if (box.status === 'DRAFT') {
+            risks.push('⚠️ 這盒還在「準備中」，從未公開過預購；單卡預購一盒只能開一次，現在結束後這盒將無法再開啟單卡預購。')
+        } else {
+            if (box.orderCount > 0 && !box.allocatedAt) {
+                risks.push(`⚠️ 這盒已有 ${box.orderCount} 筆訂單，但「還沒公布配卡結果」；結束後群友實際上無法結帳，且不能恢復再開。`)
+            } else if (box.orderCount > 0 && !box.pricesLockedAt) {
+                risks.push(`⚠️ 這盒已有 ${box.orderCount} 筆訂單，但「價格還沒定版」；結束後群友尚未定版前無法結帳，且不能恢復再開。`)
+            }
+        }
+        const riskPrefix = risks.length > 0 ? `【高風險警告】\n${risks.join('\n')}\n\n` : ''
+        const msg = `${riskPrefix}確定結束 ${code} 的單卡預購？\n結束後群友只能結帳（已定版的情況），不能再下單、取消或退卡，大廳也不再顯示；資料全部保留在販售紀錄。\n結束後不能再開單卡預購（一盒一次），剩下的卡可以「上架露天」。`
+        if (!(await ask(msg, { title: risks.length > 0 ? '高風險操作確認' : undefined, danger: true, confirmText: '確定結束這次預購' }))) return
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}/archive`, {
@@ -380,11 +399,11 @@ export default function Settings() {
     const isArchived = box.status === 'ARCHIVED'
     const isDraft = box.status === 'DRAFT'
     const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
-    const closePassed = !!box.closeAt && new Date() > new Date(box.closeAt)
-    // 有人下單後：開放時間不能改；截單後（或已公布配卡）截止時間也不能改
+    const closePassed = !!box.closeAt && new Date() >= new Date(box.closeAt)
+    // 有人下單後：開放時間不能改；截單後（或已公布配卡）截止時間也不能改；結束後時間全部鎖定
     const hasOrders = box.orderCount > 0
-    const openLocked = hasOrders
-    const closeLocked = hasOrders && (closePassed || !!box.allocatedAt)
+    const openLocked = hasOrders || isArchived
+    const closeLocked = isArchived || (hasOrders && (closePassed || !!box.allocatedAt))
     const short = (v: string | null) =>
         v === null
             ? '—'
@@ -437,9 +456,9 @@ export default function Settings() {
                     </div>
                 )}
 
-                {/* 分頁：預購設定 / 型錄與卡表（沒有單卡預購時只有型錄與卡表，不顯示分頁） */}
+                {/* 分頁：預購設定 / 型錄與卡表（沒有單卡預購時只有型錄與卡表，不顯示分頁）；只有本機任務進行中才鎖分頁，他機忙碌時仍可切去改預購時間 */}
                 {pre && (
-                <fieldset disabled={locked} className="min-w-0">
+                <fieldset disabled={!!cardTask || importing} className="min-w-0">
                 <div role="tablist" className="flex gap-1 bg-slate-200 p-1 rounded-xl">
                     {(
                         [
@@ -480,9 +499,16 @@ export default function Settings() {
                                 <>
                                     <li>
                                         🕒 開放時間：{new Date(box.openAt).toLocaleString()}
-                                        {new Date() >= new Date(box.openAt) ? '（公開後馬上可以下單）' : '（公開後，到開放時間玩家才會在大廳看到）'}
+                                        {closePassed
+                                            ? ''
+                                            : new Date() >= new Date(box.openAt)
+                                              ? '（公開後馬上可以下單）'
+                                              : '（公開後，到開放時間玩家才會在大廳看到）'}
                                     </li>
-                                    <li>🕒 截止時間：{new Date(box.closeAt).toLocaleString()}</li>
+                                    <li className={closePassed ? 'text-red-700 font-bold' : ''}>
+                                        🕒 截止時間：{new Date(box.closeAt).toLocaleString()}
+                                        {closePassed && '（已過期，請先在下方修改預購時間再公開）'}
+                                    </li>
                                 </>
                             ) : (
                                 <li>⬜ 預購時間：還沒填（在下面「預購時間」填好才能公開）</li>
@@ -490,7 +516,7 @@ export default function Settings() {
                         </ul>
                         <button
                             onClick={() => handlePublish(true)}
-                            disabled={busy || box.cardCount === 0}
+                            disabled={busy || box.cardCount === 0 || !box.openAt || !box.closeAt || closePassed}
                             className="w-full bg-sky-600 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-40"
                         >
                             🚀 公開給玩家
@@ -617,7 +643,7 @@ export default function Settings() {
                 </fieldset>
 
                 {/* 匯入卡表（wiki 網址 / 複製 wiki 文字 / AI 整理 JSON，預覽後匯入）；匯入成功後收起 */}
-                <fieldset disabled={!!cardTask} className="min-w-0">
+                <fieldset disabled={!!cardTask || !!otherBusy} className="min-w-0">
                 <Fold
                     id="import"
                     title="📦 匯入卡表"
@@ -645,7 +671,7 @@ export default function Settings() {
                 </fieldset>
 
                 {/* 卡片管理（展開才載入） */}
-                <CardManager key={cardsVersion} code={code} onChanged={reload} locked={importing} onFillingChange={setCardTask} />
+                <CardManager key={cardsVersion} code={code} onChanged={reload} locked={importing || !!otherBusy} onFillingChange={setCardTask} />
                 </>
                 )}
 

@@ -13,6 +13,7 @@ export default function SkuLine({
     prefilled,
     add,
     addValue,
+    readOnly = false,
     onPulledChange,
     onConfirmPrefill,
     onAddChange,
@@ -25,6 +26,7 @@ export default function SkuLine({
     prefilled: boolean
     add: number // 有效的追加張數
     addValue: string // 追加輸入框的值
+    readOnly?: boolean
     onPulledChange: (value: string) => void
     onConfirmPrefill: () => void
     onAddChange: (value: string) => void
@@ -53,13 +55,15 @@ export default function SkuLine({
                         {prefilled && (
                             <div className="flex items-center gap-2 text-[11px] text-amber-800">
                                 <span>預填</span>
-                                <button
-                                    onClick={onConfirmPrefill}
-                                    aria-label={`${r.cardNumber} ${r.rarity} 確認開出張數正確`}
-                                    className="font-bold border border-amber-300 bg-white px-1.5 rounded"
-                                >
-                                    ✓ 正確
-                                </button>
+                                {!readOnly && (
+                                    <button
+                                        onClick={onConfirmPrefill}
+                                        aria-label={`${r.cardNumber} ${r.rarity} 確認開出張數正確`}
+                                        className="font-bold border border-amber-300 bg-white px-1.5 rounded"
+                                    >
+                                        ✓ 正確
+                                    </button>
+                                )}
                             </div>
                         )}
                         {short && <div className="text-[11px] text-red-600 font-bold">缺 {-diff} 張</div>}
@@ -85,9 +89,10 @@ export default function SkuLine({
                     inputMode="numeric"
                     min={0}
                     value={pulledValue}
+                    disabled={readOnly}
                     onChange={(e) => onPulledChange(e.target.value)}
                     aria-label={`${r.cardNumber} ${r.rarity} 開出張數`}
-                    className={`w-16 h-11 text-center text-lg font-bold border rounded-lg ${
+                    className={`w-16 h-11 text-center text-lg font-bold border rounded-lg disabled:opacity-60 ${
                         short ? 'border-red-300 bg-red-50' : prefilled ? 'border-amber-300 bg-amber-50' : 'bg-gray-50'
                     }`}
                 />

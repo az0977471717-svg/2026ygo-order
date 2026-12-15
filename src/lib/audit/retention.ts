@@ -21,6 +21,8 @@ export const KEEP_ACTIONS = [
     'SKU_REPRICE_LOCKED',
     'PULLED_QTY_DECREASE',
     'RUTEN_EXPORT',
+    // role-history.ts 靠 USER_UPDATE 回推永久紀錄上的「操作當時角色」與曾任管理員／助手標示，不可清除
+    'USER_UPDATE',
 ]
 
 // 環境變數的保留天數；沒設、格式不對用預設值，太短的拉到最少天數（避免設錯把紀錄幾乎清光）

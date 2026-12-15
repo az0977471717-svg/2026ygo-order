@@ -28,6 +28,7 @@ export default function ProxyOrder({
     const [open, setOpen] = useState(false)
     const [users, setUsers] = useState<User[] | null>(null)
     const [leftovers, setLeftovers] = useState<Leftover[] | null>(null)
+    const [loadError, setLoadError] = useState('')
     const [userQuery, setUserQuery] = useState('')
     const [user, setUser] = useState<User | null>(null)
     const [cardQuery, setCardQuery] = useState('')
@@ -38,21 +39,31 @@ export default function ProxyOrder({
     const submission = useRef<{ for: string; key: string } | null>(null)
 
     const load = async () => {
-        const [u, l] = await Promise.all([
-            fetch('/api/admin/users').then((r) => r.json()),
-            fetch(`/api/admin/boxes/${encodeURIComponent(code)}/ruten`).then((r) => r.json()),
-        ])
-        setUsers(
-            u.success
-                ? u.users
-                      .filter((x: { status: string; anonymized: boolean }) => x.status === 'APPROVED' && !x.anonymized)
-                      .map((x: { id: string; groupNickname: string | null; lineDisplayName: string }) => ({
-                          id: x.id,
-                          name: x.groupNickname || x.lineDisplayName,
-                      }))
-                : []
-        )
-        setLeftovers(l.success ? l.items : [])
+        setLoadError('')
+        try {
+            const [u, l] = await Promise.all([
+                fetch('/api/admin/users').then((r) => r.json()),
+                fetch(`/api/admin/boxes/${encodeURIComponent(code)}/leftovers`).then((r) => r.json()),
+            ])
+            if (!u.success || !l.success) {
+                setLoadError(!l.success ? l.error || '載入剩卡清單失敗' : u.error || '載入群友名單失敗')
+            }
+            setUsers(
+                u.success
+                    ? u.users
+                          .filter((x: { status: string; anonymized: boolean }) => x.status === 'APPROVED' && !x.anonymized)
+                          .map((x: { id: string; groupNickname: string | null; lineDisplayName: string }) => ({
+                              id: x.id,
+                              name: x.groupNickname || x.lineDisplayName,
+                          }))
+                    : []
+            )
+            setLeftovers(l.success ? (l.items as Leftover[]).filter((i) => i.qty > 0) : null)
+        } catch (e) {
+            console.error(e)
+            setLoadError('載入失敗，請確認網路狀態')
+            setLeftovers(null)
+        }
     }
 
     // 從會員旁的「＋ 代加」開啟：帶入群友並展開
@@ -201,7 +212,14 @@ export default function ProxyOrder({
                         className="w-full text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
                     />
                     <div className="max-h-72 overflow-y-auto border rounded-lg divide-y text-xs">
-                        {leftovers === null ? (
+                        {loadError ? (
+                            <div className="px-3 py-3 text-red-700 bg-red-50 flex items-center justify-between gap-2">
+                                <span>{loadError}</span>
+                                <button onClick={load} className="shrink-0 bg-white border border-red-300 px-2.5 py-1 rounded font-bold text-red-700">
+                                    重試
+                                </button>
+                            </div>
+                        ) : leftovers === null ? (
                             <p className="px-3 py-2 text-gray-400">載入剩卡中...</p>
                         ) : shown.length === 0 ? (
                             <p className="px-3 py-2 text-gray-400">{leftovers.length === 0 ? '目前沒有剩卡。' : '找不到符合的剩卡'}</p>

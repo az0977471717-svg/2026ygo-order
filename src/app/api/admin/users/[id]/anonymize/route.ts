@@ -32,11 +32,12 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
                 select: { role: true },
             })
             if (!member) return { status: 404, error: '找不到此會員' }
-            // 個資是整個帳號的，所以檢查這個人在所有店家的訂單
+            // 個資與 shopMember 停用會套用到整個帳號，所以檢查這個人在所有店家的身分與訂單
             const target = await tx.user.findUniqueOrThrow({
                 where: { id },
                 select: {
                     lineUserId: true,
+                    memberships: { select: { role: true } },
                     orders: {
                         select: {
                             saleId: true,
@@ -46,7 +47,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
                 },
             })
             if (isAnonymized(target)) return { status: 409, error: '此會員已經清除過個資' }
-            if (isStaffRole(member.role)) return { status: 409, error: '這位是管理員或助手，請先改回一般會員' }
+            if (isStaffRole(member.role) || target.memberships.some((m) => isStaffRole(m.role))) {
+                return { status: 409, error: '這位是管理員或助手，請先改回一般會員' }
+            }
             if (target.orders.length === 0) return { status: 409, error: '這位會員沒有下過單，請直接刪除' }
 
             // 鎖住這些訂單的販售（共享鎖），狀態以鎖住後讀到的為準；卡盒代號只是顯示用

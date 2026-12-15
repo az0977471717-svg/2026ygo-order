@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { formatPrice } from '@/lib/order/bill'
 import { daysSince, STALE_DAYS } from '@/lib/order/overdue-rules'
 import AdminHeader from '@/app/admin/_components/admin-header'
@@ -112,12 +112,15 @@ export default function FinancePage() {
         }
     }, [])
 
-    // 選卡盒後載入這盒有訂單的玩家（新增調整用）
+    // 選卡盒後載入這盒所有有訂單的玩家（含全數退卡／沒配到者，新增調整用）；用序號忽略快速切盒的舊回應
+    const chooseSeq = useRef(0)
     const chooseBox = async (boxCode: string) => {
+        const seq = ++chooseSeq.current
         setForm((f) => ({ ...f, boxCode, userId: '' }))
         setPlayers([])
         if (!boxCode) return
-        const data = await getJson(`/api/admin/boxes/${encodeURIComponent(boxCode)}/player-bills`)
+        const data = await getJson(`/api/admin/boxes/${encodeURIComponent(boxCode)}/player-bills?includeEmpty=1`)
+        if (seq !== chooseSeq.current) return
         setPlayers(data?.players ?? [])
     }
 

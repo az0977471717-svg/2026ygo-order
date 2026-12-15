@@ -30,12 +30,20 @@ const CONTENT_TYPE = 'image/jpeg'
 async function loadSku(idParam: string, shopId: string) {
     const id = Number(idParam)
     if (!Number.isInteger(id)) return null
-    const item = await prisma.saleItem.findFirst({
+    const items = await prisma.saleItem.findMany({
         where: { skuId: id, sale: { box: { shopId } } },
         orderBy: { saleId: 'asc' },
-        select: { saleId: true, rutenImageUrl: true, sku: { select: { card: { select: { boxId: true, box: { select: { code: true } } } } } } },
+        select: {
+            saleId: true,
+            rutenImageUrl: true,
+            sale: { select: { status: true } },
+            sku: { select: { card: { select: { boxId: true, box: { select: { code: true } } } } } },
+        },
     })
-    return item && { id, saleId: item.saleId, rutenImageUrl: item.rutenImageUrl, card: item.sku.card }
+    const item = items[0]
+    if (!item) return null
+    const hasActiveSale = items.some((x) => x.sale.status !== 'ARCHIVED')
+    return { id, saleId: item.saleId, rutenImageUrl: item.rutenImageUrl, card: item.sku.card, hasActiveSale }
 }
 
 function errorResponse(error: unknown) {
@@ -46,6 +54,7 @@ function errorResponse(error: unknown) {
 }
 
 const notFound = () => NextResponse.json({ success: false, error: '找不到此品項' }, { status: 404 })
+const saleEnded = () => NextResponse.json({ success: false, error: '這盒的販售已全部結束，無法更改實卡照' }, { status: 409 })
 
 type Sku = NonNullable<Awaited<ReturnType<typeof loadSku>>>
 
@@ -91,6 +100,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
         const sku = await loadSku((await params).id, auth.user.shopId)
         if (!sku) return notFound()
+        if (!sku.hasActiveSale) return saleEnded()
 
         const body = await request.json().catch(() => ({}))
         const size = Number(body?.size)
@@ -123,6 +133,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
         const sku = await loadSku((await params).id, auth.user.shopId)
         if (!sku) return notFound()
+        if (!sku.hasActiveSale) return saleEnded()
 
         const body = await request.json().catch(() => ({}))
         const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl : ''
@@ -153,6 +164,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
         const sku = await loadSku((await params).id, auth.user.shopId)
         if (!sku) return notFound()
+        if (!sku.hasActiveSale) return saleEnded()
 
         if (sku.rutenImageUrl && !(await replaceImage(sku, null, auth.user.id, auth.user.shopId))) return changedElsewhere()
 

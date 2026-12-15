@@ -92,8 +92,8 @@ export async function adminReturn(
     ticket: ReturnTicket,
     { backfill, reason, actorUserId }: { backfill: boolean; reason: string; actorUserId: string }
 ): Promise<{ promoted: { id: number; ticketNo: number } | null }> {
-    if (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null) {
-        throw new ReturnConflict('這位群友已結帳，無法退卡；要退的話請改開一筆退款')
+    if (ticket.unitPriceSnapshot !== null) {
+        throw new ReturnConflict('這張卡已結帳鎖定，無法退卡；要退的話請改開一筆退款')
     }
     if (ticket.returnRequestedAt) throw new ReturnConflict('有卡片已在審核中的退卡申請裡，請直接在上方審核')
     const next = await cancelTicket(tx, ticket, { fromRequest: false, backfill })
@@ -131,7 +131,7 @@ async function cancelTicket(tx: Prisma.TransactionClient, ticket: ReturnTicket, 
             status: 'ACTIVE',
             returnRequestedAt: fromRequest ? { not: null } : null,
             unitPriceSnapshot: null,
-            order: { checkedOutAt: null },
+            ...(fromRequest ? { order: { checkedOutAt: null } } : {}),
         },
         data: { status: 'CANCELLED', cancelledAt: new Date(), isAllocated: false, returnRequestedAt: null },
     })

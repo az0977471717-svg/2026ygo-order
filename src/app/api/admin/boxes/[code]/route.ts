@@ -38,6 +38,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 openAt: true,
                 closeAt: true,
                 allocatedAt: true,
+                pricesLockedAt: true,
                 leftoverClosedAt: true,
                 _count: { select: { orders: true } },
                 box: {
@@ -63,6 +64,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                     openAt: null,
                     closeAt: null,
                     allocatedAt: null,
+                    pricesLockedAt: null,
                     leftoverClosedAt: null,
                     cardCount: _count.cards,
                     orderCount: 0,
@@ -191,6 +193,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
             if (data.closeAt && data.closeAt.getTime() === current.closeAt?.getTime()) delete data.closeAt
 
             if (data.openAt || data.closeAt) {
+                if (current.status === 'ARCHIVED') {
+                    throw new BoxConflict('這次單卡預購已結束，不能修改預購時間')
+                }
                 const orderCount = await tx.order.count({ where: { saleId: sale.id } })
                 if (orderCount > 0) {
                     if (data.openAt) throw new BoxConflict('已經有人下單，不能修改開放時間')

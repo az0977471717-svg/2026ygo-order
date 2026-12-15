@@ -23,12 +23,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
         const published = !!box.allocatedAt
-        const onlyUser = new URL(request.url).searchParams.get('user')
+        const sp = new URL(request.url).searchParams
+        const onlyUser = sp.get('user')
+        const includeEmpty = sp.get('includeEmpty') === '1'
 
         const rawOrders = await prisma.order.findMany({
             where: {
                 saleId: box.id,
-                tickets: { some: { status: 'ACTIVE' } },
+                ...(!includeEmpty ? { tickets: { some: { status: 'ACTIVE' } } } : {}),
                 ...(onlyUser ? { userId: onlyUser } : {}),
             },
             select: {
@@ -78,8 +80,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                     unpricedQty,
                 }
             })
-            .filter((p) => p.totalQty > 0)
-            .sort((a, b) => Number(!!a.checkedOutAt) - Number(!!b.checkedOutAt) || b.total - a.total)
+            .filter((p) => includeEmpty || p.totalQty > 0)
+            .sort((a, b) => Number(!!a.checkedOutAt) - Number(!!b.checkedOutAt) || b.total - a.total || a.name.localeCompare(b.name))
 
         return NextResponse.json({ success: true, published, players })
     } catch (error: any) {

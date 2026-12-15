@@ -58,6 +58,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
 
         const label = `${sku.card.cardNumber} ${cardName(sku.card)}（${sku.rarity}）`
+        const shopId = await getCurrentShopId()
         const result = await prisma.$transaction(async (tx) => {
             // 鎖住卡盒：與結帳依序執行，正在進行的結帳完成後才改價，退款才算得到剛結帳的玩家
             const current = await lockBox(tx, box.id)
@@ -67,10 +68,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             const itemWhere = { saleId_skuId: { saleId: box.id, skuId: sku.id } }
             const latest = await tx.saleItem.findUnique({ where: itemWhere, select: { referencePrice: true } })
             const priceBefore = latest?.referencePrice ?? null
+            if (priceBefore === price) throw new BoxConflict('價格沒有變動', 400)
             await tx.saleItem.update({ where: itemWhere, data: { referencePrice: price, priceUpdatedAt: new Date() } })
 
+            const writeAudit = (refunds: { orderId: number; amount: number }[]) =>
+                tx.auditLog.create({
+                    data: {
+                        shopId,
+                        boxId: box.boxId,
+                        saleId: box.id,
+                        actorUserId: auth.user.id,
+                        actionType: 'SKU_REPRICE_LOCKED',
+                        skuId: sku.id,
+                        beforeVal: { price: priceBefore },
+                        afterVal: { price, reason, kind, refunds },
+                    },
+                })
+
             // 行情調整：已結帳的不退款
-            if (kind === 'MARKET') return { refunds: [] as { orderId: number; amount: number }[], priceBefore }
+            if (kind === 'MARKET') {
+                await writeAudit([])
+                return { refunds: [] as { orderId: number; amount: number }[], priceBefore }
+            }
 
             // 已結帳且配到這個品項的明細（依訂單分組）
             // 以明細上鎖定的單價判斷是否已付，第一次結帳與剩卡補結帳的卡都算
@@ -91,7 +110,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 p.total += t.unitPriceSnapshot ?? 0
                 paid.set(t.orderId, p)
             }
-            if (paid.size === 0) return { refunds: [] as { orderId: number; amount: number }[], priceBefore }
+            if (paid.size === 0) {
+                await writeAudit([])
+                return { refunds: [] as { orderId: number; amount: number }[], priceBefore }
+            }
 
             // 先前因改價已記錄的退款（不論是否已結清）
             const previous = await tx.orderAdjustment.groupBy({
@@ -120,20 +142,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     })),
                 })
             }
+            await writeAudit(refunds)
             return { refunds, priceBefore }
-        })
-
-        await prisma.auditLog.create({
-            data: {
-                shopId: await getCurrentShopId(),
-                boxId: box.boxId,
-                saleId: box.id,
-                actorUserId: auth.user.id,
-                actionType: 'SKU_REPRICE_LOCKED',
-                skuId: sku.id,
-                beforeVal: { price: result.priceBefore },
-                afterVal: { price, reason, kind, refunds: result.refunds },
-            },
         })
 
         const total = result.refunds.reduce((sum, r) => sum + r.amount, 0)

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
 import { decreasedRows, isPrefilled, pendingPrefilled, pulledOf, pulledValue, type PrefillDrafts, type PulledDrafts } from './opening-rules'
@@ -35,14 +35,14 @@ import BottomBar from './bottom-bar'
 
 export default function Opening() {
     const { code } = useParams<{ code: string }>()
-    const router = useRouter()
     const [result, setResult] = useState<SkuResult | null>(null)
     const [drafts, setDrafts] = useState<PulledDrafts>({})
     const [saving, setSaving] = useState(false)
     const [emptyRows, setEmptyRows] = useState<SkuRow[] | null>(null)
     const [showEmpty, setShowEmpty] = useState(false)
-    // 公布後調低開出張數時的原因（必填）
+    // 公布後調低開出張數時的原因（透過獨立彈窗輸入，不受 typing-hidden 影響）
     const [reason, setReason] = useState('')
+    const [reasonDialog, setReasonDialog] = useState<null | 'save' | 'publish'>(null)
     // 預填標記的草稿（有改張數的品項一定有一筆）：true = 一鍵預填、還沒確認
     const [prefillDrafts, setPrefillDrafts] = useState<PrefillDrafts>({})
     const emptyBatch = useEmptyBatchState()
@@ -109,6 +109,8 @@ export default function Opening() {
     const totalDemand = demandRows.reduce((sum, r) => sum + r.demand, 0)
     const isClosed = box?.closeAt ? new Date() > new Date(box.closeAt) : false
     const isDraft = box?.status === 'DRAFT'
+    const isArchived = box?.status === 'ARCHIVED'
+    const checkedOutCount = box?.checkedOutCount ?? 0
 
     const inputValue = (r: SkuRow) => pulledValue(r, drafts)
     const setPulled = (r: SkuRow, value: string) => {
@@ -140,9 +142,8 @@ export default function Opening() {
     // 公布後調低（含清空）開出張數的品項：必須填寫原因，受影響的群友在「我的訂單」看得到
     const decreased = decreasedRows([...demandRows, ...(emptyRows ?? [])], drafts, isPublished)
     const needReason = decreased.length > 0
-    const reasonMissing = needReason && !reason.trim()
 
-    const save = async () => {
+    const save = async (reasonText?: string) => {
         const items = Object.entries(drafts).map(([skuId, v]) => ({
             skuId: Number(skuId),
             pulledQty: v === '' ? null : Number(v),
@@ -152,7 +153,7 @@ export default function Opening() {
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/allocation`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items, reason: needReason ? reason.trim() : undefined }),
+            body: JSON.stringify({ items, reason: needReason ? (reasonText ?? reason).trim() : undefined }),
         })
         const data = await res.json()
         if (!data.success) {
@@ -162,30 +163,6 @@ export default function Opening() {
         // 公布後調高張數：增加的卡先補給了排隊的群友
         if (data.promoted > 0) await notify(data.message)
         return true
-    }
-
-    // 前往露天上架：還有沒儲存的開出張數時，先問要不要儲存，避免導出時用到舊張數
-    const goRuten = async () => {
-        if (!box) return
-        const target = `/admin/ruten/${encodeURIComponent(box.code)}`
-        if (!dirty) {
-            router.push(target)
-            return
-        }
-        if (reasonMissing) {
-            await notify('還有沒儲存的開出張數，而且調低張數要先填原因，請填好原因並儲存後再前往。')
-            return
-        }
-        if (!(await ask('還有沒儲存的開出張數。要先儲存再前往露天上架嗎？\n（按「取消」留在這頁）'))) return
-        setSaving(true)
-        try {
-            if (await save()) router.push(target)
-        } catch (e) {
-            console.error(e)
-            await notify('儲存請求失敗，請確認網路狀態')
-        } finally {
-            setSaving(false)
-        }
     }
 
     // 全部確認為正確：張數不變，只清掉預填標記
@@ -209,10 +186,10 @@ export default function Opening() {
         }
     }
 
-    const handleSave = async () => {
+    const executeSave = async (reasonText?: string) => {
         setSaving(true)
         try {
-            if (await save()) await reload()
+            if (await save(reasonText)) await reload()
         } catch (e) {
             console.error(e)
             await notify('儲存請求失敗，請確認網路狀態')
@@ -221,7 +198,15 @@ export default function Opening() {
         }
     }
 
-    const handlePublish = async () => {
+    const handleSave = async () => {
+        if (needReason) {
+            setReasonDialog('save')
+            return
+        }
+        await executeSave()
+    }
+
+    const executePublish = async (reasonText?: string) => {
         const prefillWarn =
             (pendingPrefill.length > 0
                 ? `⚠️ 還有 ${pendingPrefill.length} 項有人訂購的開出張數是預填的、沒有確認過（黃色）：\n` +
@@ -244,7 +229,7 @@ export default function Opening() {
         if (!(await ask(msg))) return
         setSaving(true)
         try {
-            if (!(await save())) return
+            if (!(await save(reasonText))) return
             const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/allocation`, { method: 'POST' })
             const data = await res.json()
             await notify(data.success ? data.message : '公布失敗: ' + data.error)
@@ -255,6 +240,24 @@ export default function Opening() {
         } finally {
             setSaving(false)
         }
+    }
+
+    const handlePublish = async () => {
+        if (isPublished && checkedOutCount > 0) return
+        if (needReason) {
+            setReasonDialog('publish')
+            return
+        }
+        await executePublish()
+    }
+
+    const confirmReasonDialog = async () => {
+        const text = reason.trim()
+        if (!text) return
+        const mode = reasonDialog
+        setReasonDialog(null)
+        if (mode === 'save') await executeSave(text)
+        else if (mode === 'publish') await executePublish(text)
     }
 
     if (!result) return <div className="p-8 text-center text-gray-500">載入開盒資料中...</div>
@@ -279,6 +282,7 @@ export default function Opening() {
             prefilled={isPrefilled(r, prefillDrafts)}
             add={append.addOf(r.skuId)}
             addValue={append.addDrafts[r.skuId] ?? ''}
+            readOnly={isArchived}
             onPulledChange={(v) => setPulled(r, v)}
             onConfirmPrefill={() => confirmPrefill(r)}
             onAddChange={(v) => append.setAdd(r.skuId, v)}
@@ -286,7 +290,7 @@ export default function Opening() {
     )
 
     return (
-        <main className={`min-h-screen bg-gray-100 text-gray-800 ${needReason ? 'pb-48' : 'pb-28'}`}>
+        <main className={`min-h-screen bg-gray-100 text-gray-800 ${isArchived ? 'pb-10' : 'pb-28'}`}>
             <AdminHeader
                 title="🎴 開盒配卡"
                 subtitle={`有人訂購 ${demandRows.length} 項・共 ${totalDemand} 張・已填 ${filledCount}/${demandRows.length}`}
@@ -300,34 +304,35 @@ export default function Opening() {
                     allocatedAt={box.allocatedAt}
                     isDraft={isDraft}
                     isClosed={isClosed}
-                    saving={saving}
-                    onGoRuten={goRuten}
+                    isArchived={isArchived}
+                    checkedOutCount={checkedOutCount}
                 />
 
                 {/* 追加開盒：同一個卡盒再開盒，只填新開出的張數 */}
-                {append.active ? (
-                    <AppendPanel
-                        append={append}
-                        rarities={box.rarities}
-                        targets={[...demandRows, ...(emptyRows ?? [])].filter((r) => append.rarities.includes(r.rarity))}
-                        rowsLoaded={emptyRows !== null}
-                        isPublished={isPublished}
-                    />
-                ) : (
-                    !isDraft &&
-                    filledCount + (box.emptyCount > 0 ? 1 : 0) > 0 && (
-                        <button
-                            onClick={append.enter}
-                            disabled={saving}
-                            className="w-full bg-white border border-sky-300 text-sky-800 py-2 rounded-xl font-bold text-sm disabled:opacity-40"
-                        >
-                            📦 追加開盒（同一品項再開盒，只填新開出的張數）
-                        </button>
-                    )
-                )}
+                {!isArchived &&
+                    (append.active ? (
+                        <AppendPanel
+                            append={append}
+                            rarities={box.rarities}
+                            targets={[...demandRows, ...(emptyRows ?? [])].filter((r) => append.rarities.includes(r.rarity))}
+                            rowsLoaded={emptyRows !== null}
+                            isPublished={isPublished}
+                        />
+                    ) : (
+                        !isDraft &&
+                        filledCount + (box.emptyCount > 0 ? 1 : 0) > 0 && (
+                            <button
+                                onClick={append.enter}
+                                disabled={saving}
+                                className="w-full bg-white border border-sky-300 text-sky-800 py-2 rounded-xl font-bold text-sm disabled:opacity-40"
+                            >
+                                📦 追加開盒（同一品項再開盒，只填新開出的張數）
+                            </button>
+                        )
+                    ))}
 
                 {/* 預填沒確認：一次全部確認（張數不變） */}
-                {!append.active && pendingAll > 0 && (
+                {!isArchived && !append.active && pendingAll > 0 && (
                     <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs text-amber-900">
                         <span className="flex-1 min-w-0">還有 {pendingAll} 項開出張數是預填、沒確認（黃色）</span>
                         <button
@@ -341,7 +346,7 @@ export default function Opening() {
                 )}
 
                 {/* 加速：未填的先帶入需求張數，再逐項改不符合的 */}
-                {!append.active && !isDraft && demandRows.length > 0 && (
+                {!isArchived && !append.active && !isDraft && demandRows.length > 0 && (
                     <div className="bg-white rounded-xl shadow-sm p-3 space-y-2">
                         <button
                             onClick={() => prefillRows(unfilledDemand, (r) => r.demand)}
@@ -387,7 +392,7 @@ export default function Opening() {
                                         ? '有開出的話填上張數，儲存後可到露天批量上架導出（數量 = 開出張數）。'
                                         : '有開出的話填上張數，公布配卡後全部算剩卡，可剩卡加購、導出露天。'}
                                 </p>
-                                {!append.active && emptyRows !== null && (
+                                {!isArchived && !append.active && emptyRows !== null && (
                                     <EmptyBatchFill
                                         state={emptyBatch}
                                         rows={emptyRows}
@@ -409,18 +414,65 @@ export default function Opening() {
 
             <BottomBar
                 append={append}
-                decreased={decreased}
-                reason={reason}
-                onReasonChange={setReason}
+                decreasedCount={decreased.length}
                 saving={saving}
                 dirty={dirty}
                 isDraft={isDraft}
                 isPublished={isPublished}
+                isArchived={isArchived}
+                checkedOutCount={checkedOutCount}
                 canPublish={isClosed}
                 onSave={handleSave}
                 onPublish={handlePublish}
-                onGoRuten={goRuten}
             />
+
+            {reasonDialog && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="填寫調低開出張數的原因"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+                >
+                    <div className="w-full max-w-md rounded-xl bg-white p-4 shadow-xl space-y-3">
+                        <h2 className="font-bold text-base text-slate-900">填寫調低開出張數的原因</h2>
+                        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed">
+                            這張卡有沒配到的群友會在「我的訂單」看到原因。
+                            <br />
+                            調低項目：
+                            {decreased
+                                .slice(0, 5)
+                                .map((r) => `${r.cardNumber} ${r.rarity}`)
+                                .join('、')}
+                            {decreased.length > 5 ? `…等共 ${decreased.length} 項` : ''}
+                        </p>
+                        <input
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            maxLength={200}
+                            autoFocus
+                            placeholder="例：剩卡已於面交售出、張數填錯更正"
+                            className="w-full text-sm border rounded-lg px-3 py-2 bg-gray-50"
+                        />
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => setReasonDialog(null)}
+                                className="px-4 py-2 rounded-lg text-sm font-bold bg-slate-200 text-slate-800"
+                            >
+                                取消
+                            </button>
+                            <button
+                                type="button"
+                                disabled={!reason.trim()}
+                                onClick={confirmReasonDialog}
+                                className="px-4 py-2 rounded-lg text-sm font-bold bg-emerald-600 text-white disabled:opacity-40"
+                            >
+                                {reasonDialog === 'publish' ? '確認並公布' : '確認並儲存'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </main>
     )
 }

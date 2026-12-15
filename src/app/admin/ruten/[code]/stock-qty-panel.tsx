@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import type { RutenItem } from '@/lib/ruten/ruten'
 import { MAX_STOCK_QTY } from '@/lib/sale/sale-input'
@@ -19,6 +19,16 @@ export default function StockQtyPanel({ items, api, onSaved }: { items: RutenIte
     const [drafts, setDrafts] = useState<Record<number, string>>({})
     const [query, setQuery] = useState('')
     const [busy, setBusy] = useState(false)
+    const [soldDialog, setSoldDialog] = useState<number | null>(null) // 導出後減少張數的品項數；顯示三選一彈窗
+
+    useEffect(() => {
+        if (soldDialog === null) return
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setSoldDialog(null)
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [soldDialog])
 
     const total = items.reduce((s, i) => s + i.qty, 0)
     const valueOf = (i: RutenItem) => drafts[i.skuId] ?? String(i.qty)
@@ -57,15 +67,8 @@ export default function StockQtyPanel({ items, api, onSaved }: { items: RutenIte
         setRestockOpen(false)
     }
 
-    const save = async () => {
-        if (changed.length === 0 || bad) return
-        const decreasedExported = changed.filter((i) => i.exportedAt && Number(drafts[i.skuId]) < i.qty)
-        const soldOnRuten =
-            decreasedExported.length > 0 &&
-            (await ask(
-                `有 ${decreasedExported.length} 個導出過的品項張數減少了。\n\n是露天賣掉的嗎？\n・是：露天那邊已經自動扣了，不用再到露天調整\n・不是（例如賣給別人、卡片損壞）：之後會提醒你到露天改數量`,
-                { confirmText: '是露天賣掉的', cancelText: '不是' }
-            ))
+    const submitSave = async (soldOnRuten: boolean) => {
+        setSoldDialog(null)
         setBusy(true)
         try {
             const data = await fetch(api, {
@@ -82,6 +85,16 @@ export default function StockQtyPanel({ items, api, onSaved }: { items: RutenIte
         } finally {
             setBusy(false)
         }
+    }
+
+    const save = async () => {
+        if (changed.length === 0 || bad) return
+        const decreasedExported = changed.filter((i) => i.exportedAt && Number(drafts[i.skuId]) < i.qty)
+        if (decreasedExported.length > 0) {
+            setSoldDialog(decreasedExported.length)
+            return
+        }
+        await submitSave(false)
     }
 
     return (
@@ -220,6 +233,29 @@ export default function StockQtyPanel({ items, api, onSaved }: { items: RutenIte
                         </button>
                     </div>
                 </>
+            )}
+            {soldDialog !== null && (
+                <div className="fixed inset-0 z-30 bg-black/40 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true">
+                    <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-3">
+                        <h2 className="font-bold text-slate-800">是露天賣掉的嗎？</h2>
+                        <p className="text-xs text-gray-600 leading-relaxed">
+                            有 {soldDialog} 個導出過的品項張數減少了。
+                            <br />
+                            ・<strong>是露天賣掉的</strong>：露天那邊已經自動扣了，不用再到露天調整
+                            <br />
+                            ・<strong>不是</strong>（例如賣給別人、卡片損壞）：之後會提醒你到露天改數量
+                        </p>
+                        <button onClick={() => void submitSave(true)} className="w-full bg-slate-800 text-white py-2.5 rounded-lg font-bold text-sm">
+                            是露天賣掉的
+                        </button>
+                        <button onClick={() => void submitSave(false)} className="w-full border border-slate-300 text-slate-700 py-2.5 rounded-lg font-bold text-sm">
+                            不是（之後提醒到露天改）
+                        </button>
+                        <button onClick={() => setSoldDialog(null)} className="w-full text-xs text-gray-500 underline py-1">
+                            取消（不儲存）
+                        </button>
+                    </div>
+                </div>
             )}
         </section>
     )

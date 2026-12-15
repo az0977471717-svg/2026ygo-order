@@ -17,6 +17,7 @@ export default function ItemRow({
     highlighted,
     uploading,
     busy,
+    readOnly = false,
     onPick,
     onOpenPhoto,
     onRemovePhoto,
@@ -34,6 +35,7 @@ export default function ItemRow({
     highlighted: boolean
     uploading: boolean
     busy: boolean
+    readOnly?: boolean
     onPick: (checked: boolean) => void
     onOpenPhoto: () => void
     onRemovePhoto: () => void
@@ -49,7 +51,7 @@ export default function ItemRow({
             <input
                 type="checkbox"
                 checked={picked}
-                disabled={!exportOk}
+                disabled={readOnly || !exportOk}
                 onChange={(e) => onPick(e.target.checked)}
                 aria-label={`導出 ${i.cardNumber} ${i.rarity}`}
                 className="shrink-0 w-4 h-4"
@@ -58,9 +60,9 @@ export default function ItemRow({
             <span className="relative shrink-0 w-10 h-10">
                 <button
                     onClick={onOpenPhoto}
-                    disabled={uploading}
+                    disabled={readOnly || uploading}
                     aria-label={`${i.cardNumber} ${i.rarity} ${i.rutenImageUrl ? '更換實卡照' : '拍實卡照或選圖'}`}
-                    className={`relative w-10 h-10 rounded-md overflow-hidden flex items-center justify-center text-base ${
+                    className={`relative w-10 h-10 rounded-md overflow-hidden flex items-center justify-center text-base disabled:opacity-70 ${
                         i.rutenImageUrl || i.refImageUrl ? 'border border-slate-200' : 'border border-dashed border-amber-400 bg-amber-50'
                     }`}
                 >
@@ -80,7 +82,7 @@ export default function ItemRow({
                         '📷'
                     )}
                 </button>
-                {i.rutenImageUrl && !uploading && (
+                {!readOnly && i.rutenImageUrl && !uploading && (
                     <button
                         onClick={onRemovePhoto}
                         aria-label={`拿掉 ${i.cardNumber} ${i.rarity} 的實卡照（改回參考圖）`}
@@ -107,9 +109,11 @@ export default function ItemRow({
                             已導出 {shortDate(i.exportedAt)}・{i.exportedQty ?? '?'} 張
                             {i.exportedQty !== i.qty && <span className="text-amber-700">（目前剩 {i.qty} 張）</span>}
                         </span>
-                        <button onClick={onClearExported} disabled={busy} className="underline text-gray-400 disabled:opacity-40">
-                            清除
-                        </button>
+                        {!readOnly && (
+                            <button onClick={onClearExported} disabled={busy} className="underline text-gray-400 disabled:opacity-40">
+                                清除
+                            </button>
+                        )}
                     </span>
                 )}
             </span>
@@ -120,12 +124,13 @@ export default function ItemRow({
                 min={0}
                 max={MAX_RUTEN_PRICE}
                 value={value}
+                disabled={readOnly}
                 onChange={(e) => onPriceChange(e.target.value)}
                 placeholder={formula === null ? '無價格' : String(formula)}
                 id={`ruten-price-${i.skuId}`}
                 onFocus={(e) => onPriceFocus(e.currentTarget)}
                 aria-label={`${i.cardNumber} ${i.rarity} 露天價`}
-                className={`w-24 shrink-0 text-right border rounded-lg px-2 py-1 ${
+                className={`w-24 shrink-0 text-right border rounded-lg px-2 py-1 disabled:opacity-60 ${
                     changed ? 'bg-amber-50 border-amber-300' : value !== '' ? 'bg-orange-50 border-orange-200' : 'bg-gray-50'
                 }`}
             />

@@ -27,6 +27,7 @@ export function returnRequestBlocker(
     if (!ticket.isAllocated && canPlayerCancelTicket(ticket, box)) return '這張卡可以直接取消，不用申請退卡'
     if (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null) return '已結帳，無法退卡，如有問題請聯絡店長'
     if (!box.allocatedAt) return ALLOCATING_RETURN_MESSAGE
+    if (box.pricesLockedAt && ticket.createdAt >= box.pricesLockedAt) return '定版後購買的剩卡不開放申請退卡，如有問題請聯絡店長'
     if (isReturnClosed(box)) return RETURN_CLOSED_MESSAGE
     if (!ticket.isAllocated) return '這張卡沒有配到，不需要退'
     if (ticket.returnRequestedAt) return '已申請退卡，等待店長審核中'

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { getBoxStatusBadge } from '@/lib/box/box-status'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 import { ask, notify } from '@/app/_components/dialog'
 import CardManager from './card-manager'
 import CardImporter from './card-importer'
@@ -150,7 +151,7 @@ export default function Settings() {
         window.history.replaceState(null, '', t === 'cards' ? '#cards' : window.location.pathname + window.location.search)
     }
 
-    const apply = (result: Awaited<ReturnType<typeof loadBox>>) => {
+    const apply = (result: Awaited<ReturnType<typeof loadBox>>, preserveInputs = false) => {
         const b = result.box
         if (b && !initialized.current) {
             initialized.current = true
@@ -169,15 +170,19 @@ export default function Settings() {
         }
         setBox(b)
         setError(result.error)
-        setNameInput(b?.name ?? '')
-        setOfficialInput(b?.officialUrl ?? '')
-        setReleaseInput(b ? toLocalInput(b.releaseDate).slice(0, 10) : '')
-        setOpenAtInput(b ? toLocalInput(b.openAt) : '')
-        setCloseAtInput(b ? toLocalInput(b.closeAt) : '')
-        setCloseNow(false)
+        if (!preserveInputs) {
+            setNameInput(b?.name ?? '')
+            setOfficialInput(b?.officialUrl ?? '')
+            setReleaseInput(b ? toLocalInput(b.releaseDate).slice(0, 10) : '')
+            setOpenAtInput(b ? toLocalInput(b.openAt) : '')
+            setCloseAtInput(b ? toLocalInput(b.closeAt) : '')
+            setCloseNow(false)
+        }
         setLoading(false)
     }
     const reload = async () => apply(await loadBox(code))
+    // 卡片異動時只更新卡盒摘要與張數，不覆蓋還沒儲存的型錄表單輸入
+    const reloadMeta = async () => apply(await loadBox(code), true)
 
     useEffect(() => {
         let ignore = false
@@ -244,6 +249,7 @@ export default function Settings() {
         if (ok) {
             await notify('型錄資料已更新！')
             setCatalogOpen(false)
+            notifyAdminNavChanged()
             await reload()
         }
     }
@@ -292,6 +298,7 @@ export default function Settings() {
         if (ok) {
             await notify('預購時間已更新！')
             setInfoOpen(false)
+            notifyAdminNavChanged()
             await reload()
         }
     }
@@ -339,7 +346,10 @@ export default function Settings() {
                 }),
             publish ? '公開失敗' : '取消公開失敗'
         )
-        if (ok) await reload()
+        if (ok) {
+            notifyAdminNavChanged()
+            await reload()
+        }
     }
 
     // 結束這次單卡預購（結束的販售不再恢復）
@@ -366,7 +376,10 @@ export default function Settings() {
                 }),
             '結束失敗'
         )
-        if (ok) await reload()
+        if (ok) {
+            notifyAdminNavChanged()
+            await reload()
+        }
     }
 
     const handleDelete = async () => {
@@ -379,7 +392,10 @@ export default function Settings() {
                 }),
             '刪除失敗'
         )
-        if (ok) router.push('/admin')
+        if (ok) {
+            notifyAdminNavChanged()
+            router.push('/admin')
+        }
     }
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入中...</div>
@@ -436,7 +452,11 @@ export default function Settings() {
                 )}
 
                 {otherBusy ? (
-                    <div role="status" className="sticky top-2 z-10 bg-orange-50 border border-orange-300 text-orange-900 text-xs p-3 rounded-lg shadow-sm space-y-1.5">
+                    <div
+                        role="status"
+                        style={{ top: 'calc(var(--admin-header-h, 0px) + 8px)' }}
+                        className="sticky z-[8] bg-orange-50 border border-orange-300 text-orange-900 text-xs p-3 rounded-lg shadow-sm space-y-1.5"
+                    >
                         <p>
                             ⏳ <strong>這盒正在{taskLabel(otherBusy.task)}</strong>
                         </p>
@@ -449,7 +469,11 @@ export default function Settings() {
                         </button>
                     </div>
                 ) : locked && (
-                    <div role="status" className="sticky top-2 z-10 bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs p-3 rounded-lg shadow-sm">
+                    <div
+                        role="status"
+                        style={{ top: 'calc(var(--admin-header-h, 0px) + 8px)' }}
+                        className="sticky z-[8] bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs p-3 rounded-lg shadow-sm"
+                    >
                         ⏳ <strong>{cardTask ? `${cardTask}中` : '讀取 / 匯入卡表中'}</strong>
                         ：這頁其他操作先暫停，{filling ? '補完或按「停止」' : '做完'}後就能用。
                         {filling && '其他裝置也暫時不能改這盒的型錄和卡片。請留在這頁：離開會停止補圖（已補的保留，之後再按一次從還沒圖的繼續）。'}
@@ -480,8 +504,8 @@ export default function Settings() {
                 </fieldset>
                 )}
 
-                {pre && tab === 'settings' && (
-                <>
+                {pre && (
+                <div className={tab === 'settings' ? 'space-y-4' : 'hidden'}>
                 {/* 公開給玩家 */}
                 {pre && isDraft ? (
                     <section id="publish" className="scroll-mt-32 bg-sky-50 p-5 rounded-xl shadow-sm space-y-3 border border-sky-300">
@@ -603,11 +627,61 @@ export default function Settings() {
                         💾 儲存預購時間
                     </button>
                 </Fold>
-                </>
+
+                {/* 結束與進階操作：剩卡加購、結束這次預購（平常少用，預設收起） */}
+                <Fold
+                    title="⚙️ 結束與進階操作"
+                    summary={advancedSummary}
+                    open={advancedOpen}
+                    onToggle={() => setAdvancedOpen(!advancedOpen)}
+                >
+                {/* 公布配卡後：群內剩卡加購開關（剩卡轉露天時關閉） */}
+                {box.status === 'ALLOCATING' && box.allocatedAt && (
+                    <div id="leftover" className="scroll-mt-32 space-y-2">
+                        <h2 className="font-bold text-sm text-slate-700">🛍️ 群內剩卡加購</h2>
+                        <p className="text-xs text-gray-500">
+                            剩卡要轉上露天時可以先關閉，避免群內和露天重複賣出同一張卡；之後可以重新開放。管理員代加不受影響。
+                        </p>
+                        <LeftoverSaleToggle
+                            code={code}
+                            closedAt={box.leftoverClosedAt}
+                            onChange={() => {
+                                notifyAdminNavChanged()
+                                void reload()
+                            }}
+                        />
+                    </div>
                 )}
 
-                {tab === 'cards' && (
-                <>
+                {/* 結束這次單卡預購（結束的不再恢復） */}
+                <div id="archive" className="scroll-mt-32 space-y-3 pt-3 first:pt-0 border-t first:border-t-0">
+                    <h2 className="font-bold text-sm text-slate-700">🏁 結束這次預購</h2>
+                    {isArchived ? (
+                        <p className="text-xs text-gray-500">單卡預購已結束，資料保留在後台首頁這盒的販售紀錄。</p>
+                    ) : (
+                        <>
+                            <p className="text-xs text-gray-500">
+                                群友都結帳、剩卡也轉露天後再結束。結束後群友只能結帳，不能再下單、取消或退卡，大廳也不再顯示；資料全部保留。
+                                單卡預購一盒一次，結束後不能再開。
+                            </p>
+                            {box.pendingReturns > 0 && (
+                                <p className="text-xs text-amber-700">還有 {box.pendingReturns} 筆退卡申請待審核，審核完才能結束。</p>
+                            )}
+                            <button
+                                onClick={handleArchive}
+                                disabled={busy || box.pendingReturns > 0}
+                                className="w-full bg-gray-700 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-40"
+                            >
+                                🏁 結束這次預購
+                            </button>
+                        </>
+                    )}
+                </div>
+                </Fold>
+                </div>
+                )}
+
+                <div className={!pre || tab === 'cards' ? 'space-y-4' : 'hidden'}>
                 {/* 型錄資料（收起 = 放棄沒儲存的修改） */}
                 <fieldset disabled={locked} className="min-w-0">
                 <Fold
@@ -664,69 +738,17 @@ export default function Settings() {
                         onImported={() => {
                             setCardsVersion((v) => v + 1)
                             setImportOpen(false)
-                            reload()
+                            void reloadMeta()
                         }}
                     />
                 </Fold>
                 </fieldset>
 
                 {/* 卡片管理（展開才載入） */}
-                <CardManager key={cardsVersion} code={code} onChanged={reload} locked={importing || !!otherBusy} onFillingChange={setCardTask} />
-                </>
-                )}
-
-                {/* 結束與進階操作：剩卡加購、結束這次預購（平常少用，預設收起） */}
-                {pre && tab === 'settings' && (
-                <Fold
-                    title="⚙️ 結束與進階操作"
-                    summary={advancedSummary}
-                    open={advancedOpen}
-                    onToggle={() => setAdvancedOpen(!advancedOpen)}
-                >
-                {/* 公布配卡後：群內剩卡加購開關（剩卡轉露天時關閉） */}
-                {box.status === 'ALLOCATING' && box.allocatedAt && (
-                    <div id="leftover" className="scroll-mt-32 space-y-2">
-                        <h2 className="font-bold text-sm text-slate-700">🛍️ 群內剩卡加購</h2>
-                        <p className="text-xs text-gray-500">
-                            剩卡要轉上露天時可以先關閉，避免群內和露天重複賣出同一張卡；之後可以重新開放。管理員代加不受影響。
-                        </p>
-                        <LeftoverSaleToggle code={code} closedAt={box.leftoverClosedAt} onChange={reload} />
-                    </div>
-                )}
-
-                {/* 結束這次單卡預購（結束的不再恢復） */}
-                {(
-                <div id="archive" className="scroll-mt-32 space-y-3 pt-3 first:pt-0 border-t first:border-t-0">
-                    <h2 className="font-bold text-sm text-slate-700">🏁 結束這次預購</h2>
-                    {isArchived ? (
-                        <p className="text-xs text-gray-500">單卡預購已結束，資料保留在後台首頁這盒的販售紀錄。</p>
-                    ) : (
-                        <>
-                            <p className="text-xs text-gray-500">
-                                群友都結帳、剩卡也轉露天後再結束。結束後群友只能結帳，不能再下單、取消或退卡，大廳也不再顯示；資料全部保留。
-                                單卡預購一盒一次，結束後不能再開。
-                            </p>
-                            {box.pendingReturns > 0 && (
-                                <p className="text-xs text-amber-700">還有 {box.pendingReturns} 筆退卡申請待審核，審核完才能結束。</p>
-                            )}
-                            <button
-                                onClick={handleArchive}
-                                disabled={busy || box.pendingReturns > 0}
-                                className="w-full bg-gray-700 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-40"
-                            >
-                                🏁 結束這次預購
-                            </button>
-                        </>
-                    )}
-                </div>
-                )}
-
-                </Fold>
-                )}
+                <CardManager key={cardsVersion} code={code} onChanged={reloadMeta} locked={importing || !!otherBusy} onFillingChange={setCardTask} />
 
                 {/* 刪除這個型錄（型錄與卡表分頁最下面，平常收起來）：給建錯的型錄用
                     規則：有群友下過單就不能刪（走「預購設定 → 結束」）；其他都可以（含露天上架），導出過露天的多一段警告 */}
-                {tab === 'cards' && (
                 <fieldset id="delete" disabled={locked} className="min-w-0 scroll-mt-32 space-y-2">
                     <button
                         type="button"
@@ -778,7 +800,7 @@ export default function Settings() {
                     </div>
                     )}
                 </fieldset>
-                )}
+                </div>
             </div>
         </main>
     )

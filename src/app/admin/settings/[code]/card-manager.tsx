@@ -390,15 +390,17 @@ export default function CardManager({
                                     return (
                                         <div key={c.id} className="py-2 space-y-2">
                                             <div className="flex items-center gap-2">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={selected.has(c.id)}
-                                                    onChange={() => toggleSelect(c.id)}
-                                                    disabled={busy || used}
-                                                    title={used ? '已有訂購紀錄，不能刪除' : undefined}
-                                                    aria-label={`選取 ${c.cardNumber}`}
-                                                    className="shrink-0 disabled:opacity-30"
-                                                />
+                                                <label className="shrink-0 p-1 -m-1 flex items-center cursor-pointer">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={selected.has(c.id)}
+                                                        onChange={() => toggleSelect(c.id)}
+                                                        disabled={busy || used}
+                                                        title={used ? '已有訂購紀錄，不能刪除' : undefined}
+                                                        aria-label={`選取 ${c.cardNumber}`}
+                                                        className="w-5 h-5 disabled:opacity-30"
+                                                    />
+                                                </label>
                                                 <CardImageSlot
                                                     card={c}
                                                     active={images.activeId === c.id}
@@ -433,7 +435,7 @@ export default function CardManager({
                                                     </span>
                                                 </span>
                                                 {!isEditing && (
-                                                    <span className="flex gap-2 shrink-0">
+                                                    <span className="flex flex-col sm:flex-row gap-1.5 shrink-0">
                                                         <button
                                                             onClick={() =>
                                                                 setEditing({
@@ -449,7 +451,7 @@ export default function CardManager({
                                                                 })
                                                             }
                                                             disabled={busy}
-                                                            className="underline text-slate-600"
+                                                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold"
                                                         >
                                                             編輯
                                                         </button>
@@ -457,7 +459,7 @@ export default function CardManager({
                                                             onClick={() => handleDelete(c)}
                                                             disabled={busy || used}
                                                             title={used ? '已有訂購紀錄，不能刪除' : undefined}
-                                                            className="underline text-red-600 disabled:text-gray-300 disabled:no-underline"
+                                                            className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 font-bold disabled:opacity-30"
                                                         >
                                                             刪除
                                                         </button>

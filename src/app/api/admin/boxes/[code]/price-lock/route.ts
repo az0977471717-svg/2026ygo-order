@@ -37,12 +37,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 // 截單前不能定版（規則見 lib/box/price-lock-rules）
                 const denial = priceLockDenial(current)
                 if (denial) throw new BoxConflict(denial)
-                // 這次販售有人訂（有效的號碼牌）、還沒定價的品項
+                // 已公布配卡時只檢查有配到卡（isAllocated: true）的品項；公布前檢查所有有人訂購的品項
+                const published = !!current.allocatedAt
                 const unpriced = await tx.saleItem.findMany({
                     where: {
                         saleId: box.id,
                         referencePrice: null,
-                        sku: { tickets: { some: { status: 'ACTIVE', order: { saleId: box.id } } } },
+                        sku: {
+                            tickets: {
+                                some: {
+                                    status: 'ACTIVE',
+                                    ...(published ? { isAllocated: true } : {}),
+                                    order: { saleId: box.id },
+                                },
+                            },
+                        },
                     },
                     select: { sku: { select: { rarity: true, card: { select: { cardNumber: true } } } } },
                     orderBy: { skuId: 'asc' },
@@ -50,7 +59,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 if (unpriced.length > 0) {
                     const list = unpriced.slice(0, 10).map(({ sku }) => `${sku.card.cardNumber} ${sku.rarity}`)
                     throw new BoxConflict(
-                        `還有 ${unpriced.length} 個有人訂購的品項沒有定價：${list.join('、')}${unpriced.length > 10 ? '…' : ''}`
+                        `還有 ${unpriced.length} 個${published ? '已配到卡' : '有人訂購'}的品項沒有定價：${list.join('、')}${unpriced.length > 10 ? '…' : ''}`
                     )
                 }
             } else {

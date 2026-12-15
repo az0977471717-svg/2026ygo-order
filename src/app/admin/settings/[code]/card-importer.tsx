@@ -537,15 +537,14 @@ export default function CardImporter({
             </div>
             <div className="max-h-96 overflow-y-auto border rounded-lg divide-y text-xs">
                 {rows.map((r) => (
-                    <div key={r.cardNumber} className={`px-2 py-1.5 space-y-1 ${isZhConflict(r) ? 'bg-amber-50' : ''}`}>
-                        <div className="flex items-center gap-2">
-                            <span className="text-gray-400 w-24 shrink-0">{r.cardNumber}</span>
-                            <span className="flex-1 min-w-0 scroll-line">{r.name}</span>
-                            <span className="flex flex-wrap gap-0.5 shrink-0 justify-end max-w-[40%]">
+                    <div key={r.cardNumber} className={`px-2.5 py-2 space-y-1.5 ${isZhConflict(r) ? 'bg-amber-50' : ''}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="text-gray-500 font-bold shrink-0">{r.cardNumber}</span>
+                            <span className="flex flex-wrap gap-1 justify-end">
                                 {r.rarities.map((x) => (
                                     <span
                                         key={x}
-                                        className={`px-1 rounded ${
+                                        className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
                                             r.unknownRarities.includes(x) ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
                                         }`}
                                     >
@@ -554,6 +553,7 @@ export default function CardImporter({
                                 ))}
                             </span>
                         </div>
+                        <div className="text-slate-800 font-medium break-words">{r.name}</div>
                         <input
                             value={r.nameZh ?? ''}
                             onChange={(e) => setZh(r.cardNumber, e.target.value)}

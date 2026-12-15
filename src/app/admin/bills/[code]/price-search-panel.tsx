@@ -16,6 +16,7 @@ export default function PriceSearchPanel({
     box,
     demandRows,
     emptyRows,
+    emptyStatus = 'idle',
     barRef,
     top,
     inputValue,
@@ -30,6 +31,7 @@ export default function PriceSearchPanel({
     box: SkuBox
     demandRows: SkuRow[]
     emptyRows: SkuRow[] | null
+    emptyStatus?: 'idle' | 'loading' | 'error' | 'loaded'
     barRef: RefObject<HTMLDivElement | null>
     top: number
     inputValue: (r: SkuRow) => string
@@ -95,8 +97,8 @@ export default function PriceSearchPanel({
     return (
         <div
             ref={barRef}
-            className="sticky z-[5] bg-gray-100 -mx-4 px-4 py-2 overflow-y-auto"
-            style={{ top, maxHeight: `calc(100vh - ${top}px - 24px)` }}
+            className="sticky z-[5] bg-gray-100 -mx-4 px-4 py-2 overflow-y-auto typing-static"
+            style={{ top: `var(--admin-header-h, ${top}px)`, maxHeight: `calc(100dvh - var(--admin-header-h, ${top}px) - 24px)` }}
         >
             <div className="bg-white rounded-xl shadow-sm p-2 space-y-2">
                 <div className="flex items-center gap-2">
@@ -175,7 +177,13 @@ export default function PriceSearchPanel({
                 {rarityPick && (
                     <div className="border border-indigo-100 rounded-lg divide-y text-xs">
                         {pickRows.length === 0 ? (
-                            <p className="px-3 py-2 text-gray-400">載入中...</p>
+                            <p className="px-3 py-2 text-gray-400">
+                                {emptyStatus === 'error'
+                                    ? '無人訂購品項載入失敗，請重試。'
+                                    : emptyRows === null && box.emptyCount > 0
+                                      ? '載入中...'
+                                      : '這個稀有度目前沒有可顯示的品項。'}
+                            </p>
                         ) : (
                             pickRows.map((r) => (
                                 <button

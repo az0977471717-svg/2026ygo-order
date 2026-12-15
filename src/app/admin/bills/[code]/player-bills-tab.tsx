@@ -15,6 +15,8 @@ type Player = {
     name: string
     checkedOutAt: string | null
     supplementQty: number
+    lockedTotal: number
+    supplementTotal: number
     totalQty: number
     total: number
     unpricedQty: number
@@ -86,13 +88,31 @@ export default function PlayerBillsTab({
 
     if (!active) return null
     if (playerData === undefined) return <p className="text-xs text-gray-400 text-center py-6">載入玩家費用中...</p>
-    if (playerData === null) return <p className="text-xs text-red-500 text-center py-6">玩家費用載入失敗，請重新整理。</p>
+    if (playerData === null) {
+        return (
+            <div className="text-center py-6 space-y-2">
+                <p className="text-xs text-red-500">玩家費用載入失敗</p>
+                <button
+                    type="button"
+                    onClick={() => setPlayerData(undefined)}
+                    className="text-xs bg-white border border-slate-300 px-3 py-1.5 rounded-lg font-bold text-slate-700"
+                >
+                    重新載入
+                </button>
+            </div>
+        )
+    }
 
     const { players, published } = playerData
     const grandTotal = players.reduce((sum, p) => sum + p.total, 0)
-    const checkedOut = players.filter((p) => p.checkedOutAt)
     const notCheckedOut = players.filter((p) => !p.checkedOutAt)
-    const checkedOutTotal = checkedOut.reduce((sum, p) => sum + p.total, 0)
+    const needsSupplement = players.filter((p) => p.checkedOutAt && p.supplementQty > 0)
+    const fullyCheckedOut = players.filter((p) => p.checkedOutAt && p.supplementQty === 0)
+    const lockedGrandTotal = players.reduce((sum, p) => sum + p.lockedTotal, 0)
+    const pendingGrandTotal = grandTotal - lockedGrandTotal
+    const notCheckedOutTotal = notCheckedOut.reduce((sum, p) => sum + p.total, 0)
+    const supplementGrandTotal = needsSupplement.reduce((sum, p) => sum + p.supplementTotal, 0)
+    const fullyCheckedOutTotal = fullyCheckedOut.reduce((sum, p) => sum + p.total, 0)
     const grandUnpriced = players.reduce((sum, p) => sum + p.unpricedQty, 0)
 
     // 要提醒結帳的人：還沒按結帳 + 剩卡待補結帳
@@ -166,7 +186,12 @@ export default function PlayerBillsTab({
                         )}
                         {p.unpricedQty > 0 && <span className="ml-2 text-[10px] text-amber-700">{p.unpricedQty} 張未定價</span>}
                     </span>
-                    <span className="text-base font-black text-emerald-700 shrink-0">{formatPrice(p.total)}</span>
+                    <span className="text-right shrink-0">
+                        <span className="block text-base font-black text-emerald-700">{formatPrice(p.total)}</span>
+                        {p.supplementQty > 0 && (
+                            <span className="block text-[11px] font-bold text-amber-700">待補 {formatPrice(p.supplementTotal)}</span>
+                        )}
+                    </span>
                 </button>
                 </div>
                 {open && (
@@ -207,7 +232,8 @@ export default function PlayerBillsTab({
                 </div>
                 {published && (
                     <p className="text-xs text-gray-500">
-                        已結帳 {checkedOut.length} / {players.length} 位・{formatPrice(checkedOutTotal)}；未結帳 {formatPrice(grandTotal - checkedOutTotal)}
+                        已結帳鎖定 {formatPrice(lockedGrandTotal)}（完全結清 {fullyCheckedOut.length} / {players.length} 位）；待結帳{' '}
+                        {formatPrice(pendingGrandTotal)}
                     </p>
                 )}
                 {grandUnpriced > 0 && <p className="text-xs text-amber-700">還有 {grandUnpriced} 張卡未定價，未計入金額。</p>}
@@ -228,8 +254,7 @@ export default function PlayerBillsTab({
                         </button>
                     </div>
                     <p className="text-[11px] text-amber-800">
-                        貼到群組的訊息只列暱稱、不含張數金額。已經私下講好的人，在下方名單取消勾選就不會列進去
-                        {reminding.some((p) => p.checkedOutAt) && '（剩卡待補結帳的人在「已結帳」裡）'}。
+                        貼到群組的訊息只列暱稱、不含張數金額。已經私下講好的人，在下方名單取消勾選就不會列進去。
                     </p>
                 </div>
             )}
@@ -241,13 +266,21 @@ export default function PlayerBillsTab({
                         <div className="bg-white rounded-xl shadow-sm divide-y">
                             {published && (
                                 <div className="px-4 py-2 text-xs font-bold text-slate-600">
-                                    未結帳（{notCheckedOut.length} 位・{formatPrice(grandTotal - checkedOutTotal)}）
+                                    未結帳（{notCheckedOut.length} 位・{formatPrice(notCheckedOutTotal)}）
                                 </div>
                             )}
                             {notCheckedOut.map(playerRow)}
                         </div>
                     )}
-                    {checkedOut.length > 0 && (
+                    {needsSupplement.length > 0 && (
+                        <div className="bg-white rounded-xl shadow-sm border border-amber-200 divide-y">
+                            <div className="px-4 py-2 text-xs font-bold text-amber-800 bg-amber-50 rounded-t-xl">
+                                🛍️ 剩卡待補結帳（{needsSupplement.length} 位・待補 {formatPrice(supplementGrandTotal)}）
+                            </div>
+                            {needsSupplement.map(playerRow)}
+                        </div>
+                    )}
+                    {fullyCheckedOut.length > 0 && (
                         <div className="bg-white rounded-xl shadow-sm divide-y">
                             <button
                                 onClick={() => setShowCheckedOut((v) => !v)}
@@ -255,11 +288,11 @@ export default function PlayerBillsTab({
                                 className="w-full flex items-center justify-between px-4 py-3 text-sm font-bold text-emerald-800"
                             >
                                 <span>
-                                    {showCheckedOut ? '▾' : '▸'} ✅ 已結帳（{checkedOut.length} 位・{formatPrice(checkedOutTotal)}）
+                                    {showCheckedOut ? '▾' : '▸'} ✅ 已結帳（{fullyCheckedOut.length} 位・{formatPrice(fullyCheckedOutTotal)}）
                                 </span>
                                 <span className="text-xs font-normal text-gray-400">金額已鎖定</span>
                             </button>
-                            {showCheckedOut && checkedOut.map(playerRow)}
+                            {showCheckedOut && fullyCheckedOut.map(playerRow)}
                         </div>
                     )}
                 </>

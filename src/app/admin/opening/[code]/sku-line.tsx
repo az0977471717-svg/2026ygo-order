@@ -37,14 +37,24 @@ export default function SkuLine({
     const rowBg = appendMode ? (add > 0 ? 'bg-sky-50' : '') : prefilled ? 'bg-amber-50' : ''
     const base = r.pulledQty ?? 0
 
+    const stepPulled = (delta: number) => {
+        const cur = pulled ?? 0
+        const next = Math.max(0, cur + delta)
+        onPulledChange(String(next))
+    }
+    const stepAdd = (delta: number) => {
+        const next = Math.max(0, add + delta)
+        onAddChange(next === 0 ? '' : String(next))
+    }
+
     return (
         <div className={`grid gap-2 items-center px-3 ${demand ? 'grid-cols-[1fr_auto_auto] py-2.5' : 'grid-cols-[1fr_auto] py-2'} ${rowBg}`}>
             <div className="min-w-0">
-                <div className="text-xs text-gray-500">
-                    {r.cardNumber}
-                    <span className="ml-1.5 font-bold bg-slate-200 text-slate-700 px-1.5 rounded">{r.rarity}</span>
+                <div className="text-xs text-gray-500 flex items-center gap-1.5">
+                    <span className="truncate">{r.cardNumber}</span>
+                    <span className="shrink-0 font-bold bg-slate-200 text-slate-700 px-1.5 rounded">{r.rarity}</span>
                 </div>
-                <div className={`text-sm truncate ${demand ? 'font-bold' : ''}`}>{r.name}</div>
+                <div className={`text-sm leading-snug line-clamp-2 ${demand ? 'font-bold' : ''}`}>{r.name}</div>
                 {appendMode ? (
                     <div className={`text-[11px] ${add > 0 ? 'text-sky-700 font-bold' : 'text-gray-500'}`}>
                         原本 {base}
@@ -71,31 +81,80 @@ export default function SkuLine({
                     </>
                 )}
             </div>
-            {demand && <span className="w-12 text-center text-2xl font-black text-emerald-600">{r.demand}</span>}
+            {demand && <span className="w-10 text-center text-xl font-black text-emerald-600">{r.demand}</span>}
             {appendMode ? (
-                <input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    value={addValue}
-                    onChange={(e) => onAddChange(e.target.value)}
-                    placeholder="+0"
-                    aria-label={`${r.cardNumber} ${r.rarity} 追加開出張數`}
-                    className={`w-16 h-11 text-center text-lg font-bold border rounded-lg ${add > 0 ? 'border-sky-400 bg-sky-50' : 'bg-gray-50'}`}
-                />
-            ) : (
+                <div className="flex items-center gap-1">
+                    <button
+                        type="button"
+                        onClick={() => stepAdd(-1)}
+                        disabled={add <= 0}
+                        aria-label={`${r.cardNumber} ${r.rarity} 追加減一張`}
+                        className="w-9 h-10 rounded-lg border border-slate-300 bg-white text-base font-bold text-slate-700 disabled:opacity-30"
+                    >
+                        −
+                    </button>
+                    <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={addValue}
+                        onChange={(e) => onAddChange(e.target.value)}
+                        placeholder="+0"
+                        aria-label={`${r.cardNumber} ${r.rarity} 追加開出張數`}
+                        className={`w-12 h-10 text-center text-base font-bold border rounded-lg ${add > 0 ? 'border-sky-400 bg-sky-50' : 'bg-gray-50'}`}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => stepAdd(1)}
+                        aria-label={`${r.cardNumber} ${r.rarity} 追加加一張`}
+                        className="w-9 h-10 rounded-lg border border-sky-300 bg-sky-50 text-base font-bold text-sky-800"
+                    >
+                        ＋
+                    </button>
+                </div>
+            ) : readOnly ? (
                 <input
                     type="number"
                     inputMode="numeric"
                     min={0}
                     value={pulledValue}
-                    disabled={readOnly}
-                    onChange={(e) => onPulledChange(e.target.value)}
+                    disabled
                     aria-label={`${r.cardNumber} ${r.rarity} 開出張數`}
-                    className={`w-16 h-11 text-center text-lg font-bold border rounded-lg disabled:opacity-60 ${
+                    className={`w-16 h-10 text-center text-base font-bold border rounded-lg opacity-60 ${
                         short ? 'border-red-300 bg-red-50' : prefilled ? 'border-amber-300 bg-amber-50' : 'bg-gray-50'
                     }`}
                 />
+            ) : (
+                <div className="flex items-center gap-1">
+                    <button
+                        type="button"
+                        onClick={() => stepPulled(-1)}
+                        disabled={pulled === null || pulled <= 0}
+                        aria-label={`${r.cardNumber} ${r.rarity} 開出減一張`}
+                        className="w-9 h-10 rounded-lg border border-slate-300 bg-white text-base font-bold text-slate-700 disabled:opacity-30"
+                    >
+                        −
+                    </button>
+                    <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={pulledValue}
+                        onChange={(e) => onPulledChange(e.target.value)}
+                        aria-label={`${r.cardNumber} ${r.rarity} 開出張數`}
+                        className={`w-12 h-10 text-center text-base font-bold border rounded-lg ${
+                            short ? 'border-red-300 bg-red-50' : prefilled ? 'border-amber-300 bg-amber-50' : 'bg-gray-50'
+                        }`}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => stepPulled(1)}
+                        aria-label={`${r.cardNumber} ${r.rarity} 開出加一張`}
+                        className="w-9 h-10 rounded-lg border border-slate-300 bg-white text-base font-bold text-slate-700"
+                    >
+                        ＋
+                    </button>
+                </div>
             )}
         </div>
     )

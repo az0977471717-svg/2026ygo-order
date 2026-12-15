@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import AdminHeader from '@/app/admin/_components/admin-header'
 import AdminOnly from '@/app/admin/_components/admin-only'
 import SystemTabs from '@/app/admin/_components/system-tabs'
@@ -77,17 +77,22 @@ function Logs() {
     const [loadingMore, setLoadingMore] = useState(false)
     const [downloading, setDownloading] = useState(false)
     const [open, setOpen] = useState<Set<number>>(() => new Set())
+    const [retryTick, setRetryTick] = useState(0)
+    // 篩選或重試時遞增，忽略過期的「載入更多」或前一次篩選回應
+    const loadId = useRef(0)
 
     // 篩選條件改變：重新載入第一頁（第一頁另外帶篩選選單與保留期限狀態）
     useEffect(() => {
         let ignore = false
+        const id = ++loadId.current
         fetch(`/api/admin/logs?${queryOf(filters)}`)
             .then((res) => res.json())
             .then((data) => {
-                if (ignore) return
+                if (ignore || id !== loadId.current) return
                 if (!data.success) {
                     setError(data.error)
                     setLogs([])
+                    setNextCursor(null)
                     return
                 }
                 setError('')
@@ -98,23 +103,32 @@ function Logs() {
             })
             .catch((e) => {
                 console.error(e)
-                if (!ignore) setError('載入失敗，請確認網路狀態')
+                if (!ignore && id === loadId.current) {
+                    setError('載入失敗，請確認網路狀態')
+                    setLogs([])
+                    setNextCursor(null)
+                }
             })
         return () => {
             ignore = true
         }
-    }, [filters])
+    }, [filters, retryTick])
 
     const update = (patch: Partial<Filters>) => {
+        loadId.current += 1
         setLogs(null)
+        setNextCursor(null)
+        setError('')
         setFilters((prev) => ({ ...prev, ...patch }))
     }
 
     const loadMore = async () => {
-        if (!nextCursor) return
+        if (!nextCursor || loadingMore) return
         setLoadingMore(true)
+        const id = loadId.current
         try {
             const data = await (await fetch(`/api/admin/logs?${queryOf(filters, nextCursor)}`)).json()
+            if (id !== loadId.current) return
             if (!data.success) {
                 await notify(data.error, { title: '載入失敗' })
                 return
@@ -123,9 +137,9 @@ function Logs() {
             setNextCursor(data.nextCursor)
         } catch (e) {
             console.error(e)
-            await notify('載入失敗，請確認網路狀態', { title: '載入失敗' })
+            if (id === loadId.current) await notify('載入失敗，請確認網路狀態', { title: '載入失敗' })
         } finally {
-            setLoadingMore(false)
+            if (id === loadId.current) setLoadingMore(false)
         }
     }
 
@@ -246,7 +260,22 @@ function Logs() {
                     </div>
                 </div>
 
-                {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
+                {error && (
+                    <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg flex items-center justify-between gap-2">
+                        <span>{error}</span>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setError('')
+                                setLogs(null)
+                                setRetryTick((t) => t + 1)
+                            }}
+                            className="shrink-0 bg-white border border-red-300 px-3 py-1 rounded text-xs font-bold"
+                        >
+                            重試
+                        </button>
+                    </div>
+                )}
 
                 <div className="bg-white rounded-xl shadow-sm border border-slate-200 divide-y">
                     {logs === null ? (
@@ -255,17 +284,19 @@ function Logs() {
                         <p className="text-xs text-gray-400 text-center py-6">沒有符合的紀錄。</p>
                     ) : (
                         logs.map((l) => (
-                            <div key={l.id} className="px-3 py-2 text-xs space-y-0.5">
-                                <div className="flex items-baseline gap-2">
-                                    <span className="shrink-0 text-gray-400 tabular-nums">{fmt(l.createdAt)}</span>
-                                    <span className="shrink-0 font-bold text-slate-800">{l.action}</span>
-                                    <span className="min-w-0 truncate text-gray-500">
+                            <div key={l.id} className="px-3 py-2.5 text-xs space-y-1">
+                                <div className="flex items-baseline justify-between gap-2">
+                                    <span className="font-bold text-slate-800 min-w-0 break-words">{l.action}</span>
+                                    <button onClick={() => toggle(l.id)} className="shrink-0 text-[11px] text-slate-500 underline px-1 py-0.5">
+                                        {open.has(l.id) ? '收合' : '詳細'}
+                                    </button>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-500">
+                                    <span className="text-gray-400 tabular-nums">{fmt(l.createdAt)}</span>
+                                    <span>
                                         {l.actorName}
                                         {l.actorRole && `（${ROLE_NAMES[l.actorRole] ?? l.actorRole}）`}
                                     </span>
-                                    <button onClick={() => toggle(l.id)} className="ml-auto shrink-0 text-[11px] text-slate-500 underline">
-                                        {open.has(l.id) ? '收合' : '詳細'}
-                                    </button>
                                 </div>
                                 {(l.box || l.targetName || l.summary) && (
                                     <div className="text-gray-600 break-words">

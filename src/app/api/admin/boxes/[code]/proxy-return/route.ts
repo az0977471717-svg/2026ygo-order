@@ -61,6 +61,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                 ticketNo: t.ticketNo,
                 isAllocated: t.isAllocated,
                 cardNumber: t.sku.card.cardNumber,
+                name: cardName(t.sku.card),
+                nameJp: t.sku.card.name,
+                rarity: t.sku.rarity,
                 label: `${t.sku.card.cardNumber} ${cardName(t.sku.card)}（${t.sku.rarity}）`,
             })),
         })

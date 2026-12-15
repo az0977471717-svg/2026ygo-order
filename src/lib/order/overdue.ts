@@ -33,14 +33,14 @@ function staleAdjustmentWhere(shopId: string, cutoff: Date): Prisma.OrderAdjustm
     return { status: 'OPEN', createdAt: { lte: cutoff }, order: { sale: { box: { shopId } } } }
 }
 
-// 後台首頁的提醒：只要筆數
+// 後台首頁的提醒：未結帳以去重後的「人數」計算（對齊財務頁），退款／補收以筆數計算
 export async function countStale(shopId: string, now: Date = new Date()) {
     const cutoff = staleCutoff(now)
-    const [unpaid, adjustments] = await Promise.all([
-        prisma.order.count({ where: staleOrderWhere(shopId, cutoff) }),
+    const [unpaidUsers, adjustments] = await Promise.all([
+        prisma.order.findMany({ where: staleOrderWhere(shopId, cutoff), distinct: ['userId'], select: { userId: true } }),
         prisma.orderAdjustment.count({ where: staleAdjustmentWhere(shopId, cutoff) }),
     ])
-    return { unpaid, adjustments }
+    return { unpaid: unpaidUsers.length, adjustments }
 }
 
 // 財務頁的名單

@@ -73,23 +73,29 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
 
         if (empty) return NextResponse.json({ success: true, rows })
 
-        const [emptyCount, prefilledEmptyCount, checkedOutCount, rarityRows, rarityGroups] = await Promise.all([
+        const [emptyCount, prefilledEmptyCount, checkedOutCount, saleSkus] = await Promise.all([
             prisma.saleItem.count({ where: { saleId: box.id, skuId: { notIn: orderedIds } } }),
             // 無人訂購、開出張數還是預填沒確認的（區塊收合、沒載入時也要能在公布前提醒）
             prisma.saleItem.count({
                 where: { saleId: box.id, skuId: { notIn: orderedIds }, pulledQty: { not: null }, pulledQtyPrefilled: true },
             }),
             prisma.order.count({ where: { saleId: box.id, checkedOutAt: { not: null } } }),
-            // 這盒有哪些稀有度（批量定價的選項，不用先載入全部品項）
-            prisma.cardSku.findMany({
-                where: { card: { boxId: box.boxId } },
-                distinct: ['rarity'],
-                orderBy: { id: 'asc' },
-                select: { rarity: true },
+            // 只統計這次販售實際上架（saleItem）的稀有度與品項數（避免選卡排除的稀有度出現「載入中...」）
+            prisma.saleItem.findMany({
+                where: { saleId: box.id },
+                orderBy: { skuId: 'asc' },
+                select: { sku: { select: { rarity: true } } },
             }),
-            // 每個稀有度有幾個品項（品項少的稀有度在定價頁顯示快捷按鈕）
-            prisma.cardSku.groupBy({ by: ['rarity'], where: { card: { boxId: box.boxId } }, _count: { _all: true } }),
         ])
+        const rarities: string[] = []
+        const rarityCounts: Record<string, number> = {}
+        for (const { sku } of saleSkus) {
+            if (!(sku.rarity in rarityCounts)) {
+                rarities.push(sku.rarity)
+                rarityCounts[sku.rarity] = 0
+            }
+            rarityCounts[sku.rarity]++
+        }
         return NextResponse.json({
             success: true,
             box: {
@@ -102,8 +108,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                 emptyCount,
                 prefilledEmptyCount,
                 checkedOutCount,
-                rarities: rarityRows.map((r) => r.rarity),
-                rarityCounts: Object.fromEntries(rarityGroups.map((g) => [g.rarity, g._count._all])),
+                rarities,
+                rarityCounts,
             },
             rows,
         })

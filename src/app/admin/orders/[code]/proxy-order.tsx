@@ -10,7 +10,7 @@ import { newSubmissionKey } from '@/lib/order/submission'
 // 代加的卡算「後來加的」，各組分完後最後再拿；操作紀錄會記下是哪位管理員代加
 
 type Leftover = { skuId: number; cardNumber: string; name: string; nameJp: string; rarity: string; qty: number; groupPrice: number | null }
-type User = { id: string; name: string }
+type User = { id: string; name: string; lineName?: string }
 
 export default function ProxyOrder({
     code,
@@ -55,6 +55,7 @@ export default function ProxyOrder({
                           .map((x: { id: string; groupNickname: string | null; lineDisplayName: string }) => ({
                               id: x.id,
                               name: x.groupNickname || x.lineDisplayName,
+                              lineName: x.lineDisplayName,
                           }))
                     : []
             )
@@ -147,7 +148,11 @@ export default function ProxyOrder({
     }
 
     const ukw = userQuery.trim().toLowerCase()
-    const userMatches = ukw && users ? users.filter((u) => u.name.toLowerCase().includes(ukw)).slice(0, 6) : []
+    const allUserMatches =
+        ukw && users
+            ? users.filter((u) => u.name.toLowerCase().includes(ukw) || (u.lineName?.toLowerCase().includes(ukw) ?? false))
+            : []
+    const userMatches = allUserMatches.slice(0, 8)
     const ckw = cardQuery.trim().toLowerCase()
     const shown = (leftovers ?? []).filter(
         (i) => cart[i.skuId] || !ckw || i.cardNumber.toLowerCase().includes(ckw) || cardNameMatches(i, ckw)
@@ -193,10 +198,18 @@ export default function ProxyOrder({
                             {userMatches.length > 0 && (
                                 <div className="border rounded-lg divide-y text-sm">
                                     {userMatches.map((u) => (
-                                        <button key={u.id} onClick={() => setUser(u)} className="w-full text-left px-3 py-1.5 hover:bg-slate-50">
-                                            {u.name}
+                                        <button key={u.id} onClick={() => setUser(u)} className="w-full text-left px-3 py-2 hover:bg-slate-50">
+                                            <span>{u.name}</span>
+                                            {u.lineName && u.lineName !== u.name && (
+                                                <span className="ml-1.5 text-xs text-gray-400">({u.lineName})</span>
+                                            )}
                                         </button>
                                     ))}
+                                    {allUserMatches.length > userMatches.length && (
+                                        <p className="px-3 py-1.5 text-xs text-gray-400 bg-gray-50">
+                                            還有 {allUserMatches.length - userMatches.length} 位符合，請繼續輸入縮小範圍
+                                        </p>
+                                    )}
                                 </div>
                             )}
                             {ukw && users && userMatches.length === 0 && <p className="text-xs text-gray-400">找不到已核准的群友</p>}
@@ -211,7 +224,7 @@ export default function ProxyOrder({
                         aria-label="搜尋剩卡"
                         className="w-full text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
                     />
-                    <div className="max-h-72 overflow-y-auto border rounded-lg divide-y text-xs">
+                    <div className="max-h-96 overflow-y-auto border rounded-lg divide-y text-xs">
                         {loadError ? (
                             <div className="px-3 py-3 text-red-700 bg-red-50 flex items-center justify-between gap-2">
                                 <span>{loadError}</span>
@@ -228,34 +241,38 @@ export default function ProxyOrder({
                                 const q = cart[i.skuId] ?? 0
                                 const ok = canBuy(i)
                                 return (
-                                    <div key={i.skuId} className={`flex items-center gap-2 px-3 py-1.5 ${ok ? '' : 'opacity-50'}`}>
-                                        <span className="w-24 shrink-0 text-gray-500 truncate">{i.cardNumber}</span>
-                                        <span className="flex-1 min-w-0 truncate">{i.name}</span>
-                                        <span className="shrink-0 bg-slate-100 px-1.5 rounded">{i.rarity}</span>
-                                        <span className="shrink-0 w-12 text-right text-gray-500">剩 {i.qty}</span>
-                                        {ok ? (
-                                            <span className="shrink-0 flex items-center gap-1">
-                                                <button
-                                                    onClick={() => setQty(i, q - 1)}
-                                                    disabled={q === 0}
-                                                    aria-label={`${i.cardNumber} ${i.rarity} 減一張`}
-                                                    className="w-7 h-7 rounded border disabled:opacity-30"
-                                                >
-                                                    −
-                                                </button>
-                                                <span className="w-5 text-center font-bold">{q}</span>
-                                                <button
-                                                    onClick={() => setQty(i, q + 1)}
-                                                    disabled={q >= i.qty}
-                                                    aria-label={`${i.cardNumber} ${i.rarity} 加一張`}
-                                                    className="w-7 h-7 rounded border disabled:opacity-30"
-                                                >
-                                                    ＋
-                                                </button>
-                                            </span>
-                                        ) : (
-                                            <span className="shrink-0 text-[10px] text-gray-500">尚未定價</span>
-                                        )}
+                                    <div key={i.skuId} className={`px-3 py-2 space-y-1 ${ok ? '' : 'opacity-50'}`}>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="text-gray-500 font-mono truncate">{i.cardNumber}</span>
+                                                <span className="shrink-0 bg-slate-100 px-1.5 py-0.5 rounded font-bold text-slate-700">{i.rarity}</span>
+                                                <span className="shrink-0 text-gray-500">剩 {i.qty}</span>
+                                            </div>
+                                            {ok ? (
+                                                <span className="shrink-0 flex items-center gap-1">
+                                                    <button
+                                                        onClick={() => setQty(i, q - 1)}
+                                                        disabled={q === 0}
+                                                        aria-label={`${i.cardNumber} ${i.rarity} 減一張`}
+                                                        className="w-9 h-9 rounded border text-sm font-bold disabled:opacity-30"
+                                                    >
+                                                        −
+                                                    </button>
+                                                    <span className="w-6 text-center font-bold text-sm">{q}</span>
+                                                    <button
+                                                        onClick={() => setQty(i, q + 1)}
+                                                        disabled={q >= i.qty}
+                                                        aria-label={`${i.cardNumber} ${i.rarity} 加一張`}
+                                                        className="w-9 h-9 rounded border text-sm font-bold disabled:opacity-30"
+                                                    >
+                                                        ＋
+                                                    </button>
+                                                </span>
+                                            ) : (
+                                                <span className="shrink-0 text-[11px] text-gray-500">尚未定價</span>
+                                            )}
+                                        </div>
+                                        <div className="text-xs text-gray-800 leading-snug">{i.name}</div>
                                     </div>
                                 )
                             })

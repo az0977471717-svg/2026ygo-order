@@ -15,15 +15,14 @@ export function useJumpToRow({ layoutKey, rowPrefix, inputId }: { layoutKey: unk
     const jumpSeq = useRef(0)
     const barRef = useRef<HTMLDivElement>(null)
 
-    // 量頁首高度，讓固定的搜尋列貼在頁首下方
+    // 只在頁面載入／視窗大小改變時量頁首高度（捲動時的逐幀高度改由 CSS 變數 --admin-header-h 同步，不觸發 React 重繪）
     useEffect(() => {
         const header = document.querySelector('header')
         if (!header) return
         const measure = () => setHeaderHeight(header.getBoundingClientRect().height)
         measure()
-        const ro = new ResizeObserver(measure)
-        ro.observe(header)
-        return () => ro.disconnect()
+        window.addEventListener('resize', measure)
+        return () => window.removeEventListener('resize', measure)
     }, [layoutKey])
 
     // 畫面更新（例如展開無人訂購區）後再捲動，並選取價格欄方便直接輸入

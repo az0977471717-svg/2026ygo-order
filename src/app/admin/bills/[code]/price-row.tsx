@@ -20,6 +20,7 @@ export default function PriceRow({
     busy,
     repricing,
     onChange,
+    onFocus,
     onToggleReprice,
     onRepricingChange,
     onRepriceSubmit,
@@ -34,6 +35,7 @@ export default function PriceRow({
     busy: boolean
     repricing: Repricing | null // 正在改價的是這一列時才有值
     onChange: (value: string) => void
+    onFocus?: (el: HTMLElement) => void
     onToggleReprice: () => void
     onRepricingChange: (next: Repricing | null) => void
     onRepriceSubmit: () => void
@@ -47,8 +49,9 @@ export default function PriceRow({
                         <span className="truncate">{r.cardNumber}</span>
                         <RutenLookup cardNumber={r.cardNumber} />
                     </div>
-                    <div className="text-sm font-bold truncate">
-                        {r.name} <span className="text-xs font-normal bg-slate-100 px-1.5 rounded">{r.rarity}</span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-bold truncate">{r.name}</span>
+                        <span className="shrink-0 text-xs font-normal bg-slate-100 px-1.5 rounded">{r.rarity}</span>
                     </div>
                     {r.demand > 0 && (
                         <div className="text-[10px] text-gray-500">
@@ -64,6 +67,7 @@ export default function PriceRow({
                     max={MAX_PRICE}
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
+                    onFocus={(e) => onFocus?.(e.currentTarget)}
                     readOnly={locked || readOnly}
                     placeholder="未定價"
                     id={`sku-price-${r.skuId}`}
@@ -73,31 +77,39 @@ export default function PriceRow({
                     }`}
                 />
                 {locked && !readOnly && (
-                    <button onClick={onToggleReprice} disabled={busy} className="shrink-0 text-xs underline text-slate-600">
+                    <button
+                        onClick={onToggleReprice}
+                        disabled={busy}
+                        className="shrink-0 text-xs border border-slate-300 rounded px-2 py-1.5 text-slate-600 disabled:opacity-40"
+                    >
                         改價
                     </button>
                 )}
             </div>
             {repricing && (
-                <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 mb-2 space-y-2 text-xs">
-                    <div className="flex items-center gap-2">
-                        <span className="shrink-0 text-gray-600">新價格 $</span>
-                        <input
-                            type="number"
-                            inputMode="numeric"
-                            min={0}
-                            max={MAX_PRICE}
-                            value={repricing.price}
-                            onChange={(e) => onRepricingChange({ ...repricing, price: e.target.value })}
-                            aria-label="新價格"
-                            className="w-24 text-right border rounded px-2 py-1 bg-white"
-                        />
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 mb-2 space-y-2 text-xs">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
+                            <span className="shrink-0 text-gray-600">新價格 $</span>
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                max={MAX_PRICE}
+                                value={repricing.price}
+                                onChange={(e) => onRepricingChange({ ...repricing, price: e.target.value })}
+                                onFocus={(e) => onFocus?.(e.currentTarget)}
+                                aria-label="新價格"
+                                className="w-28 text-right border rounded px-2 py-1.5 bg-white"
+                            />
+                        </div>
                         <input
                             value={repricing.reason}
                             onChange={(e) => onRepricingChange({ ...repricing, reason: e.target.value })}
+                            onFocus={(e) => onFocus?.(e.currentTarget)}
                             placeholder="改價原因（會顯示給玩家）"
                             aria-label="改價原因"
-                            className="flex-1 min-w-0 border rounded px-2 py-1 bg-white"
+                            className="flex-1 min-w-0 border rounded px-2 py-1.5 bg-white"
                         />
                     </div>
                     {/* 改價類型（必選）：決定已結帳的玩家要不要退款 */}
@@ -127,16 +139,16 @@ export default function PriceRow({
                             </span>
                         </label>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <span className="text-amber-800">不論哪一種，還沒結帳的玩家都用新價格；漲價不向已結帳的玩家補收。</span>
-                        <span className="flex gap-2 shrink-0">
-                            <button onClick={() => onRepricingChange(null)} disabled={busy} className="underline text-gray-500">
+                        <span className="flex gap-2 shrink-0 justify-end">
+                            <button onClick={() => onRepricingChange(null)} disabled={busy} className="px-2 py-1 underline text-gray-500">
                                 取消
                             </button>
                             <button
                                 onClick={onRepriceSubmit}
                                 disabled={busy || repricing.price.trim() === '' || !repricing.reason.trim() || !repricing.kind}
-                                className="bg-amber-600 text-white px-3 py-1 rounded font-bold disabled:opacity-40"
+                                className="bg-amber-600 text-white px-3 py-1.5 rounded font-bold disabled:opacity-40"
                             >
                                 確定改價
                             </button>

@@ -63,25 +63,31 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: true, lines: bill?.lines ?? [] })
         }
 
-        // 未結帳的排前面（要追款的對象），同狀態依金額大到小
+        // 未結帳的排最前面，其次是剩卡待補結帳，最後是完全結清；同狀態依金額大到小
         const players = orders
             .map((o) => {
                 const { totalQty, total, unpricedQty } = computeBill(o.tickets, published)
+                const lockedTickets = o.checkedOutAt ? o.tickets.filter((t) => t.unitPriceSnapshot !== null) : []
+                const supplementTickets = o.checkedOutAt ? o.tickets.filter((t) => t.isAllocated && t.unitPriceSnapshot === null) : []
                 return {
                     userId: o.userId,
                     name: memberDisplayName(o.user),
                     checkedOutAt: o.checkedOutAt,
-                    // 結帳後又買、還沒補結帳的剩卡張數
-                    supplementQty: o.checkedOutAt
-                        ? o.tickets.filter((t) => t.isAllocated && t.unitPriceSnapshot === null).length
-                        : 0,
+                    // 結帳後又買、還沒補結帳的剩卡張數與拆帳金額
+                    supplementQty: supplementTickets.length,
+                    lockedTotal: o.checkedOutAt ? computeBill(lockedTickets, published).total : 0,
+                    supplementTotal: o.checkedOutAt ? computeBill(supplementTickets, published).total : 0,
                     totalQty,
                     total,
                     unpricedQty,
                 }
             })
             .filter((p) => includeEmpty || p.totalQty > 0)
-            .sort((a, b) => Number(!!a.checkedOutAt) - Number(!!b.checkedOutAt) || b.total - a.total || a.name.localeCompare(b.name))
+            .sort((a, b) => {
+                const rank = (p: { checkedOutAt: Date | null; supplementQty: number }) =>
+                    !p.checkedOutAt ? 0 : p.supplementQty > 0 ? 1 : 2
+                return rank(a) - rank(b) || b.total - a.total || a.name.localeCompare(b.name)
+            })
 
         return NextResponse.json({ success: true, published, players })
     } catch (error: any) {

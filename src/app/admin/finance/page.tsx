@@ -1,9 +1,11 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { formatPrice } from '@/lib/order/bill'
 import { daysSince, STALE_DAYS } from '@/lib/order/overdue-rules'
 import AdminHeader from '@/app/admin/_components/admin-header'
+import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 import { ask, notify } from '@/app/_components/dialog'
 import ClosedRecords from './closed-records'
 import StaleSection from './stale-section'
@@ -92,6 +94,7 @@ export default function FinancePage() {
         setBoxes(f?.boxes ?? [])
         setOpen(a?.adjustments ?? [])
         setRefreshKey((k) => k + 1)
+        notifyAdminNavChanged()
     }
 
     useEffect(() => {
@@ -421,21 +424,27 @@ export default function FinancePage() {
                                 const isOpen = expanded.has(userId)
                                 return (
                                     <div key={userId}>
-                                        {/* 收合時一行：名字｜欠款｜筆數（卡盒） */}
+                                        {/* 收合時兩行（手機不擠壓暱稱） */}
                                         <button
                                             onClick={() => toggleExpanded(userId)}
                                             aria-expanded={isOpen}
-                                            className="w-full px-4 py-3 flex items-center gap-2 text-left hover:bg-gray-50"
+                                            className="w-full px-4 py-3 text-left hover:bg-gray-50 space-y-1"
                                         >
-                                            <span className="text-gray-400 text-xs w-3 shrink-0">{isOpen ? '▼' : '▶'}</span>
-                                            <span className="font-bold truncate">{p.name}</span>
-                                            <span className="text-xs shrink-0">{owe(p.refund, p.charge)}</span>
-                                            {p.stale > 0 && (
-                                                <span className="text-[10px] shrink-0 bg-amber-100 text-amber-800 px-1.5 rounded font-bold">⏰ {p.oldestDays} 天</span>
-                                            )}
-                                            <span className="ml-auto text-[11px] text-gray-400 truncate">
-                                                {p.count} 筆（{[...p.boxes.keys()].join('、')}）
-                                            </span>
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-gray-400 text-xs w-3 shrink-0">{isOpen ? '▼' : '▶'}</span>
+                                                <span className="font-bold flex-1 min-w-0 truncate">{p.name}</span>
+                                                {p.stale > 0 && (
+                                                    <span className="text-[10px] shrink-0 bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-bold">
+                                                        ⏰ {p.oldestDays} 天
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="pl-5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
+                                                <span className="shrink-0">{owe(p.refund, p.charge)}</span>
+                                                <span className="text-[11px] text-gray-400 truncate">
+                                                    {p.count} 筆（{[...p.boxes.keys()].join('、')}）
+                                                </span>
+                                            </div>
                                         </button>
                                         {isOpen && (
                                             <div className="px-4 pb-3 space-y-3">
@@ -492,18 +501,18 @@ export default function FinancePage() {
                                                             ))}
                                                             {/* 同一盒多筆、全是退款或全是補收：一次結清 */}
                                                             {canBatch && (
-                                                                <div className="flex items-center gap-2 text-xs border border-dashed border-slate-300 rounded-lg p-2">
+                                                                <div className="flex flex-col sm:flex-row sm:items-center gap-2 text-xs border border-dashed border-slate-300 rounded-lg p-2">
                                                                     <input
                                                                         value={groupNotes[key] ?? ''}
                                                                         onChange={(e) => setGroupNotes((prev) => ({ ...prev, [key]: e.target.value }))}
                                                                         placeholder="一次結清的備註（選填）"
                                                                         aria-label={`${g.boxCode} 一次結清備註`}
-                                                                        className="flex-1 min-w-0 border rounded px-2 py-1 bg-white"
+                                                                        className="w-full sm:flex-1 min-w-0 border rounded px-2 py-1.5 bg-white"
                                                                     />
                                                                     <button
                                                                         onClick={() => handleCloseGroup(p.name, g.boxCode, g.items, key)}
                                                                         disabled={busy}
-                                                                        className="shrink-0 bg-white border border-slate-800 text-slate-800 px-3 py-1 rounded font-bold disabled:opacity-40"
+                                                                        className="w-full sm:w-auto shrink-0 bg-white border border-slate-800 text-slate-800 px-3 py-1.5 rounded font-bold disabled:opacity-40"
                                                                     >
                                                                         這盒全部{refund ? '已退款' : '已收到'}（{g.items.length} 筆）
                                                                     </button>
@@ -537,12 +546,18 @@ export default function FinancePage() {
                                 <p className="px-4 py-3 text-gray-400">所有卡盒都已結帳、結清。</p>
                             )}
                             {shownBoxes.map((b) => (
-                                <div key={b.code} className="px-4 py-3 space-y-1">
+                                <Link
+                                    key={b.code}
+                                    href={`/admin/bills/${encodeURIComponent(b.code)}`}
+                                    className="block px-4 py-3 space-y-1 hover:bg-slate-50 transition-colors"
+                                >
                                     <div className="flex items-baseline justify-between gap-2">
                                         <span className="font-bold text-sm truncate">
                                             {b.code} {b.name}
                                         </span>
-                                        <span className="shrink-0 text-sm font-black text-slate-800">淨額 {formatPrice(b.net)}</span>
+                                        <span className="shrink-0 text-sm font-black text-slate-800">
+                                            淨額 {formatPrice(b.net)} <span className="text-gray-400 font-normal">→</span>
+                                        </span>
                                     </div>
                                     <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-gray-500">
                                         <span>
@@ -562,7 +577,7 @@ export default function FinancePage() {
                                         {b.openRefund > 0 && <span className="text-emerald-700">待退款 {formatPrice(b.openRefund)}</span>}
                                         {b.openCharge > 0 && <span className="text-red-600">待補收 {formatPrice(b.openCharge)}</span>}
                                     </div>
-                                </div>
+                                </Link>
                             ))}
                         </div>
                     )}

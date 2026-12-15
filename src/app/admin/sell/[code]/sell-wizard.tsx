@@ -7,6 +7,7 @@ import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import type { BoxSummary } from '@/app/admin/_components/box-list'
 import { activeStock, canStartPreorder } from '@/lib/box/box-sales'
 import { notify } from '@/app/_components/dialog'
+import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import StepPick from './step-pick'
 import StepStock from './step-stock'
 import { allSkuIds, pickSummary, stockSummary, timeError, type WizardCard } from './sell-rules'
@@ -33,6 +34,19 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
     const [selected, setSelected] = useState<Set<number>>(new Set())
     const [qty, setQty] = useState<Record<number, number>>({})
     const [busy, setBusy] = useState(false)
+
+    const hasUnsaved =
+        kind === 'STOCK'
+            ? Object.values(qty).some((v) => v > 0)
+            : openAt !== '' || closeAt !== '' || (cards !== null && selected.size !== allSkuIds(cards).length)
+    useLeaveGuard(
+        hasUnsaved && !busy,
+        () => ({
+            title: '尚未完成設定',
+            message: kind === 'STOCK' ? '已經填了手上張數但還沒建立上架，現在離開會遺失填好的張數。確定離開？' : '已經填了預購設定但還沒建立，現在離開會遺失修改。確定離開？',
+            confirmText: '放棄並離開',
+        })
+    )
 
     useEffect(() => {
         let ignore = false

@@ -41,9 +41,21 @@ export function boxPageOf(pathname: string): { seg: string; code: string } | nul
     return { seg: m[1], code: decodeURIComponent(m[2]) }
 }
 
+// 讓設定、會員、財務頁在異動後通知頁首導覽重新抓取提醒數字與卡盒狀態
+export const ADMIN_NAV_CHANGED_EVENT = 'admin-nav-changed'
+export function notifyAdminNavChanged() {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(ADMIN_NAV_CHANGED_EVENT))
+}
+
 // 結果連同卡盒代號一起存：換卡盒時新資料回來前回傳 null，不會在新代號旁邊顯示上一盒的名稱
 export function useNavData(code: string | null): NavData | null {
     const [state, setState] = useState<{ code: string | null; data: NavData } | null>(null)
+    const [tick, setTick] = useState(0)
+    useEffect(() => {
+        const refresh = () => setTick((t) => t + 1)
+        window.addEventListener(ADMIN_NAV_CHANGED_EVENT, refresh)
+        return () => window.removeEventListener(ADMIN_NAV_CHANGED_EVENT, refresh)
+    }, [])
     useEffect(() => {
         let ignore = false
         fetch(`/api/admin/nav-counts${code ? `?box=${encodeURIComponent(code)}` : ''}`)
@@ -55,7 +67,7 @@ export function useNavData(code: string | null): NavData | null {
         return () => {
             ignore = true
         }
-    }, [code])
+    }, [code, tick])
     return state && state.code === code ? state.data : null
 }
 

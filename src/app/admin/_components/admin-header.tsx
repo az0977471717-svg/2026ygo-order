@@ -77,7 +77,24 @@ export default function AdminHeader({
                 style={{ paddingTop: 'calc(16px - 8px * var(--p, 0))' }}
             >
                 {boxPage ? (
-                    <div className="flex">
+                    <div className="flex items-center">
+                        {/* 捲動收合後左側滑出緊湊 ← 返回鈕，長列表中段隨時單手回後台 */}
+                        {backHref && (
+                            <Link
+                                href={backHref}
+                                title={`回${backLabel}`}
+                                aria-label={`回${backLabel}`}
+                                className="shrink-0 overflow-hidden flex items-center justify-center h-9 rounded-lg bg-slate-700 text-slate-100 hover:bg-slate-600 font-bold text-base"
+                                style={{
+                                    width: 'calc(var(--p, 0) * 36px)',
+                                    marginRight: 'calc(var(--p, 0) * 8px)',
+                                    opacity: 'var(--p, 0)',
+                                    pointerEvents: 'auto',
+                                }}
+                            >
+                                ←
+                            </Link>
+                        )}
                         <div className="flex-1 min-w-0 flex items-center">
                             <h1 className="sr-only">{title}</h1>
                             <BoxBar code={boxPage.code} seg={boxPage.seg} box={nav ? nav.box : undefined} />
@@ -148,6 +165,7 @@ function useCollapsingHeader(headerRef: RefObject<HTMLElement | null>, spacerRef
             let p = Math.min(1, Math.max(0, window.scrollY / range))
             if (reduceMotion.matches) p = p > 0.5 ? 1 : 0
             header.style.setProperty('--p', p.toFixed(4))
+            document.documentElement.style.setProperty('--admin-header-h', `${header.offsetHeight}px`)
         }
         const schedule = () => {
             if (!frame) frame = requestAnimationFrame(apply)

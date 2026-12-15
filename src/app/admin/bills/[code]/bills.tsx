@@ -6,6 +6,7 @@ import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
 import { useJumpToRow } from '@/app/admin/_components/use-jump-to-row'
 import { useIsAdmin } from '@/app/admin/_components/use-role'
+import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import PriceLockBanner from './price-lock-banner'
 import PriceSearchPanel from './price-search-panel'
 import BatchPriceForm from './batch-price-form'
@@ -37,7 +38,9 @@ export default function Bills() {
     const [drafts, setDrafts] = useState<Record<number, string>>({})
     const [saving, setSaving] = useState(false)
     const [emptyRows, setEmptyRows] = useState<SkuRow[] | null>(null)
+    const [emptyStatus, setEmptyStatus] = useState<'idle' | 'loading' | 'error' | 'loaded'>('idle')
     const [showEmpty, setShowEmpty] = useState(false)
+    const [onlyUnpriced, setOnlyUnpriced] = useState(false)
     // 改價後玩家金額會變：換這個數字讓「依玩家」分頁重設，下次切過去重新載入
     const [playersVersion, setPlayersVersion] = useState(0)
     // 定版後改價：正在改價的品項
@@ -57,30 +60,64 @@ export default function Bills() {
         }
     }, [code])
 
+    const fetchEmpty = async () => {
+        setEmptyStatus('loading')
+        const loaded = await loadEmptySkus(code)
+        if (loaded === null) {
+            setEmptyStatus('error')
+            return null
+        }
+        setEmptyRows(loaded)
+        setEmptyStatus('loaded')
+        return loaded
+    }
+
     const toggleEmpty = async () => {
         const next = !showEmpty
         setShowEmpty(next)
-        if (next && emptyRows === null) setEmptyRows(await loadEmptySkus(code))
+        if (next && emptyRows === null) await fetchEmpty()
     }
 
     const box = result?.box ?? null
     const demandRows = result?.rows ?? []
     const isPublished = !!box?.allocatedAt
     const isLocked = !!box?.pricesLockedAt
-    const unpricedDemandRows = demandRows.filter((r) => r.price === null).length
+    // 公布配卡後只算有配到卡（allocated > 0）且未定價的品項，與定版 API 規則一致
+    const needsPrice = (r: SkuRow) => (isPublished ? r.allocated > 0 : r.demand > 0) && r.price === null
+    const unpricedDemandRows = demandRows.filter(needsPrice).length
 
     const inputValue = (r: SkuRow) => drafts[r.skuId] ?? (r.price === null ? '' : String(r.price))
     // 定版後：已有價格的品項要用「改價」（填原因、自動退款）；還沒定價的品項沒有人付過錢，可以直接定價
     const priceLocked = (r: SkuRow) => isLocked && r.price !== null
     const dirty = Object.keys(drafts).length > 0
-    const setDraft = (skuId: number, value: string) => setDrafts((prev) => ({ ...prev, [skuId]: value }))
+    const allLoadedRows = [...demandRows, ...(emptyRows ?? [])]
+    const setDraft = (skuId: number, value: string) => {
+        const origRow = allLoadedRows.find((r) => r.skuId === skuId)
+        const orig = origRow?.price === null || origRow?.price === undefined ? '' : String(origRow.price)
+        setDrafts((prev) => {
+            if (value === orig) {
+                if (!(skuId in prev)) return prev
+                const next = { ...prev }
+                delete next[skuId]
+                return next
+            }
+            return { ...prev, [skuId]: value }
+        })
+    }
+
+    useLeaveGuard(
+        dirty && !readOnly,
+        () => ({
+            title: '尚未儲存價格',
+            message: `還有 ${Object.keys(drafts).length} 個品項的價格修改尚未儲存，現在離開會遺失這些修改。確定離開？`,
+            confirmText: '放棄並離開',
+        })
+    )
 
     // 無人訂購的品項也要搜得到 / 批量定價「全部品項」：還沒載入就先載入
     const ensureEmptyRows = async () => {
         if (emptyRows === null && box && box.emptyCount > 0) {
-            const loaded = await loadEmptySkus(code)
-            setEmptyRows(loaded)
-            return loaded ?? []
+            return (await fetchEmpty()) ?? []
         }
         return emptyRows ?? []
     }
@@ -101,7 +138,13 @@ export default function Bills() {
     const reloadPrices = async () => {
         const [r, empty] = await Promise.all([loadSkus(code), emptyRows !== null ? loadEmptySkus(code) : null])
         setResult(r)
-        setEmptyRows(empty)
+        if (emptyRows !== null) {
+            if (empty === null) setEmptyStatus('error')
+            else {
+                setEmptyRows(empty)
+                setEmptyStatus('loaded')
+            }
+        }
         setPlayersVersion((v) => v + 1)
     }
 
@@ -198,6 +241,20 @@ export default function Bills() {
         )
     }
 
+    const handleDiscard = async () => {
+        if (
+            await ask(`確定放棄這 ${Object.keys(drafts).length} 個品項尚未儲存的價格修改？`, {
+                title: '放棄修改',
+                confirmText: '放棄',
+                danger: true,
+            })
+        ) {
+            setDrafts({})
+        }
+    }
+
+    const visibleDemandRows = onlyUnpriced ? demandRows.filter((r) => needsPrice(r) || drafts[r.skuId] !== undefined) : demandRows
+
     const priceRow = (r: SkuRow) => (
         <PriceRow
             key={r.skuId}
@@ -208,9 +265,10 @@ export default function Bills() {
             readOnly={readOnly}
             published={isPublished}
             highlighted={jump.highlight === r.skuId}
-            busy={busy}
+            busy={busy || saving}
             repricing={repricing?.skuId === r.skuId ? repricing : null}
             onChange={(v) => setDraft(r.skuId, v)}
+            onFocus={jump.keepInputVisible}
             onToggleReprice={() =>
                 setRepricing(
                     repricing?.skuId === r.skuId ? null : { skuId: r.skuId, price: r.price === null ? '' : String(r.price), reason: '', kind: '' }
@@ -246,7 +304,7 @@ export default function Bills() {
                             dirty={dirty}
                             unpricedDemandRows={unpricedDemandRows}
                             lockDenial={priceLockDenial(box)}
-                            busy={busy}
+                            busy={busy || saving}
                             readOnly={readOnly}
                             onLock={handleLock}
                         />
@@ -256,6 +314,7 @@ export default function Bills() {
                             box={box}
                             demandRows={demandRows}
                             emptyRows={emptyRows}
+                            emptyStatus={emptyStatus}
                             barRef={jump.barRef}
                             top={jump.headerHeight}
                             inputValue={inputValue}
@@ -272,7 +331,9 @@ export default function Bills() {
                                         demandRows={demandRows}
                                         emptyRows={emptyRows}
                                         inputValue={inputValue}
-                                        onLoadEmpty={async () => setEmptyRows(await loadEmptySkus(code))}
+                                        onLoadEmpty={async () => {
+                                            await fetchEmpty()
+                                        }}
                                         onApply={applyBatch}
                                     />
                                 )
@@ -285,16 +346,29 @@ export default function Bills() {
                             </div>
                         )}
                         <div className="bg-white p-4 rounded-xl shadow-sm">
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-center justify-between gap-2">
                                 <h2 className="font-bold text-sm text-slate-700">有人訂購的品項（{demandRows.length}）</h2>
-                                {unpricedDemandRows > 0 && (
-                                    <span className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded">{unpricedDemandRows} 個未定價</span>
+                                {(unpricedDemandRows > 0 || onlyUnpriced) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setOnlyUnpriced((v) => !v)}
+                                        aria-pressed={onlyUnpriced}
+                                        className={`text-xs px-2.5 py-1 rounded-full font-bold border ${
+                                            onlyUnpriced
+                                                ? 'bg-amber-600 text-white border-amber-600'
+                                                : 'bg-amber-100 text-amber-800 border-amber-200'
+                                        }`}
+                                    >
+                                        {onlyUnpriced ? `只看未定價 (${unpricedDemandRows}) ✕` : `${unpricedDemandRows} 個未定價`}
+                                    </button>
                                 )}
                             </div>
                             {demandRows.length === 0 ? (
                                 <p className="text-xs text-gray-400 py-4 text-center">目前沒有人訂購。</p>
+                            ) : visibleDemandRows.length === 0 ? (
+                                <p className="text-xs text-gray-400 py-4 text-center">都定價完成了！</p>
                             ) : (
-                                <div className="divide-y divide-gray-100">{demandRows.map(priceRow)}</div>
+                                <div className="divide-y divide-gray-100">{visibleDemandRows.map(priceRow)}</div>
                             )}
                         </div>
                         {box.emptyCount > 0 && (
@@ -303,7 +377,18 @@ export default function Bills() {
                                     {showEmpty ? '▾' : '▸'} 無人訂購的品項（{box.emptyCount}）
                                 </button>
                                 {showEmpty &&
-                                    (emptyRows === null ? (
+                                    (emptyStatus === 'error' ? (
+                                        <div className="mt-2 flex items-center justify-between gap-2 text-xs text-red-700 bg-red-50 rounded-lg px-3 py-2">
+                                            <span>無人訂購品項載入失敗</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => void fetchEmpty()}
+                                                className="shrink-0 bg-white border border-red-300 px-2.5 py-1 rounded font-bold"
+                                            >
+                                                重試
+                                            </button>
+                                        </div>
+                                    ) : emptyRows === null ? (
                                         <p className="text-xs text-gray-400 py-2">載入中...</p>
                                     ) : (
                                         <div className="divide-y divide-gray-100">{emptyRows.map(priceRow)}</div>
@@ -322,10 +407,10 @@ export default function Bills() {
             </div>
 
             {dirty && !readOnly && (
-                <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-4 typing-hidden">
+                <div className="fixed bottom-0 inset-x-0 z-10 bg-white border-t shadow-lg px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] typing-hidden">
                     <div className="max-w-2xl mx-auto flex items-center gap-3">
                         <span className="text-sm text-gray-600 flex-1">已修改 {Object.keys(drafts).length} 個品項</span>
-                        <button onClick={() => setDrafts({})} disabled={saving} className="text-sm text-gray-500 underline">
+                        <button onClick={handleDiscard} disabled={saving} className="text-sm text-gray-500 underline">
                             放棄
                         </button>
                         <button

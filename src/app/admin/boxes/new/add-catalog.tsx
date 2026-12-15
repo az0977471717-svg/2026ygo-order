@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
@@ -418,7 +417,12 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                         )}
                                         <label className="block space-y-1">
                                             <span>名稱</span>
-                                            <input value={manualName} onChange={(e) => setManualName(e.target.value)} className="w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50" />
+                                            <input
+                                                value={manualName}
+                                                onChange={(e) => setManualName(e.target.value)}
+                                                maxLength={100}
+                                                className="w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50"
+                                            />
                                         </label>
                                         <label className="block space-y-1">
                                             <span>發售日</span>
@@ -452,6 +456,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                 <input
                                     value={found.name}
                                     onChange={(e) => setFound({ ...found, name: e.target.value })}
+                                    maxLength={100}
                                     aria-label="名稱"
                                     className="w-full text-sm font-bold border rounded-lg px-2 py-1.5"
                                 />
@@ -574,12 +579,19 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                             <button onClick={() => start(run.code, run)} className="flex-1 bg-slate-800 text-white rounded-lg py-2 font-bold">
                                                 重試
                                             </button>
-                                            {run.created && (
+                                            {run.created ? (
                                                 <button
                                                     onClick={() => leave(`/admin/settings/${encodeURIComponent(run.code)}?wiki=${encodeURIComponent(found.pack.url)}#import`)}
                                                     className="flex-1 bg-white border rounded-lg py-2 font-bold"
                                                 >
                                                     到型錄與卡表自己匯入
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    onClick={() => setRun(null)}
+                                                    className="flex-1 bg-white border rounded-lg py-2 font-bold"
+                                                >
+                                                    返回修改
                                                 </button>
                                             )}
                                         </div>
@@ -616,9 +628,13 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                                     ・{n}
                                                 </span>
                                             ))}
-                                            <Link href={`/admin/settings/${encodeURIComponent(run.code)}#cards`} className="underline font-bold">
+                                            <button
+                                                type="button"
+                                                onClick={() => leave(`/admin/settings/${encodeURIComponent(run.code)}#cards`)}
+                                                className="underline font-bold"
+                                            >
                                                 到型錄與卡表看看 →
-                                            </Link>
+                                            </button>
                                         </div>
                                     ) : null
                                 })()}

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { loadMe, type Me } from '@/lib/core/me'
 import { ROLE_LABELS, isAdmin, type Role } from '@/lib/core/roles'
 import AdminHeader from '@/app/admin/_components/admin-header'
+import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 import { ask, notify } from '@/app/_components/dialog'
 
 // 會員審核：玩家用 LINE 登入後出現在這裡，確認是群組成員再核准；只有已核准的會員能下單
@@ -96,6 +97,7 @@ export default function MembersPage() {
             }
             if (data.message) await notify(data.message)
             applyUsers(await loadUsers())
+            notifyAdminNavChanged()
         } catch (e) {
             console.error(e)
             await notify(`${failLabel}，請確認網路狀態`, { title: '操作失敗' })
@@ -141,6 +143,8 @@ export default function MembersPage() {
     }
 
     const updateMember = async (id: string, patch: { status?: string; groupNickname?: string; role?: Role }) => {
+        if (busy) return
+        setBusy(true)
         try {
             const res = await fetch(`/api/admin/users/${id}`, {
                 method: 'PATCH',
@@ -152,8 +156,14 @@ export default function MembersPage() {
                 await notify('更新失敗: ' + data.error, { title: '操作失敗' })
                 return
             }
-            // 保留清單才有的欄位（下單數、是否已清除個資）
-            setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, ...data.user } : u)))
+            if (patch.status) {
+                // 狀態變更會影響頁首待審核數與超過 62 天批次清除人數，重載最新清單並刷新導覽紅點
+                applyUsers(await loadUsers())
+                notifyAdminNavChanged()
+            } else {
+                // 保留清單才有的欄位（下單數、是否已清除個資、加入日期）
+                setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, ...data.user, createdAt: u.createdAt } : u)))
+            }
             setNicknameDrafts((prev) => {
                 const next = { ...prev }
                 delete next[id]
@@ -162,7 +172,18 @@ export default function MembersPage() {
         } catch (e) {
             console.error(e)
             await notify('更新請求失敗，請確認伺服器狀態', { title: '操作失敗' })
+        } finally {
+            setBusy(false)
         }
+    }
+
+    const disableMember = async (u: { id: string; lineDisplayName: string; groupNickname: string | null }) => {
+        const ok = await ask(
+            `確定要停用「${u.groupNickname || u.lineDisplayName}」？\n停用後對方將無法下單或結帳，之後可在「已停用」分頁重新核准恢復。`,
+            { title: '停用會員', confirmText: '確定停用', danger: true }
+        )
+        if (!ok) return
+        await updateMember(u.id, { status: 'DISABLED' })
     }
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入會員中...</div>
@@ -273,7 +294,8 @@ export default function MembersPage() {
                                             {u.status !== 'APPROVED' && (admin || u.status === 'PENDING') && (
                                                 <button
                                                     onClick={() => updateMember(u.id, { status: 'APPROVED' })}
-                                                    className="text-xs bg-emerald-600 text-white px-3 py-1 rounded font-bold"
+                                                    disabled={busy}
+                                                    className="text-xs bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
                                                 >
                                                     核准
                                                 </button>
@@ -281,8 +303,9 @@ export default function MembersPage() {
                                             {/* 停用、刪除、清除個資：只有管理員；管理員 / 助手要先改回一般會員 */}
                                             {admin && u.status !== 'DISABLED' && !isMe && !isStaffMember && (
                                                 <button
-                                                    onClick={() => updateMember(u.id, { status: 'DISABLED' })}
-                                                    className="text-xs bg-red-50 text-red-700 border border-red-200 px-3 py-1 rounded"
+                                                    onClick={() => disableMember(u)}
+                                                    disabled={busy}
+                                                    className="text-xs bg-red-50 text-red-700 border border-red-200 px-3 py-1.5 rounded-lg disabled:opacity-40"
                                                 >
                                                     停用
                                                 </button>

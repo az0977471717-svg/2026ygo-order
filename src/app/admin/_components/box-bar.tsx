@@ -2,6 +2,7 @@
 
 import { confirmLeave } from '@/app/admin/_components/use-leave-guard'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { boxChips } from '@/lib/box/box-sales'
 import BoxList, { type BoxSummary } from './box-list'
@@ -88,18 +89,11 @@ export default function BoxBar({ code, seg, box }: { code: string; seg: string; 
 
     useEffect(() => {
         if (!open) return
-        const onPointer = (e: PointerEvent) => {
-            if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
-        }
         const onKey = (e: KeyboardEvent) => {
             if (e.key === 'Escape') setOpen(false)
         }
-        document.addEventListener('pointerdown', onPointer)
         document.addEventListener('keydown', onKey)
-        return () => {
-            document.removeEventListener('pointerdown', onPointer)
-            document.removeEventListener('keydown', onKey)
-        }
+        return () => document.removeEventListener('keydown', onKey)
     }, [open])
 
     const toggle = async () => {
@@ -136,37 +130,61 @@ export default function BoxBar({ code, seg, box }: { code: string; seg: string; 
                     切換 <span className={`inline-block transition-transform ${open ? 'rotate-180' : ''}`}>▼</span>
                 </span>
             </button>
-            {open && (
-                <div className="absolute z-30 left-0 top-full mt-2 w-[min(28rem,calc(100vw-2rem))] bg-white text-gray-800 rounded-xl shadow-xl border p-3 space-y-2">
-                    <p className="text-xs font-bold text-slate-600">切換型錄（留在同一個功能頁）</p>
-                    {error ? (
-                        <p className="text-xs text-red-600">{error}</p>
-                    ) : boxes ? (
-                        <BoxList
-                            boxes={boxes}
-                            value={code}
-                            autoFocus
-                            listClassName="max-h-[60vh]"
-                            onSelect={async (c) => {
-                                setOpen(false)
-                                if (c === code) return
-                                // 這頁有進行中的長時間操作（補參考卡圖等）：先問（use-leave-guard）
-                                if (!(await confirmLeave())) return
-                                // 沒有單卡預購的卡盒只有卡盒設定與露天：其他功能頁（預購的）改回後台首頁的這盒
-                                const target = boxes.find((b) => b.code === c)
-                                const preorderOnly = seg !== 'settings' && seg !== 'ruten'
-                                router.push(
-                                    target?.kind !== 'PREORDER' && preorderOnly
-                                        ? `/admin?box=${encodeURIComponent(c)}`
-                                        : `/admin/${seg}/${encodeURIComponent(c)}`
-                                )
-                            }}
-                        />
-                    ) : (
-                        <p className="text-xs text-gray-400 py-2">載入中...</p>
-                    )}
-                </div>
-            )}
+            {open &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        className="fixed inset-0 z-40 bg-black/50 flex flex-col sm:items-center sm:justify-center sm:p-4"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="切換型錄"
+                        onClick={(e) => {
+                            if (e.target === e.currentTarget) setOpen(false)
+                        }}
+                    >
+                        <div className="bg-white text-gray-800 w-full h-dvh sm:h-auto sm:max-h-[85dvh] sm:max-w-md sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+                            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b bg-slate-50 shrink-0">
+                                <p className="text-sm font-black text-slate-800">切換型錄（留在同一個功能頁）</p>
+                                <button
+                                    type="button"
+                                    onClick={() => setOpen(false)}
+                                    aria-label="關閉切換型錄"
+                                    className="w-9 h-9 rounded-lg bg-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                            <div className="p-4 flex-1 overflow-y-auto">
+                                {error ? (
+                                    <p className="text-xs text-red-600">{error}</p>
+                                ) : boxes ? (
+                                    <BoxList
+                                        boxes={boxes}
+                                        value={code}
+                                        listClassName="max-h-none"
+                                        onSelect={async (c) => {
+                                            setOpen(false)
+                                            if (c === code) return
+                                            // 這頁有進行中的長時間操作（補參考卡圖等）：先問（use-leave-guard）
+                                            if (!(await confirmLeave())) return
+                                            // 沒有單卡預購的卡盒只有卡盒設定與露天：其他功能頁（預購的）改回後台首頁的這盒
+                                            const target = boxes.find((b) => b.code === c)
+                                            const preorderOnly = seg !== 'settings' && seg !== 'ruten'
+                                            router.push(
+                                                target?.kind !== 'PREORDER' && preorderOnly
+                                                    ? `/admin?box=${encodeURIComponent(c)}`
+                                                    : `/admin/${seg}/${encodeURIComponent(c)}`
+                                            )
+                                        }}
+                                    />
+                                ) : (
+                                    <p className="text-xs text-gray-400 py-4 text-center">載入中...</p>
+                                )}
+                            </div>
+                        </div>
+                    </div>,
+                    document.body
+                )}
         </div>
     )
 }

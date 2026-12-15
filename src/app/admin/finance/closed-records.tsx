@@ -53,9 +53,8 @@ async function fetchPage(f: Filters, cursor: number | null): Promise<{ rows: Clo
     }
 }
 
-// refreshKey：未結清有變動（結清、新增）時由財務頁遞增，展開中的紀錄重新載入
+// refreshKey：未結清有變動（結清、新增）時由財務頁遞增，紀錄自動重新載入
 export default function ClosedRecords({ boxes, refreshKey }: { boxes: { code: string; name: string }[]; refreshKey: number }) {
-    const [shown, setShown] = useState(false)
     const [draft, setDraft] = useState<Filters>(EMPTY) // 輸入中的篩選
     const [applied, setApplied] = useState<Filters>(EMPTY) // 已套用的篩選
     const [rows, setRows] = useState<ClosedRecord[] | null>(null)
@@ -65,9 +64,8 @@ export default function ClosedRecords({ boxes, refreshKey }: { boxes: { code: st
     // 每次從第一頁重新載入就換一個編號；「載入更多」回來時編號不同（篩選換了）就丟掉，避免混進舊條件的資料
     const loadId = useRef(0)
 
-    // 展開、改篩選、外部有變動時從第一頁重新載入
+    // 切到此分頁、改篩選、外部有變動時從第一頁重新載入
     useEffect(() => {
-        if (!shown) return
         let ignore = false
         const id = ++loadId.current
         fetchPage(applied, null).then((r) => {
@@ -79,7 +77,7 @@ export default function ClosedRecords({ boxes, refreshKey }: { boxes: { code: st
         return () => {
             ignore = true
         }
-    }, [shown, applied, refreshKey])
+    }, [applied, refreshKey])
 
     const loadMore = async () => {
         if (!next) return
@@ -107,12 +105,8 @@ export default function ClosedRecords({ boxes, refreshKey }: { boxes: { code: st
 
     return (
         <section className="bg-white rounded-xl shadow-sm border border-slate-200">
-            <button onClick={() => setShown((v) => !v)} className="w-full flex justify-between px-4 py-3 text-sm text-gray-500">
-                <span>✅ 已結清紀錄</span>
-                <span>{shown ? '收合 ▲' : '展開 ▼'}</span>
-            </button>
-            {shown && (
-                <div className="border-t">
+            <h2 className="px-4 py-3 text-sm font-bold text-slate-700">✅ 已結清紀錄</h2>
+            <div className="border-t">
                     {/* 篩選：玩家名稱按 Enter 或「查詢」套用；下拉與月份選了就套用 */}
                     <form
                         onSubmit={(e) => {
@@ -159,18 +153,21 @@ export default function ClosedRecords({ boxes, refreshKey }: { boxes: { code: st
                             <option value="REFUND">只看退款</option>
                             <option value="CHARGE">只看補收</option>
                         </select>
-                        <input
-                            type="month"
-                            value={draft.month}
-                            onChange={(e) => {
-                                const f = { ...draft, month: e.target.value }
-                                setDraft(f)
-                                apply(f)
-                            }}
-                            aria-label="結清月份"
-                            title="結清月份"
-                            className={field}
-                        />
+                        <label className="col-span-2 sm:col-span-1 flex items-center gap-2 text-xs text-gray-500">
+                            <span className="shrink-0">結清月份</span>
+                            <input
+                                type="month"
+                                value={draft.month}
+                                onChange={(e) => {
+                                    const f = { ...draft, month: e.target.value }
+                                    setDraft(f)
+                                    apply(f)
+                                }}
+                                aria-label="結清月份"
+                                title="結清月份"
+                                className={`${field} flex-1 min-w-0`}
+                            />
+                        </label>
                         <div className="col-span-2 sm:col-span-4 flex gap-2">
                             <button type="submit" className="flex-1 bg-slate-800 text-white rounded-lg py-1.5 text-xs font-bold">
                                 查詢
@@ -238,7 +235,6 @@ export default function ClosedRecords({ boxes, refreshKey }: { boxes: { code: st
                         </button>
                     )}
                 </div>
-            )}
         </section>
     )
 }

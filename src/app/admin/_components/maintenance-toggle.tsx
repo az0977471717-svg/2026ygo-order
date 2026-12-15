@@ -10,22 +10,47 @@ import { ask, notify } from '@/app/_components/dialog'
 // 事前公告（幾點到幾點）在群組發；這裡的說明會顯示在維護畫面上
 
 export default function MaintenanceToggle() {
-    const [status, setStatus] = useState<MaintenanceStatus | null>(null)
+    // undefined = 載入中；null = 載入失敗
+    const [status, setStatus] = useState<MaintenanceStatus | null | undefined>(undefined)
     const [message, setMessage] = useState('')
     const [busy, setBusy] = useState(false)
 
+    const reload = async () => {
+        setStatus(undefined)
+        const next = await loadMaintenance()
+        setStatus(next)
+        if (next?.maintenance) setMessage(next.message ?? '')
+    }
+
     useEffect(() => {
-        loadMaintenance().then(setStatus)
+        let ignore = false
+        loadMaintenance().then((next) => {
+            if (ignore) return
+            setStatus(next)
+            if (next?.maintenance) setMessage(next.message ?? '')
+        })
+        return () => {
+            ignore = true
+        }
     }, [])
 
-    const toggle = async (on: boolean) => {
+    const toggle = async (on: boolean, isUpdateMessage = false) => {
         const text = message.trim()
-        const confirmText = on
-            ? `確定開啟維護模式？\n\n開啟後數秒內，除了管理員以外的人都會看到「系統維護中」，無法下單、結帳、退卡。` +
-              `\n已登入的會員不會被登出，維護結束後重新整理即可繼續使用。` +
-              (text ? `\n\n維護說明：${text}` : '')
-            : '確定關閉維護模式？\n關閉後所有會員可以正常使用。'
-        if (!(await ask(confirmText, { title: '系統維護', danger: on, confirmText: on ? '開啟維護' : '結束維護' }))) return
+        const confirmText = isUpdateMessage
+            ? `確定更新維護說明？${text ? `\n\n新的說明：${text}` : '\n\n（將清空維護說明）'}`
+            : on
+              ? `確定開啟維護模式？\n\n開啟後數秒內，除了管理員以外的人都會看到「系統維護中」，無法下單、結帳、退卡。` +
+                `\n已登入的會員不會被登出，維護結束後重新整理即可繼續使用。` +
+                (text ? `\n\n維護說明：${text}` : '')
+              : '確定關閉維護模式？\n關閉後所有會員可以正常使用。'
+        if (
+            !(await ask(confirmText, {
+                title: '系統維護',
+                danger: on && !isUpdateMessage,
+                confirmText: isUpdateMessage ? '更新說明' : on ? '開啟維護' : '結束維護',
+            }))
+        )
+            return
         setBusy(true)
         try {
             const res = await fetch('/api/admin/maintenance', {
@@ -34,10 +59,14 @@ export default function MaintenanceToggle() {
                 body: JSON.stringify({ on, message: text }),
             })
             const data = await res.json()
-            await notify(data.success ? data.message : data.error, data.success ? {} : { title: '切換失敗' })
+            await notify(
+                data.success ? (isUpdateMessage ? '已更新維護說明' : data.message) : data.error,
+                data.success ? {} : { title: '切換失敗' }
+            )
             if (data.success) {
-                setMessage('')
-                setStatus(await loadMaintenance())
+                const fresh = await loadMaintenance()
+                setStatus(fresh)
+                setMessage(fresh?.maintenance ? (fresh.message ?? '') : '')
                 window.dispatchEvent(new Event(MAINTENANCE_CHANGED_EVENT))
             }
         } catch (e) {
@@ -48,7 +77,19 @@ export default function MaintenanceToggle() {
         }
     }
 
-    if (!status) return null
+    if (status === undefined) {
+        return <section className="p-4 rounded-xl border bg-white border-slate-200 text-xs text-gray-400">載入系統維護狀態中...</section>
+    }
+    if (status === null) {
+        return (
+            <section className="p-4 rounded-xl border bg-red-50 border-red-200 flex items-center justify-between gap-2 text-xs text-red-700">
+                <span>無法讀取系統維護狀態，請確認網路連線</span>
+                <button type="button" onClick={reload} className="shrink-0 bg-white border border-red-300 px-3 py-1 rounded font-bold">
+                    重試
+                </button>
+            </section>
+        )
+    }
 
     return (
         <section
@@ -66,6 +107,23 @@ export default function MaintenanceToggle() {
                         {status.since && `${new Date(status.since).toLocaleString()} 開始・`}
                         只有管理員能使用。{status.message && `說明：${status.message}`}
                     </p>
+                    <div className="flex gap-2">
+                        <input
+                            value={message}
+                            onChange={(e) => setMessage(e.target.value.slice(0, MAX_MAINTENANCE_MESSAGE))}
+                            placeholder="維護說明（選填，可直接修改更新）"
+                            aria-label="維護說明"
+                            className="flex-1 min-w-0 text-xs border rounded-lg px-3 py-2 bg-white"
+                        />
+                        <button
+                            type="button"
+                            onClick={() => toggle(true, true)}
+                            disabled={busy}
+                            className="shrink-0 bg-amber-600 text-white px-3 py-2 rounded-lg font-bold text-xs disabled:opacity-50"
+                        >
+                            更新說明
+                        </button>
+                    </div>
                     <button
                         onClick={() => toggle(false)}
                         disabled={busy}

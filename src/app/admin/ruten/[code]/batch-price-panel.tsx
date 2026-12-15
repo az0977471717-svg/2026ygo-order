@@ -9,12 +9,14 @@ export default function BatchPricePanel({
     items,
     overrideValue,
     onApply,
+    defaultOpen = false,
 }: {
     items: RutenItem[]
     overrideValue: (i: RutenItem) => string
     onApply: (skuIds: number[], value: string) => void
+    defaultOpen?: boolean
 }) {
-    const [open, setOpen] = useState(false)
+    const [open, setOpen] = useState(defaultOpen)
     const [batchRarities, setBatchRarities] = useState<string[]>([])
     const [onlyEmpty, setOnlyEmpty] = useState(true)
     const [price, setPrice] = useState('')

@@ -14,7 +14,17 @@ import { addByRarity, changeSummary, stepQty } from './stock-qty-rules'
 // - 📥 補貨：依稀有度每項「加」幾張（又開一盒時用，加在現有張數上）
 // - 刻意沒有「全部照這樣填」（整批蓋掉）和「點整列多一張 / 長按歸 0」：張數已導出到露天，整批蓋掉、誤觸都容易跟露天對不起來
 // - 儲存時有導出過、張數減少的品項：問是不是露天賣掉的（是 → 露天那邊已經自動扣了，不用再提醒調整；否 → 照常提醒到露天改數量）
-export default function StockQtyPanel({ items, api, onSaved }: { items: RutenItem[]; api: string; onSaved: () => Promise<void> }) {
+export default function StockQtyPanel({
+    items,
+    api,
+    onSaved,
+    onDirtyChange,
+}: {
+    items: RutenItem[]
+    api: string
+    onSaved: () => Promise<void>
+    onDirtyChange?: (dirty: boolean) => void
+}) {
     const [open, setOpen] = useState(false)
     const [drafts, setDrafts] = useState<Record<number, string>>({})
     const [query, setQuery] = useState('')
@@ -33,6 +43,11 @@ export default function StockQtyPanel({ items, api, onSaved }: { items: RutenIte
     const total = items.reduce((s, i) => s + i.qty, 0)
     const valueOf = (i: RutenItem) => drafts[i.skuId] ?? String(i.qty)
     const changed = items.filter((i) => drafts[i.skuId] !== undefined && drafts[i.skuId] !== String(i.qty))
+    const hasChanged = changed.length > 0
+    useEffect(() => {
+        onDirtyChange?.(hasChanged)
+        return () => onDirtyChange?.(false)
+    }, [hasChanged, onDirtyChange])
     const bad = changed.some((i) => {
         const n = Number(drafts[i.skuId])
         return drafts[i.skuId] === '' || !Number.isInteger(n) || n < 0 || n > MAX_STOCK_QTY
@@ -102,6 +117,9 @@ export default function StockQtyPanel({ items, api, onSaved }: { items: RutenIte
             <div className="flex items-center justify-between gap-2">
                 <h2 className="font-bold text-sm text-slate-700">
                     📦 手上張數（共 {total} 張・{items.filter((i) => i.qty > 0).length} 項）
+                    {hasChanged && (
+                        <span className="ml-1.5 text-[11px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">未存 {changed.length}</span>
+                    )}
                 </h2>
                 <button type="button" onClick={() => setOpen((o) => !o)} className="text-xs font-bold underline text-slate-600">
                     {open ? '收起' : '調整張數'}

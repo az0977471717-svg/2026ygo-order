@@ -28,7 +28,7 @@ export default function JumpBar({
     }
 
     return (
-        <div ref={barRef} className="sticky z-[5] bg-white border-y px-4 py-2 space-y-2" style={{ top }}>
+        <div ref={barRef} className="sticky z-[5] bg-white border-y px-4 py-2 space-y-2 typing-static" style={{ top: `var(--admin-header-h, ${top}px)` }}>
             <input
                 value={query}
                 onChange={(e) => {

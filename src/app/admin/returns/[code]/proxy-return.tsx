@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
 
 // 退卡申請頁的「代為退卡」：群友沒有自己申請（例如過了退卡申請期限，在 LINE 上告知、管理員同意）時，管理員替他退
@@ -10,15 +11,33 @@ import { ask, notify } from '@/app/_components/dialog'
 // - 已結帳的群友不能代退（要退請改開退款）；有審核中申請的卡請在上方直接審核
 // 規則在 /api/admin/boxes/[code]/proxy-return（lib/returns/return-review adminReturn）
 
-type User = { id: string; name: string }
-type Ticket = { id: number; skuId: number; ticketNo: number; isAllocated: boolean; cardNumber: string; label: string }
-type Row = { skuId: number; label: string; tickets: Ticket[] }
+type User = { id: string; name: string; lineName?: string }
+type Ticket = {
+    id: number
+    skuId: number
+    ticketNo: number
+    isAllocated: boolean
+    cardNumber: string
+    name: string
+    nameJp: string
+    rarity: string
+    label: string
+}
+type Row = { skuId: number; cardNumber: string; name: string; nameJp: string; rarity: string; label: string; tickets: Ticket[] }
 type PlayerTickets = { checkedOut: boolean; pendingCount: number; rows: Row[] }
 
 function toRows(tickets: Ticket[]): Row[] {
     const map = new Map<number, Row>()
     for (const t of tickets) {
-        const row = map.get(t.skuId) ?? { skuId: t.skuId, label: t.label, tickets: [] }
+        const row = map.get(t.skuId) ?? {
+            skuId: t.skuId,
+            cardNumber: t.cardNumber,
+            name: t.name,
+            nameJp: t.nameJp,
+            rarity: t.rarity,
+            label: t.label,
+            tickets: [],
+        }
         row.tickets.push(t)
         map.set(t.skuId, row)
     }
@@ -41,30 +60,36 @@ export default function ProxyReturn({
 }) {
     const [open, setOpen] = useState(false)
     const [users, setUsers] = useState<User[] | null>(null)
+    const [usersError, setUsersError] = useState('')
     const [userQuery, setUserQuery] = useState('')
     const [user, setUser] = useState<User | null>(null)
     const [player, setPlayer] = useState<PlayerTickets | null>(null)
+    const [cardQuery, setCardQuery] = useState('')
     const [qty, setQty] = useState<Record<number, number>>({})
     const [backfill, setBackfill] = useState(true)
     const [reason, setReason] = useState('')
     const [busy, setBusy] = useState(false)
 
     const loadUsers = async () => {
+        setUsersError('')
         try {
             const u = await fetch('/api/admin/users').then((r) => r.json())
+            if (!u.success) {
+                setUsersError(u.error || '載入群友名單失敗')
+                return
+            }
             setUsers(
-                u.success
-                    ? u.users
-                          .filter((x: { anonymized: boolean }) => !x.anonymized)
-                          .map((x: { id: string; groupNickname: string | null; lineDisplayName: string }) => ({
-                              id: x.id,
-                              name: x.groupNickname || x.lineDisplayName,
-                          }))
-                    : []
+                u.users
+                    .filter((x: { anonymized: boolean }) => !x.anonymized)
+                    .map((x: { id: string; groupNickname: string | null; lineDisplayName: string }) => ({
+                        id: x.id,
+                        name: x.groupNickname || x.lineDisplayName,
+                        lineName: x.lineDisplayName,
+                    }))
             )
         } catch (e) {
             console.error(e)
-            setUsers([])
+            setUsersError('載入群友名單失敗，請確認網路狀態')
         }
     }
 
@@ -89,6 +114,7 @@ export default function ProxyReturn({
     const pick = (u: User) => {
         setUser(u)
         setUserQuery('')
+        setCardQuery('')
         loadPlayer(u)
     }
 
@@ -143,7 +169,15 @@ export default function ProxyReturn({
     }
 
     const ukw = userQuery.trim().toLowerCase()
-    const userMatches = ukw && users ? users.filter((u) => u.name.toLowerCase().includes(ukw)).slice(0, 6) : []
+    const allUserMatches =
+        ukw && users
+            ? users.filter((u) => u.name.toLowerCase().includes(ukw) || (u.lineName?.toLowerCase().includes(ukw) ?? false))
+            : []
+    const userMatches = allUserMatches.slice(0, 8)
+    const ckw = cardQuery.trim().toLowerCase()
+    const shownRows = rows.filter(
+        (r) => (qty[r.skuId] ?? 0) > 0 || !ckw || r.cardNumber.toLowerCase().includes(ckw) || cardNameMatches(r, ckw)
+    )
 
     return (
         <section className="bg-white rounded-xl shadow-sm border border-slate-200">
@@ -175,20 +209,41 @@ export default function ProxyReturn({
                         </div>
                     ) : (
                         <div className="space-y-1">
-                            <input
-                                value={userQuery}
-                                onChange={(e) => setUserQuery(e.target.value)}
-                                placeholder={users ? '搜尋群友（LINE 名稱或群組暱稱）' : '載入群友中...'}
-                                aria-label="搜尋要代為退卡的群友"
-                                className="w-full text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
-                            />
+                            {usersError ? (
+                                <div className="flex items-center justify-between gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                                    <span>{usersError}</span>
+                                    <button
+                                        type="button"
+                                        onClick={loadUsers}
+                                        className="shrink-0 bg-white border border-red-300 px-2.5 py-1 rounded font-bold"
+                                    >
+                                        重試
+                                    </button>
+                                </div>
+                            ) : (
+                                <input
+                                    value={userQuery}
+                                    onChange={(e) => setUserQuery(e.target.value)}
+                                    placeholder={users ? '搜尋群友（LINE 名稱或群組暱稱）' : '載入群友中...'}
+                                    aria-label="搜尋要代為退卡的群友"
+                                    className="w-full text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
+                                />
+                            )}
                             {userMatches.length > 0 && (
                                 <div className="border rounded-lg divide-y text-sm">
                                     {userMatches.map((u) => (
-                                        <button key={u.id} onClick={() => pick(u)} className="w-full text-left px-3 py-1.5 hover:bg-slate-50">
-                                            {u.name}
+                                        <button key={u.id} onClick={() => pick(u)} className="w-full text-left px-3 py-2 hover:bg-slate-50">
+                                            <span>{u.name}</span>
+                                            {u.lineName && u.lineName !== u.name && (
+                                                <span className="ml-1.5 text-xs text-gray-400">({u.lineName})</span>
+                                            )}
                                         </button>
                                     ))}
+                                    {allUserMatches.length > userMatches.length && (
+                                        <p className="px-3 py-1.5 text-xs text-gray-400 bg-gray-50">
+                                            還有 {allUserMatches.length - userMatches.length} 位符合，請繼續輸入縮小範圍
+                                        </p>
+                                    )}
                                 </div>
                             )}
                             {ukw && users && userMatches.length === 0 && <p className="text-xs text-gray-400">找不到符合的群友</p>}
@@ -209,36 +264,61 @@ export default function ProxyReturn({
                                     {player.checkedOut ? '這位群友已結帳，沒有可以退的卡；要退請改開退款。' : '這位群友在這盒沒有可以退的卡。'}
                                 </p>
                             ) : (
-                                <div className="max-h-72 overflow-y-auto border rounded-lg divide-y text-xs">
-                                    {rows.map((r) => {
-                                        const q = qty[r.skuId] ?? 0
-                                        const set = (n: number) => setQty({ ...qty, [r.skuId]: Math.max(0, Math.min(r.tickets.length, n)) })
-                                        return (
-                                            <div key={r.skuId} className="flex items-center gap-2 px-3 py-1.5">
-                                                <span className="flex-1 min-w-0 truncate">{r.label}</span>
-                                                <span className="shrink-0 text-gray-500">共 {r.tickets.length}</span>
-                                                <span className="shrink-0 flex items-center gap-1">
-                                                    <button
-                                                        onClick={() => set(q - 1)}
-                                                        disabled={q === 0}
-                                                        aria-label={`${r.label} 少退一張`}
-                                                        className="w-7 h-7 rounded border disabled:opacity-30"
-                                                    >
-                                                        −
-                                                    </button>
-                                                    <span className="w-5 text-center font-bold">{q}</span>
-                                                    <button
-                                                        onClick={() => set(q + 1)}
-                                                        disabled={q >= r.tickets.length}
-                                                        aria-label={`${r.label} 多退一張`}
-                                                        className="w-7 h-7 rounded border disabled:opacity-30"
-                                                    >
-                                                        ＋
-                                                    </button>
-                                                </span>
-                                            </div>
-                                        )
-                                    })}
+                                <div className="space-y-2">
+                                    {rows.length > 5 && (
+                                        <input
+                                            value={cardQuery}
+                                            onChange={(e) => setCardQuery(e.target.value)}
+                                            placeholder="搜尋這位群友的卡（卡號或卡名）"
+                                            aria-label="搜尋可代退的卡片"
+                                            className="w-full text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
+                                        />
+                                    )}
+                                    <div className="max-h-96 overflow-y-auto border rounded-lg divide-y text-xs">
+                                        {shownRows.length === 0 ? (
+                                            <p className="px-3 py-3 text-gray-400 text-center">找不到符合的卡片</p>
+                                        ) : (
+                                            shownRows.map((r) => {
+                                                const q = qty[r.skuId] ?? 0
+                                                const set = (n: number) => setQty({ ...qty, [r.skuId]: Math.max(0, Math.min(r.tickets.length, n)) })
+                                                return (
+                                                    <div key={r.skuId} className="px-3 py-2 space-y-1">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                                <span className="font-mono text-gray-500 truncate">{r.cardNumber}</span>
+                                                                <span className="shrink-0 bg-slate-100 px-1.5 py-0.5 rounded font-bold text-slate-700">
+                                                                    {r.rarity}
+                                                                </span>
+                                                                <span className="shrink-0 text-gray-500">共 {r.tickets.length}</span>
+                                                            </div>
+                                                            <span className="shrink-0 flex items-center gap-1">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => set(q - 1)}
+                                                                    disabled={q === 0}
+                                                                    aria-label={`${r.label} 少退一張`}
+                                                                    className="w-9 h-9 rounded border text-sm font-bold disabled:opacity-30"
+                                                                >
+                                                                    −
+                                                                </button>
+                                                                <span className="w-6 text-center font-bold text-sm">{q}</span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => set(q + 1)}
+                                                                    disabled={q >= r.tickets.length}
+                                                                    aria-label={`${r.label} 多退一張`}
+                                                                    className="w-9 h-9 rounded border text-sm font-bold disabled:opacity-30"
+                                                                >
+                                                                    ＋
+                                                                </button>
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-xs text-gray-800 leading-snug">{r.name}</div>
+                                                    </div>
+                                                )
+                                            })
+                                        )}
+                                    </div>
                                 </div>
                             )}
 

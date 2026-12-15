@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ask } from '@/app/_components/dialog'
 import { fillByRarity, filterCards, MAX_QTY, parseQty, raritiesOf, type WizardCard } from './sell-rules'
 
@@ -43,14 +43,36 @@ export default function StepStock({
         })
         if (ok) onChange(result.next)
     }
-    // 長按一列 = 歸 0（長按後放開的那一下不算「多一張」）
-    const press = useRef<{ timer: ReturnType<typeof setTimeout> | null; fired: boolean }>({ timer: null, fired: false })
-    const startPress = (skuId: number) => {
+    // 長按一列 = 歸 0（長按後放開不算多一張；滑動超過 10px 立即取消避免手機捲動誤歸 0）
+    const press = useRef<{ timer: ReturnType<typeof setTimeout> | null; fired: boolean; x: number; y: number }>({
+        timer: null,
+        fired: false,
+        x: 0,
+        y: 0,
+    })
+    const [zeroedId, setZeroedId] = useState<number | null>(null)
+    useEffect(() => {
+        const ref = press.current
+        return () => {
+            if (ref.timer) clearTimeout(ref.timer)
+        }
+    }, [])
+    const startPress = (skuId: number, e: React.PointerEvent) => {
         press.current.fired = false
+        press.current.x = e.clientX
+        press.current.y = e.clientY
+        if (press.current.timer) clearTimeout(press.current.timer)
         press.current.timer = setTimeout(() => {
             press.current.fired = true
             set(skuId, 0)
+            setZeroedId(skuId)
+            setTimeout(() => setZeroedId((id) => (id === skuId ? null : id)), 1200)
+            if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(30)
         }, 600)
+    }
+    const movePress = (e: React.PointerEvent) => {
+        if (!press.current.timer) return
+        if (Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) endPress()
     }
     const endPress = () => {
         if (press.current.timer) clearTimeout(press.current.timer)
@@ -165,7 +187,8 @@ export default function StepStock({
                                     if (press.current.fired) press.current.fired = false
                                     else set(sku.id, n + 1)
                                 }}
-                                onPointerDown={() => startPress(sku.id)}
+                                onPointerDown={(e) => startPress(sku.id, e)}
+                                onPointerMove={movePress}
                                 onPointerUp={endPress}
                                 onPointerLeave={endPress}
                                 onPointerCancel={endPress}
@@ -180,7 +203,10 @@ export default function StepStock({
                                     )}
                                 </span>
                                 <span className="flex-1 min-w-0">
-                                    <span className="block text-[11px] text-gray-500">{card.cardNumber}</span>
+                                    <span className="block text-[11px] text-gray-500">
+                                        {card.cardNumber}
+                                        {zeroedId === sku.id && <span className="ml-1.5 text-amber-700 font-bold">已歸 0</span>}
+                                    </span>
                                     <span className="block text-sm font-bold truncate">
                                         {sku.rarity}
                                         <span className="ml-1.5 font-normal text-gray-600">{card.nameZh || card.name}</span>

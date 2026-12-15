@@ -81,6 +81,8 @@ export default function AdminPage() {
     const [picking, setPicking] = useState(false)
     // 統計連同卡盒代號一起存，代號不同就代表還在載入新卡盒
     const [statsState, setStatsState] = useState<{ code: string; data: Stats | null } | null>(null)
+    // 結束露天上架進行中的販售 id（避免連點送出兩次）
+    const [endingSaleId, setEndingSaleId] = useState<number | null>(null)
 
     // 先確認是管理員或助手，再載入總覽；網址帶 ?box= 時（從子頁面返回）選回原本的卡盒
     useEffect(() => {
@@ -155,20 +157,26 @@ export default function AdminPage() {
 
     // 結束一次露天上架（單卡預購的結束在卡盒設定，要先確認群友都結帳）
     const endStock = async (s: SaleSummary) => {
+        if (endingSaleId !== null) return
         if (!(await ask(`結束這次露天上架（${new Date(s.createdAt).toLocaleDateString()} 開始）？\n\n結束後只能查看，不能再導出或改張數。露天上的商品請自己下架。`, { danger: true, confirmText: '結束' })))
             return
-        const data = await fetch(`/api/admin/boxes/${enc}/archive?sale=${s.id}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ archive: true }),
-        })
-            .then((r) => r.json())
-            .catch(() => ({ success: false, error: '請確認網路狀態' }))
-        if (!data.success) {
-            await notify(data.error, { title: '結束失敗' })
-            return
+        setEndingSaleId(s.id)
+        try {
+            const data = await fetch(`/api/admin/boxes/${enc}/archive?sale=${s.id}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ archive: true }),
+            })
+                .then((r) => r.json())
+                .catch(() => ({ success: false, error: '請確認網路狀態' }))
+            if (!data.success) {
+                await notify(data.error, { title: '結束失敗' })
+                return
+            }
+            await reload()
+        } finally {
+            setEndingSaleId(null)
         }
-        await reload()
     }
 
     const addCatalog = admin && (
@@ -203,7 +211,18 @@ export default function AdminPage() {
                     </Link>
                 )}
 
-                {boxes.length === 0 ? (
+                {overview === null ? (
+                    <div className="bg-red-50 p-6 rounded-xl shadow-sm border border-red-200 text-center space-y-3">
+                        <p className="text-sm text-red-700 font-bold">後台資料載入失敗，請確認網路狀態後重試。</p>
+                        <button
+                            type="button"
+                            onClick={() => void reload()}
+                            className="text-sm bg-white border border-red-300 text-red-700 px-5 py-2 rounded-lg font-bold"
+                        >
+                            重新載入
+                        </button>
+                    </div>
+                ) : boxes.length === 0 ? (
                     <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 text-center space-y-3">
                         <p className="text-sm text-gray-500">型錄還是空的。先把要賣的卡盒加入型錄、匯入卡表。</p>
                         {addCatalog}
@@ -264,7 +283,14 @@ export default function AdminPage() {
                                     s.kind === 'PREORDER' ? (
                                         <PreorderCard key={s.id} box={box} stats={stats} admin={admin} />
                                     ) : (
-                                        <StockCard key={s.id} code={box.code} sale={s} admin={admin} onEnd={() => endStock(s)} />
+                                        <StockCard
+                                            key={s.id}
+                                            code={box.code}
+                                            sale={s}
+                                            admin={admin}
+                                            ending={endingSaleId === s.id}
+                                            onEnd={() => endStock(s)}
+                                        />
                                     )
                                 )}
 
@@ -424,7 +450,19 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
 }
 
 // 一次露天上架的卡片：手上張數、露天導出（改價格、張數）、結束
-function StockCard({ code, sale, admin, onEnd }: { code: string; sale: SaleSummary; admin: boolean; onEnd: () => void }) {
+function StockCard({
+    code,
+    sale,
+    admin,
+    ending,
+    onEnd,
+}: {
+    code: string
+    sale: SaleSummary
+    admin: boolean
+    ending: boolean
+    onEnd: () => void
+}) {
     const href = `/admin/ruten/${encodeURIComponent(code)}?sale=${sale.id}`
     return (
         <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
@@ -445,8 +483,13 @@ function StockCard({ code, sale, admin, onEnd }: { code: string; sale: SaleSumma
                     露天導出・改張數
                 </Link>
                 {admin && (
-                    <button type="button" onClick={onEnd} className="text-sm border rounded-lg px-4 py-2.5 text-gray-600 hover:bg-slate-50">
-                        結束
+                    <button
+                        type="button"
+                        onClick={onEnd}
+                        disabled={ending}
+                        className="text-sm border rounded-lg px-4 py-2.5 text-gray-600 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                        {ending ? '結束中...' : '結束'}
                     </button>
                 )}
             </div>

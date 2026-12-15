@@ -40,6 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const boxId = await boxIdOf((await params).code)
         if (!boxId) return notFound()
         const r = await startBusy(auth.user.shopId, boxId, auth.user.id, task, request)
+        if (!r) return notFound()
         if ('busy' in r) return NextResponse.json({ success: false, busy: r.busy }, { status: 409 })
         return NextResponse.json({ success: true, token: r.token })
     } catch (error) {

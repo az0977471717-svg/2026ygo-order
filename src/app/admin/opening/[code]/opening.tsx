@@ -1,9 +1,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
 import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
 import { decreasedRows, isPrefilled, pendingPrefilled, pulledOf, pulledValue, type PrefillDrafts, type PulledDrafts } from './opening-rules'
 import { useAppendMode } from './use-append-mode'
@@ -45,6 +47,10 @@ export default function Opening() {
     const [reasonDialog, setReasonDialog] = useState<null | 'save' | 'publish'>(null)
     // 預填標記的草稿（有改張數的品項一定有一筆）：true = 一鍵預填、還沒確認
     const [prefillDrafts, setPrefillDrafts] = useState<PrefillDrafts>({})
+    // 搜尋與篩選（開盒現場快速找卡）
+    const [keyword, setKeyword] = useState('')
+    const [statusFilter, setStatusFilter] = useState<'all' | 'unfilled' | 'prefilled' | 'short'>('all')
+    const [rarityFilter, setRarityFilter] = useState('')
     const emptyBatch = useEmptyBatchState()
 
     const apply = (r: SkuResult) => {
@@ -96,14 +102,16 @@ export default function Opening() {
         }
     }, [code])
 
-    // 有沒儲存的開出張數（或追加張數）時，重新整理或關閉分頁前由瀏覽器提醒
+    // 有沒儲存的開出張數（或追加張數）時，離開頁面前先確認（含連結切換、切換型錄與關分頁）
     const hasDrafts = dirty || append.hasDrafts
-    useEffect(() => {
-        if (!hasDrafts) return
-        const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-        window.addEventListener('beforeunload', warn)
-        return () => window.removeEventListener('beforeunload', warn)
-    }, [hasDrafts])
+    useLeaveGuard(
+        hasDrafts,
+        () => ({
+            title: '尚未儲存開出張數',
+            message: '還有沒儲存的開出張數，現在離開會遺失這些修改。確定離開？',
+            confirmText: '放棄並離開',
+        })
+    )
 
     const demandRows = result?.rows ?? []
     const totalDemand = demandRows.reduce((sum, r) => sum + r.demand, 0)
@@ -114,6 +122,22 @@ export default function Opening() {
 
     const inputValue = (r: SkuRow) => pulledValue(r, drafts)
     const setPulled = (r: SkuRow, value: string) => {
+        const orig = r.pulledQty === null ? '' : String(r.pulledQty)
+        if (value === orig && !r.prefilled) {
+            setDrafts((prev) => {
+                if (!(r.skuId in prev)) return prev
+                const next = { ...prev }
+                delete next[r.skuId]
+                return next
+            })
+            setPrefillDrafts((prev) => {
+                if (!(r.skuId in prev)) return prev
+                const next = { ...prev }
+                delete next[r.skuId]
+                return next
+            })
+            return
+        }
         setDrafts((prev) => ({ ...prev, [r.skuId]: value }))
         // 手動改過就算確認了
         setPrefillDrafts((prev) => ({ ...prev, [r.skuId]: false }))
@@ -271,6 +295,27 @@ export default function Opening() {
         )
     }
 
+    const kw = keyword.trim().toLowerCase()
+    const hasFilter = kw !== '' || statusFilter !== 'all' || rarityFilter !== ''
+    const matchesFilter = (r: SkuRow, variant: 'demand' | 'empty') => {
+        if (kw && !r.cardNumber.toLowerCase().includes(kw) && !cardNameMatches(r, kw)) return false
+        if (rarityFilter && r.rarity !== rarityFilter) return false
+        if (statusFilter === 'unfilled') return inputValue(r) === ''
+        if (statusFilter === 'prefilled') return isPrefilled(r, prefillDrafts) && pulledOf(r, drafts) !== null
+        if (statusFilter === 'short') {
+            if (variant !== 'demand') return false
+            const p = pulledOf(r, drafts)
+            return p !== null && p < r.demand
+        }
+        return true
+    }
+    const filteredDemand = demandRows.filter((r) => matchesFilter(r, 'demand'))
+    const filteredEmpty = (emptyRows ?? []).filter((r) => matchesFilter(r, 'empty'))
+    const shortDemandCount = demandRows.filter((r) => {
+        const p = pulledOf(r, drafts)
+        return p !== null && p < r.demand
+    }).length
+
     const line = (r: SkuRow, variant: 'demand' | 'empty') => (
         <SkuLine
             key={r.skuId}
@@ -363,26 +408,116 @@ export default function Opening() {
                     </div>
                 )}
 
+                {/* 搜尋與篩選（開盒現場快速找卡） */}
+                {(demandRows.length > 0 || box.emptyCount > 0) && (
+                    <div className="bg-white rounded-xl shadow-sm p-3 space-y-2">
+                        <div className="flex items-center gap-1.5">
+                            <input
+                                value={keyword}
+                                onChange={(e) => setKeyword(e.target.value)}
+                                placeholder="搜尋卡號後幾碼或卡名"
+                                aria-label="搜尋卡號或卡名"
+                                className="flex-1 min-w-0 text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
+                            />
+                            {hasFilter && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setKeyword('')
+                                        setStatusFilter('all')
+                                        setRarityFilter('')
+                                    }}
+                                    className="shrink-0 text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-600"
+                                >
+                                    清除
+                                </button>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 text-xs">
+                            {(
+                                [
+                                    ['all', '全部'],
+                                    ['unfilled', `未填 (${unfilledDemand.length})`],
+                                    ['prefilled', `預填 (${pendingPrefill.length})`],
+                                    ['short', `缺卡 (${shortDemandCount})`],
+                                ] as const
+                            ).map(([id, label]) => (
+                                <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => setStatusFilter(id)}
+                                    className={`px-2.5 py-1 rounded-full font-bold border ${
+                                        statusFilter === id
+                                            ? 'bg-slate-800 text-white border-slate-800'
+                                            : 'bg-white text-slate-600 border-slate-200'
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                        {box.rarities.length > 1 && (
+                            <div className="flex gap-1.5 overflow-x-auto pb-0.5 text-xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setRarityFilter('')}
+                                    className={`shrink-0 px-2.5 py-1 rounded-full border ${
+                                        rarityFilter === ''
+                                            ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                            : 'bg-white text-slate-600 border-slate-200'
+                                    }`}
+                                >
+                                    全部稀有度
+                                </button>
+                                {box.rarities.map((rar) => (
+                                    <button
+                                        key={rar}
+                                        type="button"
+                                        onClick={() => setRarityFilter(rar === rarityFilter ? '' : rar)}
+                                        className={`shrink-0 px-2.5 py-1 rounded-full border ${
+                                            rarityFilter === rar
+                                                ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                                : 'bg-white text-slate-600 border-slate-200'
+                                        }`}
+                                    >
+                                        {rar}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
                 {/* 開盒對照 + 開出張數 */}
                 <section className="bg-white rounded-xl shadow-sm divide-y">
                     <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-3 py-2 text-[11px] text-gray-400 font-bold">
-                        <span>卡號 / 卡名</span>
-                        <span className="w-12 text-center">需求</span>
-                        <span className="w-16 text-center">開出</span>
+                        <span>
+                            卡號 / 卡名
+                            {hasFilter && demandRows.length > 0 && (
+                                <span className="ml-1 font-normal">（{filteredDemand.length}/{demandRows.length}）</span>
+                            )}
+                        </span>
+                        <span className="w-10 text-center">需求</span>
+                        <span className={`${isArchived ? 'w-16' : 'w-32'} text-center`}>{append.active ? '追加' : '開出'}</span>
                     </div>
-                    {demandRows.length === 0 && (
+                    {demandRows.length === 0 ? (
                         <p className="text-sm text-gray-400 text-center py-6">
                             {isDraft ? '準備中的卡盒沒有訂購，請在下方「無人訂購」填開出張數。' : '此卡盒目前沒有任何訂購。'}
                         </p>
+                    ) : filteredDemand.length === 0 ? (
+                        <p className="text-xs text-gray-400 text-center py-6">找不到符合篩選條件的有人訂購品項。</p>
+                    ) : (
+                        filteredDemand.map((r) => line(r, 'demand'))
                     )}
-                    {demandRows.map((r) => line(r, 'demand'))}
                 </section>
 
                 {/* 無人訂購：展開才載入；開出的張數全部算剩卡（可剩卡加購、導出露天） */}
                 {box.emptyCount > 0 && (
                     <section className="bg-white rounded-xl shadow-sm">
                         <button onClick={() => setShowEmpty((v) => !v)} className="w-full flex justify-between px-3 py-3 text-sm text-gray-500">
-                            <span>無人訂購（{box.emptyCount} 項）</span>
+                            <span>
+                                無人訂購（{hasFilter && emptyRows !== null ? `${filteredEmpty.length}/${box.emptyCount}` : box.emptyCount} 項）
+                            </span>
                             <span>{showEmpty ? '收合 ▲' : '展開 ▼'}</span>
                         </button>
                         {showEmpty && (
@@ -403,8 +538,10 @@ export default function Opening() {
                                 )}
                                 {emptyRows === null ? (
                                     <p className="px-3 py-2 text-xs text-gray-400">載入中...</p>
+                                ) : filteredEmpty.length === 0 ? (
+                                    <p className="px-3 py-4 text-xs text-gray-400 text-center">找不到符合篩選條件的無人訂購品項。</p>
                                 ) : (
-                                    emptyRows.map((r) => line(r, 'empty'))
+                                    filteredEmpty.map((r) => line(r, 'empty'))
                                 )}
                             </div>
                         )}

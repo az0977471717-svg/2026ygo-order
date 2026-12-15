@@ -45,14 +45,15 @@ export async function busyStatus(shopId: string, boxId: number, request: Request
     return row ? infoOf(shopId, row, busyTokenOf(request)) : null
 }
 
-// 開始：沒人在做（或上一個過期了）才拿得到；拿不到回傳正在做的人
+// 開始：沒人在做（或上一個過期了）才拿得到；拿不到回傳正在做的人；卡盒若已不存在回傳 null
 export async function startBusy(
     shopId: string,
     boxId: number,
     userId: string,
     task: BusyTask,
-    request: Request
-): Promise<{ token: string } | { busy: BusyInfo }> {
+    request: Request,
+    attempt = 0
+): Promise<{ token: string } | { busy: BusyInfo } | null> {
     const now = new Date()
     const token = randomUUID()
     const r = await prisma.box.updateMany({
@@ -68,9 +69,13 @@ export async function startBusy(
         },
     })
     if (r.count > 0) return { token }
-    const busy = await busyStatus(shopId, boxId, request)
-    // 剛好在這一刻過期：再試一次
-    return busy ? { busy } : startBusy(shopId, boxId, userId, task, request)
+    const row = await prisma.box.findUnique({ where: { id: boxId }, select: busySelect })
+    if (!row) return null
+    const busy = await infoOf(shopId, row, busyTokenOf(request))
+    if (busy) return { busy }
+    // 剛好在這一刻過期：最多重試一次，避免併發下無限遞迴
+    if (attempt >= 1) return null
+    return startBusy(shopId, boxId, userId, task, request, attempt + 1)
 }
 
 // 回報延長（順便更新進度）；false = 已經不是這台的了（休眠超過 1 分鐘被別台接手，或已結束）

@@ -45,3 +45,6 @@ next-env.d.ts
 
 # IDE
 .idea/
+
+# AI 共用記憶：本機 junction 指向私有的 ai-memory repo，不進 git（朋友站 repo 是公開的）
+/.ai-memory

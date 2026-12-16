@@ -2,6 +2,10 @@
 
 # 給 Claude 的工作約定
 
+## AI 記憶（Claude、Codex、Antigravity 共用）
+- 記憶在 `.ai-memory/`：開工前先讀 `.ai-memory/MEMORY.md` 目錄，挑相關的記憶檔讀全文。它是本機 junction，實際存在私有的 ai-memory repo（`personal/ygo`），不進本專案 git，因為朋友站 repo 是公開的；新電腦由 ai-memory 的 `scripts/setup.ps1` 建立。不存在時就略過，不要自己建一般資料夾。
+- 學到值得保留的事就寫進去：一檔一事，frontmatter 有 `name`（等於檔名）、`description`（一行，含關鍵字）、`metadata.type`（user/feedback/project/reference），再到 `MEMORY.md` 加一行 `- [標題](檔名.md) — 摘要`。有同主題就更新，不要重複；日期寫絕對日期；不記帳密與個資。
+
 ## 溝通與流程
 - 用繁體中文回覆。
 - 新功能、審查後的修正：先提出做法（新畫面先畫 UI/UX 稿給使用者看），等使用者確認再動手。

@@ -48,3 +48,6 @@ next-env.d.ts
 
 # AI 共用記憶：本機 junction 指向私有的 ai-memory repo，不進 git（朋友站 repo 是公開的）
 /.ai-memory
+
+# CDP 巡檢報告與截圖（含測試資料，不進 repo）
+/artifacts/

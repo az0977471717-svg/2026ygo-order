@@ -32,6 +32,8 @@ const consoleErrors = [] // { where, text }
 const blocked = new Set() // 被擋下的非本機網域
 const dialogs = [] // 導出時自動處理的對話框
 let where = '啟動'
+// 精準豁免：只在「我的訂單：無對外單卡預購的防呆」檢查期間，豁免這一盒 GET /api/my/orders/<盒> 的 404（API 與對應的主控台訊息）
+let guard = null // { path, hits: [status...] }
 const add = (name, status, note = '') => checks.push({ name, status, note })
 const short = (s, n = 120) => String(s).replace(/\s+/g, ' ').slice(0, n)
 
@@ -97,6 +99,10 @@ function wireNetwork(page, r2Hosts) {
         const req = res.request()
         if (!isLocalUrl(res.url())) return
         const u = new URL(res.url())
+        if (guard && req.method() === 'GET' && u.pathname === guard.path) {
+            guard.hits.push(res.status())
+            if (res.status() === 404) return
+        }
         if (u.pathname.startsWith('/api/') && res.status() >= 400) apiErrors.push({ where, method: req.method(), path: u.pathname, status: res.status() })
         if (req.method() === 'POST' && /^\/api\/admin\/boxes\/[^/]+\/ruten$/.test(u.pathname)) {
             net.exportReq = JSON.parse(req.postData() ?? '{}')
@@ -107,6 +113,11 @@ function wireNetwork(page, r2Hosts) {
         if (m.type() !== 'error') return
         const text = m.text()
         if (/ERR_BLOCKED_BY_CLIENT/.test(text)) return // 被腳本擋下的外部請求，另外列在「擋下的網域」
+        // 主控台的 404 訊息不帶網址：用訊息來源網址比對，只豁免防呆檢查那一支請求
+        if (guard && /\b404\b/.test(text)) {
+            const src = m.location()?.url ?? ''
+            if (src && isLocalUrl(src) && new URL(src).pathname === guard.path) return
+        }
         consoleErrors.push({ where, text: short(text, 160) })
     })
     page.on('pageerror', (e) => consoleErrors.push({ where, text: short(`[pageerror] ${e.message}`, 160) }))
@@ -115,7 +126,13 @@ function wireNetwork(page, r2Hosts) {
 // ---- 工具 ----
 async function goto(page, p) {
     // dev 站有常駐連線（HMR），不等 networkidle；載入後再等網路短暫靜止（第一次編譯可能較久）
-    await page.goto(BASE_URL + p, { waitUntil: 'load', timeout: 180000 })
+    // 載入被中斷（dev 站編譯完整頁重載）時重試一次
+    try {
+        await page.goto(BASE_URL + p, { waitUntil: 'load', timeout: 180000 })
+    } catch (e) {
+        if (!/ERR_ABORTED|detached|destroyed/i.test(e.message)) throw e
+        await page.goto(BASE_URL + p, { waitUntil: 'load', timeout: 180000 })
+    }
     await page.waitForNetworkIdle({ idleTime: 800, timeout: 20000 }).catch(() => {})
 }
 
@@ -212,6 +229,46 @@ async function pickBox(page) {
         }
     }
     return fallback ?? (list.data?.boxes ?? []).filter((b) => /^Z/.test(b.code)).map((b) => ({ code: b.code, sale: null, exportable: false, unusable: true }))[0] ?? null
+}
+
+// 「我的訂單」API 只看單卡預購（PREORDER）：沒有、或還是草稿就回 404「找不到此卡盒」；已封存仍算對外
+const hasLivePreorder = (b) => (b?.sales ?? []).some((s) => s.kind === 'PREORDER' && s.status !== 'DRAFT')
+
+// 我的訂單：無對外單卡預購的防呆（要以群友身分呼叫）
+// 通過條件：這支 API 回 404（沒有任何 200），且畫面有回到我的訂單的連結、沒有訂單內容（不看提示文字）
+async function checkOrdersGuard(page, code) {
+    const name = `我的訂單：無對外單卡預購的防呆（${code}）`
+    where = '我的訂單防呆'
+    guard = { path: `/api/my/orders/${code}`, hits: [] }
+    const before = { api: apiErrors.length, con: consoleErrors.length }
+    try {
+        await setViewport(page, VIEWPORTS[0])
+        await goto(page, `/orders/${code}`)
+        await page.waitForFunction(() => !!document.body && !document.body.innerText.includes('載入訂單中'), { timeout: 30000 }).catch(() => {})
+        const screen = await page.evaluate((code) => {
+            const back = document.querySelector('a[href="/orders"]')
+            const box = back?.parentElement
+            return {
+                back: !!back,
+                // 防呆畫面只有提示＋返回連結；有訂單內容時會出現卡盒代號、按鈕等
+                bare: !!box && box.children.length <= 2 && !box.querySelector('button, img, ul, table'),
+                showsCode: document.body.innerText.includes(code),
+            }
+        }, code)
+        const file = await shot(page, '我的訂單-防呆')
+        const problems = []
+        if (!guard.hits.includes(404)) problems.push(`沒有擋下（API ${guard.hits.join('/') || '沒呼叫'}）`)
+        if (guard.hits.some((st) => st !== 404)) problems.push(`API 回了非 404：${guard.hits.join('/')}`)
+        if (!screen.back) problems.push('缺少回到我的訂單的連結')
+        if (!screen.bare || screen.showsCode) problems.push('畫面出現訂單內容')
+        if (apiErrors.length > before.api) problems.push(`其他 API 錯誤 ${apiErrors.length - before.api} 筆`)
+        if (consoleErrors.length > before.con) problems.push(`其他主控台錯誤 ${consoleErrors.length - before.con} 筆`)
+        add(name, problems.length ? 'FAIL' : 'PASS', `${problems.join('、') || '404 已擋下、畫面為防呆提示'}｜這盒群友訂單頁的正常顯示本次未驗證｜${file}`)
+    } catch (e) {
+        add(name, 'FAIL', `檢查中斷：${short(e.message, 80)}`)
+    } finally {
+        guard = null
+    }
 }
 
 // ---- 露天：照片上傳（方案 b：只驗拿上傳網址＋PUT） ----
@@ -367,7 +424,7 @@ function writeReport(meta) {
     const lines = [
         `# CDP 巡檢報告 ${stamp}`,
         '',
-        `- 站台：${BASE_URL}｜卡盒：${meta.box ? `${meta.box.code}${meta.box.sale ? `（販售 ${meta.box.sale}）` : ''}` : '（沒有可用的 Z 開頭卡盒）'}｜瀏覽器：${path.basename(meta.chrome)}`,
+        `- 站台：${BASE_URL}｜群友頁卡盒：${meta.playerBox ?? '（無）'}｜露天卡盒：${meta.box ? `${meta.box.code}${meta.box.sale ? `（販售 ${meta.box.sale}）` : ''}` : '（沒有可用的 Z 開頭卡盒）'}｜瀏覽器：${path.basename(meta.chrome)}`,
         `- 結果：通過 ${count('PASS')}、失敗 ${count('FAIL')}、略過 ${count('SKIP')}、已知不驗 ${count('KNOWN')}`,
         '',
         '| 項目 | 結果 | 說明 |',
@@ -394,6 +451,7 @@ async function main() {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cdp-profile-'))
     const browser = await puppeteer.launch({ executablePath: chrome, userDataDir: profile, headless: !headful, args: ['--no-first-run', '--no-default-browser-check'] })
     let box = null
+    let playerBoxCode = null
     try {
         const page = await browser.newPage()
         await page.setRequestInterception(true)
@@ -409,15 +467,23 @@ async function main() {
         // 先用店長身分挑測試卡盒
         await login(page, 'CDP巡檢店長', 'ADMIN', passcode)
         box = await pickBox(page)
+        // 職責拆分：露天測試用 box（--box 或自動挑）；群友的卡盒頁／我的訂單另挑「Z 開頭、有對外單卡預購」的卡盒
+        const zBoxes = ((await getJson(page, '/api/admin/boxes')).data?.boxes ?? []).filter((b) => /^Z/.test(b.code))
+        const playerBox = zBoxes.find(hasLivePreorder) ?? null
+        playerBoxCode = playerBox?.code ?? null
+        const rutenBoxInfo = box ? zBoxes.find((b) => b.code === box.code) : null
 
-        // 群友頁
+        // 群友頁（大廳、說明不綁卡盒，照常巡檢）
         await login(page, 'CDP巡檢群友', 'PLAYER', passcode)
         const playerPages = [['大廳', '/'], ['說明', '/help']]
-        if (box) playerPages.push(['卡盒頁', `/box/${box.code}`], ['我的訂單', `/orders/${box.code}`])
+        if (playerBox) playerPages.push(['卡盒頁', `/box/${playerBox.code}`], ['我的訂單', `/orders/${playerBox.code}`])
+        else add('卡盒頁／我的訂單', 'SKIP', '找不到 Z 開頭、有非草稿單卡預購的卡盒，群友卡盒頁與訂單頁的正常顯示本次未驗證')
         for (const vp of VIEWPORTS) {
             await setViewport(page, vp)
             for (const [label, p] of playerPages) await inspectPage(page, label, p, vp)
         }
+        // 露天測試盒沒有對外單卡預購：確認「我的訂單」擋得住
+        if (box && rutenBoxInfo && !hasLivePreorder(rutenBoxInfo)) await checkOrdersGuard(page, box.code)
 
         // 後台
         await login(page, 'CDP巡檢店長', 'ADMIN', passcode)
@@ -451,7 +517,7 @@ async function main() {
             fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
         } catch {}
     }
-    return writeReport({ box, chrome })
+    return writeReport({ box, chrome, playerBox: playerBoxCode })
 }
 
 main()

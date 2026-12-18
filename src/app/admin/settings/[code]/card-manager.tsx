@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import RarityPicker from './rarity-picker'
+import VariantPicker from './variant-picker'
 import { cardName, cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
 import { CardImageBar, CardImageSlot, uploadCardImage, useCardImages } from './card-image'
@@ -10,7 +11,7 @@ import RarityRename from './rarity-rename'
 import CardListCheck from './card-list-check'
 import type { RenamedCard } from './yugipedia-names'
 import { sortRarities } from '@/lib/box/rarity'
-import { SINGLE_VARIANT, nextAutoItemCode } from '@/lib/box/category'
+import { SINGLE_VARIANT, nextAutoItemCode, validateItemVariants } from '@/lib/box/category'
 
 // 卡盒設定頁「卡表」分頁的卡片管理：切到分頁時才載入卡片清單
 // - 清單固定高度、框內捲動；快速篩選「無中文名」「無卡圖」找出要補的卡
@@ -24,7 +25,7 @@ import { SINGLE_VARIANT, nextAutoItemCode } from '@/lib/box/category'
 // - 批次刪除（例如匯錯卡表）：勾選卡片，或搜尋後「全選目前列表」，再按「刪除已選」
 // - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除（也不能勾選），伺服器也會再檢查
 
-type Sku = { id: number; rarity: string; ticketCount: number }
+type Sku = { id: number; rarity: string; ticketCount: number; locked?: boolean; rutenLocked?: boolean }
 // name：日文官方卡名；nameZh：中文卡名（沒有時顯示日文名）
 type Card = { id: number; cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; skus: Sku[] }
 type Form = { cardNumber: string; name: string; nameZh: string; imageUrl: string; rarities: string[] }
@@ -269,7 +270,8 @@ export default function CardManager({
         noImg: (cards ?? []).filter((c) => !c.imageUrl).length,
     }
     const field = 'w-full text-sm border rounded-lg px-2 py-1 bg-gray-50'
-    const isUsed = (c: Card) => c.skus.some((s) => s.ticketCount > 0)
+    const isSkuLocked = (s: Sku) => s.locked ?? s.ticketCount > 0
+    const isUsed = (c: Card) => c.skus.some(isSkuLocked)
     // 目前列表中可以刪除的卡（沒有訂購紀錄）
     const selectableInList = list.filter((c) => !isUsed(c))
     const allListSelected = selectableInList.length > 0 && selectableInList.every((c) => selected.has(c.id))
@@ -313,14 +315,14 @@ export default function CardManager({
                         className={field}
                     />
                 </label>
-                <div className="space-y-0.5 sm:col-span-2">
-                    <span className="font-bold text-slate-700">款式（新增真實款式時，會自動移除「{SINGLE_VARIANT}」）</span>
-                    <RarityPicker
+                <div className="space-y-1 sm:col-span-2">
+                    <span className="font-bold text-slate-700 block">款式設定</span>
+                    <VariantPicker
+                        itemName={f.name}
                         value={f.rarities}
                         onChange={(rarities) => set({ ...f, rarities })}
-                        boxRarities={boxRarities}
+                        boxVariants={boxRarities}
                         locked={lockedRarities}
-                        itemMode
                     />
                 </div>
                 {/* 手機直接拍照 / 從相簿選圖；圖片網址改收進折疊選填 */}
@@ -416,7 +418,7 @@ export default function CardManager({
                 </label>
                 {lockedRarities.length > 0 && (
                     <p className="sm:col-span-2 text-[10px] text-amber-700">
-                        標 ★ 的 {lockedRarities.join('、')} 已經有交易紀錄，不能移除。
+                        標 ★ 的 {lockedRarities.join('、')} 已有上架數量或曾導出露天，不能移除；請先到露天導出頁處理。
                     </p>
                 )}
             </div>
@@ -472,8 +474,12 @@ export default function CardManager({
                 : emptyForm
         )
     const canSubmitAdd = itemMode
-        ? !busy && !!adding?.name.trim() && (adding?.rarities.length ?? 0) > 0
+        ? !busy && !!adding?.name.trim() && validateItemVariants(adding?.rarities ?? []) === ''
         : !busy && !!adding?.cardNumber.trim() && !!adding?.name.trim() && (adding?.rarities.length ?? 0) > 0
+    const canSubmitEdit = (f: Form) =>
+        itemMode
+            ? !busy && !!f.cardNumber.trim() && !!f.name.trim() && validateItemVariants(f.rarities) === ''
+            : !busy && !!f.cardNumber.trim() && !!f.name.trim() && f.rarities.length > 0
 
     return (
         <section className="bg-white rounded-xl shadow-sm border border-slate-200">
@@ -582,7 +588,7 @@ export default function CardManager({
 
                             <p className="text-[10px] text-gray-400">
                                 {itemMode
-                                    ? `共 ${cards.length} 項商品${kw || filter !== 'all' ? `，符合 ${list.length} 項` : ''}。點左邊圖片格可直接拍照、選圖或貼上商品圖。`
+                                    ? `共 ${cards.length} 項商品${kw || filter !== 'all' ? `，符合 ${list.length} 項` : ''}。已有上架數量或曾導出露天的款式以 ★ 標示，不能移除或刪除（請先到露天導出頁處理）。`
                                     : `共 ${cards.length} 張卡${kw || filter !== 'all' ? `，符合 ${list.length} 張` : ''}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。`}
                             </p>
 
@@ -627,7 +633,7 @@ export default function CardManager({
                                                         checked={selected.has(c.id)}
                                                         onChange={() => toggleSelect(c.id)}
                                                         disabled={busy || used}
-                                                        title={used ? '已有訂購紀錄，不能刪除' : undefined}
+                                                        title={used ? (itemMode ? '已有上架數量或曾導出露天，不能刪除' : '已有訂購紀錄，不能刪除') : undefined}
                                                         aria-label={`選取 ${c.cardNumber}`}
                                                         className="w-5 h-5 disabled:opacity-30"
                                                     />
@@ -653,16 +659,25 @@ export default function CardManager({
                                                         <span className="block text-[10px] text-amber-700">⚠️ 卡號與卡名不符：{mismatchOf(c)}</span>
                                                     )}
                                                     <span className="flex flex-wrap gap-0.5">
-                                                        {c.skus.map((s) => (
-                                                            <span
-                                                                key={s.id}
-                                                                className={`px-1 rounded text-[11px] ${s.ticketCount > 0 ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-600'}`}
-                                                                title={s.ticketCount > 0 ? `已有 ${s.ticketCount} 張訂購紀錄` : undefined}
-                                                            >
-                                                                {s.rarity}
-                                                                {s.ticketCount > 0 && '★'}
-                                                            </span>
-                                                        ))}
+                                                        {c.skus.map((s) => {
+                                                            const locked = isSkuLocked(s)
+                                                            return (
+                                                                <span
+                                                                    key={s.id}
+                                                                    className={`px-1 rounded text-[11px] ${locked ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-600'}`}
+                                                                    title={
+                                                                        locked
+                                                                            ? s.rutenLocked
+                                                                                ? '已有上架數量或曾導出露天'
+                                                                                : `已有 ${s.ticketCount} 張訂購紀錄`
+                                                                            : undefined
+                                                                    }
+                                                                >
+                                                                    {s.rarity}
+                                                                    {locked && '★'}
+                                                                </span>
+                                                            )
+                                                        })}
                                                     </span>
                                                 </span>
                                                 {!isEditing && (
@@ -689,7 +704,7 @@ export default function CardManager({
                                                         <button
                                                             onClick={() => handleDelete(c)}
                                                             disabled={busy || used}
-                                                            title={used ? '已有訂購紀錄，不能刪除' : undefined}
+                                                            title={used ? (itemMode ? '已有上架數量或曾導出露天，不能刪除' : '已有訂購紀錄，不能刪除') : undefined}
                                                             className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 font-bold disabled:opacity-30"
                                                         >
                                                             刪除
@@ -711,7 +726,7 @@ export default function CardManager({
                                                     {formFields(
                                                         editing.form,
                                                         (form) => setEditing({ ...editing, form }),
-                                                        c.skus.filter((s) => s.ticketCount > 0).map((s) => s.rarity),
+                                                        c.skus.filter(isSkuLocked).map((s) => s.rarity),
                                                         c
                                                     )}
                                                     <div className="flex justify-end gap-2">
@@ -727,7 +742,7 @@ export default function CardManager({
                                                         </button>
                                                         <button
                                                             onClick={handleSave}
-                                                            disabled={busy || !editing.form.cardNumber.trim() || !editing.form.name.trim() || editing.form.rarities.length === 0}
+                                                            disabled={!canSubmitEdit(editing.form)}
                                                             className="bg-slate-800 text-white px-3 py-1 rounded font-bold disabled:opacity-40"
                                                         >
                                                             儲存

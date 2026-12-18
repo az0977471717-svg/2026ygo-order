@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { BOX_TABS, ITEM_GROUP_LABEL, boxChips, categoriesOf, groupByYear, inTab, matchBox, pushRecent, type BoxTab, type SaleSummary } from '@/lib/box/box-sales'
+import { BOX_TABS, ITEM_GROUP_LABEL, boxChips, categoriesOf, groupByYear, inTab, matchBox, matchesCategory, pushRecent, type BoxTab, type SaleSummary } from '@/lib/box/box-sales'
 import { categoryLabel } from '@/lib/box/category'
 
 // 卡盒清單（後台首頁的「切換」、卡盒功能頁頁首的切換卡盒共用），型錄多了也不用打字：
@@ -98,9 +98,7 @@ export default function BoxList({
     }
     const searching = query.trim() !== ''
     const categories = categoriesOf(boxes)
-    const shown = boxes.filter(
-        (b) => (searching ? matchBox(b, query) : inTab(b, tab)) && (category === null || b.category === category)
-    )
+    const shown = boxes.filter((b) => (searching ? matchBox(b, query) : inTab(b, tab)) && matchesCategory(b, category))
     const groups = groupByYear(shown)
     // 顯示更多：依年份分段後，只畫前 limit 盒
     const visible = takeGroups(groups, limit)
@@ -165,8 +163,11 @@ export default function BoxList({
             {!searching && (
                 <div role="tablist" aria-label="卡盒分組" className="flex bg-slate-100 rounded-lg p-0.5 gap-0.5">
                     {BOX_TABS.map((t) => {
-                        const n = boxes.filter((b) => inTab(b, t.key) && (category === null || b.category === category)).length
-                        const returns = t.key === 'SELLING' ? boxes.filter((b) => inTab(b, 'SELLING')).reduce((s, b) => s + b.pendingReturns, 0) : 0
+                        const n = boxes.filter((b) => inTab(b, t.key) && matchesCategory(b, category)).length
+                        const returns =
+                            t.key === 'SELLING'
+                                ? boxes.filter((b) => inTab(b, 'SELLING') && matchesCategory(b, category)).reduce((s, b) => s + b.pendingReturns, 0)
+                                : 0
                         return (
                             <button
                                 key={t.key}

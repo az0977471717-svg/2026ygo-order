@@ -113,6 +113,11 @@ export function groupByYear<T extends Pick<ListBox, 'releaseDate' | 'mode'>>(box
     return groups
 }
 
+// 依分類篩選（null = 全部分類）；列表顯示、分頁筆數與退卡待審核計數共用，避免統計跟畫面不一致
+export function matchesCategory(box: Pick<ListBox, 'category'>, category: string | null) {
+    return category === null || box.category === category
+}
+
 // 型錄裡有幾種分類（只有一種時不顯示分類篩選）
 export const categoriesOf = (boxes: Pick<ListBox, 'category'>[]) => [...new Set(boxes.map((b) => b.category))].sort()
 

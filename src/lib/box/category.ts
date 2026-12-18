@@ -55,8 +55,8 @@ export const ITEM_PRESETS = [
     { name: '卡本', code: 'BINDER' },
 ] as const
 
-// 周邊商品的常用款式（款式選擇器選項，仍可自由輸入）
-export const COMMON_VARIANTS = [SINGLE_VARIANT, '透明', '霧面', '黑', '白', '紅', '藍', '60入', '70入', '100入'] as const
+// 周邊商品的常用款式快選（純顏色／表面類，手機少打字；刻意不放「單一款式」與「60入/100入」避免被當成標籤拆成多筆）
+export const COMMON_VARIANTS = ['黑', '白', '透明', '霧面', '紅', '藍'] as const
 
 export function isBoxMode(v: unknown): v is BoxMode {
     return v === 'CATALOG' || v === 'ITEM'
@@ -72,17 +72,33 @@ export function isValidModeCategory(mode: BoxMode, category: string): boolean {
     return !!def && def.defaultMode === mode
 }
 
-// 周邊加入款式時的合併規則：
-// - 加入真正款式（非「單一款式」）時，自動移除沒有交易紀錄（未 locked）的「單一款式」，避免變成「單一款式＋黑」兩筆
-// - 加入「單一款式」時，保留已鎖定款式並加入
-export function addItemVariant(current: string[], added: string, locked: string[] = []): string[] {
-    const clean = added.trim()
-    if (!clean || current.includes(clean)) return current
-    if (!isSingleVariant(clean)) {
-        const filtered = current.filter((v) => !isSingleVariant(v) || locked.includes(v))
-        return [...filtered, clean]
+// 周邊商品款式驗證：
+// - 「只有一種」：只能是 [SINGLE_VARIANT]
+// - 「分多款各別賣」：不可混含 SINGLE_VARIANT，且至少要 2 個款式（只有 1 個會跟「只有一種」重複且標題多餘）
+// 回傳錯誤訊息；合法回傳空字串
+export function validateItemVariants(variants: string[]): string {
+    const clean = [...new Set(variants.map((v) => v.trim()).filter(Boolean))]
+    if (clean.length === 0) return '請選擇款式'
+    const hasSingle = clean.some((v) => isSingleVariant(v))
+    if (hasSingle) {
+        return clean.length === 1 ? '' : `「${SINGLE_VARIANT}」不能和其他款式同時存在`
     }
-    return [...current, clean]
+    if (clean.length < 2) {
+        return '分多款至少要填 2 個款式；如果只有一種，請選「只有一種」'
+    }
+    return ''
+}
+
+// 周邊品項是否鎖定（有導出過露天、或有設定上架數量、或有訂購紀錄）：鎖定時不能移除款式、不能切回單一款式、也不能刪除商品
+export function hasRutenActivity(saleItems: readonly { pulledQty: number | null; rutenExportedAt: Date | string | null }[]): boolean {
+    return saleItems.some((i) => i.rutenExportedAt !== null || (i.pulledQty ?? 0) > 0)
+}
+
+export function isItemSkuLocked(sku: {
+    ticketCount?: number
+    saleItems?: readonly { pulledQty: number | null; rutenExportedAt: Date | string | null }[]
+}): boolean {
+    return (sku.ticketCount ?? 0) > 0 || hasRutenActivity(sku.saleItems ?? [])
 }
 
 export function isItemMode(box: { mode?: string | null } | string | null | undefined): boolean {

@@ -1,20 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import {
+    COMMON_VARIANTS,
     ITEM_PRESETS,
     RUTEN_CATEGORY_ACCESSORY,
     RUTEN_CATEGORY_YGO,
     SINGLE_VARIANT,
-    addItemVariant,
     categoryLabel,
     defaultRutenCategory,
+    hasRutenActivity,
     hasWikiImport,
     isBoxMode,
     isItemMode,
+    isItemSkuLocked,
     isKnownCategory,
     isSingleVariant,
     isValidModeCategory,
     nextAutoItemCode,
     uniqueBoxCode,
+    validateItemVariants,
 } from './category'
 
 describe('box category & mode rules', () => {
@@ -73,10 +76,31 @@ describe('box category & mode rules', () => {
         expect(isValidModeCategory('ITEM', 'YGO')).toBe(false)
     })
 
-    it('addItemVariant 加入真正款式時自動拿掉未鎖定的單一款式', () => {
-        expect(addItemVariant([SINGLE_VARIANT], '黑')).toEqual(['黑'])
-        expect(addItemVariant([SINGLE_VARIANT], '黑', [SINGLE_VARIANT])).toEqual([SINGLE_VARIANT, '黑'])
-        expect(addItemVariant(['黑'], '白')).toEqual(['黑', '白'])
+    it('validateItemVariants 驗證單一款式與分多款（至少 2 款且不混單一款式）', () => {
+        expect(validateItemVariants([SINGLE_VARIANT])).toBe('')
+        expect(validateItemVariants(['黑', '白'])).toBe('')
+        expect(validateItemVariants([])).not.toBe('')
+        expect(validateItemVariants(['黑'])).not.toBe('')
+        expect(validateItemVariants([SINGLE_VARIANT, '黑'])).not.toBe('')
+    })
+
+    it('hasRutenActivity 與 isItemSkuLocked 判斷導出過或有數量為鎖定', () => {
+        expect(hasRutenActivity([{ pulledQty: 0, rutenExportedAt: null }])).toBe(false)
+        expect(hasRutenActivity([{ pulledQty: null, rutenExportedAt: null }])).toBe(false)
+        expect(hasRutenActivity([{ pulledQty: 1, rutenExportedAt: null }])).toBe(true)
+        expect(hasRutenActivity([{ pulledQty: 0, rutenExportedAt: '2026-12-18T00:00:00Z' }])).toBe(true)
+
+        expect(isItemSkuLocked({ ticketCount: 0, saleItems: [{ pulledQty: 0, rutenExportedAt: null }] })).toBe(false)
+        expect(isItemSkuLocked({ ticketCount: 0, saleItems: [{ pulledQty: 2, rutenExportedAt: null }] })).toBe(true)
+        expect(isItemSkuLocked({ ticketCount: 1, saleItems: [] })).toBe(true)
+    })
+
+    it('COMMON_VARIANTS 排除單一款式與入數類，避免誘導當成標籤', () => {
+        expect(COMMON_VARIANTS).not.toContain(SINGLE_VARIANT)
+        expect(COMMON_VARIANTS).not.toContain('60入')
+        expect(COMMON_VARIANTS).not.toContain('100入')
+        expect(COMMON_VARIANTS).toContain('黑')
+        expect(COMMON_VARIANTS).toContain('透明')
     })
 
     it('快選已將桌墊與卡本拆成兩個獨立項目', () => {

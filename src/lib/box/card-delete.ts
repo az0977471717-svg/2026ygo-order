@@ -2,6 +2,7 @@ import 'server-only'
 
 import type { Prisma } from '@/generated/prisma/client'
 import { lockBoxCatalog } from '@/lib/core/box-lock'
+import { hasRutenActivity, isItemMode } from './category'
 
 // 刪除卡片（單張刪除與批次刪除共用，只在伺服器端使用）
 // 規則：卡的所有稀有度都沒有訂購紀錄（含已取消）才能刪除；有紀錄的略過，保留號碼牌紀錄
@@ -18,11 +19,14 @@ export async function deleteUnorderedCards(
     cardIds: number[]
 ): Promise<{
     boxFound: boolean
+    itemMode: boolean
     deleted: DeletedCard[]
-    skipped: { cardNumber: string; orderedCount: number }[]
+    skipped: { cardNumber: string; orderedCount: number; rutenLocked: boolean }[]
     imageUrls: string[]
 }> {
-    if (!(await lockBoxCatalog(tx, boxId))) return { boxFound: false, deleted: [], skipped: [], imageUrls: [] }
+    if (!(await lockBoxCatalog(tx, boxId))) return { boxFound: false, itemMode: false, deleted: [], skipped: [], imageUrls: [] }
+    const box = await tx.box.findUnique({ where: { id: boxId }, select: { mode: true } })
+    const itemMode = isItemMode(box)
 
     const cards = await tx.card.findMany({
         where: { id: { in: cardIds }, boxId },
@@ -33,13 +37,22 @@ export async function deleteUnorderedCards(
             nameZh: true,
             imageUrl: true,
             skus: {
-                select: { rarity: true, saleItems: { select: { rutenImageUrl: true } }, _count: { select: { tickets: true } } },
+                select: {
+                    rarity: true,
+                    saleItems: { select: { rutenImageUrl: true, pulledQty: true, rutenExportedAt: true } },
+                    _count: { select: { tickets: true } },
+                },
             },
         },
     })
     const orderedCount = (c: (typeof cards)[number]) => c.skus.reduce((sum, s) => sum + s._count.tickets, 0)
-    const deletable = cards.filter((c) => orderedCount(c) === 0)
-    const skipped = cards.filter((c) => orderedCount(c) > 0).map((c) => ({ cardNumber: c.cardNumber, orderedCount: orderedCount(c) }))
+    const rutenLocked = (c: (typeof cards)[number]) => itemMode && c.skus.some((s) => hasRutenActivity(s.saleItems))
+    const isLocked = (c: (typeof cards)[number]) => orderedCount(c) > 0 || rutenLocked(c)
+
+    const deletable = cards.filter((c) => !isLocked(c))
+    const skipped = cards
+        .filter((c) => isLocked(c))
+        .map((c) => ({ cardNumber: c.cardNumber, orderedCount: orderedCount(c), rutenLocked: rutenLocked(c) }))
 
     if (deletable.length > 0) {
         const ids = deletable.map((c) => c.id)
@@ -49,6 +62,7 @@ export async function deleteUnorderedCards(
     }
     return {
         boxFound: true,
+        itemMode,
         deleted: deletable.map((c) => ({
             cardNumber: c.cardNumber,
             name: c.name,

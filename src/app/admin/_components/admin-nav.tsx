@@ -174,7 +174,7 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
         .join('\n')
 
     const shopTabs: GridItem[] = [
-        { key: 'boxes', href: '/admin', icon: '📦', label: '商品', full: '卡盒與周邊', active: pathname === '/admin' },
+        { key: 'boxes', href: '/admin', icon: '📋', label: '清單', full: '卡盒與周邊', active: pathname === '/admin' },
         {
             key: 'members',
             href: '/admin/members',

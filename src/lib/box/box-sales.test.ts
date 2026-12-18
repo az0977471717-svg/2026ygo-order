@@ -12,6 +12,7 @@ import {
     isSelling,
     leftoverRutenMissing,
     matchBox,
+    matchesCategory,
     pushRecent,
     sortedActive,
     type SaleSummary,
@@ -128,8 +129,11 @@ describe('卡盒清單', () => {
         expect(canStartPreorder({ mode: 'CATALOG', sales: [] })).toBe(true)
     })
 
-    it('分類只有一種時一個', () => {
+    it('分類只有一種時一個，且 matchesCategory 統一判斷分類篩選', () => {
         expect(categoriesOf([{ category: 'YGO' }, { category: 'YGO' }])).toEqual(['YGO'])
+        expect(matchesCategory({ category: 'YGO' }, null)).toBe(true)
+        expect(matchesCategory({ category: 'YGO' }, 'YGO')).toBe(true)
+        expect(matchesCategory({ category: 'YGO' }, 'ACCESSORY')).toBe(false)
     })
 
     it('最近用過：放最前面、去重、最多 5 個', () => {

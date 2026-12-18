@@ -11,7 +11,7 @@ import { deleteUnorderedCards } from '@/lib/box/card-delete'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { addSaleItemsForSkus } from '@/lib/sale/sale'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
-import { isItemMode } from '@/lib/box/category'
+import { hasRutenActivity, isItemMode, validateItemVariants } from '@/lib/box/category'
 
 // 編輯 / 刪除單張卡
 // - PATCH：可改卡號、日文卡名、中文卡名、卡圖、稀有度（有傳的欄位才改）
@@ -33,7 +33,14 @@ async function loadCard(idParam: string, shopId: string) {
             nameZh: true,
             imageUrl: true,
             box: { select: { code: true, mode: true } },
-            skus: { select: { id: true, rarity: true, _count: { select: { tickets: true } } } },
+            skus: {
+                select: {
+                    id: true,
+                    rarity: true,
+                    saleItems: { select: { pulledQty: true, rutenExportedAt: true } },
+                    _count: { select: { tickets: true } },
+                },
+            },
         },
     })
 }
@@ -64,6 +71,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         let toAdd: string[] = []
         let toRemove: typeof card.skus = []
         if (input.rarities) {
+            if (itemMode) {
+                const varErr = validateItemVariants(input.rarities)
+                if (varErr) return NextResponse.json({ success: false, error: varErr }, { status: 400 })
+            }
             const rarities = matchExistingRarities(
                 input.rarities,
                 card.skus.map((s) => s.rarity)
@@ -71,15 +82,27 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             const wanted = new Set(rarities)
             toAdd = rarities.filter((r) => !card.skus.some((s) => s.rarity === r))
             toRemove = card.skus.filter((s) => !wanted.has(s.rarity))
-            const blocked = toRemove.filter((s) => s._count.tickets > 0)
-            if (blocked.length > 0) {
+            const blockedByTickets = toRemove.filter((s) => s._count.tickets > 0)
+            if (blockedByTickets.length > 0) {
                 return NextResponse.json(
                     {
                         success: false,
-                        error: `${blocked.map((s) => s.rarity).join('、')} 已經有人訂過，不能移除`,
+                        error: `${blockedByTickets.map((s) => s.rarity).join('、')} 已經有人訂過，不能移除`,
                     },
                     { status: 409 }
                 )
+            }
+            if (itemMode) {
+                const blockedByRuten = toRemove.filter((s) => hasRutenActivity(s.saleItems))
+                if (blockedByRuten.length > 0) {
+                    return NextResponse.json(
+                        {
+                            success: false,
+                            error: `${blockedByRuten.map((s) => s.rarity).join('、')} 已有上架數量或曾導出露天，不能移除；請先到露天導出頁處理`,
+                        },
+                        { status: 409 }
+                    )
+                }
             }
         }
 
@@ -95,20 +118,28 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 },
             })
             if (toRemove.length > 0) {
-                // 移除的稀有度的露天照片：在交易中讀，才不會漏掉剛上傳的照片
+                // 移除的稀有度 / 款式的露天照片：在交易中讀，才不會漏掉剛上傳的照片
                 const removeIds = toRemove.map((s) => s.id)
                 images = (await tx.saleItem.findMany({ where: { skuId: { in: removeIds } }, select: { rutenImageUrl: true } })).map(
                     (s) => s.rutenImageUrl
                 )
-                // 交易中再確認一次沒有人訂，避免檢查後剛好有人下單；販售品項先刪（外鍵順序）
+                // 交易中再確認一次沒有人訂（周邊另確認沒有上架數量與導出紀錄），避免檢查後剛好變動；販售品項先刪（外鍵順序）
                 if ((await tx.cardSku.count({ where: { id: { in: removeIds }, tickets: { some: {} } } })) > 0) {
-                    throw new Error('有稀有度剛剛被訂購，請重新整理')
+                    throw new BoxConflict('有品項剛剛被訂購，請重新整理', 409)
+                }
+                if (
+                    itemMode &&
+                    (await tx.saleItem.count({
+                        where: { skuId: { in: removeIds }, OR: [{ rutenExportedAt: { not: null } }, { pulledQty: { gt: 0 } }] },
+                    })) > 0
+                ) {
+                    throw new BoxConflict('有款式剛剛設定了數量或已導出露天，請重新整理後到露天導出頁處理', 409)
                 }
                 await tx.saleItem.deleteMany({ where: { skuId: { in: removeIds } } })
                 const removed = await tx.cardSku.deleteMany({
                     where: { id: { in: toRemove.map((s) => s.id) }, tickets: { none: {} } },
                 })
-                if (removed.count !== toRemove.length) throw new Error('有稀有度剛剛被訂購，請重新整理')
+                if (removed.count !== toRemove.length) throw new BoxConflict('有品項剛剛被訂購，請重新整理', 409)
             }
             if (toAdd.length > 0) {
                 const created = await tx.cardSku.createManyAndReturn({
@@ -144,6 +175,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true })
     } catch (error: any) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        }
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
@@ -154,14 +188,19 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         if ('error' in auth) return auth.error
 
         const card = await loadCard((await params).id, auth.user.shopId)
-        if (!card) return NextResponse.json({ success: false, error: '找不到此卡' }, { status: 404 })
+        if (!card) return NextResponse.json({ success: false, error: '找不到此項目' }, { status: 404 })
         const blocked = await blockIfBusy(auth.user.shopId, card.boxId, request)
         if (blocked) return blocked
 
         const imageUrls = await prisma.$transaction(async (tx) => {
             const result = await deleteUnorderedCards(tx, card.boxId, [card.id])
             const skipped = result.skipped[0]
-            if (skipped) throw new BoxConflict(`這張卡已經有 ${skipped.orderedCount} 張訂購紀錄，不能刪除`)
+            if (skipped) {
+                if (skipped.rutenLocked) {
+                    throw new BoxConflict('這個商品已有上架數量或曾導出露天，不能刪除；請先到露天導出頁處理')
+                }
+                throw new BoxConflict(`這張卡已經有 ${skipped.orderedCount} 張訂購紀錄，不能刪除`)
+            }
             const deleted = result.deleted[0]
             if (!deleted) throw new BoxConflict('找不到此卡，請重新整理', 409)
             await tx.auditLog.create({

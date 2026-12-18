@@ -7,7 +7,7 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { parseCardInput, type CardInput } from '@/lib/box/card-input'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { addSaleItemsForSkus } from '@/lib/sale/sale'
-import { SINGLE_VARIANT, isItemMode, nextAutoItemCode } from '@/lib/box/category'
+import { SINGLE_VARIANT, hasRutenActivity, isItemMode, nextAutoItemCode, validateItemVariants } from '@/lib/box/category'
 
 // 卡盒設定頁的卡片管理
 // - GET：卡片清單，每個品項附上訂購過的張數（含已取消），有人訂過的品項不能移除
@@ -18,8 +18,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
-        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true, mode: true } })
+        if (!box) return NextResponse.json({ success: false, error: '找不到此項目' }, { status: 404 })
+        const itemMode = isItemMode(box)
 
         const [cards, counts] = await Promise.all([
             prisma.card.findMany({
@@ -31,7 +32,14 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                     name: true,
                     nameZh: true,
                     imageUrl: true,
-                    skus: { orderBy: { id: 'asc' }, select: { id: true, rarity: true } },
+                    skus: {
+                        orderBy: { id: 'asc' },
+                        select: {
+                            id: true,
+                            rarity: true,
+                            ...(itemMode ? { saleItems: { select: { pulledQty: true, rutenExportedAt: true } } } : {}),
+                        },
+                    },
                 },
             }),
             prisma.orderCardTicket.groupBy({
@@ -46,7 +54,17 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             success: true,
             cards: cards.map((c) => ({
                 ...c,
-                skus: c.skus.map((s) => ({ ...s, ticketCount: used.get(s.id) ?? 0 })),
+                skus: c.skus.map((s) => {
+                    const ticketCount = used.get(s.id) ?? 0
+                    const rutenLocked = itemMode && 'saleItems' in s && Array.isArray(s.saleItems) ? hasRutenActivity(s.saleItems) : false
+                    return {
+                        id: s.id,
+                        rarity: s.rarity,
+                        ticketCount,
+                        rutenLocked,
+                        locked: ticketCount > 0 || rutenLocked,
+                    }
+                }),
             })),
         })
     } catch (error: any) {
@@ -79,6 +97,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const parsed = parseCardInput(raw, false, itemMode)
         if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
         const input = parsed.input as CardInput
+        if (itemMode) {
+            const varErr = validateItemVariants(input.rarities)
+            if (varErr) return NextResponse.json({ success: false, error: varErr }, { status: 400 })
+        }
 
         const exists = await prisma.card.findUnique({
             where: { boxId_cardNumber: { boxId: box.id, cardNumber: input.cardNumber } },

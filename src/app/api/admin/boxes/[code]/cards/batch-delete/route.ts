@@ -53,20 +53,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     },
                 })
             }
-            return { deleted: result.deleted.length, skipped: result.skipped.map((c) => c.cardNumber), imageUrls: result.imageUrls }
+            return {
+                itemMode: result.itemMode,
+                deleted: result.deleted.length,
+                skipped: result.skipped.map((c) => c.cardNumber),
+                imageUrls: result.imageUrls,
+            }
         })
         deleteImagesAfterResponse(result.imageUrls)
 
         if (result.deleted > 0) revalidateBox(code)
         const skippedText =
             result.skipped.length > 0
-                ? `\n略過 ${result.skipped.length} 張有訂購紀錄的卡：${result.skipped.slice(0, 20).join('、')}${result.skipped.length > 20 ? '…' : ''}`
+                ? `\n略過 ${result.skipped.length} ${result.itemMode ? '項已有上架數量或曾導出露天的商品' : '張有訂購紀錄的卡'}：${result.skipped.slice(0, 20).join('、')}${result.skipped.length > 20 ? '…' : ''}`
                 : ''
         return NextResponse.json({
             success: true,
             deleted: result.deleted,
             skipped: result.skipped,
-            message: `已刪除 ${result.deleted} 張卡。${skippedText}`,
+            message: `已刪除 ${result.deleted} ${result.itemMode ? '項商品' : '張卡'}。${skippedText}`,
         })
     } catch (error: any) {
         if (error instanceof BoxConflict) {

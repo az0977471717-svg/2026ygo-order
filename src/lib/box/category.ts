@@ -72,21 +72,47 @@ export function isValidModeCategory(mode: BoxMode, category: string): boolean {
     return !!def && def.defaultMode === mode
 }
 
-// 周邊商品款式驗證：
-// - 「只有一種」：只能是 [SINGLE_VARIANT]
-// - 「分多款各別賣」：不可混含 SINGLE_VARIANT，且至少要 2 個款式（只有 1 個會跟「只有一種」重複且標題多餘）
-// 回傳錯誤訊息；合法回傳空字串
+export type ItemVariantInput = {
+    skuId?: number
+    name: string // 留空代表「單一款式」（僅 1 列時合法）
+}
+
+// 解析並驗證周邊商品的款式清單（前後端共用）：
+// - 只有 1 列時：可留空（底層存成 SINGLE_VARIANT），也可以取名字（手打「單一款式」視同留空）
+// - 有 2 列以上時：每一列都要有名字、不可重複、不可手打保留字「單一款式」
+export function normalizeItemVariants(
+    input: readonly ItemVariantInput[],
+    maxLen = 20,
+    maxCount = 20
+): { rows: { skuId?: number; rarity: string }[] } | { error: string } {
+    if (input.length === 0) return { error: '至少需要一列款式' }
+    if (input.length > maxCount) return { error: `款式最多 ${maxCount} 種` }
+
+    if (input.length === 1) {
+        const trimmed = input[0].name.trim()
+        if (trimmed.length > maxLen) return { error: `款式名稱限 ${maxLen} 字` }
+        const rarity = !trimmed || isSingleVariant(trimmed) ? SINGLE_VARIANT : trimmed
+        return { rows: [{ ...(input[0].skuId !== undefined ? { skuId: input[0].skuId } : {}), rarity }] }
+    }
+
+    const seen = new Set<string>()
+    const out: { skuId?: number; rarity: string }[] = []
+    for (const row of input) {
+        const trimmed = row.name.trim()
+        if (!trimmed) return { error: '有 2 列以上款式時，每一列都要填寫名稱' }
+        if (trimmed.length > maxLen) return { error: `款式名稱限 ${maxLen} 字` }
+        if (isSingleVariant(trimmed)) return { error: `有 2 列以上款式時，不能使用「${SINGLE_VARIANT}」當名稱` }
+        if (seen.has(trimmed)) return { error: `款式名稱「${trimmed}」重複了` }
+        seen.add(trimmed)
+        out.push({ ...(row.skuId !== undefined ? { skuId: row.skuId } : {}), rarity: trimmed })
+    }
+    return { rows: out }
+}
+
+// 簡化版字串清單驗證（相容只傳名稱陣列的情境）；合法回傳空字串
 export function validateItemVariants(variants: string[]): string {
-    const clean = [...new Set(variants.map((v) => v.trim()).filter(Boolean))]
-    if (clean.length === 0) return '請選擇款式'
-    const hasSingle = clean.some((v) => isSingleVariant(v))
-    if (hasSingle) {
-        return clean.length === 1 ? '' : `「${SINGLE_VARIANT}」不能和其他款式同時存在`
-    }
-    if (clean.length < 2) {
-        return '分多款至少要填 2 個款式；如果只有一種，請選「只有一種」'
-    }
-    return ''
+    const res = normalizeItemVariants(variants.map((name) => ({ name })))
+    return 'error' in res ? res.error : ''
 }
 
 // 周邊品項是否鎖定（只看進行中、尚未結束的上架：有導出過露天、或有設定上架數量）：
@@ -97,10 +123,23 @@ export type RutenActivityItem = {
     sale?: { status: string } | null
 }
 
+export function summarizeRutenActivity(saleItems: readonly RutenActivityItem[]): {
+    activeQty: number
+    activeExported: boolean
+    locked: boolean
+} {
+    let activeQty = 0
+    let activeExported = false
+    for (const i of saleItems) {
+        if (i.sale?.status === 'ARCHIVED') continue
+        if ((i.pulledQty ?? 0) > 0) activeQty += i.pulledQty ?? 0
+        if (i.rutenExportedAt !== null) activeExported = true
+    }
+    return { activeQty, activeExported, locked: activeExported || activeQty > 0 }
+}
+
 export function hasRutenActivity(saleItems: readonly RutenActivityItem[]): boolean {
-    return saleItems.some(
-        (i) => i.sale?.status !== 'ARCHIVED' && (i.rutenExportedAt !== null || (i.pulledQty ?? 0) > 0)
-    )
+    return summarizeRutenActivity(saleItems).locked
 }
 
 export function isItemSkuLocked(sku: {

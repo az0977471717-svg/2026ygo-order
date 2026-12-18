@@ -7,7 +7,7 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { parseCardInput, type CardInput } from '@/lib/box/card-input'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { addSaleItemsForSkus } from '@/lib/sale/sale'
-import { SINGLE_VARIANT, hasRutenActivity, isItemMode, nextAutoItemCode, validateItemVariants } from '@/lib/box/category'
+import { SINGLE_VARIANT, isItemMode, nextAutoItemCode, normalizeItemVariants, summarizeRutenActivity } from '@/lib/box/category'
 
 // 卡盒設定頁的卡片管理
 // - GET：卡片清單，每個品項附上訂購過的張數（含已取消），有人訂過的品項不能移除
@@ -63,13 +63,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 ...c,
                 skus: c.skus.map((s) => {
                     const ticketCount = used.get(s.id) ?? 0
-                    const rutenLocked = itemMode && 'saleItems' in s && Array.isArray(s.saleItems) ? hasRutenActivity(s.saleItems) : false
+                    const act =
+                        itemMode && 'saleItems' in s && Array.isArray(s.saleItems)
+                            ? summarizeRutenActivity(s.saleItems)
+                            : { activeQty: 0, activeExported: false, locked: false }
                     return {
                         id: s.id,
                         rarity: s.rarity,
                         ticketCount,
-                        rutenLocked,
-                        locked: ticketCount > 0 || rutenLocked,
+                        rutenLocked: act.locked,
+                        activeQty: act.activeQty,
+                        activeExported: act.activeExported,
+                        locked: ticketCount > 0 || act.locked,
                     }
                 }),
             })),
@@ -97,17 +102,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 const existing = await prisma.card.findMany({ where: { boxId: box.id }, select: { cardNumber: true } })
                 raw.cardNumber = nextAutoItemCode(existing.map((c) => c.cardNumber))
             }
-            if (!Array.isArray(raw?.rarities) || raw.rarities.length === 0) {
+            if (Array.isArray(raw?.variants)) {
+                const rows = raw.variants.map((v: unknown) => ({
+                    name: typeof (v as { name?: unknown })?.name === 'string' ? (v as { name: string }).name : '',
+                }))
+                const norm = normalizeItemVariants(rows)
+                if ('error' in norm) return NextResponse.json({ success: false, error: norm.error }, { status: 400 })
+                raw.rarities = norm.rows.map((r) => r.rarity)
+            } else if (!Array.isArray(raw?.rarities) || raw.rarities.length === 0) {
                 raw.rarities = [SINGLE_VARIANT]
+            } else {
+                const norm = normalizeItemVariants(
+                    raw.rarities.map((r: unknown) => ({ name: typeof r === 'string' ? r : '' }))
+                )
+                if ('error' in norm) return NextResponse.json({ success: false, error: norm.error }, { status: 400 })
+                raw.rarities = norm.rows.map((r) => r.rarity)
             }
         }
         const parsed = parseCardInput(raw, false, itemMode)
         if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
         const input = parsed.input as CardInput
-        if (itemMode) {
-            const varErr = validateItemVariants(input.rarities)
-            if (varErr) return NextResponse.json({ success: false, error: varErr }, { status: 400 })
-        }
 
         const exists = await prisma.card.findUnique({
             where: { boxId_cardNumber: { boxId: box.id, cardNumber: input.cardNumber } },

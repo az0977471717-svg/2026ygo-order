@@ -16,6 +16,8 @@ import {
     isSingleVariant,
     isValidModeCategory,
     nextAutoItemCode,
+    normalizeItemVariants,
+    summarizeRutenActivity,
     uniqueBoxCode,
     validateItemVariants,
 } from './category'
@@ -76,20 +78,43 @@ describe('box category & mode rules', () => {
         expect(isValidModeCategory('ITEM', 'YGO')).toBe(false)
     })
 
-    it('validateItemVariants 驗證單一款式與分多款（至少 2 款且不混單一款式）', () => {
+    it('normalizeItemVariants：1 列可留空或取名，2 列以上每列必填、不重複且不含保留字', () => {
+        expect(normalizeItemVariants([{ name: '' }])).toEqual({ rows: [{ rarity: SINGLE_VARIANT }] })
+        expect(normalizeItemVariants([{ skuId: 10, name: '' }])).toEqual({ rows: [{ skuId: 10, rarity: SINGLE_VARIANT }] })
+        expect(normalizeItemVariants([{ skuId: 10, name: '黑' }])).toEqual({ rows: [{ skuId: 10, rarity: '黑' }] })
+        expect(normalizeItemVariants([{ skuId: 10, name: SINGLE_VARIANT }])).toEqual({ rows: [{ skuId: 10, rarity: SINGLE_VARIANT }] })
+        expect(normalizeItemVariants([{ skuId: 10, name: '黑' }, { name: '白' }])).toEqual({
+            rows: [
+                { skuId: 10, rarity: '黑' },
+                { rarity: '白' },
+            ],
+        })
+
+        expect('error' in normalizeItemVariants([])).toBe(true)
+        expect('error' in normalizeItemVariants([{ name: '黑' }, { name: '' }])).toBe(true)
+        expect('error' in normalizeItemVariants([{ name: '黑' }, { name: ' 黑 ' }])).toBe(true)
+        expect('error' in normalizeItemVariants([{ name: '黑' }, { name: SINGLE_VARIANT }])).toBe(true)
+        expect(validateItemVariants(['黑'])).toBe('')
         expect(validateItemVariants([SINGLE_VARIANT])).toBe('')
-        expect(validateItemVariants(['黑', '白'])).toBe('')
-        expect(validateItemVariants([])).not.toBe('')
-        expect(validateItemVariants(['黑'])).not.toBe('')
-        expect(validateItemVariants([SINGLE_VARIANT, '黑'])).not.toBe('')
     })
 
-    it('hasRutenActivity 與 isItemSkuLocked 只看進行中的上架（排除已結束 ARCHIVED）', () => {
+    it('summarizeRutenActivity 與 hasRutenActivity 只看進行中的上架（排除已結束 ARCHIVED）', () => {
+        expect(summarizeRutenActivity([{ pulledQty: 0, rutenExportedAt: null }])).toEqual({ activeQty: 0, activeExported: false, locked: false })
+        expect(summarizeRutenActivity([{ pulledQty: 3, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'DRAFT' } }])).toEqual({
+            activeQty: 3,
+            activeExported: true,
+            locked: true,
+        })
+        expect(summarizeRutenActivity([{ pulledQty: 5, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'ARCHIVED' } }])).toEqual({
+            activeQty: 0,
+            activeExported: false,
+            locked: false,
+        })
+
         expect(hasRutenActivity([{ pulledQty: 0, rutenExportedAt: null }])).toBe(false)
         expect(hasRutenActivity([{ pulledQty: null, rutenExportedAt: null }])).toBe(false)
         expect(hasRutenActivity([{ pulledQty: 1, rutenExportedAt: null, sale: { status: 'DRAFT' } }])).toBe(true)
         expect(hasRutenActivity([{ pulledQty: 0, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'DRAFT' } }])).toBe(true)
-        // 已結束的上架不鎖定，讓停產款式可移除、不再販賣的商品可刪除
         expect(hasRutenActivity([{ pulledQty: 5, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'ARCHIVED' } }])).toBe(false)
 
         expect(isItemSkuLocked({ ticketCount: 0, saleItems: [{ pulledQty: 0, rutenExportedAt: null }] })).toBe(false)

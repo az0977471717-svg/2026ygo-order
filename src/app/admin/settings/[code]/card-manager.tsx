@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import RarityPicker from './rarity-picker'
-import VariantPicker from './variant-picker'
+import VariantPicker, { createEmptyVariantRows, type VariantRow } from './variant-picker'
 import { cardName, cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
 import { CardImageBar, CardImageSlot, uploadCardImage, useCardImages } from './card-image'
@@ -11,7 +11,7 @@ import RarityRename from './rarity-rename'
 import CardListCheck from './card-list-check'
 import type { RenamedCard } from './yugipedia-names'
 import { sortRarities } from '@/lib/box/rarity'
-import { SINGLE_VARIANT, nextAutoItemCode, validateItemVariants } from '@/lib/box/category'
+import { isSingleVariant, nextAutoItemCode, normalizeItemVariants } from '@/lib/box/category'
 
 // 卡盒設定頁「卡表」分頁的卡片管理：切到分頁時才載入卡片清單
 // - 清單固定高度、框內捲動；快速篩選「無中文名」「無卡圖」找出要補的卡
@@ -25,12 +25,20 @@ import { SINGLE_VARIANT, nextAutoItemCode, validateItemVariants } from '@/lib/bo
 // - 批次刪除（例如匯錯卡表）：勾選卡片，或搜尋後「全選目前列表」，再按「刪除已選」
 // - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除（也不能勾選），伺服器也會再檢查
 
-type Sku = { id: number; rarity: string; ticketCount: number; locked?: boolean; rutenLocked?: boolean }
-// name：日文官方卡名；nameZh：中文卡名（沒有時顯示日文名）
+type Sku = {
+    id: number
+    rarity: string
+    ticketCount: number
+    locked?: boolean
+    rutenLocked?: boolean
+    activeQty?: number
+    activeExported?: boolean
+}
+// name：日文官方卡名（周邊為商品名稱）；nameZh：中文卡名（沒有時顯示 name）
 type Card = { id: number; cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; skus: Sku[] }
-type Form = { cardNumber: string; name: string; nameZh: string; imageUrl: string; rarities: string[] }
+type Form = { cardNumber: string; name: string; nameZh: string; imageUrl: string; rarities: string[]; variants: VariantRow[] }
 
-const emptyForm: Form = { cardNumber: '', name: '', nameZh: '', imageUrl: '', rarities: [] }
+const emptyForm: Form = { cardNumber: '', name: '', nameZh: '', imageUrl: '', rarities: [], variants: createEmptyVariantRows() }
 
 // 快速篩選：找出還要補中文名 / 卡圖的卡
 type Filter = 'all' | 'noZh' | 'noImg'
@@ -161,7 +169,7 @@ export default function CardManager({
             // 剛建好的周邊（0 商品）：自動展開新增表單，省去多點一次
             if (itemMode && c && c.length === 0 && !autoOpenedRef.current) {
                 autoOpenedRef.current = true
-                setAdding({ ...emptyForm, cardNumber: nextAutoItemCode([]), rarities: [SINGLE_VARIANT] })
+                setAdding({ ...emptyForm, cardNumber: nextAutoItemCode([]), variants: createEmptyVariantRows() })
             }
         })
         return () => {
@@ -193,13 +201,22 @@ export default function CardManager({
         }
     }
 
-    const toBody = (f: Form) => ({
-        cardNumber: f.cardNumber,
-        name: f.name,
-        nameZh: f.nameZh,
-        imageUrl: f.imageUrl,
-        rarities: f.rarities,
-    })
+    const toBody = (f: Form) =>
+        itemMode
+            ? {
+                  cardNumber: f.cardNumber,
+                  name: f.name,
+                  nameZh: f.nameZh,
+                  imageUrl: f.imageUrl,
+                  variants: f.variants.map((v) => ({ ...(v.skuId !== undefined ? { skuId: v.skuId } : {}), name: v.name })),
+              }
+            : {
+                  cardNumber: f.cardNumber,
+                  name: f.name,
+                  nameZh: f.nameZh,
+                  imageUrl: f.imageUrl,
+                  rarities: f.rarities,
+              }
 
     const handleAdd = async (keepOpen = false) => {
         if (!adding) return
@@ -234,7 +251,7 @@ export default function CardManager({
                 setAdding({
                     ...emptyForm,
                     cardNumber: nextAutoItemCode((latest ?? []).map((c) => c.cardNumber)),
-                    rarities: [SINGLE_VARIANT],
+                    variants: createEmptyVariantRows(),
                 })
             } else {
                 setAdding(null)
@@ -319,14 +336,14 @@ export default function CardManager({
                     />
                 </label>
                 <div className="space-y-1 sm:col-span-2">
-                    <span className="font-bold text-slate-700 block">款式設定</span>
+                    <span className="font-bold text-slate-700 block">款式（選填，沒有不同款式就留空）</span>
                     <VariantPicker
                         key={editCard ? `edit-${editCard.id}` : `add-${addSeq}`}
                         itemName={f.name}
-                        value={f.rarities}
-                        onChange={(rarities) => set({ ...f, rarities })}
+                        value={f.variants}
+                        onChange={(variants) => set({ ...f, variants })}
                         boxVariants={boxRarities}
-                        locked={lockedRarities}
+                        isEditing={!!editCard}
                     />
                 </div>
                 {/* 手機直接拍照 / 從相簿選圖；圖片網址改收進折疊選填 */}
@@ -422,7 +439,7 @@ export default function CardManager({
                 </label>
                 {lockedRarities.length > 0 && (
                     <p className="sm:col-span-2 text-[10px] text-amber-700">
-                        標 ★ 的 {lockedRarities.join('、')} 已經在露天上架或有設定上架數量，不能移除。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記。
+                        標 ★ 的 {lockedRarities.join('、')} 進行中上架已有數量或已導出，不能移除（可以直接改名）。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記。
                     </p>
                 )}
             </div>
@@ -474,17 +491,19 @@ export default function CardManager({
                 ? {
                       ...emptyForm,
                       cardNumber: nextAutoItemCode((cards ?? []).map((c) => c.cardNumber)),
-                      rarities: [SINGLE_VARIANT],
+                      variants: createEmptyVariantRows(),
                   }
                 : emptyForm
         )
     }
+    const itemVariantsValid = (variants: VariantRow[]) =>
+        !('error' in normalizeItemVariants(variants.map((v) => ({ skuId: v.skuId, name: v.name }))))
     const canSubmitAdd = itemMode
-        ? !busy && !!adding?.name.trim() && validateItemVariants(adding?.rarities ?? []) === ''
+        ? !busy && !!adding?.name.trim() && itemVariantsValid(adding?.variants ?? [])
         : !busy && !!adding?.cardNumber.trim() && !!adding?.name.trim() && (adding?.rarities.length ?? 0) > 0
     const canSubmitEdit = (f: Form) =>
         itemMode
-            ? !busy && !!f.cardNumber.trim() && !!f.name.trim() && validateItemVariants(f.rarities) === ''
+            ? !busy && !!f.cardNumber.trim() && !!f.name.trim() && itemVariantsValid(f.variants)
             : !busy && !!f.cardNumber.trim() && !!f.name.trim() && f.rarities.length > 0
 
     return (
@@ -698,6 +717,21 @@ export default function CardManager({
                                                                         nameZh: c.nameZh ?? '',
                                                                         imageUrl: c.imageUrl ?? '',
                                                                         rarities: c.skus.map((s) => s.rarity),
+                                                                        variants:
+                                                                            c.skus.length > 0
+                                                                                ? c.skus.map((s) => {
+                                                                                      const display = isSingleVariant(s.rarity) ? '' : s.rarity
+                                                                                      return {
+                                                                                          key: `sku-${s.id}`,
+                                                                                          skuId: s.id,
+                                                                                          originalName: display,
+                                                                                          name: display,
+                                                                                          locked: isSkuLocked(s),
+                                                                                          activeQty: s.activeQty ?? 0,
+                                                                                          activeExported: s.activeExported ?? false,
+                                                                                      }
+                                                                                  })
+                                                                                : createEmptyVariantRows(),
                                                                     },
                                                                     initialImageUrl: c.imageUrl ?? '',
                                                                 })

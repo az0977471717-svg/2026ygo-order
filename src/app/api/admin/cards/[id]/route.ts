@@ -11,7 +11,7 @@ import { deleteUnorderedCards } from '@/lib/box/card-delete'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { addSaleItemsForSkus } from '@/lib/sale/sale'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
-import { hasRutenActivity, isItemMode, validateItemVariants } from '@/lib/box/category'
+import { hasRutenActivity, isItemMode, normalizeItemVariants } from '@/lib/box/category'
 
 // 編輯 / 刪除單張卡
 // - PATCH：可改卡號、日文卡名、中文卡名、卡圖、稀有度（有傳的欄位才改）
@@ -59,7 +59,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (blocked) return blocked
 
         const itemMode = isItemMode(card.box)
-        const parsed = parseCardInput(await request.json().catch(() => ({})), true, itemMode)
+        const rawBody = await request.json().catch(() => ({}))
+        const hasVariantsBody = itemMode && rawBody?.variants !== undefined
+        const parsed = parseCardInput(hasVariantsBody ? { ...rawBody, rarities: undefined } : rawBody, true, itemMode)
         if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
         const input = parsed.input
 
@@ -73,10 +75,46 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
         let toAdd: string[] = []
         let toRemove: typeof card.skus = []
-        if (input.rarities) {
+        let toRename: { skuId: number; from: string; to: string }[] = []
+
+        if (hasVariantsBody) {
+            // 周邊新介面：依 skuId 原地改名、保留價格／數量／照片／導出紀錄；沒有 skuId 的新增；缺席的移除
+            if (!Array.isArray(rawBody.variants)) {
+                return NextResponse.json({ success: false, error: '款式格式錯誤' }, { status: 400 })
+            }
+            const rawRows: { skuId?: number; name: string }[] = []
+            const seenIds = new Set<number>()
+            const skuById = new Map(card.skus.map((s) => [s.id, s]))
+            for (const v of rawBody.variants) {
+                const name = typeof v?.name === 'string' ? v.name : ''
+                if (v?.skuId !== undefined && v?.skuId !== null) {
+                    const id = Number(v.skuId)
+                    if (!Number.isInteger(id) || !skuById.has(id)) {
+                        return NextResponse.json({ success: false, error: '有款式已不存在，請重新整理' }, { status: 409 })
+                    }
+                    if (seenIds.has(id)) {
+                        return NextResponse.json({ success: false, error: '款式資料重複，請重新整理' }, { status: 400 })
+                    }
+                    seenIds.add(id)
+                    rawRows.push({ skuId: id, name })
+                } else {
+                    rawRows.push({ name })
+                }
+            }
+            const norm = normalizeItemVariants(rawRows)
+            if ('error' in norm) return NextResponse.json({ success: false, error: norm.error }, { status: 400 })
+
+            toRemove = card.skus.filter((s) => !seenIds.has(s.id))
+            toRename = norm.rows
+                .filter((r): r is { skuId: number; rarity: string } => r.skuId !== undefined)
+                .map((r) => ({ skuId: r.skuId, from: skuById.get(r.skuId)!.rarity, to: r.rarity }))
+                .filter((r) => r.from !== r.to)
+            toAdd = norm.rows.filter((r) => r.skuId === undefined).map((r) => r.rarity)
+        } else if (input.rarities) {
             if (itemMode) {
-                const varErr = validateItemVariants(input.rarities)
-                if (varErr) return NextResponse.json({ success: false, error: varErr }, { status: 400 })
+                const norm = normalizeItemVariants(input.rarities.map((name) => ({ name })))
+                if ('error' in norm) return NextResponse.json({ success: false, error: norm.error }, { status: 400 })
+                input.rarities = norm.rows.map((r) => r.rarity)
             }
             const rarities = matchExistingRarities(
                 input.rarities,
@@ -85,6 +123,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             const wanted = new Set(rarities)
             toAdd = rarities.filter((r) => !card.skus.some((s) => s.rarity === r))
             toRemove = card.skus.filter((s) => !wanted.has(s.rarity))
+        }
+
+        if (toRemove.length > 0) {
             const blockedByTickets = toRemove.filter((s) => s._count.tickets > 0)
             if (blockedByTickets.length > 0) {
                 return NextResponse.json(
@@ -104,7 +145,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                         {
                             success: false,
                             error: hasExported
-                                ? `${names} 已經在露天上架，不能改。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記。`
+                                ? `${names} 已經在露天上架，不能移除。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記。`
                                 : `${names} 目前有設定上架數量，不能移除；若尚未上架，可先到露天導出頁將數量調為 0。`,
                         },
                         { status: 409 }
@@ -130,7 +171,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 images = (await tx.saleItem.findMany({ where: { skuId: { in: removeIds } }, select: { rutenImageUrl: true } })).map(
                     (s) => s.rutenImageUrl
                 )
-                // 交易中再確認一次沒有人訂（周邊另確認沒有上架數量與導出紀錄），避免檢查後剛好變動；販售品項先刪（外鍵順序）
+                // 交易中再確認一次沒有人訂（周邊另確認進行中上架沒有數量與導出紀錄），避免檢查後剛好變動；販售品項先刪（外鍵順序）
                 if ((await tx.cardSku.count({ where: { id: { in: removeIds }, tickets: { some: {} } } })) > 0) {
                     throw new BoxConflict('有品項剛剛被訂購，請重新整理', 409)
                 }
@@ -144,7 +185,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                         },
                     })) > 0
                 ) {
-                    throw new BoxConflict('有款式已經在露天上架或剛剛設定了數量，不能改；請重新整理。', 409)
+                    throw new BoxConflict('有款式已經在露天上架或剛剛設定了數量，不能移除；請重新整理。', 409)
                 }
                 await tx.saleItem.deleteMany({ where: { skuId: { in: removeIds } } })
                 const removed = await tx.cardSku.deleteMany({
@@ -152,12 +193,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 })
                 if (removed.count !== toRemove.length) throw new BoxConflict('有品項剛剛被訂購，請重新整理', 409)
             }
+            if (toRename.length > 0) {
+                // 先暫改為不重複暫存名再改成目標名，避免同時交換名稱（例如 黑↔白）撞 (card_id, rarity) 唯一約束
+                const stamp = Date.now()
+                for (const r of toRename) {
+                    await tx.cardSku.update({ where: { id: r.skuId }, data: { rarity: `__r_${r.skuId}_${stamp}__` } })
+                }
+                for (const r of toRename) {
+                    await tx.cardSku.update({ where: { id: r.skuId }, data: { rarity: r.to } })
+                }
+            }
             if (toAdd.length > 0) {
                 const created = await tx.cardSku.createManyAndReturn({
                     data: toAdd.map((rarity) => ({ cardId: card.id, rarity })),
                     select: { id: true },
                 })
-                // 新的稀有度也要出現在這盒的販售裡（價格、開出張數之後再填）
+                // 新的稀有度 / 款式也要出現在這盒的販售裡（價格、開出張數之後再填）
                 await addSaleItemsForSkus(tx, card.boxId, created.map((c) => c.id))
             }
             await tx.auditLog.create({
@@ -173,7 +224,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                         imageUrl: card.imageUrl,
                         rarities: card.skus.map((s) => s.rarity),
                     },
-                    afterVal: { ...input, added: toAdd, removed: toRemove.map((s) => s.rarity) },
+                    afterVal: { ...input, renamed: toRename, added: toAdd, removed: toRemove.map((s) => s.rarity) },
                 },
             })
             // 卡圖換成別的網址或清空：舊的若是 R2 上傳的卡圖要清掉（外部網址會略過）

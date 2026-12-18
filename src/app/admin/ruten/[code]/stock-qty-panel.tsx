@@ -118,6 +118,8 @@ export default function StockQtyPanel({
         await submitSave(false)
     }
 
+    const zeroCount = items.filter((i) => i.qty === 0).length
+
     return (
         <section className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -131,6 +133,11 @@ export default function StockQtyPanel({
                     {open ? '收起' : `調整${qtyLabel}`}
                 </button>
             </div>
+            {!open && zeroCount > 0 && (
+                <p className="text-[11px] text-gray-500">
+                    另有 {zeroCount} 項目前{qtyLabel}為 0（不會出現在下方列表，點「調整{qtyLabel}」填入後即可上架）
+                </p>
+            )}
             {open && (
                 <>
                     <p className="text-[11px] text-gray-500">

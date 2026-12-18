@@ -458,7 +458,7 @@ export default function Settings() {
                         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
                             <p className="text-xs text-gray-600">
                                 {box.activeStockSaleId
-                                    ? `目前有 ${box.cardCount} 項商品，露天上架進行中。新增的商品會自動同步到這次上架。`
+                                    ? `目前有 ${box.cardCount} 項商品，露天上架進行中。新增商品後，到露天導出頁「調整數量」填入數量即可上架。`
                                     : box.cardCount > 0
                                       ? `已建立 ${box.cardCount} 項商品，還沒上架露天。`
                                       : '先在下方新增商品與照片，建好後就能設定數量並導出露天。'}

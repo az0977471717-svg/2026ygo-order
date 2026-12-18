@@ -76,7 +76,9 @@ export default function ItemRow({
                     type="button"
                     onClick={handleThumbClick}
                     disabled={readOnly || uploading}
-                    aria-label={`${i.cardNumber} ${i.rarity} ${i.rutenImageUrl ? '管理實卡照' : '拍實卡照或選圖'}`}
+                    aria-label={`${i.cardNumber} ${i.rarity} ${
+                        i.rutenImageUrl ? (itemMode ? '管理款式照' : '管理實卡照') : itemMode ? '拍款式照或選圖' : '拍實卡照或選圖'
+                    }`}
                     className={`relative shrink-0 w-11 h-11 rounded-lg overflow-hidden flex items-center justify-center text-base disabled:opacity-70 ${
                         i.rutenImageUrl || i.refImageUrl ? 'border border-slate-200' : 'border border-dashed border-amber-400 bg-amber-50'
                     }`}
@@ -90,7 +92,7 @@ export default function ItemRow({
                             <span
                                 className={`absolute inset-x-0 bottom-0 text-[8px] leading-3 text-center text-white ${i.rutenImageUrl ? 'bg-emerald-700/85' : 'bg-slate-900/75'}`}
                             >
-                                {i.rutenImageUrl ? '實卡照' : '參考圖'}
+                                {i.rutenImageUrl ? (itemMode ? '款式照' : '實卡照') : itemMode ? '商品圖' : '參考圖'}
                             </span>
                         </>
                     ) : (

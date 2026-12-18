@@ -60,6 +60,8 @@ export function defaultSettingsFor(box?: BoxKindInfo): RutenSettings {
     return { ...base, rutenCategory: defaultRutenCategory(box) }
 }
 
+const ITEM_ONLY_VARS_RE = /\{(商品名稱|款式|規格|周邊名稱|分類名稱)\}/
+
 export function readSettings(box?: BoxKindInfo): RutenSettings {
     const defaults = defaultSettingsFor(box)
     try {
@@ -68,6 +70,15 @@ export function readSettings(box?: BoxKindInfo): RutenSettings {
         const parsed = JSON.parse(raw)
         // 露天類別編號不跨次沿用：每次開啟一律先套用這個類型的預設類別，避免改過一次後汙染後續其他卡盒／周邊
         delete parsed.rutenCategory
+        // 舊版 handleExport 曾漏傳 box，可能把周邊標題範本蓋寫進遊戲王卡盒的設定；讀到周邊專屬變數時自動還原並回存
+        if (!isItemMode(box) && typeof parsed.titleTemplate === 'string' && ITEM_ONLY_VARS_RE.test(parsed.titleTemplate)) {
+            parsed.titleTemplate = defaults.titleTemplate
+            try {
+                localStorage.setItem(settingsKey(box), JSON.stringify(parsed))
+            } catch {
+                // 忽略儲存失敗
+            }
+        }
         return { ...defaults, ...parsed, rutenCategory: defaults.rutenCategory }
     } catch {
         return defaults

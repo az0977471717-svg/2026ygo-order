@@ -290,18 +290,28 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
             await notify('請勾選要導出的品項')
             return
         }
-        // 有沒拍實卡照的（用參考圖或沒有圖）：列出這次的圖片組成，確認照這個版本導出
-        if (photos.ref + photos.none > 0) {
-            const lines = [
-                `・實卡照 ${photos.real} 項`,
-                photos.ref > 0 && `・參考圖 ${photos.ref} 項（沒拍實卡照，用卡片管理的卡圖；不分稀有度，可能和實際稀有度不同）`,
-                photos.none > 0 && `・沒有圖 ${photos.none} 項（「圖片1」留空，上架後可到露天後台補圖）`,
-            ].filter(Boolean)
+        // 圖片確認：
+        // - 周邊模式：商品圖（ref）與款式照（real）都算已有商品照片，只在真的有「沒有圖」的品項時才確認
+        // - 卡盒模式：有沒拍實卡照的（用參考圖或沒有圖）時列出圖片組成確認
+        if (itemModeFlag ? photos.none > 0 : photos.ref + photos.none > 0) {
+            const lines = itemModeFlag
+                ? [
+                      photos.real + photos.ref > 0 && `・有商品圖 ${photos.real + photos.ref} 項`,
+                      `・沒有圖 ${photos.none} 項（「圖片1」留空，上架後可到露天後台補圖）`,
+                  ].filter(Boolean)
+                : [
+                      `・實卡照 ${photos.real} 項`,
+                      photos.ref > 0 && `・參考圖 ${photos.ref} 項（沒拍實卡照，用卡片管理的卡圖；不分稀有度，可能和實際稀有度不同）`,
+                      photos.none > 0 && `・沒有圖 ${photos.none} 項（「圖片1」留空，上架後可到露天後台補圖）`,
+                  ].filter(Boolean)
             if (
-                !(await ask(`📷 這次導出的圖片：\n${lines.join('\n')}\n\n有些品項沒有實卡照，確定要用這個版本導出？`, {
-                    confirmText: '照這個版本導出',
-                    cancelText: '先去換圖',
-                }))
+                !(await ask(
+                    `📷 這次導出的圖片：\n${lines.join('\n')}\n\n${itemModeFlag ? '有些商品沒有圖片，確定要導出？' : '有些品項沒有實卡照，確定要用這個版本導出？'}`,
+                    {
+                        confirmText: '照這個版本導出',
+                        cancelText: itemModeFlag ? '先去補圖' : '先去換圖',
+                    }
+                ))
             )
                 return
         }
@@ -332,7 +342,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     }
 
     const handleExport = async () => {
-        saveSettings(settings)
+        saveSettings(settings, preview?.box)
         setBusy(true)
         setExporting(true)
         // 伺服器已產生 CSV 並記為已導出：之後出錯也不能顯示「匯出失敗」，否則管理員可能再導一次
@@ -383,7 +393,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                 setLastZip(null)
             }
             await notify(
-                `已下載 ${rows} 項：ruten_auction_new.csv${zip ? ` + ${IMAGES_ZIP_NAME}（${images.length} 張圖${refCount > 0 ? `，其中 ${refCount} 張是參考卡圖` : ''}）` : '（沒有照片）'}\n` +
+                `已下載 ${rows} 項：ruten_auction_new.csv${zip ? ` + ${IMAGES_ZIP_NAME}（${images.length} 張圖${!itemModeFlag && refCount > 0 ? `，其中 ${refCount} 張是參考卡圖` : ''}）` : '（沒有照片）'}\n` +
                     `到露天「批量新登商品」分別選擇 CSV${zip ? ' 和 ZIP' : ''} 上傳。` +
                     (zip ? '\n沒看到 ZIP 下載的話，按頁面下方的「再下載圖片 ZIP」。' : '') +
                     (replaced > 0
@@ -413,7 +423,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         }
     }
 
-    if (!preview) return <div className="p-8 text-center text-gray-500">載入剩卡中...</div>
+    if (!preview) return <div className="p-8 text-center text-gray-500">載入中...</div>
 
     if (preview.error || !preview.box) {
         return (
@@ -622,11 +632,20 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                         </div>
                     )}
 
-                    {/* 同一張卡不同稀有度都用參考圖：露天上會是同一張圖 */}
+                    {/* 多個稀有度 / 款式共用同一張圖的提醒 */}
                     {sharedRef.length > 0 && (
                         <p className="mx-4 mb-2 bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-3 py-2 text-[11px]">
-                            ⚠️ {sharedRef.length} 張卡有兩個以上稀有度都用參考圖（例：{sharedRef.slice(0, 3).join('、')}
-                            {sharedRef.length > 3 && '…'}）：參考圖不分稀有度，露天上看不出差別，高稀有度建議換實卡照。
+                            {itemMode ? (
+                                <>
+                                    ⚠️ {sharedRef.length} 項多款式商品共用同一張商品圖（例：{sharedRef.slice(0, 3).join('、')}
+                                    {sharedRef.length > 3 && '…'}）：不同款式在露天上會顯示同一張圖，若想區分顏色或款式可點縮圖個別換拍款式照。
+                                </>
+                            ) : (
+                                <>
+                                    ⚠️ {sharedRef.length} 張卡有兩個以上稀有度都用參考圖（例：{sharedRef.slice(0, 3).join('、')}
+                                    {sharedRef.length > 3 && '…'}）：參考圖不分稀有度，露天上看不出差別，高稀有度建議換實卡照。
+                                </>
+                            )}
                         </p>
                     )}
                     {!preview.box.ended && items.length > 0 && (
@@ -635,7 +654,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                             overrideValue={overrideValue}
                             onApply={applyBatch}
                             itemMode={itemMode}
-                            defaultOpen={!!((preview.box.stock || preview.box.direct) && noPrice.length > 0)}
+                            defaultOpen={!itemMode && !!((preview.box.stock || preview.box.direct) && noPrice.length > 0)}
                         />
                     )}
                     {items.length > 0 && (
@@ -758,9 +777,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-3">
                         <h2 className="font-bold text-slate-800">有 {noPrice.length} 項還沒有露天價</h2>
                         <p className="text-xs text-gray-600 whitespace-pre-line">
-                            {`這 ${noPrice.length} 項有剩卡、但沒有露天價（也算不出公式價），不會導出：\n${noPrice
+                            {`${
+                                itemMode
+                                    ? `這 ${noPrice.length} 項有填數量、但沒有露天價，不會導出：`
+                                    : `這 ${noPrice.length} 項有剩卡、但沒有露天價（也算不出公式價），不會導出：`
+                            }\n${noPrice
                                 .slice(0, 8)
-                                .map((i) => `${i.cardNumber} ${i.rarity} ${i.name}`)
+                                .map((i) => `${i.cardNumber}${itemMode && isSingleVariant(i.rarity) ? '' : ` ${i.rarity}`} ${i.name}`)
                                 .join('\n')}${noPrice.length > 8 ? `\n…還有 ${noPrice.length - 8} 項` : ''}`}
                         </p>
                         <button

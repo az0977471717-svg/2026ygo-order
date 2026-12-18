@@ -72,6 +72,8 @@ export default function CardManager({
     const [keyword, setKeyword] = useState('')
     const [filter, setFilter] = useState<Filter>('all')
     const [adding, setAdding] = useState<Form | null>(null)
+    // 每次開新表單或「儲存並繼續新增」遞增，確保 VariantPicker 重置回預設的「只有一種」
+    const [addSeq, setAddSeq] = useState(0)
     // 周邊新增商品時可先拍照／選圖（本地預覽），按下新增後自動上傳到 R2
     const [pendingPhoto, setPendingPhoto] = useState<{ file: File; previewUrl: string } | null>(null)
     const [showUrlInput, setShowUrlInput] = useState(false)
@@ -228,6 +230,7 @@ export default function CardManager({
             setShowUrlInput(false)
             const latest = await reload()
             if (keepOpen && itemMode) {
+                setAddSeq((n) => n + 1)
                 setAdding({
                     ...emptyForm,
                     cardNumber: nextAutoItemCode((latest ?? []).map((c) => c.cardNumber)),
@@ -318,6 +321,7 @@ export default function CardManager({
                 <div className="space-y-1 sm:col-span-2">
                     <span className="font-bold text-slate-700 block">款式設定</span>
                     <VariantPicker
+                        key={editCard ? `edit-${editCard.id}` : `add-${addSeq}`}
                         itemName={f.name}
                         value={f.rarities}
                         onChange={(rarities) => set({ ...f, rarities })}
@@ -463,7 +467,8 @@ export default function CardManager({
         )
 
     const visibleFilters: Filter[] = itemMode ? ['all', 'noImg'] : ['all', 'noZh', 'noImg']
-    const startAdding = () =>
+    const startAdding = () => {
+        setAddSeq((n) => n + 1)
         setAdding(
             itemMode
                 ? {
@@ -473,6 +478,7 @@ export default function CardManager({
                   }
                 : emptyForm
         )
+    }
     const canSubmitAdd = itemMode
         ? !busy && !!adding?.name.trim() && validateItemVariants(adding?.rarities ?? []) === ''
         : !busy && !!adding?.cardNumber.trim() && !!adding?.name.trim() && (adding?.rarities.length ?? 0) > 0

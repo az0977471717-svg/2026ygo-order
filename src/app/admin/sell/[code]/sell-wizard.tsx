@@ -40,11 +40,16 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
         kind === 'STOCK'
             ? Object.values(qty).some((v) => v > 0)
             : openAt !== '' || closeAt !== '' || (cards !== null && selected.size !== allSkuIds(cards).length)
+    const itemMode = isItemMode(box)
+    const qtyWord = itemMode ? '數量' : '張數'
     useLeaveGuard(
         hasUnsaved && !busy,
         () => ({
             title: '尚未完成設定',
-            message: kind === 'STOCK' ? '已經填了手上張數但還沒建立上架，現在離開會遺失填好的張數。確定離開？' : '已經填了預購設定但還沒建立，現在離開會遺失修改。確定離開？',
+            message:
+                kind === 'STOCK'
+                    ? `已經填了手上${qtyWord}但還沒建立上架，現在離開會遺失填好的${qtyWord}。確定離開？`
+                    : '已經填了預購設定但還沒建立，現在離開會遺失修改。確定離開？',
             confirmText: '放棄並離開',
         })
     )
@@ -133,14 +138,18 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
     const title = kind === 'STOCK' ? '🛒 上架露天' : '📣 單卡預購'
     const header = <AdminHeader title={title} subtitle={box ? `${box.code} ${box.name}` : code} backHref={adminHome(code)} />
 
-    // 已經有開著的露天上架：導去那次（補貨在那裡加張數）
+    // 已經有開著的露天上架：導去那次（補貨在那裡加數量 / 張數）
     const openStock = box && kind === 'STOCK' ? activeStock(box) : null
     if (openStock) {
         return (
             <main className="min-h-screen bg-gray-100 text-gray-800">
                 {header}
                 <div className="max-w-2xl mx-auto p-6 text-center space-y-3 text-sm text-gray-600">
-                    <p>這盒已經有一次露天上架開著（同時只能一次）。補貨請在那次的露天導出頁「調整張數」加上；要重開請先在後台首頁結束那次。</p>
+                    <p>
+                        {itemMode
+                            ? '這個周邊已經有一次露天上架開著（同時只能一次）。補貨請在那次的露天導出頁「調整數量」加上；要重開請先在後台首頁結束那次。'
+                            : '這盒已經有一次露天上架開著（同時只能一次）。補貨請在那次的露天導出頁「調整張數」加上；要重開請先在後台首頁結束那次。'}
+                    </p>
                     <Link href={`/admin/ruten/${enc}?sale=${openStock.id}`} className="inline-block bg-slate-800 text-white px-4 py-2 rounded-lg font-bold">
                         到這次的露天導出
                     </Link>
@@ -149,7 +158,6 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
         )
     }
 
-    const itemMode = isItemMode(box)
     if (error || (box && kind === 'PREORDER' && !canStartPreorder(box)) || (cards && cards.length === 0)) {
         return (
             <main className="min-h-screen bg-gray-100 text-gray-800">

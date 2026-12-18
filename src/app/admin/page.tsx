@@ -104,6 +104,17 @@ export default function AdminPage() {
         init()
     }, [])
 
+    // 頁首「📋 清單」點了直接展開清單
+    useEffect(() => {
+        const openList = () => {
+            setPicking(true)
+            window.history.replaceState(null, '', '/admin')
+            window.scrollTo(0, 0)
+        }
+        window.addEventListener('admin-open-list', openList)
+        return () => window.removeEventListener('admin-open-list', openList)
+    }, [])
+
     // 單卡預購的統計（沒有單卡預購的卡盒不用載入）
     const hasPreorder = !!overview?.boxes.find((b) => b.code === selectedCode)?.sales.some((s) => s.kind === 'PREORDER')
     useEffect(() => {
@@ -236,19 +247,38 @@ export default function AdminPage() {
                     </div>
                 ) : (
                     <>
-                        {/* 目前卡盒 ＋ 切換：跟卡盒功能頁頁首同樣的面板（狀態色、大字代號） */}
+                        {/* 目前卡盒 / 周邊 ＋ 左側「← 清單」與右側切換：選中某個項目時能單手直接回清單 */}
                         {box && (
-                            <button
-                                type="button"
-                                onClick={() => setPicking((p) => !p)}
-                                aria-expanded={picking}
-                                className={`w-full flex items-center gap-3 text-left rounded-xl px-3 py-2 ${currentBoxColor(box)}`}
-                            >
-                                <CurrentBox code={box.code} box={box} />
-                                <span className="shrink-0 text-xs font-bold bg-white/70 rounded px-2 py-1">
-                                    切換 <span className={`inline-block transition-transform ${picking ? 'rotate-180' : ''}`}>▼</span>
-                                </span>
-                            </button>
+                            <div className="flex items-stretch gap-2">
+                                {!picking && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setPicking(true)
+                                            window.history.replaceState(null, '', '/admin')
+                                            window.scrollTo(0, 0)
+                                        }}
+                                        aria-label="回清單"
+                                        className="shrink-0 flex flex-col items-center justify-center gap-0.5 px-3 rounded-xl bg-slate-800 text-white hover:bg-slate-700 font-bold text-xs shadow-sm"
+                                    >
+                                        <span aria-hidden className="text-base leading-none">
+                                            ←
+                                        </span>
+                                        <span>清單</span>
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setPicking((p) => !p)}
+                                    aria-expanded={picking}
+                                    className={`flex-1 min-w-0 flex items-center gap-3 text-left rounded-xl px-3 py-2 ${currentBoxColor(box)}`}
+                                >
+                                    <CurrentBox code={box.code} box={box} />
+                                    <span className="shrink-0 text-xs font-bold bg-white/70 rounded px-2 py-1">
+                                        切換 <span className={`inline-block transition-transform ${picking ? 'rotate-180' : ''}`}>▼</span>
+                                    </span>
+                                </button>
+                            </div>
                         )}
 
                         {picking || !box ? (

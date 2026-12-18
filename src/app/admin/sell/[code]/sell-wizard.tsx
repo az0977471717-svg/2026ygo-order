@@ -136,7 +136,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
     }
 
     const title = kind === 'STOCK' ? '🛒 上架露天' : '📣 單卡預購'
-    const header = <AdminHeader title={title} subtitle={box ? `${box.code} ${box.name}` : code} backHref={adminHome(code)} />
+    const header = <AdminHeader title={title} subtitle={box ? `${box.code} ${box.name}` : code} backHref={adminHome(code)} backLabel="總覽" />
 
     // 已經有開著的露天上架：導去那次（補貨在那裡加數量 / 張數）
     const openStock = box && kind === 'STOCK' ? activeStock(box) : null

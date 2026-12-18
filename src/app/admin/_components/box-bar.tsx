@@ -47,7 +47,7 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
                 {itemMode ? '目前周邊' : '目前型錄'}
             </span>
             <span className="flex items-center gap-2 min-w-0">
-                <span className="font-black tracking-wide leading-tight" style={{ fontSize: 'calc(30px - 12px * var(--p, 0))' }}>
+                <span className="font-black tracking-wide leading-tight header-anim" style={{ fontSize: 'calc(30px - 12px * var(--p, 0))' }}>
                     {code}
                 </span>
                 {/* 收成一行時：只放第一個標籤（其他寫 +N）與名稱 */}
@@ -120,7 +120,7 @@ export default function BoxBar({ code, seg, box }: { code: string; seg: string; 
                 aria-expanded={open}
                 aria-haspopup="listbox"
                 title="點一下切換卡盒或周邊"
-                className={`w-full flex items-center gap-3 text-left ring-2 ring-white/60 hover:ring-white ${currentBoxColor(box)}`}
+                className={`w-full flex items-center gap-3 text-left ring-2 ring-white/60 hover:ring-white header-anim ${currentBoxColor(box)}`}
                 // 內距與圓角跟著收合進度縮小
                 style={{
                     padding: 'calc(8px - 4px * var(--p, 0)) calc(12px - 2px * var(--p, 0))',

@@ -86,6 +86,7 @@ export type GridItem = {
     marker?: string
     title?: string
     fullReload?: boolean
+    onClick?: () => void
 }
 
 function GridNav({ label, items }: { label: string; items: GridItem[] }) {
@@ -97,6 +98,7 @@ function GridNav({ label, items }: { label: string; items: GridItem[] }) {
                     <Tag
                         key={t.key}
                         href={t.href}
+                        onClick={t.onClick}
                         aria-current={t.active ? 'page' : undefined}
                         aria-label={t.title ? `${t.full}（${t.title.replace(/\n/g, '，')}）` : t.full}
                         title={t.title ? `${t.full}\n${t.title}` : t.full}
@@ -174,7 +176,15 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
         .join('\n')
 
     const shopTabs: GridItem[] = [
-        { key: 'boxes', href: '/admin', icon: '📋', label: '清單', full: '卡盒與周邊', active: pathname === '/admin' },
+        {
+            key: 'boxes',
+            href: '/admin',
+            icon: '📋',
+            label: '清單',
+            full: '卡盒與周邊',
+            active: pathname === '/admin',
+            onClick: pathname === '/admin' ? () => window.dispatchEvent(new Event('admin-open-list')) : undefined,
+        },
         {
             key: 'members',
             href: '/admin/members',

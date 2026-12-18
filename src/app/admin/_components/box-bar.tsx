@@ -119,7 +119,7 @@ export default function BoxBar({ code, seg, box }: { code: string; seg: string; 
                 onClick={toggle}
                 aria-expanded={open}
                 aria-haspopup="listbox"
-                title="點一下切換型錄"
+                title="點一下切換卡盒或周邊"
                 className={`w-full flex items-center gap-3 text-left ring-2 ring-white/60 hover:ring-white ${currentBoxColor(box)}`}
                 // 內距與圓角跟著收合進度縮小
                 style={{
@@ -139,18 +139,18 @@ export default function BoxBar({ code, seg, box }: { code: string; seg: string; 
                         className="fixed inset-0 z-40 bg-black/50 flex flex-col sm:items-center sm:justify-center sm:p-4"
                         role="dialog"
                         aria-modal="true"
-                        aria-label="切換型錄"
+                        aria-label="切換卡盒或周邊"
                         onClick={(e) => {
                             if (e.target === e.currentTarget) setOpen(false)
                         }}
                     >
                         <div className="bg-white text-gray-800 w-full h-dvh sm:h-auto sm:max-h-[85dvh] sm:max-w-md sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
                             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b bg-slate-50 shrink-0">
-                                <p className="text-sm font-black text-slate-800">切換型錄（留在同一個功能頁）</p>
+                                <p className="text-sm font-black text-slate-800">切換卡盒 / 周邊</p>
                                 <button
                                     type="button"
                                     onClick={() => setOpen(false)}
-                                    aria-label="關閉切換型錄"
+                                    aria-label="關閉切換"
                                     className="w-9 h-9 rounded-lg bg-slate-200 text-slate-700 font-bold text-sm flex items-center justify-center"
                                 >
                                     ✕

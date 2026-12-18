@@ -321,7 +321,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     }
     const submitItem = async () => {
         if (!itemCode || !itemName.trim() || itemCodeDup || busy || catalog === null) return
-        setBusy('建立周邊商品冊中…')
+        setBusy('建立周邊中…')
         try {
             const data = await postJson('/api/admin/boxes', {
                 mode: 'ITEM',
@@ -360,7 +360,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
         <main className="min-h-screen bg-gray-100 pb-16 text-gray-800">
             <AdminHeader
                 title="＋ 新增型錄 / 周邊"
-                subtitle={mode === 'ITEM' ? '建立第一層卡套、卡盒、備牌盒等周邊商品清單' : '只要打簡稱，代號、名稱、發售日、卡表自動帶入'}
+                subtitle={mode === 'ITEM' ? '建立第一層卡套、卡盒、備牌盒等周邊' : '只要打簡稱，代號、名稱、發售日、卡表自動帶入'}
                 backHref="/admin"
             />
             <div className="max-w-2xl mx-auto p-4 space-y-4">
@@ -388,7 +388,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                 mode === 'ITEM' ? 'border-emerald-600 bg-emerald-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
                             }`}
                         >
-                            <span className="block text-sm font-black text-slate-800">📦 周邊商品（非型錄）</span>
+                            <span className="block text-sm font-black text-slate-800">📦 周邊（非型錄）</span>
                             <span className="block text-[11px] text-gray-500 mt-0.5">第一層卡套、卡盒、備牌盒等，批量上露天</span>
                         </button>
                     </div>
@@ -476,7 +476,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                             )}
 
                             <p className="text-[11px] text-gray-500 bg-slate-50 rounded-lg p-2.5 leading-relaxed">
-                                建立後會進到「商品清單」新增各款商品、規格與圖片。上架露天時預設使用類別編號 <strong>{RUTEN_CATEGORY_ACCESSORY}</strong>（紙牌週邊），導出前隨時可改。
+                                建立後會進到「商品清單」新增各款商品、款式與照片。上架露天時預設使用類別編號 <strong>{RUTEN_CATEGORY_ACCESSORY}</strong>（紙牌週邊），導出前隨時可改。
                             </p>
 
                             <button

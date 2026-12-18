@@ -204,7 +204,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: '勾選的品項都沒有剩卡或還沒有價格，沒有可以上架的品項' }, { status: 409 })
         }
 
-        const csv = buildRutenCsv(items, settings)
+        const csv = buildRutenCsv(items, settings, { boxCode: box.code, itemMode: isItemMode(box) })
 
         let bytes: Buffer
         let replaced = 0

@@ -8,6 +8,7 @@ import { matchExistingRarities, normalizeRarity } from '@/lib/box/card-import'
 import { MAX_CARD_NUMBER, MAX_NAME, MAX_RARITIES, MAX_RARITY } from '@/lib/box/card-input'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { addSaleItemsForSkus } from '@/lib/sale/sale'
+import { isItemMode } from '@/lib/box/category'
 
 // 沒有列出 rarities 的卡會略過不匯入（N 是普卡，是實際的稀有度，不拿來當「沒寫」的預設值），並在結果列出
 const SKIPPED_LIST_MAX = 20
@@ -41,6 +42,9 @@ export async function POST(request: Request) {
 
         if (!box) {
             return NextResponse.json({ success: false, error: '找不到指定的卡盒代號' }, { status: 404 })
+        }
+        if (isItemMode(box)) {
+            return NextResponse.json({ success: false, error: '周邊不支援匯入卡表，請直接在商品清單新增商品' }, { status: 400 })
         }
         const blocked = await blockIfBusy(auth.user.shopId, box.id, request)
         if (blocked) return blocked

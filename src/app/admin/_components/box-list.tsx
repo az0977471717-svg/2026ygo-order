@@ -106,8 +106,28 @@ export default function BoxList({
     const visible = takeGroups(groups, limit)
     const hidden = shown.length - Math.min(shown.length, limit)
 
+    const qSuffix = searching ? `&q=${encodeURIComponent(query.trim())}` : ''
+
     return (
         <div className="space-y-2.5">
+            {/* 置頂雙入口：一進後台第一眼就知道可以新增「卡盒型錄」或「周邊」 */}
+            {canAdd && (
+                <div className="grid grid-cols-2 gap-2">
+                    <Link
+                        href={`/admin/boxes/new?mode=catalog${qSuffix}`}
+                        className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-3 py-2.5 rounded-xl shadow-sm"
+                    >
+                        <span>🃏 ＋ 新增卡盒型錄</span>
+                    </Link>
+                    <Link
+                        href={`/admin/boxes/new?mode=item${qSuffix}`}
+                        className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-bold px-3 py-2.5 rounded-xl shadow-sm"
+                    >
+                        <span>📦 ＋ 新增周邊</span>
+                    </Link>
+                </div>
+            )}
+
             <div className="flex items-center gap-2">
                 <input
                     type="search"
@@ -116,8 +136,8 @@ export default function BoxList({
                         setQuery(e.target.value)
                         setLimit(PAGE)
                     }}
-                    placeholder="搜尋代號或名稱（也可以直接點下面）"
-                    aria-label="搜尋卡盒"
+                    placeholder="搜尋代號或名稱（卡盒 / 周邊）"
+                    aria-label="搜尋卡盒或周邊"
                     autoFocus={autoFocus}
                     className="flex-1 min-w-0 text-sm border rounded-lg px-3 py-2 bg-gray-50"
                 />
@@ -187,7 +207,7 @@ export default function BoxList({
                 {visible.map((g) => (
                     <div key={g.year}>
                         <p className="px-3 py-1 text-[11px] font-bold text-slate-500 bg-slate-50 sticky top-0 z-[1]">{g.year}</p>
-                        <ul role="listbox" aria-label={g.year === ITEM_GROUP_LABEL ? '周邊商品' : `${g.year} 年發售`} className="divide-y">
+                        <ul role="listbox" aria-label={g.year === ITEM_GROUP_LABEL ? '周邊' : `${g.year} 年發售`} className="divide-y">
                             {g.boxes.map((b) => {
                                 const chips = boxChips(b)
                                 const selected = b.code === value
@@ -232,24 +252,10 @@ export default function BoxList({
                 )}
                 {shown.length === 0 && (
                     <p className="px-3 py-4 text-xs text-gray-500 text-center">
-                        {searching ? '清單裡沒有符合的項目' : tab === 'SELLING' ? '目前沒有販賣中的項目，到「準備中」選一項來賣' : '沒有準備中的項目'}
+                        {searching ? '清單裡沒有符合的卡盒或周邊' : tab === 'SELLING' ? '目前沒有販賣中的卡盒或周邊，到「準備中」選一個來賣' : '沒有準備中的卡盒或周邊'}
                     </p>
                 )}
             </div>
-
-            {/* 還沒建過：加入型錄或新增周邊商品（搜尋打過的字帶過去） */}
-            {canAdd && (
-                <div className="border-2 border-dashed border-slate-300 rounded-xl p-3 text-center space-y-2">
-                    <p className="text-sm font-bold text-slate-700">沒找到要賣的項目？</p>
-                    <p className="text-[11px] text-gray-500">可加入遊戲王卡盒型錄，或建立周邊商品（卡套、卡盒、備牌盒等）</p>
-                    <Link
-                        href={searching ? `/admin/boxes/new?q=${encodeURIComponent(query.trim())}` : '/admin/boxes/new'}
-                        className="inline-block bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-5 py-2.5 rounded-lg"
-                    >
-                        ＋ 新增型錄 / 周邊
-                    </Link>
-                </div>
-            )}
         </div>
     )
 }

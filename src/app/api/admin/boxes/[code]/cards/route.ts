@@ -76,7 +76,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 raw.rarities = [SINGLE_VARIANT]
             }
         }
-        const parsed = parseCardInput(raw)
+        const parsed = parseCardInput(raw, false, itemMode)
         if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
         const input = parsed.input as CardInput
 
@@ -109,7 +109,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         })
 
         revalidateBox(code)
-        return NextResponse.json({ success: true, message: `已新增 ${input.cardNumber} ${input.name}` })
+        return NextResponse.json({ success: true, cardId: card.id, message: `已新增 ${input.cardNumber} ${input.name}` })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }

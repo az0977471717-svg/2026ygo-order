@@ -10,11 +10,13 @@ export default function BatchPricePanel({
     overrideValue,
     onApply,
     defaultOpen = false,
+    itemMode = false,
 }: {
     items: RutenItem[]
     overrideValue: (i: RutenItem) => string
     onApply: (skuIds: number[], value: string) => void
     defaultOpen?: boolean
+    itemMode?: boolean
 }) {
     const [open, setOpen] = useState(defaultOpen)
     const [batchRarities, setBatchRarities] = useState<string[]>([])
@@ -94,7 +96,7 @@ export default function BatchPricePanel({
                             disabled={!priceValid || targets.length === 0}
                             className="flex-1 bg-slate-800 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-40"
                         >
-                            {batchRarities.length === 0 ? '請先選稀有度' : `套用到 ${targets.length} 個品項`}
+                            {batchRarities.length === 0 ? (itemMode ? '請先選款式' : '請先選稀有度') : `套用到 ${targets.length} 個品項`}
                         </button>
                     </div>
                     {appliedHint && <p className="text-[11px] font-bold text-emerald-700">✓ {appliedHint}</p>}

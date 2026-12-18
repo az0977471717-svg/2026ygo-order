@@ -137,7 +137,7 @@ describe('buildRutenCsv', () => {
         expect(csv).toContain('"他說""好"",\n再見"')
     })
 
-    it('周邊商品使用紙牌週邊類別碼 000500140020，單一款式省略規格與料號尾綴', () => {
+    it('周邊商品使用紙牌週邊類別碼 000500140020，料號加周邊代號前綴且單一款式省略尾綴', () => {
         const accessory = item({
             cardNumber: '001',
             name: 'KMC 第一層卡套 100入',
@@ -148,16 +148,16 @@ describe('buildRutenCsv', () => {
             rutenPrice: 80,
             qty: 5,
         })
-        const [, row] = parse(buildRutenCsv([accessory], DEFAULT_ITEM_RUTEN_SETTINGS))
+        const [, row] = parse(buildRutenCsv([accessory], DEFAULT_ITEM_RUTEN_SETTINGS, { boxCode: 'SLEEVE-1', itemMode: true }))
         const cells = row.split(',')
         expect(cells[0]).toBe('000500140020')
         expect(cells[1]).toBe('KMC 第一層卡套 100入')
         expect(cells[2]).toBe('80')
         expect(cells[3]).toBe('5')
-        expect(cells[30]).toBe('001')
+        expect(cells[30]).toBe('SLEEVE-1-001')
     })
 
-    it('周邊商品有多規格時標題與料號都保留規格，且驗證露天類別編號', () => {
+    it('周邊商品有多款式時標題與料號保留款式、支援 {周邊名稱} 變數且驗證露天類別編號', () => {
         const colored = item({
             cardNumber: '002',
             name: '遊戲王卡盒',
@@ -168,10 +168,12 @@ describe('buildRutenCsv', () => {
             rutenPrice: 150,
             qty: 3,
         })
-        const [, row] = parse(buildRutenCsv([colored], DEFAULT_ITEM_RUTEN_SETTINGS))
+        const [, row] = parse(
+            buildRutenCsv([colored], { ...DEFAULT_ITEM_RUTEN_SETTINGS, titleTemplate: '{周邊名稱} {商品名稱} {款式}' }, { boxCode: 'DECKBOX', itemMode: true })
+        )
         const cells = row.split(',')
-        expect(cells[1]).toBe('遊戲王卡盒 黑')
-        expect(cells[30]).toBe('002-黑')
+        expect(cells[1]).toBe('卡盒 遊戲王卡盒 黑')
+        expect(cells[30]).toBe('DECKBOX-002-黑')
         expect(validateRutenSettings(settings({ rutenCategory: '' }))).not.toBe('')
         expect(validateRutenSettings(settings({ rutenCategory: 'abc' }))).not.toBe('')
         expect(validateRutenSettings(settings({ rutenCategory: '000500140020' }))).toBe('')

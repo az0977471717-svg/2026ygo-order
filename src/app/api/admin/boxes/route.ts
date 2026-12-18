@@ -6,7 +6,7 @@ import { isValidBoxCode, revalidateBox } from '@/lib/box/catalog'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { listAdminBoxes } from '@/lib/box/admin-boxes'
 import { parseOfficialUrl } from '@/lib/box/official-url'
-import { DEFAULT_BOX_MODE, isBoxMode, isItemMode, isKnownCategory } from '@/lib/box/category'
+import { DEFAULT_BOX_MODE, isBoxMode, isItemMode, isKnownCategory, isValidModeCategory } from '@/lib/box/category'
 
 // 卡盒清單（卡盒功能頁頁首的切換卡盒，點開時才載入）
 export async function GET() {
@@ -37,6 +37,9 @@ export async function POST(request: Request) {
         const categoryRaw = body?.category === undefined ? (itemMode ? 'ACCESSORY' : 'YGO') : body.category
         if (!isKnownCategory(categoryRaw)) {
             return NextResponse.json({ success: false, error: '分類錯誤' }, { status: 400 })
+        }
+        if (!isValidModeCategory(mode, categoryRaw)) {
+            return NextResponse.json({ success: false, error: '類型與分類配對不合法' }, { status: 400 })
         }
         const category = categoryRaw
 

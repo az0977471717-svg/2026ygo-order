@@ -67,7 +67,7 @@ export default function RutenGate() {
     if (!current) {
         return shell(
             <div className="bg-white rounded-xl border p-6 text-center space-y-3">
-                <p className="text-sm text-gray-600">{isItemMode(box) ? '這個項目目前沒有在露天賣。' : '這盒目前沒有在露天賣。'}</p>
+                <p className="text-sm text-gray-600">{isItemMode(box) ? '這個周邊目前沒有在露天賣。' : '這盒目前沒有在露天賣。'}</p>
                 {admin && (
                     <Link href={`/admin/sell/${encodeURIComponent(code)}?kind=stock`} className="inline-block bg-slate-800 text-white text-sm font-bold px-4 py-2 rounded-lg">
                         ＋ 上架露天（手上現貨）

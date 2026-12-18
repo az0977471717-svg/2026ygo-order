@@ -4,7 +4,7 @@ import { RUTEN_CATEGORY_PRESETS } from '@/lib/box/category'
 
 // 露天導出頁的兩個設定表單（預設收合並顯示摘要）：露天價公式、上架設定（值存在上層，改動用 update 回傳）
 
-type Props = { settings: RutenSettings; update: (patch: Partial<RutenSettings>) => void; itemMode?: boolean }
+type Props = { settings: RutenSettings; update: (patch: Partial<RutenSettings>) => void; itemMode?: boolean; defaultCategory?: string }
 
 const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
 
@@ -75,10 +75,11 @@ export function PriceFormulaSection({ settings, update }: Props) {
     )
 }
 
-export function ListingSettingsSection({ settings, update, itemMode = false }: Props) {
+export function ListingSettingsSection({ settings, update, itemMode = false, defaultCategory }: Props) {
     const [open, setOpen] = useState(false)
     const vars = itemMode ? ITEM_TITLE_VARS : TITLE_VARS
     const presetLabel = RUTEN_CATEGORY_PRESETS.find((p) => p.code === settings.rutenCategory)?.label.split('（')[0]
+    const nonDefault = !!defaultCategory && settings.rutenCategory !== defaultCategory
     const summary = `類別 ${settings.rutenCategory || '?'}${presetLabel ? `(${presetLabel})` : ''}・${settings.location || '未填地點'}・${settings.condition}・${settings.encoding === 'big5' ? 'Big5' : 'UTF-8'}`
     return (
         <section className="bg-white rounded-xl shadow-sm border border-slate-200">
@@ -89,7 +90,12 @@ export function ListingSettingsSection({ settings, update, itemMode = false }: P
                 className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left"
             >
                 <div className="min-w-0">
-                    <h2 className="font-bold text-sm text-slate-700">⚙️ 上架設定</h2>
+                    <h2 className="font-bold text-sm text-slate-700 flex items-center gap-1.5 flex-wrap">
+                        <span>⚙️ 上架設定</span>
+                        {nonDefault && (
+                            <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">非預設類別</span>
+                        )}
+                    </h2>
                     {!open && <p className="text-[11px] text-gray-500 truncate mt-0.5">{summary}</p>}
                 </div>
                 <span className="shrink-0 text-xs text-gray-400">{open ? '收合 ▲' : '設定 ▼'}</span>
@@ -98,7 +104,18 @@ export function ListingSettingsSection({ settings, update, itemMode = false }: P
                 <div className="px-4 pb-4 pt-2 border-t space-y-3">
                     <div className="space-y-1.5 text-xs text-gray-600">
                         <label className="block space-y-1">
-                            <span>露天類別編號（必填）</span>
+                            <span className="flex items-center gap-2">
+                                <span>露天類別編號（必填，只套用本次，下次會回到預設）</span>
+                                {nonDefault && defaultCategory && (
+                                    <button
+                                        type="button"
+                                        onClick={() => update({ rutenCategory: defaultCategory })}
+                                        className="text-[11px] text-amber-700 font-bold underline"
+                                    >
+                                        還原預設（{defaultCategory}）
+                                    </button>
+                                )}
+                            </span>
                             <input
                                 value={settings.rutenCategory}
                                 onChange={(e) => update({ rutenCategory: e.target.value.trim() })}
@@ -190,7 +207,7 @@ export function ListingSettingsSection({ settings, update, itemMode = false }: P
                             物品說明（選填，可用 HTML）・可用 {vars.join(' ')}，每項帶入自己的資料
                             <span className="block text-[10px] text-gray-400">
                                 {itemMode
-                                    ? '露天禁止大量用相同圖文刊登不同商品，建議放入 {商品名稱}、{規格} 等變數，讓每項說明不同。'
+                                    ? '露天禁止大量用相同圖文刊登不同商品，建議放入 {商品名稱}、{款式} 等變數，讓每項說明不同。'
                                     : '露天禁止大量用相同圖文刊登不同商品，建議放入卡號、卡名等變數，讓每項說明不同。'}
                             </span>
                         </span>

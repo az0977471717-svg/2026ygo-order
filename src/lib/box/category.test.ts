@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+    ITEM_PRESETS,
     RUTEN_CATEGORY_ACCESSORY,
     RUTEN_CATEGORY_YGO,
     SINGLE_VARIANT,
+    addItemVariant,
     categoryLabel,
     defaultRutenCategory,
     hasWikiImport,
@@ -10,6 +12,7 @@ import {
     isItemMode,
     isKnownCategory,
     isSingleVariant,
+    isValidModeCategory,
     nextAutoItemCode,
     uniqueBoxCode,
 } from './category'
@@ -61,5 +64,24 @@ describe('box category & mode rules', () => {
         expect(nextAutoItemCode([])).toBe('001')
         expect(nextAutoItemCode(['001', '002'])).toBe('003')
         expect(nextAutoItemCode(['KMC-1', '005', '002'])).toBe('006')
+    })
+
+    it('isValidModeCategory 限制 CATALOG 配 YGO、ITEM 配 ACCESSORY', () => {
+        expect(isValidModeCategory('CATALOG', 'YGO')).toBe(true)
+        expect(isValidModeCategory('ITEM', 'ACCESSORY')).toBe(true)
+        expect(isValidModeCategory('CATALOG', 'ACCESSORY')).toBe(false)
+        expect(isValidModeCategory('ITEM', 'YGO')).toBe(false)
+    })
+
+    it('addItemVariant 加入真正款式時自動拿掉未鎖定的單一款式', () => {
+        expect(addItemVariant([SINGLE_VARIANT], '黑')).toEqual(['黑'])
+        expect(addItemVariant([SINGLE_VARIANT], '黑', [SINGLE_VARIANT])).toEqual([SINGLE_VARIANT, '黑'])
+        expect(addItemVariant(['黑'], '白')).toEqual(['黑', '白'])
+    })
+
+    it('快選已將桌墊與卡本拆成兩個獨立項目', () => {
+        const codes = ITEM_PRESETS.map((p) => p.code)
+        expect(codes).toContain('PLAYMAT')
+        expect(codes).toContain('BINDER')
     })
 })

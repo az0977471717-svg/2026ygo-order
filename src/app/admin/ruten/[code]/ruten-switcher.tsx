@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { adminHome } from '@/app/admin/_components/admin-header'
+import { isItemMode } from '@/lib/box/category'
 import type { BoxSummary } from '@/app/admin/_components/box-list'
 import { activeStock, isEnded, leftoverRutenMissing, preorderOf, type SaleSummary } from '@/lib/box/box-sales'
 
@@ -72,7 +73,7 @@ export default function RutenSwitcher({ box, current, admin }: { box: BoxSummary
             )}
             {current?.kind === 'STOCK' && (
                 <p className="bg-sky-50 border border-sky-300 text-sky-900 rounded-lg px-3 py-2 text-xs">
-                    <strong>你在：露天上架</strong>（手上現貨，{short(current.createdAt)} 開的這一次；張數自己填、露天賣掉自己扣）。
+                    <strong>你在：露天上架</strong>（手上現貨，{short(current.createdAt)} 開的這一次；{isItemMode(box) ? '數量' : '張數'}自己填、露天賣掉自己扣）。
                     {preorder && '單卡預購的剩卡，點上面「剩卡轉露天」。'}
                 </p>
             )}
@@ -80,7 +81,7 @@ export default function RutenSwitcher({ box, current, admin }: { box: BoxSummary
                 <p className="text-[11px] text-gray-500">
                     已結束的露天上架 {ended} 次 →{' '}
                     <Link href={adminHome(box.code)} className="underline">
-                        在後台首頁這盒的販售紀錄看
+                        {isItemMode(box) ? '在後台首頁這個周邊的販售紀錄看' : '在後台首頁這盒的販售紀錄看'}
                     </Link>
                 </p>
             )}

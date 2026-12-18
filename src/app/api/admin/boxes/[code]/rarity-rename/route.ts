@@ -8,6 +8,7 @@ import { BoxConflict, lockBoxCatalog } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
 import { parseRarityName, planRarityRename, type RenameCard } from '@/lib/box/rarity-rename'
+import { isItemMode } from '@/lib/box/category'
 
 // 批次改稀有度名稱（例：整盒的 SE 改成 SER），規則在 lib/box/rarity-rename
 // body: { from, to, confirm?: false } → 預覽：{ plan: { rename, merge, blocked } }，不寫入
@@ -60,8 +61,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (to.rarity === from) return NextResponse.json({ success: false, error: '新名稱和原本的一樣' }, { status: 400 })
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, mode: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        if (isItemMode(box)) return NextResponse.json({ success: false, error: '周邊不支援批次改稀有度名稱' }, { status: 400 })
         const blocked = await blockIfBusy(auth.user.shopId, box.id, request)
         if (blocked) return blocked
 

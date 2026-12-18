@@ -109,7 +109,7 @@ describe('卡盒清單', () => {
         expect(matchBox({ code: 'RV02', name: 'RARITY' }, 'imph')).toBe(false)
     })
 
-    it('依發售年份分段，新到舊；周邊商品獨立排在最前面', () => {
+    it('依發售年份分段，新到舊；周邊排在最後不推擠卡盒', () => {
         const groups = groupByYear([
             { code: 'A', releaseDate: '2025-03-01T00:00:00+08:00' },
             { code: 'SLEEVE-1', mode: 'ITEM', releaseDate: '2025-01-01T00:00:00+08:00' },
@@ -117,9 +117,9 @@ describe('卡盒清單', () => {
             { code: 'C', releaseDate: '2026-01-15T00:00:00+08:00' },
         ])
         expect(groups.map((g) => [g.year, g.boxes.map((b) => b.code)])).toEqual([
-            [ITEM_GROUP_LABEL, ['SLEEVE-1']],
             ['2026', ['B', 'C']],
             ['2025', ['A']],
+            [ITEM_GROUP_LABEL, ['SLEEVE-1']],
         ])
     })
 

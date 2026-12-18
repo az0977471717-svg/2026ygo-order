@@ -453,27 +453,43 @@ export default function Settings() {
                         這盒的單卡預購已結束：群友只能結帳，大廳不顯示。剩下的卡可以在後台首頁「上架露天」。
                     </div>
                 )}
-                {!pre && (
-                    <div className="bg-slate-50 border border-slate-200 text-slate-700 text-xs p-3 rounded-lg">
-                        {itemMode ? (
-                            <>
-                                這裡管理周邊商品與規格。建好商品後到
-                                <Link href={adminHome(code)} className="mx-1 underline font-bold">
-                                    後台首頁的這個項目
+                {!pre &&
+                    (itemMode ? (
+                        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
+                            <p className="text-xs text-gray-600">
+                                {box.activeStockSaleId
+                                    ? `目前有 ${box.cardCount} 項商品，露天上架進行中。新增的商品會自動同步到這次上架。`
+                                    : box.cardCount > 0
+                                      ? `已建立 ${box.cardCount} 項商品，還沒上架露天。`
+                                      : '先在下方新增商品與照片，建好後就能設定數量並導出露天。'}
+                            </p>
+                            {box.activeStockSaleId ? (
+                                <Link
+                                    href={`/admin/ruten/${encodeURIComponent(code)}?sale=${box.activeStockSaleId}`}
+                                    className="block w-full text-center bg-orange-600 hover:bg-orange-700 text-white text-sm font-bold py-2.5 px-4 rounded-xl"
+                                >
+                                    🛒 前往露天導出・改數量與定價 →
                                 </Link>
-                                按「上架露天」。
-                            </>
-                        ) : (
-                            <>
-                                這盒沒有單卡預購，這裡是型錄資料與卡表。要賣到
-                                <Link href={adminHome(code)} className="mx-1 underline font-bold">
-                                    後台首頁的這盒
-                                </Link>
-                                按「賣這盒」。
-                            </>
-                        )}
-                    </div>
-                )}
+                            ) : (
+                                box.cardCount > 0 && (
+                                    <Link
+                                        href={`/admin/sell/${encodeURIComponent(code)}?kind=stock`}
+                                        className="block w-full text-center bg-orange-600 hover:bg-orange-700 text-white text-sm font-bold py-2.5 px-4 rounded-xl"
+                                    >
+                                        🛒 下一步：填數量並上架露天 →
+                                    </Link>
+                                )
+                            )}
+                        </div>
+                    ) : (
+                        <div className="bg-slate-50 border border-slate-200 text-slate-700 text-xs p-3 rounded-lg">
+                            這盒沒有單卡預購，這裡是型錄資料與卡表。要賣到
+                            <Link href={adminHome(code)} className="mx-1 underline font-bold">
+                                後台首頁的這盒
+                            </Link>
+                            按「賣這盒」。
+                        </div>
+                    ))}
 
                 {otherBusy ? (
                     <div
@@ -794,14 +810,14 @@ export default function Settings() {
                         aria-expanded={deleteOpen}
                         className="w-full text-center text-xs text-gray-500"
                     >
-                        {itemMode ? '建錯商品冊了？' : '建錯型錄了？'}
+                        {itemMode ? '建錯周邊了？' : '建錯型錄了？'}
                         <span className="underline">
-                            {itemMode ? '刪除這個商品冊' : '刪除這個型錄'} {locked ? '（暫停中）' : deleteOpen ? '▴' : '▾'}
+                            {itemMode ? '刪除這個周邊' : '刪除這個型錄'} {locked ? '（暫停中）' : deleteOpen ? '▴' : '▾'}
                         </span>
                     </button>
                     {deleteOpen && (
                     <div className="bg-white rounded-xl shadow-sm border border-red-200 px-5 py-4 space-y-3">
-                    <h2 className="font-bold text-sm text-red-700">{itemMode ? '🗑️ 刪除這個商品冊' : '🗑️ 刪除這個型錄'}</h2>
+                    <h2 className="font-bold text-sm text-red-700">{itemMode ? '🗑️ 刪除這個周邊' : '🗑️ 刪除這個型錄'}</h2>
                     {box.orderCount > 0 ? (
                         <p className="text-xs text-gray-500">
                             已有 {box.orderCount} 位群友下過單，不能刪除（保留號碼牌與帳務紀錄）。不再賣了請到「預購設定」結束這次預購。

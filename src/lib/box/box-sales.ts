@@ -85,7 +85,7 @@ export const BOX_TABS: { key: BoxTab; label: string }[] = [
 
 type ListBox = BoxSales & { code: string; name: string; releaseDate: string; mode?: string; category: string }
 
-export const ITEM_GROUP_LABEL = '📦 周邊商品'
+export const ITEM_GROUP_LABEL = '📦 周邊'
 
 export function inTab(box: BoxSales, tab: BoxTab) {
     return tab === 'SELLING' ? isSelling(box) : !isSelling(box)
@@ -97,19 +97,19 @@ export function matchBox(box: { code: string; name: string }, query: string) {
     return !q || box.code.toLowerCase().includes(q) || box.name.toLowerCase().includes(q)
 }
 
-// 周邊商品獨立放在最前面「📦 周邊商品」一段；其餘卡盒依發售日新到舊分成年份段落：[{ year: '2026', boxes }]
+// 卡盒依發售日新到舊分成年份段落：[{ year: '2026', boxes }]；周邊排在最後「📦 周邊」一段，不推擠進行中的卡盒
 export function groupByYear<T extends Pick<ListBox, 'releaseDate' | 'mode'>>(boxes: T[]): { year: string; boxes: T[] }[] {
     const items = boxes.filter((b) => isItemMode(b))
     const catalogs = boxes.filter((b) => !isItemMode(b))
     const sorted = [...catalogs].sort((a, b) => b.releaseDate.localeCompare(a.releaseDate))
     const groups: { year: string; boxes: T[] }[] = []
-    if (items.length > 0) groups.push({ year: ITEM_GROUP_LABEL, boxes: items })
     for (const b of sorted) {
         const year = String(new Date(b.releaseDate).getFullYear())
         const last = groups.at(-1)
         if (last?.year === year) last.boxes.push(b)
         else groups.push({ year, boxes: [b] })
     }
+    if (items.length > 0) groups.push({ year: ITEM_GROUP_LABEL, boxes: items })
     return groups
 }
 

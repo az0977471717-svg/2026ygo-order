@@ -111,13 +111,13 @@ export default function StepStock({
             {rarities.length > 0 && (
                 <section className="bg-white rounded-xl shadow-sm border border-slate-200">
                     <button type="button" onClick={() => setBatchOpen((v) => !v)} aria-expanded={batchOpen} className="w-full flex items-center justify-between px-3 py-2.5 text-left">
-                        <span className="text-sm font-bold text-slate-800">{itemMode ? '⚡ 依規格一次填' : '⚡ 依稀有度一次填'}</span>
+                        <span className="text-sm font-bold text-slate-800">{itemMode ? '⚡ 依款式一次填' : '⚡ 依稀有度一次填'}</span>
                         <span className="text-xs text-gray-400">{batchOpen ? '收起 ▲' : '展開 ▼'}</span>
                     </button>
                     {batchOpen && (
                         <div className="border-t px-3 py-2 space-y-2">
                             <p className="text-[11px] text-gray-500">
-                                {itemMode ? '依規格一次填入相同數量，再逐項微調。空白 = 不動。' : '一盒開完先照稀有度填「每項幾張」，再逐張改例外。空白 = 不動。'}
+                                {itemMode ? '依款式一次填入相同數量，再逐項微調。空白 = 不動。' : '一盒開完先照稀有度填「每項幾張」，再逐張改例外。空白 = 不動。'}
                             </p>
                             <ul className="divide-y">
                                 {rarities.map((r) => {
@@ -171,9 +171,9 @@ export default function StepStock({
                 </section>
             )}
 
-            {/* 稀有度篩選：只看某個稀有度逐張改（數字是目前搜尋範圍內的品項數） */}
+            {/* 稀有度 / 款式篩選：只看某個分類逐項改 */}
             {rarities.length > 1 && (
-                <div className="flex flex-wrap gap-1.5" aria-label="稀有度篩選">
+                <div className="flex flex-wrap gap-1.5" aria-label={itemMode ? '款式篩選' : '稀有度篩選'}>
                     <button onClick={() => setRarity(null)} aria-pressed={rarity === null} className={chip(rarity === null)}>
                         全部 {all.length}
                     </button>

@@ -85,7 +85,7 @@ export const DEFAULT_RUTEN_SETTINGS: RutenSettings = {
 export const DEFAULT_ITEM_RUTEN_SETTINGS: RutenSettings = {
     ...DEFAULT_RUTEN_SETTINGS,
     rutenCategory: RUTEN_CATEGORY_ACCESSORY,
-    titleTemplate: '{商品名稱} {規格}',
+    titleTemplate: '{商品名稱} {款式}',
 }
 
 export type RutenItem = {
@@ -123,9 +123,9 @@ export function finalRutenPrice(item: Pick<RutenItem, 'groupPrice' | 'rutenPrice
 }
 
 // 物品名稱與物品說明範本可用的變數：{卡名} 有中文名用中文名、沒有用日文名；{日文名} 固定用日文官方卡名
-// 周邊商品模式提供對應別名：{編號}、{商品名稱}、{規格}、{分類名稱}；單一款式時 {規格}/{稀有度} 自動略過
+// 周邊模式提供對應別名：{編號}、{商品名稱}、{款式}、{周邊名稱}（保留相容 {規格}、{分類名稱}）；單一款式時款式自動略過
 export const TITLE_VARS = ['{卡號}', '{卡名}', '{日文名}', '{稀有度}', '{盒名}']
-export const ITEM_TITLE_VARS = ['{編號}', '{商品名稱}', '{規格}', '{分類名稱}']
+export const ITEM_TITLE_VARS = ['{編號}', '{商品名稱}', '{款式}', '{周邊名稱}']
 
 type TemplateItem = Pick<RutenItem, 'cardNumber' | 'name' | 'nameJp' | 'rarity' | 'boxName'>
 
@@ -138,8 +138,10 @@ function fill(template: string, item: TemplateItem) {
         .replaceAll('{商品名稱}', item.name)
         .replaceAll('{日文名}', item.nameJp)
         .replaceAll('{稀有度}', variant)
+        .replaceAll('{款式}', variant)
         .replaceAll('{規格}', variant)
         .replaceAll('{盒名}', item.boxName)
+        .replaceAll('{周邊名稱}', item.boxName)
         .replaceAll('{分類名稱}', item.boxName)
 }
 
@@ -180,8 +182,19 @@ function csvCell(value: string | number) {
     return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s
 }
 
+// 賣家自用料號：周邊的編號每個周邊都從 001 起編，加上周邊代號（例 SLEEVE-1-001、DECKBOX-002-黑）避免跨周邊撞名
+export function buildRutenItemCode(item: Pick<RutenItem, 'cardNumber' | 'rarity'>, opts?: { boxCode?: string; itemMode?: boolean }) {
+    const code = opts?.boxCode?.trim()
+    const base =
+        opts?.itemMode && code && !item.cardNumber.toUpperCase().startsWith(`${code.toUpperCase()}-`)
+            ? `${code}-${item.cardNumber}`
+            : item.cardNumber
+    const raw = isSingleVariant(item.rarity) ? base : `${base}-${item.rarity}`
+    return truncate(raw, ITEM_CODE_MAX)
+}
+
 // 產生 CSV 文字（CRLF 換行，同 Excel 另存的格式）；算不出露天價的品項略過
-export function buildRutenCsv(items: RutenItem[], s: RutenSettings) {
+export function buildRutenCsv(items: RutenItem[], s: RutenSettings, opts?: { boxCode?: string; itemMode?: boolean }) {
     const rows: (string | number)[][] = [[...RUTEN_HEADERS]]
     for (const item of items) {
         const price = finalRutenPrice(item, s)
@@ -197,8 +210,7 @@ export function buildRutenCsv(items: RutenItem[], s: RutenSettings) {
         // 露天主圖必須是圖片檔：填 images.zip 內的檔名；沒有照片留空，上架後到露天後台補
         row[7] = item.rutenImageUrl ? rutenImageFileName(item.skuId) : ''
         row[10] = s.location
-        const itemCode = isSingleVariant(item.rarity) ? item.cardNumber : `${item.cardNumber}-${item.rarity}`
-        row[30] = truncate(itemCode, ITEM_CODE_MAX)
+        row[30] = buildRutenItemCode(item, opts)
         row[31] = s.stockStatus
         rows.push(row)
     }

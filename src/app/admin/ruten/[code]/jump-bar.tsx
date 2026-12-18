@@ -10,12 +10,14 @@ export default function JumpBar({
     barRef,
     top,
     onJump,
+    itemMode = false,
     children,
 }: {
     items: RutenItem[]
     barRef: RefObject<HTMLDivElement | null>
     top: number
     onJump: (skuId: number) => void
+    itemMode?: boolean
     // 固定列下方的提示（例：還有幾項沒露天價）
     children?: React.ReactNode
 }) {
@@ -40,15 +42,15 @@ export default function JumpBar({
                     if (e.key === 'Enter' && suggestions[0]) jump(suggestions[0])
                     if (e.key === 'Escape') setShowSuggest(false)
                 }}
-                placeholder="跳到卡號（例：015）或卡名"
-                aria-label="輸入卡號或卡名跳到該卡"
+                placeholder={itemMode ? '跳到編號或商品名稱' : '跳到卡號（例：015）或卡名'}
+                aria-label={itemMode ? '輸入編號或商品名稱跳到該商品' : '輸入卡號或卡名跳到該卡'}
                 enterKeyHint="go"
                 className="w-full text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
             />
             {showSuggest && query.trim() && (
                 <div className="border rounded-lg divide-y text-xs">
                     {suggestions.length === 0 ? (
-                        <p className="px-3 py-2 text-gray-400">找不到符合的剩卡</p>
+                        <p className="px-3 py-2 text-gray-400">{itemMode ? '找不到符合的商品' : '找不到符合的剩卡'}</p>
                     ) : (
                         suggestions.map((i) => (
                             <button

@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import RarityPicker from './rarity-picker'
 import { cardName, cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
-import { CardImageBar, CardImageSlot, useCardImages } from './card-image'
+import { CardImageBar, CardImageSlot, uploadCardImage, useCardImages } from './card-image'
 import ReferenceFill from './reference-fill'
 import RarityRename from './rarity-rename'
 import CardListCheck from './card-list-check'
@@ -71,6 +71,11 @@ export default function CardManager({
     const [keyword, setKeyword] = useState('')
     const [filter, setFilter] = useState<Filter>('all')
     const [adding, setAdding] = useState<Form | null>(null)
+    // 周邊新增商品時可先拍照／選圖（本地預覽），按下新增後自動上傳到 R2
+    const [pendingPhoto, setPendingPhoto] = useState<{ file: File; previewUrl: string } | null>(null)
+    const [showUrlInput, setShowUrlInput] = useState(false)
+    const addPhotoInputRef = useRef<HTMLInputElement>(null)
+    const autoOpenedRef = useRef(false)
     // initialImageUrl：開始編輯時的卡圖；儲存時卡圖網址沒改就不送，避免蓋掉編輯中用卡圖格子上傳的新圖
     const [editing, setEditing] = useState<{ id: number; form: Form; initialImageUrl: string } | null>(null)
     const [busy, setBusy] = useState(false)
@@ -84,10 +89,25 @@ export default function CardManager({
         setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
     )
 
+    const clearPendingPhoto = () => {
+        setPendingPhoto((prev) => {
+            if (prev) URL.revokeObjectURL(prev.previewUrl)
+            return null
+        })
+    }
+
+    useEffect(() => {
+        return () => {
+            if (pendingPhoto) URL.revokeObjectURL(pendingPhoto.previewUrl)
+        }
+    }, [pendingPhoto])
+
     const reload = async () => {
-        setCards(await loadCards(code))
+        const next = await loadCards(code)
+        setCards(next)
         setSelected(new Set())
         onChanged()
+        return next
     }
 
     const toggleSelect = (id: number) =>
@@ -133,12 +153,18 @@ export default function CardManager({
     useEffect(() => {
         let ignore = false
         loadCards(code).then((c) => {
-            if (!ignore) setCards(c)
+            if (ignore) return
+            setCards(c)
+            // 剛建好的周邊（0 商品）：自動展開新增表單，省去多點一次
+            if (itemMode && c && c.length === 0 && !autoOpenedRef.current) {
+                autoOpenedRef.current = true
+                setAdding({ ...emptyForm, cardNumber: nextAutoItemCode([]), rarities: [SINGLE_VARIANT] })
+            }
         })
         return () => {
             ignore = true
         }
-    }, [code])
+    }, [code, itemMode])
 
     const send = async (url: string, method: string, body?: object) => {
         setBusy(true)
@@ -151,14 +177,14 @@ export default function CardManager({
             const data = await res.json()
             if (!data.success) {
                 await notify(data.error, { title: '操作失敗' })
-                return false
+                return null
             }
             await reload()
-            return true
+            return data
         } catch (e) {
             console.error(e)
             await notify('請求失敗，請確認網路或伺服器狀態', { title: '操作失敗' })
-            return false
+            return null
         } finally {
             setBusy(false)
         }
@@ -172,16 +198,59 @@ export default function CardManager({
         rarities: f.rarities,
     })
 
-    const handleAdd = async () => {
+    const handleAdd = async (keepOpen = false) => {
         if (!adding) return
-        if (await send(`/api/admin/boxes/${encodeURIComponent(code)}/cards`, 'POST', toBody(adding))) setAdding(null)
+        setBusy(true)
+        try {
+            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/cards`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(toBody(adding)),
+            })
+            const data = await res.json()
+            if (!data.success) {
+                await notify(data.error, { title: '操作失敗' })
+                return
+            }
+            if (pendingPhoto && typeof data.cardId === 'number') {
+                try {
+                    await uploadCardImage(data.cardId, pendingPhoto.file, undefined, code)
+                } catch (e) {
+                    console.error(e)
+                    await notify(
+                        `商品已建立，但圖片上傳失敗：${e instanceof Error ? e.message : '請確認網路狀態'}。可稍後點商品左側圖片格重新上傳。`,
+                        { title: '圖片上傳失敗' }
+                    )
+                }
+            }
+            clearPendingPhoto()
+            setShowUrlInput(false)
+            const latest = await reload()
+            if (keepOpen && itemMode) {
+                setAdding({
+                    ...emptyForm,
+                    cardNumber: nextAutoItemCode((latest ?? []).map((c) => c.cardNumber)),
+                    rarities: [SINGLE_VARIANT],
+                })
+            } else {
+                setAdding(null)
+            }
+        } catch (e) {
+            console.error(e)
+            await notify('請求失敗，請確認網路或伺服器狀態', { title: '操作失敗' })
+        } finally {
+            setBusy(false)
+        }
     }
 
     const handleSave = async () => {
         if (!editing) return
         const { imageUrl, ...rest } = toBody(editing.form)
         const body = imageUrl.trim() === editing.initialImageUrl ? rest : { ...rest, imageUrl }
-        if (await send(`/api/admin/cards/${editing.id}`, 'PATCH', body)) setEditing(null)
+        if (await send(`/api/admin/cards/${editing.id}`, 'PATCH', body)) {
+            setEditing(null)
+            setShowUrlInput(false)
+        }
     }
 
     const handleDelete = async (c: Card) => {
@@ -232,11 +301,11 @@ export default function CardManager({
                 }) ?? prev
         )
 
-    const formFields = (f: Form, set: (f: Form) => void, lockedRarities: string[] = []) =>
+    const formFields = (f: Form, set: (f: Form) => void, lockedRarities: string[] = [], editCard?: Card) =>
         itemMode ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-gray-600">
                 <label className="space-y-0.5 sm:col-span-2">
-                    <span>商品名稱 *</span>
+                    <span className="font-bold text-slate-700">商品名稱 *</span>
                     <input
                         value={f.name}
                         onChange={(e) => set({ ...f, name: e.target.value })}
@@ -244,26 +313,8 @@ export default function CardManager({
                         className={field}
                     />
                 </label>
-                <label className="space-y-0.5">
-                    <span>料號 / 編號（選填，留空自動編號）</span>
-                    <input
-                        value={f.cardNumber}
-                        onChange={(e) => set({ ...f, cardNumber: e.target.value })}
-                        placeholder="例：001"
-                        className={field}
-                    />
-                </label>
-                <label className="space-y-0.5">
-                    <span>商品圖網址（選填；一般點左邊圖片格直接上傳）</span>
-                    <input
-                        value={f.imageUrl}
-                        onChange={(e) => set({ ...f, imageUrl: e.target.value })}
-                        placeholder="https://..."
-                        className={field}
-                    />
-                </label>
                 <div className="space-y-0.5 sm:col-span-2">
-                    <span>規格 / 款式（沒分款式維持「{SINGLE_VARIANT}」即可）</span>
+                    <span className="font-bold text-slate-700">款式（新增真實款式時，會自動移除「{SINGLE_VARIANT}」）</span>
                     <RarityPicker
                         value={f.rarities}
                         onChange={(rarities) => set({ ...f, rarities })}
@@ -272,6 +323,97 @@ export default function CardManager({
                         itemMode
                     />
                 </div>
+                {/* 手機直接拍照 / 從相簿選圖；圖片網址改收進折疊選填 */}
+                <div className="space-y-1.5 sm:col-span-2">
+                    <span className="font-bold text-slate-700 block">商品圖（選填）</span>
+                    {editCard ? (
+                        <div className="flex items-center gap-3">
+                            <span className="w-14 h-14 shrink-0 rounded-lg border bg-white overflow-hidden flex items-center justify-center text-[11px] text-gray-400">
+                                {editCard.imageUrl ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img src={editCard.imageUrl} alt="" className="w-full h-full object-cover" />
+                                ) : (
+                                    '無圖'
+                                )}
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => images.openPicker(editCard)}
+                                    disabled={busy || !!images.uploading[editCard.id]}
+                                    className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-800 font-bold text-xs hover:bg-slate-50 disabled:opacity-40"
+                                >
+                                    {images.uploading[editCard.id] ? '上傳中…' : editCard.imageUrl ? '📷 拍照 / 更換商品圖' : '📷 拍照 / 從相簿選圖'}
+                                </button>
+                                {editCard.imageUrl && (
+                                    <button
+                                        type="button"
+                                        onClick={() => images.remove(editCard)}
+                                        disabled={busy || !!images.uploading[editCard.id]}
+                                        className="px-2.5 py-2 rounded-lg border border-red-200 text-red-700 text-xs disabled:opacity-40"
+                                    >
+                                        移除圖片
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="flex items-center gap-3">
+                            <span className="w-14 h-14 shrink-0 rounded-lg border bg-white overflow-hidden flex items-center justify-center text-[11px] text-gray-400">
+                                {pendingPhoto ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img src={pendingPhoto.previewUrl} alt="" className="w-full h-full object-cover" />
+                                ) : (
+                                    '無圖'
+                                )}
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => addPhotoInputRef.current?.click()}
+                                    disabled={busy}
+                                    className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-800 font-bold text-xs hover:bg-slate-50 disabled:opacity-40"
+                                >
+                                    {pendingPhoto ? '📷 重選 / 重拍' : '📷 拍照 / 從相簿選圖'}
+                                </button>
+                                {pendingPhoto && (
+                                    <button
+                                        type="button"
+                                        onClick={clearPendingPhoto}
+                                        disabled={busy}
+                                        className="px-2.5 py-2 rounded-lg border border-red-200 text-red-700 text-xs disabled:opacity-40"
+                                    >
+                                        取消選圖
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setShowUrlInput((v) => !v)}
+                        className="text-[11px] text-gray-500 underline"
+                    >
+                        {showUrlInput ? '隱藏圖片網址欄位 ▴' : '改貼圖片網址（進階）▾'}
+                    </button>
+                    {showUrlInput && (
+                        <input
+                            value={f.imageUrl}
+                            onChange={(e) => set({ ...f, imageUrl: e.target.value })}
+                            placeholder="https://..."
+                            className={field}
+                        />
+                    )}
+                </div>
+                <label className="space-y-0.5 sm:col-span-2">
+                    <span>編號（選填，留空自動編號；露天料號會自動加上「{code}-」）</span>
+                    <input
+                        value={f.cardNumber}
+                        onChange={(e) => set({ ...f, cardNumber: e.target.value })}
+                        placeholder="例：001"
+                        className={field}
+                    />
+                </label>
                 {lockedRarities.length > 0 && (
                     <p className="sm:col-span-2 text-[10px] text-amber-700">
                         標 ★ 的 {lockedRarities.join('、')} 已經有交易紀錄，不能移除。
@@ -370,15 +512,32 @@ export default function CardManager({
                                     <div className="text-xs font-bold text-slate-700">{itemMode ? '新增商品' : '新增卡片'}</div>
                                     {formFields(adding, setAdding)}
                                     <div className="flex justify-end gap-2 text-xs">
-                                        <button onClick={() => setAdding(null)} disabled={busy} className="underline text-gray-500">
+                                        <button
+                                            onClick={() => {
+                                                clearPendingPhoto()
+                                                setShowUrlInput(false)
+                                                setAdding(null)
+                                            }}
+                                            disabled={busy}
+                                            className="underline text-gray-500 px-2"
+                                        >
                                             取消
                                         </button>
+                                        {itemMode && (
+                                            <button
+                                                onClick={() => handleAdd(true)}
+                                                disabled={!canSubmitAdd}
+                                                className="border border-slate-800 text-slate-800 bg-white px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
+                                            >
+                                                {busy ? '儲存中…' : '儲存並繼續新增'}
+                                            </button>
+                                        )}
                                         <button
-                                            onClick={handleAdd}
+                                            onClick={() => handleAdd(false)}
                                             disabled={!canSubmitAdd}
-                                            className="bg-slate-800 text-white px-3 py-1 rounded font-bold disabled:opacity-40"
+                                            className="bg-slate-800 text-white px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
                                         >
-                                            新增
+                                            {busy ? '處理中…' : '新增'}
                                         </button>
                                     </div>
                                 </div>
@@ -419,7 +578,7 @@ export default function CardManager({
                             )}
 
                             <fieldset disabled={blocked} className="min-w-0 space-y-3">
-                            {!itemMode && <RarityRename code={code} rarities={rarityCounts} disabled={busy} onDone={reload} />}
+                            {!itemMode && <RarityRename code={code} rarities={rarityCounts} disabled={busy} onDone={async () => { await reload() }} />}
 
                             <p className="text-[10px] text-gray-400">
                                 {itemMode
@@ -552,10 +711,18 @@ export default function CardManager({
                                                     {formFields(
                                                         editing.form,
                                                         (form) => setEditing({ ...editing, form }),
-                                                        c.skus.filter((s) => s.ticketCount > 0).map((s) => s.rarity)
+                                                        c.skus.filter((s) => s.ticketCount > 0).map((s) => s.rarity),
+                                                        c
                                                     )}
                                                     <div className="flex justify-end gap-2">
-                                                        <button onClick={() => setEditing(null)} disabled={busy} className="underline text-gray-500">
+                                                        <button
+                                                            onClick={() => {
+                                                                setEditing(null)
+                                                                setShowUrlInput(false)
+                                                            }}
+                                                            disabled={busy}
+                                                            className="underline text-gray-500"
+                                                        >
                                                             取消
                                                         </button>
                                                         <button
@@ -576,6 +743,19 @@ export default function CardManager({
                         </>
                     )}
                     {images.fileInput}
+                    <input
+                        ref={addPhotoInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            e.target.value = ''
+                            if (!file || !file.type.startsWith('image/')) return
+                            clearPendingPhoto()
+                            setPendingPhoto({ file, previewUrl: URL.createObjectURL(file) })
+                        }}
+                    />
                 </div>
         </section>
     )

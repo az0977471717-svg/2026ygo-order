@@ -159,7 +159,8 @@ export default function AdminPage() {
     // 結束一次露天上架（單卡預購的結束在卡盒設定，要先確認群友都結帳）
     const endStock = async (s: SaleSummary) => {
         if (endingSaleId !== null) return
-        if (!(await ask(`結束這次露天上架（${new Date(s.createdAt).toLocaleDateString()} 開始）？\n\n結束後只能查看，不能再導出或改張數。露天上的商品請自己下架。`, { danger: true, confirmText: '結束' })))
+        const qtyWord = isItemMode(box) ? '數量' : '張數'
+        if (!(await ask(`結束這次露天上架（${new Date(s.createdAt).toLocaleDateString()} 開始）？\n\n結束後只能查看，不能再導出或改${qtyWord}。露天上的商品請自己下架。`, { danger: true, confirmText: '結束' })))
             return
         setEndingSaleId(s.id)
         try {
@@ -181,9 +182,14 @@ export default function AdminPage() {
     }
 
     const addCatalog = admin && (
-        <Link href="/admin/boxes/new" className="inline-block text-sm bg-emerald-600 text-white px-5 py-2.5 rounded-lg font-bold hover:bg-emerald-700">
-            ＋ 新增型錄 / 周邊
-        </Link>
+        <div className="flex flex-wrap justify-center gap-2">
+            <Link href="/admin/boxes/new?mode=catalog" className="inline-block text-sm bg-emerald-600 text-white px-4 py-2.5 rounded-lg font-bold hover:bg-emerald-700">
+                🃏 ＋ 新增卡盒型錄
+            </Link>
+            <Link href="/admin/boxes/new?mode=item" className="inline-block text-sm bg-slate-800 text-white px-4 py-2.5 rounded-lg font-bold hover:bg-slate-900">
+                📦 ＋ 新增周邊
+            </Link>
+        </div>
     )
 
     return (
@@ -225,7 +231,7 @@ export default function AdminPage() {
                     </div>
                 ) : boxes.length === 0 ? (
                     <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 text-center space-y-3">
-                        <p className="text-sm text-gray-500">型錄還是空的。先把要賣的卡盒加入型錄、匯入卡表。</p>
+                        <p className="text-sm text-gray-500">目前還沒有卡盒型錄或周邊。先新增卡盒型錄或周邊開始上架。</p>
                         {addCatalog}
                     </div>
                 ) : (
@@ -249,12 +255,12 @@ export default function AdminPage() {
                             <div className="bg-white p-3 rounded-xl shadow-sm border border-slate-200 space-y-2">
                                 {/* 沒選卡盒（第一次進來）：大字問句＋說明選了會怎樣；切換時精簡成一行 */}
                                 {box ? (
-                                    <p className="text-sm font-bold text-slate-700">換一盒</p>
+                                    <p className="text-sm font-bold text-slate-700">切換卡盒 / 周邊</p>
                                 ) : (
                                     <div className="space-y-1">
-                                        <h2 className="text-xl font-black text-slate-800">要處理哪一項？</h2>
+                                        <h2 className="text-xl font-black text-slate-800">要處理什麼？</h2>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            選卡盒或周邊商品，看它在賣什麼、下一步做什麼，也可以從那裡上架販售。
+                                            管理遊戲王卡盒型錄與周邊（第一層卡套、卡盒、備牌盒等）。點一下即可看販售狀態或上架。
                                         </p>
                                     </div>
                                 )}
@@ -268,7 +274,7 @@ export default function AdminPage() {
                                         {isItemMode(box) ? (
                                             <>
                                                 <p>
-                                                    {categoryLabel(box.category)}
+                                                    周邊
                                                     {(stats?.cardCount ?? box.cardCount) !== undefined && `・共 ${stats?.cardCount ?? box.cardCount} 項商品`}
                                                 </p>
                                                 {(stats?.cardCount ?? box.cardCount) === 0 && (
@@ -323,7 +329,7 @@ export default function AdminPage() {
                                     />
                                 )}
                                 {!admin && active.length === 0 && (
-                                    <p className="text-sm text-gray-500 text-center py-4">{isItemMode(box) ? '這個項目目前沒在賣。' : '這盒目前沒在賣。'}</p>
+                                    <p className="text-sm text-gray-500 text-center py-4">{isItemMode(box) ? '這個周邊目前沒在賣。' : '這盒目前沒在賣。'}</p>
                                 )}
 
                                 {/* 已結束的販售 */}

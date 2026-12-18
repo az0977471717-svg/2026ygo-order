@@ -64,7 +64,11 @@ export function readSettings(box?: BoxKindInfo): RutenSettings {
     const defaults = defaultSettingsFor(box)
     try {
         const raw = localStorage.getItem(settingsKey(box))
-        return raw ? { ...defaults, ...JSON.parse(raw) } : defaults
+        if (!raw) return defaults
+        const parsed = JSON.parse(raw)
+        // 露天類別編號不跨次沿用：每次開啟一律先套用這個類型的預設類別，避免改過一次後汙染後續其他卡盒／周邊
+        delete parsed.rutenCategory
+        return { ...defaults, ...parsed, rutenCategory: defaults.rutenCategory }
     } catch {
         return defaults
     }
@@ -72,7 +76,9 @@ export function readSettings(box?: BoxKindInfo): RutenSettings {
 
 export function saveSettings(s: RutenSettings, box?: BoxKindInfo) {
     try {
-        localStorage.setItem(settingsKey(box), JSON.stringify(s))
+        const { rutenCategory: _ignore, ...persist } = s
+        void _ignore
+        localStorage.setItem(settingsKey(box), JSON.stringify(persist))
     } catch {
         // 無痕模式等無法儲存時，只是下次要重填
     }

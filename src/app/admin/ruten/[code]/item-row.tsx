@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatPrice } from '@/lib/order/bill'
-import { MAX_RUTEN_PRICE, type RutenItem } from '@/lib/ruten/ruten'
+import { MAX_RUTEN_PRICE, buildRutenItemCode, type RutenItem } from '@/lib/ruten/ruten'
 import RutenLookup from '@/app/admin/_components/ruten-lookup'
 import { shortDate } from './export-helpers'
 
@@ -18,6 +18,8 @@ export default function ItemRow({
     uploading,
     busy,
     readOnly = false,
+    itemMode = false,
+    boxCode,
     onPick,
     onOpenPhoto,
     onRemovePhoto,
@@ -36,6 +38,8 @@ export default function ItemRow({
     uploading: boolean
     busy: boolean
     readOnly?: boolean
+    itemMode?: boolean
+    boxCode?: string
     onPick: (checked: boolean) => void
     onOpenPhoto: () => void
     onRemovePhoto: () => void
@@ -97,7 +101,8 @@ export default function ItemRow({
                     {/* 標題完整顯示：單行、太長時左右滑動（不截成 ...） */}
                     <span className="block scroll-line font-bold text-slate-900">{title || '（名稱為空）'}</span>
                     <span className="block scroll-line text-[11px] text-gray-500">
-                        群友價 {i.groupPrice === null ? '未定價' : formatPrice(i.groupPrice)}・料號 {i.cardNumber}-{i.rarity}
+                        {!itemMode && <>群友價 {i.groupPrice === null ? '未定價' : formatPrice(i.groupPrice)}・</>}
+                        料號 {buildRutenItemCode(i, { boxCode, itemMode })}
                         {!i.rutenImageUrl && !i.refImageUrl && i.qty > 0 && <span className="text-amber-600">・沒有圖</span>}
                     </span>
                 </div>
@@ -113,7 +118,7 @@ export default function ItemRow({
                         }}
                         className="flex-1 bg-emerald-600 py-2 rounded font-bold"
                     >
-                        📷 更換實卡照
+                        {itemMode ? '📷 更換商品照' : '📷 更換實卡照'}
                     </button>
                     <button
                         type="button"
@@ -123,7 +128,7 @@ export default function ItemRow({
                         }}
                         className="flex-1 bg-red-600 py-2 rounded font-bold"
                     >
-                        🗑 移除回參考圖
+                        {itemMode ? '🗑 移除回商品圖' : '🗑 移除回參考圖'}
                     </button>
                     <button
                         type="button"
@@ -137,11 +142,12 @@ export default function ItemRow({
 
             <div className="flex items-center justify-between gap-2 pl-7">
                 <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <RutenLookup cardNumber={i.cardNumber} />
+                    <RutenLookup cardNumber={itemMode ? i.name : i.cardNumber} />
                     {i.exportedAt && (
                         <span className="inline-flex items-center gap-1 text-[10px] text-sky-700">
                             <span>
-                                已導出 {shortDate(i.exportedAt)}・{i.exportedQty ?? '?'}張
+                                已導出 {shortDate(i.exportedAt)}・{i.exportedQty ?? '?'}
+                                {itemMode ? '件' : '張'}
                                 {i.exportedQty !== i.qty && <span className="text-amber-700">（現 {i.qty}）</span>}
                             </span>
                             {!readOnly && (

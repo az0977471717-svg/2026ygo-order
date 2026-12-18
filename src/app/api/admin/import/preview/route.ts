@@ -6,6 +6,7 @@ import { parseCardText, type PreviewRow } from '@/lib/box/card-import'
 import { WikiFetchError, fetchWikiText } from '@/lib/box/wiki-fetch'
 import { lookupZhNames } from '@/lib/box/zh-names'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { isItemMode } from '@/lib/box/category'
 
 // 匯入卡表的預覽（不寫入資料庫）
 // body: { boxCode, url } 讀取遊戯王カードWiki 的卡盒頁面；或 { boxCode, text } 貼上的卡表文字 / JSON
@@ -30,8 +31,9 @@ export async function POST(request: Request) {
         if (text.length > MAX_TEXT) {
             return NextResponse.json({ success: false, error: '貼上的內容太長' }, { status: 400 })
         }
-        const box = boxCode ? await prisma.box.findUnique({ where: await shopBoxWhere(boxCode), select: { id: true } }) : null
+        const box = boxCode ? await prisma.box.findUnique({ where: await shopBoxWhere(boxCode), select: { id: true, mode: true } }) : null
         if (!box) return NextResponse.json({ success: false, error: '找不到指定的卡盒代號' }, { status: 404 })
+        if (isItemMode(box)) return NextResponse.json({ success: false, error: '周邊不支援匯入卡表' }, { status: 400 })
 
         const source = url ? await fetchWikiText(url) : text
         const { rows: parsed, skipped, jsonError } = parseCardText(source)

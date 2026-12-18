@@ -162,7 +162,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                                     ? '還沒有商品，先到「商品清單」新增商品。'
                                     : '這盒還沒有卡表，先到「型錄與卡表」匯入卡表。'
                                 : itemMode
-                                  ? '周邊商品目前僅支援上架露天，不開放單卡預購。'
+                                  ? '周邊目前僅支援上架露天，不開放單卡預購。'
                                   : '這盒已經開過單卡預購了（一盒只開一次）；剩下的卡可以「上架露天」。')}
                     </p>
                     <Link
@@ -182,7 +182,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                             : itemMode && !activeStock(box!)
                               ? '前往上架露天'
                               : itemMode
-                                ? '回到這個項目'
+                                ? '回到這個周邊'
                                 : '回到這盒'}
                     </Link>
                 </div>
@@ -227,7 +227,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                     </ol>
                     <p className="flex gap-3 text-[11px]">
                         <Link href="/admin" className="text-emerald-700 underline">
-                            換一盒
+                            {itemMode ? '切換周邊 / 卡盒' : '換一盒'}
                         </Link>
                         {other && (
                             <Link href={`/admin/sell/${enc}?kind=${other}`} className="text-emerald-700 underline">

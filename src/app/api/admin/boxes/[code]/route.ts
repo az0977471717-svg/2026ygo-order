@@ -54,6 +54,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             })
             if (!found) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
             const { _count, id: boxId, ...info } = found
+            const activeStockSale = await prisma.sale.findFirst({
+                where: { boxId, kind: 'STOCK', status: { not: 'ARCHIVED' } },
+                select: { id: true },
+            })
             return NextResponse.json({
                 success: true,
                 box: {
@@ -71,6 +75,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                     pendingReturns: 0,
                     rutenExport: null,
                     rutenExported: await rutenExportedOf(boxId),
+                    activeStockSaleId: activeStockSale?.id ?? null,
                 },
             })
         }
@@ -90,7 +95,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         const { _count, box, id: _id, ...saleInfo } = sale
         const { _count: boxCount, id: _boxId, ...boxInfo } = box
         void _id
-        const rutenExported = await rutenExportedOf(_boxId)
+        const [rutenExported, activeStockSale] = await Promise.all([
+            rutenExportedOf(_boxId),
+            prisma.sale.findFirst({ where: { boxId: _boxId, kind: 'STOCK', status: { not: 'ARCHIVED' } }, select: { id: true } }),
+        ])
         return NextResponse.json({
             success: true,
             box: {
@@ -98,6 +106,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 ...saleInfo,
                 cardCount: boxCount.cards,
                 orderCount: _count.orders,
+                activeStockSaleId: activeStockSale?.id ?? null,
                 pendingReturns,
                 rutenExport: lastRutenExport
                     ? { at: lastRutenExport.createdAt, rows: exportInfo?.rows ?? 0, qty: exportInfo?.qty ?? 0 }

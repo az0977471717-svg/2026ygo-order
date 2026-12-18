@@ -4,6 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { YugipediaBlocked, planReferenceImages } from '@/lib/box/yugipedia-fetch'
+import { hasWikiImport } from '@/lib/box/category'
 
 // 補參考卡圖（第一步）：卡盒裡還沒有卡圖的卡，一次查好各卡在 Yugipedia 的日版卡圖網址
 // 回傳 { items: [{ cardId, cardNumber, url }], notFound: [{ cardNumber, reason }], mismatch: [{ cardNumber, reason }] }
@@ -18,8 +19,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ co
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true, mode: true, category: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        if (!hasWikiImport(box)) return NextResponse.json({ success: false, error: '周邊不支援從 Yugipedia 補參考卡圖' }, { status: 400 })
 
         const cards = await prisma.card.findMany({
             where: { boxId: box.id, imageUrl: null },

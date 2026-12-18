@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { COMMON_RARITIES, sortRarities } from '@/lib/box/rarity'
-import { COMMON_VARIANTS } from '@/lib/box/category'
+import { COMMON_VARIANTS, addItemVariant } from '@/lib/box/category'
 
 // 稀有度選擇器：已選的顯示成標籤（✕ 移除），用下拉選單新增
 // - 選項 = 常見稀有度 + 這盒已用過的稀有度（扣掉已選的）
@@ -37,7 +37,8 @@ export default function RarityPicker({
 
     const add = (rarity: string) => {
         const r = rarity.trim().slice(0, MAX_LEN)
-        if (r && !value.includes(r)) onChange([...value, r])
+        if (!r || value.includes(r)) return
+        onChange(itemMode ? addItemVariant(value, r, locked) : [...value, r])
     }
 
     const addCustom = () => {
@@ -49,7 +50,7 @@ export default function RarityPicker({
     return (
         <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
-                {value.length === 0 && <span className="text-[11px] text-amber-700">{itemMode ? '請選擇規格（至少一種）' : '請選擇稀有度（至少一種）'}</span>}
+                {value.length === 0 && <span className="text-[11px] text-amber-700">{itemMode ? '請選擇款式（至少一種）' : '請選擇稀有度（至少一種）'}</span>}
                 {value.map((r) => {
                     const isLocked = locked.includes(r)
                     return (
@@ -85,10 +86,10 @@ export default function RarityPicker({
                         if (e.target.value === CUSTOM) setCustom('')
                         else add(e.target.value)
                     }}
-                    aria-label={itemMode ? '新增規格' : '新增稀有度'}
+                    aria-label={itemMode ? '新增款式' : '新增稀有度'}
                     className="w-full text-sm border rounded-lg px-2 py-1 bg-gray-50"
                 >
-                    <option value="">{itemMode ? '＋ 新增規格 / 款式…' : '＋ 新增稀有度…'}</option>
+                    <option value="">{itemMode ? '＋ 新增款式…' : '＋ 新增稀有度…'}</option>
                     {options.map((r) => (
                         <option key={r} value={r}>
                             {r}

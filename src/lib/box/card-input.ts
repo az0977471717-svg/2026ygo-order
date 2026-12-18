@@ -9,20 +9,24 @@ export const MAX_RARITIES = 20
 // name：日文官方卡名（必填）；nameZh：中文卡名（選填，空白存成 null）
 export type CardInput = { cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; rarities: string[] }
 
-// 回傳 { input } 或 { error }；partial = 編輯時只驗證有傳的欄位
-export function parseCardInput(body: any, partial = false): { input: Partial<CardInput> } | { error: string } {
+// 回傳 { input } 或 { error }；partial = 編輯時只驗證有傳的欄位；itemMode = 周邊商品用語
+export function parseCardInput(body: any, partial = false, itemMode = false): { input: Partial<CardInput> } | { error: string } {
     const input: Partial<CardInput> = {}
+    const numLabel = itemMode ? '編號' : '卡號'
+    const nameLabel = itemMode ? '商品名稱' : '卡名'
+    const imgLabel = itemMode ? '商品圖' : '卡圖'
+    const varLabel = itemMode ? '款式' : '稀有度'
 
     if (!partial || body?.cardNumber !== undefined) {
         const cardNumber = typeof body?.cardNumber === 'string' ? body.cardNumber.trim() : ''
-        if (!cardNumber) return { error: '請填寫卡號' }
-        if (cardNumber.length > MAX_CARD_NUMBER) return { error: `卡號限 ${MAX_CARD_NUMBER} 字` }
+        if (!cardNumber) return { error: `請填寫${numLabel}` }
+        if (cardNumber.length > MAX_CARD_NUMBER) return { error: `${numLabel}限 ${MAX_CARD_NUMBER} 字` }
         input.cardNumber = cardNumber
     }
     if (!partial || body?.name !== undefined) {
         const name = typeof body?.name === 'string' ? body.name.trim() : ''
-        if (!name) return { error: '請填寫卡名' }
-        if (name.length > MAX_NAME) return { error: `卡名限 ${MAX_NAME} 字` }
+        if (!name) return { error: `請填寫${nameLabel}` }
+        if (name.length > MAX_NAME) return { error: `${nameLabel}限 ${MAX_NAME} 字` }
         input.name = name
     }
     if (!partial || body?.nameZh !== undefined) {
@@ -32,18 +36,18 @@ export function parseCardInput(body: any, partial = false): { input: Partial<Car
     }
     if (!partial || body?.imageUrl !== undefined) {
         const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl.trim() : ''
-        if (imageUrl && !/^https?:\/\/\S+$/.test(imageUrl)) return { error: '卡圖需為 http(s) 網址' }
+        if (imageUrl && !/^https?:\/\/\S+$/.test(imageUrl)) return { error: `${imgLabel}需為 http(s) 網址` }
         input.imageUrl = imageUrl || null
     }
     if (!partial || body?.rarities !== undefined) {
-        if (body?.rarities !== undefined && !Array.isArray(body.rarities)) return { error: '稀有度格式錯誤' }
+        if (body?.rarities !== undefined && !Array.isArray(body.rarities)) return { error: `${varLabel}格式錯誤` }
         const list: string[] = (body?.rarities ?? [])
             .filter((r: unknown) => typeof r === 'string' && r.trim())
             .map((r: string) => r.trim())
         const rarities = [...new Set(list)]
-        if (rarities.some((r) => r.length > MAX_RARITY)) return { error: `稀有度限 ${MAX_RARITY} 字` }
-        if (rarities.length > MAX_RARITIES) return { error: `稀有度最多 ${MAX_RARITIES} 種` }
-        if (rarities.length === 0) return { error: '請選擇稀有度（至少一種）' }
+        if (rarities.some((r) => r.length > MAX_RARITY)) return { error: `${varLabel}限 ${MAX_RARITY} 字` }
+        if (rarities.length > MAX_RARITIES) return { error: `${varLabel}最多 ${MAX_RARITIES} 種` }
+        if (rarities.length === 0) return { error: `請選擇${varLabel}（至少一種）` }
         input.rarities = rarities
     }
     return { input }

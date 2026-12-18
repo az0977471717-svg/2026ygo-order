@@ -8,6 +8,7 @@ import { BoxConflict, lockBoxCatalog } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { MAX_NAME } from '@/lib/box/card-input'
 import { lookupZhNames } from '@/lib/box/zh-names'
+import { hasWikiImport } from '@/lib/box/category'
 
 // 補參考卡圖發現「卡號與卡名不符」時，管理員選擇套用 Yugipedia 上這個卡號的日文卡名
 // body: { changes: [{ cardId, from, to }] }（from：卡表目前的日文卡名，to：Yugipedia 的日文卡名）
@@ -37,8 +38,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (changes.length > MAX_CHANGES) return NextResponse.json({ success: false, error: `一次最多 ${MAX_CHANGES} 張` }, { status: 400 })
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, mode: true, category: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        if (!hasWikiImport(box)) return NextResponse.json({ success: false, error: '周邊不支援套用 Yugipedia 卡名' }, { status: 400 })
         const blocked = await blockIfBusy(auth.user.shopId, box.id, request)
         if (blocked) return blocked
 

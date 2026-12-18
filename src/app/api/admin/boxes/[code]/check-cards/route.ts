@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { compareCardList, setCodeOf } from '@/lib/box/yugipedia'
 import { YugipediaBlocked, listSetCardNumbers, resolveCardPages } from '@/lib/box/yugipedia-fetch'
+import { hasWikiImport } from '@/lib/box/category'
 
 // 「用 Yugipedia 檢查卡表」：卡表和 Yugipedia 收錄的卡號、日文卡名比對（只讀，不改資料）
 // - 卡盒代號取自卡表裡的日版卡號（CH03-JP001 → CH03），通常只有一個
@@ -21,8 +22,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ co
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true } })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere((await params).code), select: { id: true, mode: true, category: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        if (!hasWikiImport(box)) return NextResponse.json({ success: false, error: '周邊不支援用 Yugipedia 檢查卡表' }, { status: 400 })
 
         const cards = await prisma.card.findMany({
             where: { boxId: box.id },

@@ -11,6 +11,7 @@ import { deleteUnorderedCards } from '@/lib/box/card-delete'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { addSaleItemsForSkus } from '@/lib/sale/sale'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
+import { isItemMode } from '@/lib/box/category'
 
 // 編輯 / 刪除單張卡
 // - PATCH：可改卡號、日文卡名、中文卡名、卡圖、稀有度（有傳的欄位才改）
@@ -31,7 +32,7 @@ async function loadCard(idParam: string, shopId: string) {
             name: true,
             nameZh: true,
             imageUrl: true,
-            box: { select: { code: true } },
+            box: { select: { code: true, mode: true } },
             skus: { select: { id: true, rarity: true, _count: { select: { tickets: true } } } },
         },
     })
@@ -47,7 +48,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         const blocked = await blockIfBusy(auth.user.shopId, card.boxId, request)
         if (blocked) return blocked
 
-        const parsed = parseCardInput(await request.json().catch(() => ({})), true)
+        const itemMode = isItemMode(card.box)
+        const parsed = parseCardInput(await request.json().catch(() => ({})), true, itemMode)
         if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
         const input = parsed.input
 
@@ -56,7 +58,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 where: { boxId_cardNumber: { boxId: card.boxId, cardNumber: input.cardNumber } },
                 select: { id: true },
             })
-            if (dup) return NextResponse.json({ success: false, error: `卡號 ${input.cardNumber} 已經存在` }, { status: 409 })
+            if (dup) return NextResponse.json({ success: false, error: `${itemMode ? '編號' : '卡號'} ${input.cardNumber} 已經存在` }, { status: 409 })
         }
 
         let toAdd: string[] = []

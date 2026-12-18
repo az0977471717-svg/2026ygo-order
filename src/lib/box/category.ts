@@ -51,10 +51,11 @@ export const ITEM_PRESETS = [
     { name: '卡盒', code: 'DECKBOX' },
     { name: '備牌盒', code: 'SIDEBOX' },
     { name: '外層卡套', code: 'SLEEVE-OUT' },
-    { name: '桌墊 / 卡本', code: 'PLAYMAT' },
+    { name: '桌墊', code: 'PLAYMAT' },
+    { name: '卡本', code: 'BINDER' },
 ] as const
 
-// 周邊商品的常用規格（規格選擇器選項，仍可自由輸入）
+// 周邊商品的常用款式（款式選擇器選項，仍可自由輸入）
 export const COMMON_VARIANTS = [SINGLE_VARIANT, '透明', '霧面', '黑', '白', '紅', '藍', '60入', '70入', '100入'] as const
 
 export function isBoxMode(v: unknown): v is BoxMode {
@@ -63,6 +64,25 @@ export function isBoxMode(v: unknown): v is BoxMode {
 
 export function isKnownCategory(v: unknown): v is keyof typeof BOX_CATEGORIES {
     return typeof v === 'string' && v in BOX_CATEGORIES
+}
+
+// 限定合法配對：CATALOG 只能配型錄類（如 YGO），ITEM 只能配周邊類（如 ACCESSORY）
+export function isValidModeCategory(mode: BoxMode, category: string): boolean {
+    const def = BOX_CATEGORIES[category]
+    return !!def && def.defaultMode === mode
+}
+
+// 周邊加入款式時的合併規則：
+// - 加入真正款式（非「單一款式」）時，自動移除沒有交易紀錄（未 locked）的「單一款式」，避免變成「單一款式＋黑」兩筆
+// - 加入「單一款式」時，保留已鎖定款式並加入
+export function addItemVariant(current: string[], added: string, locked: string[] = []): string[] {
+    const clean = added.trim()
+    if (!clean || current.includes(clean)) return current
+    if (!isSingleVariant(clean)) {
+        const filtered = current.filter((v) => !isSingleVariant(v) || locked.includes(v))
+        return [...filtered, clean]
+    }
+    return [...current, clean]
 }
 
 export function isItemMode(box: { mode?: string | null } | string | null | undefined): boolean {

@@ -95,10 +95,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             if (itemMode) {
                 const blockedByRuten = toRemove.filter((s) => hasRutenActivity(s.saleItems))
                 if (blockedByRuten.length > 0) {
+                    const hasExported = blockedByRuten.some((s) => s.saleItems.some((i) => i.rutenExportedAt !== null))
+                    const names = blockedByRuten.map((s) => s.rarity).join('、')
                     return NextResponse.json(
                         {
                             success: false,
-                            error: `${blockedByRuten.map((s) => s.rarity).join('、')} 已有上架數量或曾導出露天，不能移除；請先到露天導出頁處理`,
+                            error: hasExported
+                                ? `${names} 已經在露天上架，不能改。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記。`
+                                : `${names} 目前有設定上架數量，不能移除；若尚未上架，可先到露天導出頁將數量調為 0。`,
                         },
                         { status: 409 }
                     )
@@ -133,7 +137,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                         where: { skuId: { in: removeIds }, OR: [{ rutenExportedAt: { not: null } }, { pulledQty: { gt: 0 } }] },
                     })) > 0
                 ) {
-                    throw new BoxConflict('有款式剛剛設定了數量或已導出露天，請重新整理後到露天導出頁處理', 409)
+                    throw new BoxConflict('有款式已經在露天上架或剛剛設定了數量，不能改；請重新整理。', 409)
                 }
                 await tx.saleItem.deleteMany({ where: { skuId: { in: removeIds } } })
                 const removed = await tx.cardSku.deleteMany({
@@ -197,7 +201,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
             const skipped = result.skipped[0]
             if (skipped) {
                 if (skipped.rutenLocked) {
-                    throw new BoxConflict('這個商品已有上架數量或曾導出露天，不能刪除；請先到露天導出頁處理')
+                    throw new BoxConflict(
+                        '這個商品已經在露天上架或有設定上架數量，不能刪除。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記（未導出則將數量調為 0）。'
+                    )
                 }
                 throw new BoxConflict(`這張卡已經有 ${skipped.orderedCount} 張訂購紀錄，不能刪除`)
             }

@@ -5,7 +5,7 @@ import { COMMON_VARIANTS, SINGLE_VARIANT, isSingleVariant, validateItemVariants 
 
 // 周邊商品的款式選擇器：「只有一種（不拆款式）」vs「分多款各別賣（每款獨立記數量與價格）」
 // - 「只有一種」底層存成 [SINGLE_VARIANT]，與既有料號、批次填寫、露天導出完全相容
-// - 切換限制：任何已鎖定（有上架數量或曾導出露天）的款式不可移除，因此無法切換模式，並提示先到露天導出頁處理
+// - 切換限制：任何已鎖定（已導出露天或有上架數量）的款式不可移除，因此無法切換模式；提示不可引導已上架商品清除導出標記
 // - 「分多款」至少要 2 個款式才能儲存；提供「這個周邊已用過的款式 + 顏色類常用快選」＋自由輸入
 
 const MAX_LEN = 20
@@ -39,7 +39,9 @@ export default function VariantPicker({
 
     const switchToSingle = () => {
         if (hasLockedMulti) {
-            setSwitchHint('有款式已有上架數量或曾導出露天，不能切回「只有一種」；請先到露天導出頁處理（數量歸 0 並清除導出標記）。')
+            setSwitchHint(
+                '有款式已經在露天上架或有設定上架數量，不能切回「只有一種」。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記（未導出則將數量調為 0）。'
+            )
             return
         }
         setSwitchHint('')
@@ -49,7 +51,9 @@ export default function VariantPicker({
 
     const switchToMulti = () => {
         if (hasLockedSingle) {
-            setSwitchHint('這個商品已有上架數量或曾導出露天，不能改成「分多款」；請先到露天導出頁處理（數量歸 0 並清除導出標記）。')
+            setSwitchHint(
+                '這個商品已經在露天上架或有設定上架數量，不能改成「分多款」。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記（未導出則將數量調為 0）。'
+            )
             return
         }
         setSwitchHint('')
@@ -188,7 +192,7 @@ export default function VariantPicker({
                                             {isLocked ? (
                                                 <span
                                                     className="shrink-0 text-[10px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded"
-                                                    title="已有上架數量或曾導出露天，不能移除；請先到露天導出頁處理"
+                                                    title="這個款式已經在露天上架或有設定上架數量，不能移除。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記。"
                                                 >
                                                     ★ 鎖定
                                                 </span>

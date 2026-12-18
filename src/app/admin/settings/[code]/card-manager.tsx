@@ -418,7 +418,7 @@ export default function CardManager({
                 </label>
                 {lockedRarities.length > 0 && (
                     <p className="sm:col-span-2 text-[10px] text-amber-700">
-                        標 ★ 的 {lockedRarities.join('、')} 已有上架數量或曾導出露天，不能移除；請先到露天導出頁處理。
+                        標 ★ 的 {lockedRarities.join('、')} 已經在露天上架或有設定上架數量，不能移除。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記。
                     </p>
                 )}
             </div>
@@ -588,7 +588,7 @@ export default function CardManager({
 
                             <p className="text-[10px] text-gray-400">
                                 {itemMode
-                                    ? `共 ${cards.length} 項商品${kw || filter !== 'all' ? `，符合 ${list.length} 項` : ''}。已有上架數量或曾導出露天的款式以 ★ 標示，不能移除或刪除（請先到露天導出頁處理）。`
+                                    ? `共 ${cards.length} 項商品${kw || filter !== 'all' ? `，符合 ${list.length} 項` : ''}。已經在露天上架或有設定上架數量的款式以 ★ 標示，不能移除或刪除（若導出後其實沒有上傳到露天，才可到露天導出頁清除導出標記）。`
                                     : `共 ${cards.length} 張卡${kw || filter !== 'all' ? `，符合 ${list.length} 張` : ''}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。`}
                             </p>
 
@@ -633,7 +633,7 @@ export default function CardManager({
                                                         checked={selected.has(c.id)}
                                                         onChange={() => toggleSelect(c.id)}
                                                         disabled={busy || used}
-                                                        title={used ? (itemMode ? '已有上架數量或曾導出露天，不能刪除' : '已有訂購紀錄，不能刪除') : undefined}
+                                                        title={used ? (itemMode ? '已經在露天上架或有設定上架數量，不能刪除' : '已有訂購紀錄，不能刪除') : undefined}
                                                         aria-label={`選取 ${c.cardNumber}`}
                                                         className="w-5 h-5 disabled:opacity-30"
                                                     />
@@ -668,7 +668,7 @@ export default function CardManager({
                                                                     title={
                                                                         locked
                                                                             ? s.rutenLocked
-                                                                                ? '已有上架數量或曾導出露天'
+                                                                                ? '已經在露天上架或有設定上架數量，不能移除'
                                                                                 : `已有 ${s.ticketCount} 張訂購紀錄`
                                                                             : undefined
                                                                     }
@@ -704,7 +704,7 @@ export default function CardManager({
                                                         <button
                                                             onClick={() => handleDelete(c)}
                                                             disabled={busy || used}
-                                                            title={used ? (itemMode ? '已有上架數量或曾導出露天，不能刪除' : '已有訂購紀錄，不能刪除') : undefined}
+                                                            title={used ? (itemMode ? '已經在露天上架或有設定上架數量，不能刪除' : '已有訂購紀錄，不能刪除') : undefined}
                                                             className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 font-bold disabled:opacity-30"
                                                         >
                                                             刪除

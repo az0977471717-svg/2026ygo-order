@@ -42,7 +42,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 leftoverClosedAt: true,
                 _count: { select: { orders: true } },
                 box: {
-                    select: { id: true, code: true, name: true, releaseDate: true, officialUrl: true, _count: { select: { cards: true } } },
+                    select: { id: true, code: true, name: true, mode: true, category: true, releaseDate: true, officialUrl: true, _count: { select: { cards: true } } },
                 },
             },
         })
@@ -50,7 +50,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             // 沒有單卡預購（只在型錄或只上露天）：只回卡盒資料
             const found = await prisma.box.findUnique({
                 where: await shopBoxWhere(code),
-                select: { id: true, code: true, name: true, releaseDate: true, officialUrl: true, _count: { select: { cards: true } } },
+                select: { id: true, code: true, name: true, mode: true, category: true, releaseDate: true, officialUrl: true, _count: { select: { cards: true } } },
             })
             if (!found) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
             const { _count, id: boxId, ...info } = found

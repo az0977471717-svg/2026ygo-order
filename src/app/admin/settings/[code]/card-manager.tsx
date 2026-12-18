@@ -10,6 +10,7 @@ import RarityRename from './rarity-rename'
 import CardListCheck from './card-list-check'
 import type { RenamedCard } from './yugipedia-names'
 import { sortRarities } from '@/lib/box/rarity'
+import { SINGLE_VARIANT, nextAutoItemCode } from '@/lib/box/category'
 
 // 卡盒設定頁「卡表」分頁的卡片管理：切到分頁時才載入卡片清單
 // - 清單固定高度、框內捲動；快速篩選「無中文名」「無卡圖」找出要補的卡
@@ -52,11 +53,15 @@ export default function CardManager({
     onChanged,
     locked = false,
     onFillingChange,
+    itemMode = false,
+    wikiImport = true,
 }: {
     code: string
     onChanged: () => void
     locked?: boolean
     onFillingChange?: (task: '補參考卡圖' | '檢查卡表' | null) => void
+    itemMode?: boolean
+    wikiImport?: boolean
 }) {
     const [filling, setFilling] = useState(false)
     const [checking, setChecking] = useState(false)
@@ -101,7 +106,7 @@ export default function CardManager({
             .map((c) => `${c.cardNumber} ${cardName(c)}`)
             .join('\n')
         if (
-            !(await ask(`確定刪除已選的 ${picked.length} 張卡？\n\n${preview}${picked.length > 10 ? `\n…等 ${picked.length} 張` : ''}\n\n刪除後無法復原。`, {
+            !(await ask(`確定刪除已選的 ${picked.length} ${itemMode ? '項商品' : '張卡'}？\n\n${preview}${picked.length > 10 ? `\n…等 ${picked.length} ${itemMode ? '項' : '張'}` : ''}\n\n刪除後無法復原。`, {
                 danger: true,
                 confirmText: '刪除',
             }))
@@ -227,71 +232,134 @@ export default function CardManager({
                 }) ?? prev
         )
 
-    const formFields = (f: Form, set: (f: Form) => void, lockedRarities: string[] = []) => (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600">
-            <label className="space-y-0.5">
-                <span>卡號 *</span>
-                <input value={f.cardNumber} onChange={(e) => set({ ...f, cardNumber: e.target.value })} className={field} />
-            </label>
-            <label className="space-y-0.5">
-                <span>日文卡名 *</span>
-                <input value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} className={field} />
-            </label>
-            <label className="space-y-0.5">
-                <span>中文卡名（沒填時顯示日文卡名）</span>
-                <input value={f.nameZh} onChange={(e) => set({ ...f, nameZh: e.target.value })} className={field} />
-            </label>
-            <label className="space-y-0.5">
-                <span>卡圖網址（選填；一般用清單左邊的卡圖格子直接上傳）</span>
-                <input
-                    value={f.imageUrl}
-                    onChange={(e) => set({ ...f, imageUrl: e.target.value })}
-                    placeholder="https://..."
-                    className={field}
-                />
-            </label>
-            <div className="space-y-0.5 sm:col-span-2">
-                <span>稀有度</span>
-                <RarityPicker
-                    value={f.rarities}
-                    onChange={(rarities) => set({ ...f, rarities })}
-                    boxRarities={boxRarities}
-                    locked={lockedRarities}
-                />
+    const formFields = (f: Form, set: (f: Form) => void, lockedRarities: string[] = []) =>
+        itemMode ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600">
+                <label className="space-y-0.5 sm:col-span-2">
+                    <span>商品名稱 *</span>
+                    <input
+                        value={f.name}
+                        onChange={(e) => set({ ...f, name: e.target.value })}
+                        placeholder="例：KMC 第一層透明卡套 60×87mm 100入"
+                        className={field}
+                    />
+                </label>
+                <label className="space-y-0.5">
+                    <span>料號 / 編號（選填，留空自動編號）</span>
+                    <input
+                        value={f.cardNumber}
+                        onChange={(e) => set({ ...f, cardNumber: e.target.value })}
+                        placeholder="例：001"
+                        className={field}
+                    />
+                </label>
+                <label className="space-y-0.5">
+                    <span>商品圖網址（選填；一般點左邊圖片格直接上傳）</span>
+                    <input
+                        value={f.imageUrl}
+                        onChange={(e) => set({ ...f, imageUrl: e.target.value })}
+                        placeholder="https://..."
+                        className={field}
+                    />
+                </label>
+                <div className="space-y-0.5 sm:col-span-2">
+                    <span>規格 / 款式（沒分款式維持「{SINGLE_VARIANT}」即可）</span>
+                    <RarityPicker
+                        value={f.rarities}
+                        onChange={(rarities) => set({ ...f, rarities })}
+                        boxRarities={boxRarities}
+                        locked={lockedRarities}
+                        itemMode
+                    />
+                </div>
+                {lockedRarities.length > 0 && (
+                    <p className="sm:col-span-2 text-[10px] text-amber-700">
+                        標 ★ 的 {lockedRarities.join('、')} 已經有交易紀錄，不能移除。
+                    </p>
+                )}
             </div>
-            {lockedRarities.length > 0 && (
-                <p className="sm:col-span-2 text-[10px] text-amber-700">
-                    標 ★ 的 {lockedRarities.join('、')} 已經有人訂過，不能移除。
-                </p>
-            )}
-        </div>
-    )
+        ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600">
+                <label className="space-y-0.5">
+                    <span>卡號 *</span>
+                    <input value={f.cardNumber} onChange={(e) => set({ ...f, cardNumber: e.target.value })} className={field} />
+                </label>
+                <label className="space-y-0.5">
+                    <span>日文卡名 *</span>
+                    <input value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} className={field} />
+                </label>
+                <label className="space-y-0.5">
+                    <span>中文卡名（沒填時顯示日文卡名）</span>
+                    <input value={f.nameZh} onChange={(e) => set({ ...f, nameZh: e.target.value })} className={field} />
+                </label>
+                <label className="space-y-0.5">
+                    <span>卡圖網址（選填；一般用清單左邊的卡圖格子直接上傳）</span>
+                    <input
+                        value={f.imageUrl}
+                        onChange={(e) => set({ ...f, imageUrl: e.target.value })}
+                        placeholder="https://..."
+                        className={field}
+                    />
+                </label>
+                <div className="space-y-0.5 sm:col-span-2">
+                    <span>稀有度</span>
+                    <RarityPicker
+                        value={f.rarities}
+                        onChange={(rarities) => set({ ...f, rarities })}
+                        boxRarities={boxRarities}
+                        locked={lockedRarities}
+                    />
+                </div>
+                {lockedRarities.length > 0 && (
+                    <p className="sm:col-span-2 text-[10px] text-amber-700">
+                        標 ★ 的 {lockedRarities.join('、')} 已經有人訂過，不能移除。
+                    </p>
+                )}
+            </div>
+        )
+
+    const visibleFilters: Filter[] = itemMode ? ['all', 'noImg'] : ['all', 'noZh', 'noImg']
+    const startAdding = () =>
+        setAdding(
+            itemMode
+                ? {
+                      ...emptyForm,
+                      cardNumber: nextAutoItemCode((cards ?? []).map((c) => c.cardNumber)),
+                      rarities: [SINGLE_VARIANT],
+                  }
+                : emptyForm
+        )
+    const canSubmitAdd = itemMode
+        ? !busy && !!adding?.name.trim() && (adding?.rarities.length ?? 0) > 0
+        : !busy && !!adding?.cardNumber.trim() && !!adding?.name.trim() && (adding?.rarities.length ?? 0) > 0
 
     return (
         <section className="bg-white rounded-xl shadow-sm border border-slate-200">
-            <h2 className="px-5 py-4 text-sm font-bold text-slate-700">🃏 卡片管理（新增 / 編輯 / 刪除單張卡）</h2>
+            <h2 className="px-5 py-4 text-sm font-bold text-slate-700">
+                {itemMode ? '📦 商品管理（新增 / 編輯 / 刪除商品）' : '🃏 卡片管理（新增 / 編輯 / 刪除單張卡）'}
+            </h2>
                 <div className="border-t px-5 py-4 space-y-3">
                     {cards === undefined ? (
-                        <p className="text-xs text-gray-400">載入卡片中...</p>
+                        <p className="text-xs text-gray-400">{itemMode ? '載入商品中...' : '載入卡片中...'}</p>
                     ) : cards === null ? (
-                        <p className="text-xs text-red-500">卡片載入失敗，請重新整理。</p>
+                        <p className="text-xs text-red-500">{itemMode ? '商品載入失敗，請重新整理。' : '卡片載入失敗，請重新整理。'}</p>
                     ) : (
                         <>
                             <div className="flex gap-2">
                                 <input
                                     value={keyword}
                                     onChange={(e) => setKeyword(e.target.value)}
-                                    placeholder="搜尋卡號 / 卡名"
-                                    aria-label="搜尋卡號或卡名"
+                                    placeholder={itemMode ? '搜尋編號 / 商品名稱' : '搜尋卡號 / 卡名'}
+                                    aria-label={itemMode ? '搜尋編號或商品名稱' : '搜尋卡號或卡名'}
                                     className="flex-1 min-w-0 text-sm border rounded-lg px-3 py-1.5"
                                 />
                                 {!adding && (
                                     <button
-                                        onClick={() => setAdding(emptyForm)}
+                                        onClick={startAdding}
                                         disabled={blocked}
                                         className="shrink-0 text-xs bg-slate-800 text-white px-3 rounded-lg font-bold disabled:opacity-40"
                                     >
-                                        ＋ 新增卡片
+                                        {itemMode ? '＋ 新增商品' : '＋ 新增卡片'}
                                     </button>
                                 )}
                             </div>
@@ -299,7 +367,7 @@ export default function CardManager({
                             <fieldset disabled={blocked} className="min-w-0 space-y-3">
                             {adding && (
                                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
-                                    <div className="text-xs font-bold text-slate-700">新增卡片</div>
+                                    <div className="text-xs font-bold text-slate-700">{itemMode ? '新增商品' : '新增卡片'}</div>
                                     {formFields(adding, setAdding)}
                                     <div className="flex justify-end gap-2 text-xs">
                                         <button onClick={() => setAdding(null)} disabled={busy} className="underline text-gray-500">
@@ -307,7 +375,7 @@ export default function CardManager({
                                         </button>
                                         <button
                                             onClick={handleAdd}
-                                            disabled={busy || !adding.cardNumber.trim() || !adding.name.trim() || adding.rarities.length === 0}
+                                            disabled={!canSubmitAdd}
                                             className="bg-slate-800 text-white px-3 py-1 rounded font-bold disabled:opacity-40"
                                         >
                                             新增
@@ -318,7 +386,7 @@ export default function CardManager({
 
                             <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                 <span className="text-gray-500">篩選：</span>
-                                {(Object.keys(FILTER_LABELS) as Filter[]).map((f) => (
+                                {visibleFilters.map((f) => (
                                     <button
                                         key={f}
                                         onClick={() => setFilter(f)}
@@ -328,34 +396,38 @@ export default function CardManager({
                                             filter === f ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'
                                         }`}
                                     >
-                                        {FILTER_LABELS[f]} {filterCounts[f]}
+                                        {f === 'noImg' && itemMode ? '無商品圖' : FILTER_LABELS[f]} {filterCounts[f]}
                                     </button>
                                 ))}
                             </div>
 
-                            <CardListCheck code={code} disabled={busy} onRenamed={applyRenamed} onMismatch={markMismatch} onBusyChange={setChecking} />
+                            {wikiImport && <CardListCheck code={code} disabled={busy} onRenamed={applyRenamed} onMismatch={markMismatch} onBusyChange={setChecking} />}
                             </fieldset>
 
-                            <ReferenceFill
-                                code={code}
-                                missing={cards.filter((c) => !c.imageUrl).length}
-                                disabled={busy || locked || checking}
-                                onRunningChange={setFilling}
-                                onFilled={(cardId, imageUrl) =>
-                                    setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
-                                }
-                                onRenamed={applyRenamed}
-                                onMismatch={markMismatch}
-                            />
+                            {wikiImport && (
+                                <ReferenceFill
+                                    code={code}
+                                    missing={cards.filter((c) => !c.imageUrl).length}
+                                    disabled={busy || locked || checking}
+                                    onRunningChange={setFilling}
+                                    onFilled={(cardId, imageUrl) =>
+                                        setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
+                                    }
+                                    onRenamed={applyRenamed}
+                                    onMismatch={markMismatch}
+                                />
+                            )}
 
                             <fieldset disabled={blocked} className="min-w-0 space-y-3">
-                            <RarityRename code={code} rarities={rarityCounts} disabled={busy} onDone={reload} />
+                            {!itemMode && <RarityRename code={code} rarities={rarityCounts} disabled={busy} onDone={reload} />}
 
                             <p className="text-[10px] text-gray-400">
-                                共 {cards.length} 張卡{(kw || filter !== 'all') && `，符合 ${list.length} 張`}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。
+                                {itemMode
+                                    ? `共 ${cards.length} 項商品${kw || filter !== 'all' ? `，符合 ${list.length} 項` : ''}。點左邊圖片格可直接拍照、選圖或貼上商品圖。`
+                                    : `共 ${cards.length} 張卡${kw || filter !== 'all' ? `，符合 ${list.length} 張` : ''}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。`}
                             </p>
 
-                            {/* 批次刪除：搜尋卡號開頭（例：BETB-）後全選目前列表，再刪除 */}
+                            {/* 批次刪除 */}
                             {cards.length > 0 && (
                                 <div className="flex flex-wrap items-center gap-2 text-xs">
                                     <button
@@ -363,7 +435,7 @@ export default function CardManager({
                                         disabled={busy || selectableInList.length === 0}
                                         className="border border-slate-300 px-2 py-1 rounded disabled:opacity-40"
                                     >
-                                        {allListSelected ? '取消全選目前列表' : `全選目前列表（${selectableInList.length} 張可刪）`}
+                                        {allListSelected ? '取消全選目前列表' : `全選目前列表（${selectableInList.length} ${itemMode ? '項' : '張'}可刪）`}
                                     </button>
                                     {selected.size > 0 && (
                                         <>
@@ -375,7 +447,7 @@ export default function CardManager({
                                                 disabled={busy}
                                                 className="ml-auto bg-red-600 text-white px-3 py-1 rounded font-bold disabled:opacity-40"
                                             >
-                                                🗑️ 刪除已選 {selected.size} 張
+                                                🗑️ 刪除已選 {selected.size} {itemMode ? '項' : '張'}
                                             </button>
                                         </>
                                     )}
@@ -383,7 +455,7 @@ export default function CardManager({
                             )}
                             {/* 清單固定高度、框內捲動：搜尋與新增一直留在上面，頁面不會被拉長 */}
                             <div className="max-h-[60vh] overflow-y-auto divide-y divide-gray-100 border rounded-lg px-2 text-xs">
-                                {list.length === 0 && <p className="py-6 text-center text-gray-400">沒有符合的卡片。</p>}
+                                {list.length === 0 && <p className="py-6 text-center text-gray-400">{itemMode ? '還沒有商品，按右上角「＋ 新增商品」開始建立。' : '沒有符合的卡片。'}</p>}
                                 {list.map((c) => {
                                     const used = isUsed(c)
                                     const isEditing = editing?.id === c.id
@@ -414,7 +486,7 @@ export default function CardManager({
                                                     <span className="sm:hidden block text-[10px] text-gray-400">{c.cardNumber}</span>
                                                     <span className="block truncate font-bold">
                                                         {cardName(c)}
-                                                        {!c.nameZh && <span className="ml-1 font-normal text-[10px] text-amber-600">無中文名</span>}
+                                                        {!itemMode && !c.nameZh && <span className="ml-1 font-normal text-[10px] text-amber-600">無中文名</span>}
                                                         {!c.imageUrl && <span className="ml-1 font-normal text-[10px] text-gray-400">無圖</span>}
                                                     </span>
                                                     {c.nameZh && <span className="block truncate text-[10px] text-gray-400">{c.name}</span>}

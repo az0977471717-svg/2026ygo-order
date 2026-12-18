@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { boxChips } from '@/lib/box/box-sales'
+import { isItemMode } from '@/lib/box/category'
 import BoxList, { type BoxSummary } from './box-list'
 
 // 卡盒功能頁頁首第一行的「目前卡盒」面板：大字代號、狀態、完整名稱，整塊是狀態色（跟狀態標籤同一套顏色）
@@ -38,11 +39,12 @@ function mergeChips<T extends { label: string }>(chips: T[]) {
 export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo | null | undefined; children?: ReactNode }) {
     // 每個進行中的販售一個標籤（例：剩卡加購＋露天上架中）；同樣的合併成「露天上架中 ×2」（舊資料可能同時有兩次露天上架），不會撐爆一行
     const chips = box ? mergeChips(boxChips(box)) : []
-    const name = box ? box.name : box === null ? '找不到此卡盒' : ' '
+    const itemMode = isItemMode(box)
+    const name = box ? box.name : box === null ? '找不到此項目' : ' '
     return (
         <span className="block flex-1 min-w-0">
             <span data-collapse className="block text-[10px] font-bold opacity-70 scroll-collapse">
-                目前型錄
+                {itemMode ? '目前周邊' : '目前型錄'}
             </span>
             <span className="flex items-center gap-2 min-w-0">
                 <span className="font-black tracking-wide leading-tight" style={{ fontSize: 'calc(30px - 12px * var(--p, 0))' }}>

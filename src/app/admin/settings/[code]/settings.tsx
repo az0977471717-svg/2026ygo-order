@@ -15,6 +15,7 @@ import { parseOfficialUrl } from '@/lib/box/official-url'
 import OfficialUrlField from '@/app/admin/_components/official-url-field'
 import { busyHeaders } from '@/app/admin/_components/box-task'
 import { busyWho, lastSeenText, taskLabel, type BusyInfo } from '@/lib/box/box-busy-rules'
+import { hasWikiImport, isItemMode } from '@/lib/box/category'
 
 // 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#leftover、#archive／#catalog、#import、#delete
 // 分兩個分頁：
@@ -222,32 +223,37 @@ export default function Settings() {
         }
     }
 
-    // 型錄資料：名稱、發售日、官方商品頁
+    // 型錄 / 周邊資料：周邊只改名稱；卡盒改名稱、發售日、官方商品頁
     const handleSaveCatalog = async () => {
-        if (!nameInput.trim() || !releaseInput) {
-            await notify('請填寫名稱、發售日！')
+        const itemMode = isItemMode(box)
+        if (!nameInput.trim() || (!itemMode && !releaseInput)) {
+            await notify(itemMode ? '請填寫名稱！' : '請填寫名稱、發售日！')
             return
         }
-        const official = parseOfficialUrl(officialInput)
-        if (!official.ok) {
-            await notify(official.error)
-            return
+        let body: Record<string, string> = { name: nameInput.trim() }
+        if (!itemMode) {
+            const official = parseOfficialUrl(officialInput)
+            if (!official.ok) {
+                await notify(official.error)
+                return
+            }
+            body = {
+                name: nameInput.trim(),
+                releaseDate: new Date(`${releaseInput}T00:00`).toISOString(),
+                officialUrl: official.url ?? '',
+            }
         }
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        name: nameInput.trim(),
-                        releaseDate: new Date(`${releaseInput}T00:00`).toISOString(),
-                        officialUrl: official.url ?? '',
-                    }),
+                    body: JSON.stringify(body),
                 }),
             '更新失敗'
         )
         if (ok) {
-            await notify('型錄資料已更新！')
+            await notify(itemMode ? '基本資料已更新！' : '型錄資料已更新！')
             setCatalogOpen(false)
             notifyAdminNavChanged()
             await reload()
@@ -431,9 +437,15 @@ export default function Settings() {
         .filter(Boolean)
         .join('・')
 
+    const itemMode = isItemMode(box)
+    const wikiImport = hasWikiImport(box)
+
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
-            <AdminHeader title={pre ? (tab === 'settings' ? '🕒 預購設定' : '🃏 型錄與卡表') : '🃏 型錄與卡表'} backHref={adminHome(code)} />
+            <AdminHeader
+                title={itemMode ? '📦 商品清單' : pre ? (tab === 'settings' ? '🕒 預購設定' : '🃏 型錄與卡表') : '🃏 型錄與卡表'}
+                backHref={adminHome(code)}
+            />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
                 {isArchived && (
@@ -443,11 +455,23 @@ export default function Settings() {
                 )}
                 {!pre && (
                     <div className="bg-slate-50 border border-slate-200 text-slate-700 text-xs p-3 rounded-lg">
-                        這盒沒有單卡預購，這裡是型錄資料與卡表。要賣到
-                        <Link href={adminHome(code)} className="mx-1 underline font-bold">
-                            後台首頁的這盒
-                        </Link>
-                        按「賣這盒」。
+                        {itemMode ? (
+                            <>
+                                這裡管理周邊商品與規格。建好商品後到
+                                <Link href={adminHome(code)} className="mx-1 underline font-bold">
+                                    後台首頁的這個項目
+                                </Link>
+                                按「上架露天」。
+                            </>
+                        ) : (
+                            <>
+                                這盒沒有單卡預購，這裡是型錄資料與卡表。要賣到
+                                <Link href={adminHome(code)} className="mx-1 underline font-bold">
+                                    後台首頁的這盒
+                                </Link>
+                                按「賣這盒」。
+                            </>
+                        )}
                     </div>
                 )}
 
@@ -682,12 +706,12 @@ export default function Settings() {
                 )}
 
                 <div className={!pre || tab === 'cards' ? 'space-y-4' : 'hidden'}>
-                {/* 型錄資料（收起 = 放棄沒儲存的修改） */}
+                {/* 型錄 / 基本資料（收起 = 放棄沒儲存的修改） */}
                 <fieldset disabled={locked} className="min-w-0">
                 <Fold
                     id="catalog"
-                    title="📝 型錄資料"
-                    summary={`${box.name}・發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
+                    title={itemMode ? '📝 基本資料' : '📝 型錄資料'}
+                    summary={itemMode ? box.name : `${box.name}・發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
                     open={catalogOpen}
                     onToggle={() => {
                         if (catalogOpen) apply({ box, error: '' })
@@ -695,59 +719,73 @@ export default function Settings() {
                     }}
                 >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
-                        <label className="space-y-1">
+                        <label className={`space-y-1 ${itemMode ? 'sm:col-span-2' : ''}`}>
                             <span>名稱</span>
                             <input value={nameInput} onChange={(e) => setNameInput(e.target.value)} className={field} />
                         </label>
-                        <label className="space-y-1">
-                            <span>發售日</span>
-                            <input type="date" value={releaseInput} onChange={(e) => setReleaseInput(e.target.value)} className={field} />
-                        </label>
-                        <OfficialUrlField value={officialInput} onChange={setOfficialInput} className={field} />
+                        {!itemMode && (
+                            <>
+                                <label className="space-y-1">
+                                    <span>發售日</span>
+                                    <input type="date" value={releaseInput} onChange={(e) => setReleaseInput(e.target.value)} className={field} />
+                                </label>
+                                <OfficialUrlField value={officialInput} onChange={setOfficialInput} className={field} />
+                            </>
+                        )}
                     </div>
-                    <p className="text-[10px] text-gray-400">卡盒代號 {box.code} 建立後不能修改。</p>
+                    <p className="text-[10px] text-gray-400">代號 {box.code} 建立後不能修改。</p>
                     <button
                         onClick={handleSaveCatalog}
                         disabled={busy}
                         className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-xs hover:bg-slate-900 shadow-sm disabled:opacity-50"
                     >
-                        💾 儲存型錄資料
+                        {itemMode ? '💾 儲存基本資料' : '💾 儲存型錄資料'}
                     </button>
                 </Fold>
                 </fieldset>
 
-                {/* 匯入卡表（wiki 網址 / 複製 wiki 文字 / AI 整理 JSON，預覽後匯入）；匯入成功後收起 */}
-                <fieldset disabled={!!cardTask || !!otherBusy} className="min-w-0">
-                <Fold
-                    id="import"
-                    title="📦 匯入卡表"
-                    summary={
-                        box.cardCount > 0
-                            ? `目前 ${box.cardCount} 張卡；要補匯入或重新讀取時再展開`
-                            : '還沒有卡片，請先匯入'
-                    }
-                    open={importOpen}
-                    onToggle={() => !importing && setImportOpen(!importOpen)}
-                >
-                    <CardImporter
-                        code={code}
-                        boxName={box.name}
-                        autoWikiUrl={autoWikiUrl}
-                        onAutoRead={() => setAutoWikiUrl(null)}
-                        onBusyChange={setImporting}
-                        onImported={() => {
-                            setCardsVersion((v) => v + 1)
-                            setImportOpen(false)
-                            void reloadMeta()
-                        }}
-                    />
-                </Fold>
-                </fieldset>
+                {/* 匯入卡表（僅型錄模式）：wiki 網址 / 複製 wiki 文字 / AI 整理 JSON，預覽後匯入 */}
+                {!itemMode && (
+                    <fieldset disabled={!!cardTask || !!otherBusy} className="min-w-0">
+                    <Fold
+                        id="import"
+                        title="📦 匯入卡表"
+                        summary={
+                            box.cardCount > 0
+                                ? `目前 ${box.cardCount} 張卡；要補匯入或重新讀取時再展開`
+                                : '還沒有卡片，請先匯入'
+                        }
+                        open={importOpen}
+                        onToggle={() => !importing && setImportOpen(!importOpen)}
+                    >
+                        <CardImporter
+                            code={code}
+                            boxName={box.name}
+                            autoWikiUrl={autoWikiUrl}
+                            onAutoRead={() => setAutoWikiUrl(null)}
+                            onBusyChange={setImporting}
+                            onImported={() => {
+                                setCardsVersion((v) => v + 1)
+                                setImportOpen(false)
+                                void reloadMeta()
+                            }}
+                        />
+                    </Fold>
+                    </fieldset>
+                )}
 
-                {/* 卡片管理（展開才載入） */}
-                <CardManager key={cardsVersion} code={code} onChanged={reloadMeta} locked={importing || !!otherBusy} onFillingChange={setCardTask} />
+                {/* 卡片 / 商品管理 */}
+                <CardManager
+                    key={cardsVersion}
+                    code={code}
+                    onChanged={reloadMeta}
+                    locked={importing || !!otherBusy}
+                    onFillingChange={setCardTask}
+                    itemMode={itemMode}
+                    wikiImport={wikiImport}
+                />
 
-                {/* 刪除這個型錄（型錄與卡表分頁最下面，平常收起來）：給建錯的型錄用
+                {/* 刪除這個型錄 / 周邊商品冊（平常收起來）：給建錯的用
                     規則：有群友下過單就不能刪（走「預購設定 → 結束」）；其他都可以（含露天上架），導出過露天的多一段警告 */}
                 <fieldset id="delete" disabled={locked} className="min-w-0 scroll-mt-32 space-y-2">
                     <button
@@ -756,11 +794,14 @@ export default function Settings() {
                         aria-expanded={deleteOpen}
                         className="w-full text-center text-xs text-gray-500"
                     >
-                        建錯型錄了？<span className="underline">刪除這個型錄 {locked ? '（暫停中）' : deleteOpen ? '▴' : '▾'}</span>
+                        {itemMode ? '建錯商品冊了？' : '建錯型錄了？'}
+                        <span className="underline">
+                            {itemMode ? '刪除這個商品冊' : '刪除這個型錄'} {locked ? '（暫停中）' : deleteOpen ? '▴' : '▾'}
+                        </span>
                     </button>
                     {deleteOpen && (
                     <div className="bg-white rounded-xl shadow-sm border border-red-200 px-5 py-4 space-y-3">
-                    <h2 className="font-bold text-sm text-red-700">🗑️ 刪除這個型錄</h2>
+                    <h2 className="font-bold text-sm text-red-700">{itemMode ? '🗑️ 刪除這個商品冊' : '🗑️ 刪除這個型錄'}</h2>
                     {box.orderCount > 0 ? (
                         <p className="text-xs text-gray-500">
                             已有 {box.orderCount} 位群友下過單，不能刪除（保留號碼牌與帳務紀錄）。不再賣了請到「預購設定」結束這次預購。
@@ -768,11 +809,13 @@ export default function Settings() {
                     ) : (
                         <>
                             <p className="text-xs text-gray-500">
-                                給建錯的型錄使用：連同 {box.cardCount} 張卡、卡圖、這盒的販售（沒人下過單的預購、露天上架）一起永久刪除，無法復原。
+                                {itemMode
+                                    ? `連同 ${box.cardCount} 項商品、圖片與露天上架紀錄一起永久刪除，無法復原。`
+                                    : `給建錯的型錄使用：連同 ${box.cardCount} 張卡、卡圖、這盒的販售（沒人下過單的預購、露天上架）一起永久刪除，無法復原。`}
                             </p>
                             {box.rutenExported?.items > 0 && (
                                 <p className="text-xs bg-red-50 border border-red-300 text-red-800 rounded-lg px-3 py-2">
-                                    ⚠️ 這盒導出過 <strong>{box.rutenExported.items} 項・{box.rutenExported.qty} 張</strong>到露天。
+                                    ⚠️ 曾導出過 <strong>{box.rutenExported.items} 項・{box.rutenExported.qty} {itemMode ? '件' : '張'}</strong>到露天。
                                     <strong>露天上的商品不會一起下架</strong>，刪掉後這裡就查不到導出紀錄和露天照片，請先到露天處理好再刪。
                                 </p>
                             )}

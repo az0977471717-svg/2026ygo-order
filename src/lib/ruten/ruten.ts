@@ -6,6 +6,8 @@
 //                       沒指定時 = 群友價 × 倍率 + 加價，依取整單位無條件進位，且不低於最低價
 // 群友的帳單、結帳只看群友價，露天價只在匯出時使用
 
+import { RUTEN_CATEGORY_ACCESSORY, RUTEN_CATEGORY_YGO, isSingleVariant } from '@/lib/box/category'
+
 export const RUTEN_HEADERS = [
     '類別(必填)', '物品名稱(必填)', '商品價格(必填)', '數量(必填)', '自訂賣場分類', '物品說明', '物品新舊',
     '圖片1', '圖片2', '圖片3', '物品所在地', '評價總分需大於', '差勁評價需小於', '棄單不可超過次數',
@@ -44,10 +46,11 @@ export function rutenImageFileName(skuId: number) {
     return `s${skuId}.jpg`
 }
 
-// 露天類別編號：玩具公仔 → 紙牌遊戲 → 遊戲王（本系統只賣遊戲王，固定填這個，不給設定）
-export const RUTEN_CATEGORY = '000500140001'
+// 露天預設類別編號：玩具公仔 → 紙牌遊戲 → 遊戲王（周邊預設 000500140020 紙牌週邊，見 lib/box/category）
+export const RUTEN_CATEGORY = RUTEN_CATEGORY_YGO
 
 export type RutenSettings = {
+    rutenCategory: string // 露天類別編號（必填，例：000500140001 遊戲王、000500140020 紙牌週邊）
     storeCategory: string // 自訂賣場分類編號（選填）
     location: string // 物品所在地（選填）
     condition: string // 物品新舊
@@ -63,6 +66,7 @@ export type RutenSettings = {
 }
 
 export const DEFAULT_RUTEN_SETTINGS: RutenSettings = {
+    rutenCategory: RUTEN_CATEGORY_YGO,
     storeCategory: '',
     location: '',
     condition: '全新',
@@ -75,6 +79,13 @@ export const DEFAULT_RUTEN_SETTINGS: RutenSettings = {
     priceAdd: '0',
     roundTo: '1',
     minPrice: '0',
+}
+
+// 周邊商品的預設露天設定（類別：紙牌週邊 000500140020；標題不含「遊戲王」與卡號）
+export const DEFAULT_ITEM_RUTEN_SETTINGS: RutenSettings = {
+    ...DEFAULT_RUTEN_SETTINGS,
+    rutenCategory: RUTEN_CATEGORY_ACCESSORY,
+    titleTemplate: '{商品名稱} {規格}',
 }
 
 export type RutenItem = {
@@ -112,17 +123,24 @@ export function finalRutenPrice(item: Pick<RutenItem, 'groupPrice' | 'rutenPrice
 }
 
 // 物品名稱與物品說明範本可用的變數：{卡名} 有中文名用中文名、沒有用日文名；{日文名} 固定用日文官方卡名
+// 周邊商品模式提供對應別名：{編號}、{商品名稱}、{規格}、{分類名稱}；單一款式時 {規格}/{稀有度} 自動略過
 export const TITLE_VARS = ['{卡號}', '{卡名}', '{日文名}', '{稀有度}', '{盒名}']
+export const ITEM_TITLE_VARS = ['{編號}', '{商品名稱}', '{規格}', '{分類名稱}']
 
 type TemplateItem = Pick<RutenItem, 'cardNumber' | 'name' | 'nameJp' | 'rarity' | 'boxName'>
 
 function fill(template: string, item: TemplateItem) {
+    const variant = isSingleVariant(item.rarity) ? '' : item.rarity
     return template
         .replaceAll('{卡號}', item.cardNumber)
+        .replaceAll('{編號}', item.cardNumber)
         .replaceAll('{卡名}', item.name)
+        .replaceAll('{商品名稱}', item.name)
         .replaceAll('{日文名}', item.nameJp)
-        .replaceAll('{稀有度}', item.rarity)
+        .replaceAll('{稀有度}', variant)
+        .replaceAll('{規格}', variant)
         .replaceAll('{盒名}', item.boxName)
+        .replaceAll('{分類名稱}', item.boxName)
 }
 
 // 依字元（不是 byte）截斷，避免切壞中文
@@ -140,6 +158,7 @@ export function buildDescription(template: string, item: TemplateItem) {
 
 // 回傳設定錯誤訊息；沒有錯誤回傳空字串
 export function validateRutenSettings(s: RutenSettings) {
+    if (!/^\d{1,30}$/.test(s.rutenCategory)) return '露天類別編號需為數字（例如 000500140001 或 000500140020）'
     if (s.storeCategory && !/^\d{1,30}$/.test(s.storeCategory)) return '自訂賣場分類需為數字編號'
     if (s.location && !RUTEN_LOCATIONS.includes(s.location)) return '物品所在地不在露天的選項中'
     if (!RUTEN_CONDITIONS.includes(s.condition)) return '物品新舊不在露天的選項中'
@@ -168,7 +187,7 @@ export function buildRutenCsv(items: RutenItem[], s: RutenSettings) {
         const price = finalRutenPrice(item, s)
         if (price === null) continue
         const row: (string | number)[] = new Array(RUTEN_HEADERS.length).fill('')
-        row[0] = RUTEN_CATEGORY
+        row[0] = s.rutenCategory || RUTEN_CATEGORY
         row[1] = buildTitle(s.titleTemplate, item)
         row[2] = price
         row[3] = Math.min(item.qty, 9999)
@@ -178,7 +197,8 @@ export function buildRutenCsv(items: RutenItem[], s: RutenSettings) {
         // 露天主圖必須是圖片檔：填 images.zip 內的檔名；沒有照片留空，上架後到露天後台補
         row[7] = item.rutenImageUrl ? rutenImageFileName(item.skuId) : ''
         row[10] = s.location
-        row[30] = truncate(`${item.cardNumber}-${item.rarity}`, ITEM_CODE_MAX)
+        const itemCode = isSingleVariant(item.rarity) ? item.cardNumber : `${item.cardNumber}-${item.rarity}`
+        row[30] = truncate(itemCode, ITEM_CODE_MAX)
         row[31] = s.stockStatus
         rows.push(row)
     }

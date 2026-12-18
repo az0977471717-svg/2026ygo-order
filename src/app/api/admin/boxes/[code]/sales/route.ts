@@ -8,6 +8,7 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { parseSaleInput } from '@/lib/sale/sale-input'
 import { loadAdminBox } from '@/lib/box/admin-boxes'
+import { isItemMode } from '@/lib/box/category'
 
 // GET：卡盒與它所有販售（「賣這盒」頁用來顯示名稱、判斷還能不能開單卡預購），格式同後台卡盒清單
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -40,21 +41,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const input = parsed.input
 
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
-        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, mode: true } })
+        if (!box) return NextResponse.json({ success: false, error: '找不到此項目' }, { status: 404 })
+        const itemMode = isItemMode(box)
+        if (itemMode && input.kind === 'PREORDER') {
+            return NextResponse.json({ success: false, error: '周邊商品目前僅支援上架露天，不開放單卡預購' }, { status: 400 })
+        }
 
         const shopId = await getCurrentShopId()
         const sale = await prisma.$transaction(async (tx) => {
             // 型錄操作與建立販售互斥：鎖住卡盒，確認期間沒有人同時建立販售或改卡表
-            if (!(await lockBoxCatalog(tx, box.id))) throw new BoxConflict('找不到此卡盒')
+            if (!(await lockBoxCatalog(tx, box.id))) throw new BoxConflict('找不到此項目')
             if (input.kind === 'PREORDER' && (await tx.sale.count({ where: { boxId: box.id, kind: 'PREORDER' } })) > 0) {
                 throw new BoxConflict('這盒已經開過單卡預購了（一盒只開一次）；剩下的卡可以「上架露天」')
             }
             if (input.kind === 'STOCK' && (await tx.sale.count({ where: { boxId: box.id, kind: 'STOCK', status: { not: 'ARCHIVED' } } })) > 0) {
-                throw new BoxConflict('這盒已經有一次露天上架開著（同時只能一次）；補貨請在那次的露天導出頁加張數，要重開請先結束')
+                throw new BoxConflict('已經有一次露天上架開著（同時只能一次）；補貨請在那次的露天導出頁加數量，要重開請先結束')
             }
             const skus = await tx.cardSku.findMany({ where: { card: { boxId: box.id } }, select: { id: true } })
-            if (skus.length === 0) throw new BoxConflict('卡盒還沒有卡片，請先匯入卡表')
+            if (skus.length === 0) throw new BoxConflict(itemMode ? '還沒有商品，請先到商品清單新增' : '卡盒還沒有卡片，請先匯入卡表')
             const boxSkuIds = new Set(skus.map((s) => s.id))
             const requested = input.kind === 'PREORDER' ? input.skuIds : input.items.map((i) => i.skuId)
             if (requested.some((id) => !boxSkuIds.has(id))) {

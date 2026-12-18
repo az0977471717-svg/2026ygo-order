@@ -25,6 +25,7 @@ const boxSelect = {
     id: true,
     code: true,
     name: true,
+    mode: true,
     category: true,
     releaseDate: true,
     _count: { select: { cards: true } },
@@ -35,6 +36,7 @@ type Row = {
     id: number
     code: string
     name: string
+    mode: string
     category: string
     releaseDate: Date
     _count: { cards: number }

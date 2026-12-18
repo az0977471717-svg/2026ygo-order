@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import type { BoxSummary } from '@/app/admin/_components/box-list'
 import { activeStock, canStartPreorder } from '@/lib/box/box-sales'
+import { isItemMode } from '@/lib/box/category'
 import { notify } from '@/app/_components/dialog'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import StepPick from './step-pick'
@@ -148,6 +149,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
         )
     }
 
+    const itemMode = isItemMode(box)
     if (error || (box && kind === 'PREORDER' && !canStartPreorder(box)) || (cards && cards.length === 0)) {
         return (
             <main className="min-h-screen bg-gray-100 text-gray-800">
@@ -156,14 +158,32 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                     <p>
                         {error ||
                             (cards?.length === 0
-                                ? '這盒還沒有卡表，先到「型錄與卡表」匯入卡表。'
-                                : '這盒已經開過單卡預購了（一盒只開一次）；剩下的卡可以「上架露天」。')}
+                                ? itemMode
+                                    ? '還沒有商品，先到「商品清單」新增商品。'
+                                    : '這盒還沒有卡表，先到「型錄與卡表」匯入卡表。'
+                                : itemMode
+                                  ? '周邊商品目前僅支援上架露天，不開放單卡預購。'
+                                  : '這盒已經開過單卡預購了（一盒只開一次）；剩下的卡可以「上架露天」。')}
                     </p>
                     <Link
-                        href={cards?.length === 0 ? `/admin/settings/${enc}#import` : adminHome(code)}
+                        href={
+                            cards?.length === 0
+                                ? `/admin/settings/${enc}#${itemMode ? 'cards' : 'import'}`
+                                : itemMode && !activeStock(box!)
+                                  ? `/admin/sell/${enc}?kind=stock`
+                                  : adminHome(code)
+                        }
                         className="inline-block bg-slate-800 text-white px-4 py-2 rounded-lg font-bold"
                     >
-                        {cards?.length === 0 ? '到型錄與卡表匯入卡表' : '回到這盒'}
+                        {cards?.length === 0
+                            ? itemMode
+                                ? '到商品清單新增商品'
+                                : '到型錄與卡表匯入卡表'
+                            : itemMode && !activeStock(box!)
+                              ? '前往上架露天'
+                              : itemMode
+                                ? '回到這個項目'
+                                : '回到這盒'}
                     </Link>
                 </div>
             </main>
@@ -182,7 +202,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
     const stock = stockSummary(qty)
     const timeProblem = timeError(openAt, closeAt, new Date())
     // 進度條：精簡字數，確保 375px 手機上 4 格完整顯示不截字
-    const labels = kind === 'STOCK' ? ['型錄', '填張數'] : ['型錄', '時間', '選卡', '確認']
+    const labels = kind === 'STOCK' ? (itemMode ? ['商品清單', '填數量'] : ['型錄', '填張數']) : ['型錄', '時間', '選卡', '確認']
     const at = { times: 1, pick: 2, confirm: 3, stock: 1 }[step]
     // 換用途：另一種現在能開才給連結
     const other = kind === 'STOCK' ? (canStartPreorder(box) ? 'preorder' : null) : activeStock(box) ? null : 'stock'
@@ -257,9 +277,11 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                 {step === 'stock' && (
                     <>
                         <p className="text-xs text-gray-600">
-                            填手上每個品項有幾張（沒填的算 0），建立後到露天導出設定價格。群友看不到；之後露天賣掉的可以在露天導出頁扣掉。
+                            {itemMode
+                                ? '填手上每個品項有幾件（沒填的算 0），建立後到露天導出設定價格。之後露天賣掉的可以在露天導出頁扣掉。'
+                                : '填手上每個品項有幾張（沒填的算 0），建立後到露天導出設定價格。群友看不到；之後露天賣掉的可以在露天導出頁扣掉。'}
                         </p>
-                        <StepStock cards={cards} qty={qty} onChange={setQty} />
+                        <StepStock cards={cards} qty={qty} onChange={setQty} itemMode={itemMode} />
                     </>
                 )}
 
@@ -329,7 +351,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                             ) : (
                                 <>
                                     <strong>
-                                        上架 {stock.skuCount} 項・共 {stock.totalQty} 張
+                                        上架 {stock.skuCount} 項・共 {stock.totalQty} {itemMode ? '件' : '張'}
                                     </strong>
                                     <br />
                                     <span className="text-xs text-gray-500">建立後直接到露天導出設定價格</span>

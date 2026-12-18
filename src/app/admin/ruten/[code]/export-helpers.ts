@@ -1,12 +1,14 @@
 import 'client-only'
 
 import { zipSync } from 'fflate'
-import { DEFAULT_RUTEN_SETTINGS, rutenImageFileName, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
+import { DEFAULT_ITEM_RUTEN_SETTINGS, DEFAULT_RUTEN_SETTINGS, rutenImageFileName, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
+import { defaultRutenCategory, isItemMode } from '@/lib/box/category'
 import { runPool } from '@/lib/core/pool'
 
 // 露天導出頁用的非畫面工具：載入預覽、上架設定存在瀏覽器、下載檔案、打包照片 ZIP
 
 const SETTINGS_KEY = 'ruten-export-settings'
+const ITEM_SETTINGS_KEY = 'ruten-export-settings-item'
 export const IMAGES_ZIP_NAME = 'images.zip'
 
 // direct：沒有群友訂單（上架露天、或還沒公開的單卡預購），數量 = 開出張數 / 手上張數
@@ -15,6 +17,8 @@ export type Preview = {
     box: {
         code: string
         name: string
+        mode?: string
+        category?: string
         direct: boolean
         stock: boolean
         ended: boolean
@@ -44,19 +48,31 @@ export async function loadPreview(api: string): Promise<Preview> {
     }
 }
 
-// 上架設定與公式記在這台裝置的瀏覽器，下次匯出不用重填
-export function readSettings(): RutenSettings {
+// 上架設定與公式記在這台裝置的瀏覽器，下次匯出不用重填；卡盒型錄與周邊商品分開存，互不覆蓋
+type BoxKindInfo = { mode?: string | null; category?: string | null } | null | undefined
+
+function settingsKey(box?: BoxKindInfo) {
+    return isItemMode(box) ? ITEM_SETTINGS_KEY : SETTINGS_KEY
+}
+
+export function defaultSettingsFor(box?: BoxKindInfo): RutenSettings {
+    const base = isItemMode(box) ? DEFAULT_ITEM_RUTEN_SETTINGS : DEFAULT_RUTEN_SETTINGS
+    return { ...base, rutenCategory: defaultRutenCategory(box) }
+}
+
+export function readSettings(box?: BoxKindInfo): RutenSettings {
+    const defaults = defaultSettingsFor(box)
     try {
-        const raw = localStorage.getItem(SETTINGS_KEY)
-        return raw ? { ...DEFAULT_RUTEN_SETTINGS, ...JSON.parse(raw) } : DEFAULT_RUTEN_SETTINGS
+        const raw = localStorage.getItem(settingsKey(box))
+        return raw ? { ...defaults, ...JSON.parse(raw) } : defaults
     } catch {
-        return DEFAULT_RUTEN_SETTINGS
+        return defaults
     }
 }
 
-export function saveSettings(s: RutenSettings) {
+export function saveSettings(s: RutenSettings, box?: BoxKindInfo) {
     try {
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(s))
+        localStorage.setItem(settingsKey(box), JSON.stringify(s))
     } catch {
         // 無痕模式等無法儲存時，只是下次要重填
     }

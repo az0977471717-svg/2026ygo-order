@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { BOX_TABS, boxChips, categoriesOf, groupByYear, inTab, matchBox, pushRecent, type BoxTab, type SaleSummary } from '@/lib/box/box-sales'
+import { BOX_TABS, ITEM_GROUP_LABEL, boxChips, categoriesOf, groupByYear, inTab, matchBox, pushRecent, type BoxTab, type SaleSummary } from '@/lib/box/box-sales'
+import { categoryLabel } from '@/lib/box/category'
 
 // 卡盒清單（後台首頁的「切換」、卡盒功能頁頁首的切換卡盒共用），型錄多了也不用打字：
 // - 最近用過：最近選過的 5 盒（存在這台瀏覽器），一鍵切回
@@ -16,6 +17,7 @@ import { BOX_TABS, boxChips, categoriesOf, groupByYear, inTab, matchBox, pushRec
 export type BoxSummary = {
     code: string
     name: string
+    mode: string
     category: string
     cardCount?: number
     releaseDate: string
@@ -175,7 +177,7 @@ export default function BoxList({
                             aria-pressed={category === c}
                             className={`px-2.5 py-1 rounded-full border ${category === c ? 'bg-slate-700 border-slate-700 text-white font-bold' : 'bg-white'}`}
                         >
-                            {c ?? '全部分類'}
+                            {c ? categoryLabel(c) : '全部分類'}
                         </button>
                     ))}
                 </div>
@@ -185,7 +187,7 @@ export default function BoxList({
                 {visible.map((g) => (
                     <div key={g.year}>
                         <p className="px-3 py-1 text-[11px] font-bold text-slate-500 bg-slate-50 sticky top-0 z-[1]">{g.year}</p>
-                        <ul role="listbox" aria-label={`${g.year} 年發售`} className="divide-y">
+                        <ul role="listbox" aria-label={g.year === ITEM_GROUP_LABEL ? '周邊商品' : `${g.year} 年發售`} className="divide-y">
                             {g.boxes.map((b) => {
                                 const chips = boxChips(b)
                                 const selected = b.code === value
@@ -230,21 +232,21 @@ export default function BoxList({
                 )}
                 {shown.length === 0 && (
                     <p className="px-3 py-4 text-xs text-gray-500 text-center">
-                        {searching ? '型錄裡沒有符合的卡盒' : tab === 'SELLING' ? '目前沒有販賣中的卡盒，到「準備中」選一盒來賣' : '沒有準備中的卡盒'}
+                        {searching ? '清單裡沒有符合的項目' : tab === 'SELLING' ? '目前沒有販賣中的項目，到「準備中」選一項來賣' : '沒有準備中的項目'}
                     </p>
                 )}
             </div>
 
-            {/* 型錄沒有要賣的：加入型錄精靈（搜尋打過的字帶過去） */}
+            {/* 還沒建過：加入型錄或新增周邊商品（搜尋打過的字帶過去） */}
             {canAdd && (
                 <div className="border-2 border-dashed border-slate-300 rounded-xl p-3 text-center space-y-2">
-                    <p className="text-sm font-bold text-slate-700">沒找到要賣的卡盒？</p>
-                    <p className="text-[11px] text-gray-500">先把它加進型錄：打簡稱，代號、名稱、發售日、卡表自動帶入</p>
+                    <p className="text-sm font-bold text-slate-700">沒找到要賣的項目？</p>
+                    <p className="text-[11px] text-gray-500">可加入遊戲王卡盒型錄，或建立周邊商品（卡套、卡盒、備牌盒等）</p>
                     <Link
                         href={searching ? `/admin/boxes/new?q=${encodeURIComponent(query.trim())}` : '/admin/boxes/new'}
                         className="inline-block bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-5 py-2.5 rounded-lg"
                     >
-                        ＋ 新增型錄
+                        ＋ 新增型錄 / 周邊
                     </Link>
                 </div>
             )}

@@ -6,6 +6,7 @@ import { isValidBoxCode, revalidateBox } from '@/lib/box/catalog'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { listAdminBoxes } from '@/lib/box/admin-boxes'
 import { parseOfficialUrl } from '@/lib/box/official-url'
+import { DEFAULT_BOX_MODE, isBoxMode, isItemMode, isKnownCategory } from '@/lib/box/category'
 
 // 卡盒清單（卡盒功能頁頁首的切換卡盒，點開時才載入）
 export async function GET() {
@@ -18,39 +19,55 @@ export async function GET() {
     }
 }
 
-// 新增卡盒（只建型錄）  body: { code, name, releaseDate, officialUrl? }（日期為含時區的 ISO 字串；officialUrl 選填，只接受官方網站）
-// 選卡盒精靈的第一步：建好型錄、匯入卡表後，再用 POST /api/admin/boxes/[code]/sales 建立這次的販售（開團或直接上露天）
-// 還沒有販售的卡盒群友看不到，後台列為準備中，點進去會回到精靈繼續
+// 新增卡盒 / 周邊商品冊（只建主檔）  body: { code, name, mode?, category?, releaseDate?, officialUrl? }
+// - mode = CATALOG（預設）：卡盒型錄，releaseDate 必填，officialUrl 選填
+// - mode = ITEM：周邊商品（第一層卡套、卡盒、備牌盒等），不需發售日與官方商品頁，只上架露天
 export async function POST(request: Request) {
     try {
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))
+        const modeRaw = body?.mode === undefined ? DEFAULT_BOX_MODE : body.mode
+        if (!isBoxMode(modeRaw)) {
+            return NextResponse.json({ success: false, error: '項目類型錯誤' }, { status: 400 })
+        }
+        const mode = modeRaw
+        const itemMode = isItemMode(mode)
+        const categoryRaw = body?.category === undefined ? (itemMode ? 'ACCESSORY' : 'YGO') : body.category
+        if (!isKnownCategory(categoryRaw)) {
+            return NextResponse.json({ success: false, error: '分類錯誤' }, { status: 400 })
+        }
+        const category = categoryRaw
+
         const code = typeof body?.code === 'string' ? body.code.trim() : ''
         const name = typeof body?.name === 'string' ? body.name.trim() : ''
         if (!isValidBoxCode(code)) {
-            return NextResponse.json({ success: false, error: '卡盒代號限英數字、- 與 _，最多 32 字' }, { status: 400 })
+            return NextResponse.json({ success: false, error: `${itemMode ? '代號' : '卡盒代號'}限英數字、- 與 _，最多 32 字` }, { status: 400 })
         }
         if (!name || name.length > 100) {
-            return NextResponse.json({ success: false, error: '請填寫卡盒名稱（限 100 字）' }, { status: 400 })
+            return NextResponse.json({ success: false, error: `請填寫${itemMode ? '名稱' : '卡盒名稱'}（限 100 字）` }, { status: 400 })
         }
-        const releaseDate = new Date(body?.releaseDate)
+        // 周邊沒有發售日：沒填就用建立當下時間，畫面與清單不顯示
+        const releaseDate = itemMode && !body?.releaseDate ? new Date() : new Date(body?.releaseDate)
         if (Number.isNaN(releaseDate.getTime())) {
             return NextResponse.json({ success: false, error: '發售日格式錯誤' }, { status: 400 })
         }
-        const official = parseOfficialUrl(body?.officialUrl)
-        if (!official.ok) return NextResponse.json({ success: false, error: official.error }, { status: 400 })
-        const officialUrl = official.url
+        let officialUrl: string | null = null
+        if (!itemMode) {
+            const official = parseOfficialUrl(body?.officialUrl)
+            if (!official.ok) return NextResponse.json({ success: false, error: official.error }, { status: 400 })
+            officialUrl = official.url
+        }
 
         const exists = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
         if (exists) {
-            return NextResponse.json({ success: false, error: `卡盒代號 ${code} 已經存在` }, { status: 409 })
+            return NextResponse.json({ success: false, error: `代號 ${code} 已經存在` }, { status: 409 })
         }
 
         const box = await prisma.box.create({
-            data: { shopId: auth.user.shopId, code, name, releaseDate, officialUrl },
-            select: { id: true, code: true },
+            data: { shopId: auth.user.shopId, code, name, mode, category, releaseDate, officialUrl },
+            select: { id: true, code: true, mode: true, category: true },
         })
         await prisma.auditLog.create({
             data: {
@@ -58,7 +75,7 @@ export async function POST(request: Request) {
                 boxId: box.id,
                 actorUserId: auth.user.id,
                 actionType: 'BOX_CREATE',
-                afterVal: { code, name, releaseDate, officialUrl },
+                afterVal: { code, name, mode, category, releaseDate, officialUrl },
             },
         })
 

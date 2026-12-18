@@ -7,6 +7,7 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { parseCardInput, type CardInput } from '@/lib/box/card-input'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { addSaleItemsForSkus } from '@/lib/sale/sale'
+import { SINGLE_VARIANT, isItemMode, nextAutoItemCode } from '@/lib/box/category'
 
 // 卡盒設定頁的卡片管理
 // - GET：卡片清單，每個品項附上訂購過的張數（含已取消），有人訂過的品項不能移除
@@ -58,22 +59,33 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const auth = await requireAdmin()
         if ('error' in auth) return auth.error
 
-        const parsed = parseCardInput(await request.json().catch(() => ({})))
-        if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
-        const input = parsed.input as CardInput
-
         const { code } = await params
-        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true } })
-        if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, mode: true } })
+        if (!box) return NextResponse.json({ success: false, error: '找不到此項目' }, { status: 404 })
         const blocked = await blockIfBusy(auth.user.shopId, box.id, request)
         if (blocked) return blocked
+
+        const raw = await request.json().catch(() => ({}))
+        const itemMode = isItemMode(box)
+        if (itemMode) {
+            if (typeof raw?.cardNumber !== 'string' || !raw.cardNumber.trim()) {
+                const existing = await prisma.card.findMany({ where: { boxId: box.id }, select: { cardNumber: true } })
+                raw.cardNumber = nextAutoItemCode(existing.map((c) => c.cardNumber))
+            }
+            if (!Array.isArray(raw?.rarities) || raw.rarities.length === 0) {
+                raw.rarities = [SINGLE_VARIANT]
+            }
+        }
+        const parsed = parseCardInput(raw)
+        if ('error' in parsed) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
+        const input = parsed.input as CardInput
 
         const exists = await prisma.card.findUnique({
             where: { boxId_cardNumber: { boxId: box.id, cardNumber: input.cardNumber } },
             select: { id: true },
         })
         if (exists) {
-            return NextResponse.json({ success: false, error: `卡號 ${input.cardNumber} 已經存在，請直接編輯` }, { status: 409 })
+            return NextResponse.json({ success: false, error: `${itemMode ? '編號' : '卡號'} ${input.cardNumber} 已經存在，請直接編輯` }, { status: 409 })
         }
 
         // 卡片和它的稀有度，以及這盒販售的販售品項，一起建立

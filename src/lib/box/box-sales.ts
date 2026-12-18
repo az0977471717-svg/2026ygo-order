@@ -5,6 +5,7 @@
 // - 結束（status = ARCHIVED）的販售列入紀錄；其他都算進行中（包含還沒公開的單卡預購）
 
 import { getBoxStatusBadge } from './box-status'
+import { isItemMode } from './category'
 
 export type SaleSummary = {
     id: number
@@ -34,8 +35,8 @@ export const sortedActive = (box: BoxSales) =>
 export const endedSales = (box: BoxSales) => box.sales.filter(isEnded).sort((a, b) => b.id - a.id)
 // 販賣中：群友或露天現在買得到（露天上架中、單卡預購已公開）；還沒公開的單卡預購不算
 export const isSelling = (box: BoxSales) => activeSales(box).some((s) => s.kind === 'STOCK' || s.status !== 'DRAFT')
-// 單卡預購一盒只開一次：開過（不論結束沒有）就不能再開
-export const canStartPreorder = (box: BoxSales) => preorderOf(box) === null
+// 單卡預購一盒只開一次：周邊商品不開放單卡預購；開過（不論結束沒有）就不能再開
+export const canStartPreorder = (box: BoxSales & { mode?: string }) => !isItemMode(box) && preorderOf(box) === null
 // 進行中的露天上架（同時只能一次）；沒有回傳 null
 export const activeStock = (box: BoxSales) => box.sales.find((s) => s.kind === 'STOCK' && !isEnded(s)) ?? null
 
@@ -49,8 +50,8 @@ export function leftoverRutenMissing(s: Pick<SaleSummary, 'allocatedAt' | 'price
 }
 
 // 導出露天的狀況（後台首頁的露天上架卡片與販售紀錄）：「導出過 3 項・5 張」或「沒導出過」
-export const exportSummary = (s: Pick<SaleSummary, 'exportedItems' | 'exportedQty'>) =>
-    s.exportedItems > 0 ? `導出過 ${s.exportedItems} 項・${s.exportedQty} 張` : '沒導出過'
+export const exportSummary = (s: Pick<SaleSummary, 'exportedItems' | 'exportedQty'>, unit = '張') =>
+    s.exportedItems > 0 ? `導出過 ${s.exportedItems} 項・${s.exportedQty} ${unit}` : '沒導出過'
 
 export const saleTitle = (s: Pick<SaleSummary, 'kind'>) => (s.kind === 'STOCK' ? '露天上架' : '單卡預購')
 
@@ -82,7 +83,9 @@ export const BOX_TABS: { key: BoxTab; label: string }[] = [
     { key: 'PREP', label: '準備中' },
 ]
 
-type ListBox = BoxSales & { code: string; name: string; releaseDate: string; category: string }
+type ListBox = BoxSales & { code: string; name: string; releaseDate: string; mode?: string; category: string }
+
+export const ITEM_GROUP_LABEL = '📦 周邊商品'
 
 export function inTab(box: BoxSales, tab: BoxTab) {
     return tab === 'SELLING' ? isSelling(box) : !isSelling(box)
@@ -94,10 +97,13 @@ export function matchBox(box: { code: string; name: string }, query: string) {
     return !q || box.code.toLowerCase().includes(q) || box.name.toLowerCase().includes(q)
 }
 
-// 依發售日新到舊，分成年份段落：[{ year: '2026', boxes }]
-export function groupByYear<T extends Pick<ListBox, 'releaseDate'>>(boxes: T[]): { year: string; boxes: T[] }[] {
-    const sorted = [...boxes].sort((a, b) => b.releaseDate.localeCompare(a.releaseDate))
+// 周邊商品獨立放在最前面「📦 周邊商品」一段；其餘卡盒依發售日新到舊分成年份段落：[{ year: '2026', boxes }]
+export function groupByYear<T extends Pick<ListBox, 'releaseDate' | 'mode'>>(boxes: T[]): { year: string; boxes: T[] }[] {
+    const items = boxes.filter((b) => isItemMode(b))
+    const catalogs = boxes.filter((b) => !isItemMode(b))
+    const sorted = [...catalogs].sort((a, b) => b.releaseDate.localeCompare(a.releaseDate))
     const groups: { year: string; boxes: T[] }[] = []
+    if (items.length > 0) groups.push({ year: ITEM_GROUP_LABEL, boxes: items })
     for (const b of sorted) {
         const year = String(new Date(b.releaseDate).getFullYear())
         const last = groups.at(-1)

@@ -10,6 +10,7 @@ import { busyWho } from '@/lib/box/box-busy-rules'
 import { notify } from '@/app/_components/dialog'
 import type { WikiPack } from '@/lib/box/wiki-search'
 import type { ImportRow } from '@/lib/box/card-import'
+import { ITEM_PRESETS, RUTEN_CATEGORY_ACCESSORY, uniqueBoxCode, type BoxMode } from '@/lib/box/category'
 import { chunk, codeFromQuery, findDuplicate, guessCode, progressPercent, rowsSummary, type Duplicate } from './catalog-rules'
 
 // 加入型錄精靈（只支援遊戲王 OCG 日版）：打簡稱 → 確認是這盒 → 自動匯入
@@ -55,6 +56,7 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
 
 export default function AddCatalog({ params }: { params: { get: (key: string) => string | null } }) {
     const router = useRouter()
+    const [mode, setMode] = useState<BoxMode>(() => (params.get('mode') === 'item' && !params.get('wiki') ? 'ITEM' : 'CATALOG'))
     const [query, setQuery] = useState(params.get('q') ?? params.get('title') ?? '')
     const [busy, setBusy] = useState<string | null>(null) // 進行中的說明（查詢中、讀取中…）
     const [packs, setPacks] = useState<WikiPack[] | null>(null)
@@ -65,10 +67,14 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     const [catalog, setCatalog] = useState<Catalog[] | null>(null)
     const [dup, setDup] = useState<Duplicate<Catalog> | null>(null)
     const [run, setRun] = useState<Run | null>(null)
-    // 手動填
+    // 手動填（卡盒型錄）
     const [manualCodeInput, setManualCodeInput] = useState('')
     const [manualName, setManualName] = useState('')
     const [manualDate, setManualDate] = useState('')
+    // 周邊商品（非型錄）
+    const [itemName, setItemName] = useState(params.get('q') ?? '')
+    const [itemCodeInput, setItemCodeInput] = useState('')
+    const [itemPreset, setItemPreset] = useState<string | null>(null)
 
     const running = !!run && run.step !== 'done' && !run.error
     const step = run ? 2 : found ? 1 : 0
@@ -298,6 +304,49 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
         else createManual(manualCode)
     }
 
+    // 建立周邊商品（第一層卡套、卡盒、備牌盒等）
+    const existingCodes = (catalog ?? []).map((b) => b.code)
+    const itemCode = codeFromQuery(itemCodeInput)
+    const itemCodeDup = !!itemCode && existingCodes.some((c) => c.toUpperCase() === itemCode.toUpperCase())
+    const pickItemPreset = (preset: { name: string; code: string } | null) => {
+        if (!preset) {
+            setItemPreset('__custom__')
+            setItemName('')
+            setItemCodeInput(uniqueBoxCode('ITEM', existingCodes))
+            return
+        }
+        setItemPreset(preset.code)
+        setItemName(preset.name)
+        setItemCodeInput(uniqueBoxCode(preset.code, existingCodes))
+    }
+    const submitItem = async () => {
+        if (!itemCode || !itemName.trim() || itemCodeDup || busy || catalog === null) return
+        setBusy('建立周邊商品冊中…')
+        try {
+            const data = await postJson('/api/admin/boxes', {
+                mode: 'ITEM',
+                category: 'ACCESSORY',
+                code: itemCode,
+                name: itemName.trim(),
+            })
+            if (!data.success) {
+                await notify(data.error, { title: '建立失敗' })
+                return
+            }
+            rememberBox(itemCode)
+            resetAll()
+            setItemName('')
+            setItemCodeInput('')
+            setItemPreset(null)
+            router.push(`/admin/settings/${encodeURIComponent(itemCode)}#cards`)
+        } catch (e) {
+            console.error(e)
+            await notify('建立失敗，請確認網路狀態', { title: '建立失敗' })
+        } finally {
+            setBusy(null)
+        }
+    }
+
     const leave = (href: string) => {
         resetAll()
         router.push(href)
@@ -309,24 +358,141 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
 
     return (
         <main className="min-h-screen bg-gray-100 pb-16 text-gray-800">
-            <AdminHeader title="＋ 加入型錄" subtitle="只要打簡稱，代號、名稱、發售日、卡表自動帶入" backHref="/admin" />
+            <AdminHeader
+                title="＋ 新增型錄 / 周邊"
+                subtitle={mode === 'ITEM' ? '建立第一層卡套、卡盒、備牌盒等周邊商品清單' : '只要打簡稱，代號、名稱、發售日、卡表自動帶入'}
+                backHref="/admin"
+            />
             <div className="max-w-2xl mx-auto p-4 space-y-4">
-                <ol className="flex gap-1 text-[11px]" aria-label="步驟">
-                    {stepLabels.map((l, i) => (
-                        <li
-                            key={l}
-                            aria-current={i === step ? 'step' : undefined}
-                            className={`flex-1 text-center py-1.5 rounded-full ${
-                                i === step ? 'bg-slate-800 text-white font-bold' : i < step ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-gray-500'
+                {/* 還未進入卡盒確認／匯入流程時，可自由切換「遊戲王卡盒型錄」或「周邊商品」 */}
+                {!found && !run && (
+                    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="新增項目類型">
+                        <button
+                            type="button"
+                            role="radio"
+                            aria-checked={mode === 'CATALOG'}
+                            onClick={() => setMode('CATALOG')}
+                            className={`rounded-xl border-2 p-3 text-left transition ${
+                                mode === 'CATALOG' ? 'border-emerald-600 bg-emerald-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
                             }`}
                         >
-                            {i < step ? '✓' : i + 1} {l}
-                        </li>
-                    ))}
-                </ol>
+                            <span className="block text-sm font-black text-slate-800">🃏 遊戲王卡盒型錄</span>
+                            <span className="block text-[11px] text-gray-500 mt-0.5">打簡稱自動抓卡表，可單卡預購與上露天</span>
+                        </button>
+                        <button
+                            type="button"
+                            role="radio"
+                            aria-checked={mode === 'ITEM'}
+                            onClick={() => setMode('ITEM')}
+                            className={`rounded-xl border-2 p-3 text-left transition ${
+                                mode === 'ITEM' ? 'border-emerald-600 bg-emerald-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
+                            }`}
+                        >
+                            <span className="block text-sm font-black text-slate-800">📦 周邊商品（非型錄）</span>
+                            <span className="block text-[11px] text-gray-500 mt-0.5">第一層卡套、卡盒、備牌盒等，批量上露天</span>
+                        </button>
+                    </div>
+                )}
 
-                {/* 1. 簡稱 */}
-                {!found && !run && (
+                {mode === 'CATALOG' && (
+                    <ol className="flex gap-1 text-[11px]" aria-label="步驟">
+                        {stepLabels.map((l, i) => (
+                            <li
+                                key={l}
+                                aria-current={i === step ? 'step' : undefined}
+                                className={`flex-1 text-center py-1.5 rounded-full ${
+                                    i === step ? 'bg-slate-800 text-white font-bold' : i < step ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-gray-500'
+                                }`}
+                            >
+                                {i < step ? '✓' : i + 1} {l}
+                            </li>
+                        ))}
+                    </ol>
+                )}
+
+                {/* 周邊商品建立表單 */}
+                {mode === 'ITEM' && !found && !run && (
+                    <section className="space-y-3">
+                        <h1 className="text-2xl font-black">要新增哪一種周邊？</h1>
+                        <div className="bg-white rounded-xl p-4 border border-slate-200 space-y-4">
+                            <div className="space-y-2">
+                                <p className="text-xs font-bold text-slate-600">常見分類（點一下快速帶入）</p>
+                                <div className="flex flex-wrap gap-2">
+                                    {ITEM_PRESETS.map((p) => (
+                                        <button
+                                            key={p.code}
+                                            type="button"
+                                            onClick={() => pickItemPreset(p)}
+                                            className={`text-xs px-3 py-1.5 rounded-full border font-bold ${
+                                                itemPreset === p.code ? 'bg-slate-800 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 hover:bg-slate-100'
+                                            }`}
+                                        >
+                                            {p.name}
+                                        </button>
+                                    ))}
+                                    <button
+                                        type="button"
+                                        onClick={() => pickItemPreset(null)}
+                                        className={`text-xs px-3 py-1.5 rounded-full border font-bold ${
+                                            itemPreset === '__custom__' ? 'bg-slate-800 border-slate-800 text-white' : 'bg-white border-dashed border-slate-300 text-slate-600 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        自訂…
+                                    </button>
+                                </div>
+                            </div>
+
+                            <label className="block space-y-1 text-xs text-gray-600">
+                                <span className="font-bold text-slate-700">名稱（例如：第一層卡套、卡盒、備牌盒）</span>
+                                <input
+                                    value={itemName}
+                                    onChange={(e) => setItemName(e.target.value)}
+                                    maxLength={100}
+                                    placeholder="例：第一層卡套"
+                                    className="w-full text-sm font-bold border rounded-lg px-3 py-2 bg-gray-50"
+                                />
+                            </label>
+
+                            <label className="block space-y-1 text-xs text-gray-600">
+                                <span className="font-bold text-slate-700">代號（網址與清單辨識用，限英數字、- 和 _）</span>
+                                <input
+                                    value={itemCodeInput}
+                                    onChange={(e) => setItemCodeInput(e.target.value)}
+                                    maxLength={32}
+                                    placeholder="例：SLEEVE-1、DECKBOX、SIDEBOX"
+                                    className="w-full text-sm font-bold uppercase border rounded-lg px-3 py-2 bg-gray-50"
+                                />
+                            </label>
+                            {itemCodeInput.trim() && !itemCode && (
+                                <p className="text-xs text-red-600">代號只能有英數字、- 和 _（最多 32 字）。</p>
+                            )}
+                            {itemCode && itemCodeDup && (
+                                <p className="text-xs text-red-600">代號 <strong>{itemCode}</strong> 已經存在，請換一個代號。</p>
+                            )}
+                            {itemCode && !itemCodeDup && (
+                                <p className="text-[11px] text-emerald-700">
+                                    建立代號：<strong>{itemCode}</strong>
+                                </p>
+                            )}
+
+                            <p className="text-[11px] text-gray-500 bg-slate-50 rounded-lg p-2.5 leading-relaxed">
+                                建立後會進到「商品清單」新增各款商品、規格與圖片。上架露天時預設使用類別編號 <strong>{RUTEN_CATEGORY_ACCESSORY}</strong>（紙牌週邊），導出前隨時可改。
+                            </p>
+
+                            <button
+                                type="button"
+                                onClick={submitItem}
+                                disabled={!itemCode || itemCodeDup || !itemName.trim() || !!busy || catalog === null}
+                                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 text-sm font-bold disabled:opacity-40"
+                            >
+                                {busy ?? '建立，去新增商品 →'}
+                            </button>
+                        </div>
+                    </section>
+                )}
+
+                {/* 1. 簡稱（卡盒型錄） */}
+                {mode === 'CATALOG' && !found && !run && (
                     <section className="space-y-3">
                         <h1 className="text-2xl font-black">要加入哪一盒？</h1>
                         <p className="flex items-center gap-2 bg-white rounded-xl px-3 py-2.5 text-xs">

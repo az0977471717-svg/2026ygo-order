@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ask } from '@/app/_components/dialog'
 import { fillByRarity, filterCards, MAX_QTY, parseQty, raritiesOf, type WizardCard } from './sell-rules'
+import { isSingleVariant } from '@/lib/box/category'
 
 // 直接上露天：填手上每個品項有幾張（0 = 不上架）；價格在下一步的露天導出頁設定
 // 快速填寫：
@@ -15,11 +16,14 @@ export default function StepStock({
     cards,
     qty,
     onChange,
+    itemMode = false,
 }: {
     cards: WizardCard[]
     qty: Readonly<Record<number, number>>
     onChange: (next: Record<number, number>) => void
+    itemMode?: boolean
 }) {
+    const unit = itemMode ? '件' : '張'
     const [query, setQuery] = useState('')
     const [rarity, setRarity] = useState<string | null>(null)
     const [onlyFilled, setOnlyFilled] = useState(false)
@@ -28,8 +32,8 @@ export default function StepStock({
     const rarities = raritiesOf(cards)
     const rows = all.filter(({ sku }) => (rarity === null || sku.rarity === rarity) && (!onlyFilled || (qty[sku.id] ?? 0) > 0))
     const set = (skuId: number, n: number) => onChange({ ...qty, [skuId]: Math.max(0, Math.min(MAX_QTY, n)) })
-    // 依稀有度一次填
-    const [batchOpen, setBatchOpen] = useState(true)
+    // 依稀有度 / 規格一次填（周邊商品預設收起，直接逐項填數量更直覺）
+    const [batchOpen, setBatchOpen] = useState(!itemMode)
     const [plan, setPlan] = useState<Record<string, string>>({})
     const planNumbers = Object.fromEntries(Object.entries(plan).filter(([, v]) => v !== '').map(([r, v]) => [r, parseQty(v)]))
     const applyPlan = async (onlyEmpty: boolean) => {
@@ -38,7 +42,7 @@ export default function StepStock({
         const lines = Object.entries(planNumbers)
             .map(([r, n]) => `${r} 填 ${n}`)
             .join('、')
-        const ok = await ask(`${onlyEmpty ? '只填還沒填的品項' : '全部照這樣填（會蓋掉已經填的）'}：\n${lines}\n\n共 ${result.items} 項、${result.total} 張？`, {
+        const ok = await ask(`${onlyEmpty ? '只填還沒填的品項' : '全部照這樣填（會蓋掉已經填的）'}：\n${lines}\n\n共 ${result.items} 項、${result.total} ${unit}？`, {
             confirmText: '填入',
         })
         if (ok) onChange(result.next)
@@ -84,31 +88,37 @@ export default function StepStock({
 
     return (
         <div className="space-y-3">
-            <p className="text-xs text-gray-600">填手上每個品項有幾張，0 的不上架。價格下一步在露天導出頁設定（可以用公式或個別填）；張數之後也能在露天導出頁改。</p>
+            <p className="text-xs text-gray-600">
+                {itemMode
+                    ? '填手上每個品項有幾件，0 的不上架。價格下一步在露天導出頁設定；數量之後也能在露天導出頁改。'
+                    : '填手上每個品項有幾張，0 的不上架。價格下一步在露天導出頁設定（可以用公式或個別填）；張數之後也能在露天導出頁改。'}
+            </p>
             <div className="flex flex-wrap items-center gap-2">
                 <input
                     type="search"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="搜尋卡號或卡名（打 15 跳到 JP015）"
-                    aria-label="搜尋卡號或卡名"
+                    placeholder={itemMode ? '搜尋編號或商品名稱' : '搜尋卡號或卡名（打 15 跳到 JP015）'}
+                    aria-label={itemMode ? '搜尋編號或商品名稱' : '搜尋卡號或卡名'}
                     className="flex-1 min-w-40 text-sm border rounded-lg px-3 py-2 bg-white"
                 />
                 <button onClick={() => setOnlyFilled((v) => !v)} aria-pressed={onlyFilled} className={chip(onlyFilled).replace('py-1.5', 'py-2')}>
-                    只看有張數
+                    {itemMode ? '只看有數量' : '只看有張數'}
                 </button>
             </div>
 
-            {/* ⚡ 依稀有度一次填 */}
+            {/* ⚡ 依稀有度 / 規格一次填 */}
             {rarities.length > 0 && (
                 <section className="bg-white rounded-xl shadow-sm border border-slate-200">
                     <button type="button" onClick={() => setBatchOpen((v) => !v)} aria-expanded={batchOpen} className="w-full flex items-center justify-between px-3 py-2.5 text-left">
-                        <span className="text-sm font-bold text-slate-800">⚡ 依稀有度一次填</span>
+                        <span className="text-sm font-bold text-slate-800">{itemMode ? '⚡ 依規格一次填' : '⚡ 依稀有度一次填'}</span>
                         <span className="text-xs text-gray-400">{batchOpen ? '收起 ▲' : '展開 ▼'}</span>
                     </button>
                     {batchOpen && (
                         <div className="border-t px-3 py-2 space-y-2">
-                            <p className="text-[11px] text-gray-500">一盒開完先照稀有度填「每項幾張」，再逐張改例外。空白 = 不動。</p>
+                            <p className="text-[11px] text-gray-500">
+                                {itemMode ? '依規格一次填入相同數量，再逐項微調。空白 = 不動。' : '一盒開完先照稀有度填「每項幾張」，再逐張改例外。空白 = 不動。'}
+                            </p>
                             <ul className="divide-y">
                                 {rarities.map((r) => {
                                     const v = plan[r] ?? ''
@@ -175,10 +185,13 @@ export default function StepStock({
                 </div>
             )}
 
-            <p className="text-[11px] text-gray-500">點卡片那一列 = 多一張（連點幾下就是幾張）；長按 = 歸 0</p>
+            <p className="text-[11px] text-gray-500">
+                {itemMode ? '點那一列 = 多一件（連點幾下就是幾件）；長按 = 歸 0' : '點卡片那一列 = 多一張（連點幾下就是幾張）；長按 = 歸 0'}
+            </p>
             <ul className="space-y-1.5">
                 {rows.map(({ card, sku }) => {
                     const n = qty[sku.id] ?? 0
+                    const hideVariant = itemMode && isSingleVariant(sku.rarity)
                     return (
                         <li key={sku.id} className={`rounded-xl flex items-center gap-2.5 shadow-sm ${n > 0 ? 'bg-emerald-50' : 'bg-white opacity-80'}`}>
                             <button
@@ -193,10 +206,10 @@ export default function StepStock({
                                 onPointerLeave={endPress}
                                 onPointerCancel={endPress}
                                 onContextMenu={(e) => e.preventDefault()}
-                                aria-label={`${card.cardNumber} ${sku.rarity} 多一張（長按歸 0）`}
+                                aria-label={`${card.cardNumber} ${sku.rarity} 多一${unit}（長按歸 0）`}
                                 className="flex-1 min-w-0 flex items-center gap-2.5 p-2 text-left select-none [-webkit-touch-callout:none]"
                             >
-                                <span className="w-9 shrink-0 aspect-[59/86] rounded overflow-hidden bg-slate-200">
+                                <span className={`shrink-0 rounded overflow-hidden bg-slate-200 ${itemMode ? 'w-11 aspect-square' : 'w-9 aspect-[59/86]'}`}>
                                     {card.imageUrl && (
                                         // eslint-disable-next-line @next/next/no-img-element
                                         <img src={card.imageUrl} alt="" loading="lazy" className="w-full h-full object-cover" />
@@ -208,13 +221,19 @@ export default function StepStock({
                                         {zeroedId === sku.id && <span className="ml-1.5 text-amber-700 font-bold">已歸 0</span>}
                                     </span>
                                     <span className="block text-sm font-bold truncate">
-                                        {sku.rarity}
-                                        <span className="ml-1.5 font-normal text-gray-600">{card.nameZh || card.name}</span>
+                                        {hideVariant ? (
+                                            card.nameZh || card.name
+                                        ) : (
+                                            <>
+                                                {sku.rarity}
+                                                <span className="ml-1.5 font-normal text-gray-600">{card.nameZh || card.name}</span>
+                                            </>
+                                        )}
                                     </span>
                                 </span>
                             </button>
                             <div className="flex items-center border rounded-lg shrink-0 mr-2 bg-white">
-                                <button onClick={() => set(sku.id, n - 1)} disabled={n === 0} aria-label="少一張" className="w-9 h-10 text-lg disabled:opacity-30">
+                                <button onClick={() => set(sku.id, n - 1)} disabled={n === 0} aria-label={`少一${unit}`} className="w-9 h-10 text-lg disabled:opacity-30">
                                     −
                                 </button>
                                 <input
@@ -222,10 +241,10 @@ export default function StepStock({
                                     value={n === 0 ? '' : String(n)}
                                     placeholder="0"
                                     onChange={(e) => set(sku.id, parseQty(e.target.value))}
-                                    aria-label={`${card.cardNumber} ${sku.rarity} 張數`}
+                                    aria-label={`${card.cardNumber} ${sku.rarity} 數量`}
                                     className="w-10 h-10 text-center font-bold outline-none bg-transparent"
                                 />
-                                <button onClick={() => set(sku.id, n + 1)} aria-label="多一張" className="w-9 h-10 text-lg">
+                                <button onClick={() => set(sku.id, n + 1)} aria-label={`多一${unit}`} className="w-9 h-10 text-lg">
                                     +
                                 </button>
                             </div>
@@ -233,7 +252,9 @@ export default function StepStock({
                     )
                 })}
             </ul>
-            {rows.length === 0 && <p className="text-center text-sm text-gray-500 py-6">{onlyFilled ? '還沒有填張數的品項' : '沒有符合的卡'}</p>}
+            {rows.length === 0 && (
+                <p className="text-center text-sm text-gray-500 py-6">{onlyFilled ? `還沒有填${itemMode ? '數量' : '張數'}的品項` : itemMode ? '沒有符合的商品' : '沒有符合的卡'}</p>
+            )}
         </div>
     )
 }

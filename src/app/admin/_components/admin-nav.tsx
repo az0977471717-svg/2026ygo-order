@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useIsAdmin } from './use-role'
+import { isItemMode } from '@/lib/box/category'
 import type { BoxInfo } from './box-bar'
 
 // 後台頁首的導覽（AdminHeader 依網址自動決定顯示哪一排，各頁不用另外設定）
@@ -132,7 +133,8 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
     if (boxPage) {
         const enc = encodeURIComponent(boxPage.code)
         const allocated = !!counts?.box?.allocatedAt
-        // 沒有單卡預購的卡盒（只在型錄或只上露天）：訂購明細、開盒配卡、定價、退卡都是預購的，只留設定與露天
+        const itemMode = isItemMode(counts?.box)
+        // 沒有單卡預購的卡盒（只在型錄、周邊或只上露天）：訂購明細、開盒配卡、定價、退卡都是預購的，只留設定與露天
         const noPreorder = !!counts?.box && counts.box.kind !== 'PREORDER'
         const tabs = BOX_TABS.filter(
             (t) => (!('adminOnly' in t) || admin === true) && (!noPreorder || t.seg === 'settings' || t.seg === 'ruten')
@@ -140,17 +142,17 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
         const returns = counts?.pendingReturns ?? 0
         return (
             <GridNav
-                label="卡盒功能"
+                label={itemMode ? '商品功能' : '卡盒功能'}
                 items={tabs.map((t) => {
                     const pick = t.seg === 'orders' && allocated
-                    // 設定：有單卡預購叫「預購設定」（另一個分頁是型錄與卡表）；沒有的只有型錄與卡表，叫「型錄」
+                    // 設定：有單卡預購叫「預購設定」（另一個分頁是型錄與卡表）；沒有的只有型錄與卡表（周邊叫「商品」）
                     const settings = t.seg === 'settings'
                     return {
                         key: t.seg,
                         href: `/admin/${t.seg}/${enc}`,
-                        icon: settings && noPreorder ? '🃏' : t.icon,
-                        label: pick ? '分卡' : settings && noPreorder ? '型錄' : t.short,
-                        full: pick ? '分卡清單' : settings ? (noPreorder ? '型錄與卡表' : '預購設定・型錄與卡表') : t.full,
+                        icon: settings && noPreorder ? (itemMode ? '📦' : '🃏') : t.icon,
+                        label: pick ? '分卡' : settings && noPreorder ? (itemMode ? '商品' : '型錄') : t.short,
+                        full: pick ? '分卡清單' : settings ? (noPreorder ? (itemMode ? '商品清單' : '型錄與卡表') : '預購設定・型錄與卡表') : t.full,
                         active: t.seg === boxPage.seg,
                         badge: t.seg === 'returns' ? returns : undefined,
                         title: t.seg === 'returns' && returns > 0 ? `${returns} 筆退卡待審核` : undefined,

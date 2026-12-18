@@ -5,6 +5,7 @@ import { ask, notify } from '@/app/_components/dialog'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
 import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildTitle, exportImage, formulaPrice, photoSummary, sharedRefCards, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
+import { isItemMode } from '@/lib/box/category'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import LeftoverSaleToggle, { setLeftoverSale } from '@/app/admin/_components/leftover-sale-toggle'
 import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, rutenApi, saveSettings, type Preview } from './export-helpers'
@@ -80,10 +81,9 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
 
     useEffect(() => {
         let ignore = false
-        const saved = readSettings()
         loadPreview(api).then((p) => {
             if (ignore) return
-            setSettings(saved)
+            setSettings(readSettings(p.box))
             settingsLoaded.current = true
             setPreview(p)
         })
@@ -95,12 +95,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     const update = (patch: Partial<RutenSettings>) => setSettings((prev) => ({ ...prev, ...patch }))
     const invalid = validateRutenSettings(settings)
 
-    // 設定有效時自動記在這台裝置（不用等按導出才存）
+    // 設定有效時自動記在這台裝置（不用等按導出才存）；卡盒與周邊分開存
     useEffect(() => {
-        if (!settingsLoaded.current || invalid) return
-        const timer = window.setTimeout(() => saveSettings(settings), 400)
+        if (!settingsLoaded.current || invalid || !preview?.box) return
+        const boxInfo = preview.box
+        const timer = window.setTimeout(() => saveSettings(settings, boxInfo), 400)
         return () => window.clearTimeout(timer)
-    }, [settings, invalid])
+    }, [settings, invalid, preview?.box])
 
     // 上架露天：伺服器回傳所有品項（手上張數區可以從 0 改上去）；預覽只列有張數或導出過的
     const allItems = preview?.items ?? []
@@ -422,11 +423,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         )
     }
 
+    const itemMode = isItemMode(preview.box)
+    const unit = itemMode ? '件' : '張'
     const footerMessage = invalid
         ? invalid
         : draftError
           ? '有露天價格式錯誤'
-          : `勾選 ${selected.length} 項・${totalQty} 張${missingPhotos > 0 ? `・${missingPhotos} 項沒照片` : ''}${
+          : `勾選 ${selected.length} 項・${totalQty} ${unit}${missingPhotos > 0 ? `・${missingPhotos} 項沒照片` : ''}${
                 dirty ? `・${Object.keys(drafts).length} 項露天價未儲存` : ''
             }`
 
@@ -457,10 +460,15 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                 {preview.box.stock ? (
                     <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
                         <p>
-                            <strong>露天上架</strong>（{new Date(preview.box.createdAt).toLocaleDateString()} 開始）：群友看不到，數量 = 手上張數。
+                            <strong>露天上架</strong>（{new Date(preview.box.createdAt).toLocaleDateString()} 開始）：
+                            {itemMode ? '數量 = 手上數量。' : '群友看不到，數量 = 手上張數。'}
                             {preview.box.ended && <strong> 這次上架已經結束，只能查看。</strong>}
                         </p>
-                        <p>沒有群友價，露天價請在下方逐張填寫，或用「批次設定露天價」依稀有度一次填入。</p>
+                        <p>
+                            {itemMode
+                                ? '露天價請在下方逐項填寫，或用「批次設定露天價」依規格一次填入。'
+                                : '沒有群友價，露天價請在下方逐張填寫，或用「批次設定露天價」依稀有度一次填入。'}
+                        </p>
                     </div>
                 ) : preview.box.direct ? (
                     <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
@@ -546,7 +554,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                 )}
 
                 {!preview.box.stock && !preview.box.direct && <PriceFormulaSection settings={settings} update={update} />}
-                <ListingSettingsSection settings={settings} update={update} />
+                <ListingSettingsSection settings={settings} update={update} itemMode={itemMode} />
 
                 {/* 預覽與個別露天價 */}
                 <section className="bg-white rounded-xl shadow-sm border border-slate-200">

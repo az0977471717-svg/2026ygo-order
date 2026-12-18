@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { ROUND_UNITS, RUTEN_CONDITIONS, RUTEN_LOCATIONS, RUTEN_STOCK_STATUS, TITLE_MAX, TITLE_VARS, type RutenSettings } from '@/lib/ruten/ruten'
+import { ITEM_TITLE_VARS, ROUND_UNITS, RUTEN_CONDITIONS, RUTEN_LOCATIONS, RUTEN_STOCK_STATUS, TITLE_MAX, TITLE_VARS, type RutenSettings } from '@/lib/ruten/ruten'
+import { RUTEN_CATEGORY_PRESETS } from '@/lib/box/category'
 
 // 露天導出頁的兩個設定表單（預設收合並顯示摘要）：露天價公式、上架設定（值存在上層，改動用 update 回傳）
 
-type Props = { settings: RutenSettings; update: (patch: Partial<RutenSettings>) => void }
+type Props = { settings: RutenSettings; update: (patch: Partial<RutenSettings>) => void; itemMode?: boolean }
 
 const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
 
@@ -74,9 +75,11 @@ export function PriceFormulaSection({ settings, update }: Props) {
     )
 }
 
-export function ListingSettingsSection({ settings, update }: Props) {
+export function ListingSettingsSection({ settings, update, itemMode = false }: Props) {
     const [open, setOpen] = useState(false)
-    const summary = `${settings.location || '未填地點'}・${settings.condition}・${settings.encoding === 'big5' ? 'Big5' : 'UTF-8'}`
+    const vars = itemMode ? ITEM_TITLE_VARS : TITLE_VARS
+    const presetLabel = RUTEN_CATEGORY_PRESETS.find((p) => p.code === settings.rutenCategory)?.label.split('（')[0]
+    const summary = `類別 ${settings.rutenCategory || '?'}${presetLabel ? `(${presetLabel})` : ''}・${settings.location || '未填地點'}・${settings.condition}・${settings.encoding === 'big5' ? 'Big5' : 'UTF-8'}`
     return (
         <section className="bg-white rounded-xl shadow-sm border border-slate-200">
             <button
@@ -93,6 +96,35 @@ export function ListingSettingsSection({ settings, update }: Props) {
             </button>
             {open && (
                 <div className="px-4 pb-4 pt-2 border-t space-y-3">
+                    <div className="space-y-1.5 text-xs text-gray-600">
+                        <label className="block space-y-1">
+                            <span>露天類別編號（必填）</span>
+                            <input
+                                value={settings.rutenCategory}
+                                onChange={(e) => update({ rutenCategory: e.target.value.trim() })}
+                                inputMode="numeric"
+                                placeholder="例：000500140020"
+                                className={field}
+                            />
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                            {RUTEN_CATEGORY_PRESETS.map((p) => (
+                                <button
+                                    key={p.code}
+                                    type="button"
+                                    onClick={() => update({ rutenCategory: p.code })}
+                                    aria-pressed={settings.rutenCategory === p.code}
+                                    className={`text-[11px] px-2.5 py-1 rounded-full border ${
+                                        settings.rutenCategory === p.code
+                                            ? 'bg-slate-800 border-slate-800 text-white font-bold'
+                                            : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+                                    }`}
+                                >
+                                    {p.label} {p.code}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
                         <label className="space-y-1">
                             <span>自訂賣場分類編號</span>
@@ -149,15 +181,17 @@ export function ListingSettingsSection({ settings, update }: Props) {
                     </div>
                     <label className="block space-y-1 text-xs text-gray-600">
                         <span>
-                            物品名稱範本（限 {TITLE_MAX} 字，超過會截斷）・可用 {TITLE_VARS.join(' ')}
+                            物品名稱範本（限 {TITLE_MAX} 字，超過會截斷）・可用 {vars.join(' ')}
                         </span>
                         <input value={settings.titleTemplate} onChange={(e) => update({ titleTemplate: e.target.value })} className={field} />
                     </label>
                     <label className="block space-y-1 text-xs text-gray-600">
                         <span>
-                            物品說明（選填，可用 HTML）・可用 {TITLE_VARS.join(' ')}，每項帶入自己的資料
+                            物品說明（選填，可用 HTML）・可用 {vars.join(' ')}，每項帶入自己的資料
                             <span className="block text-[10px] text-gray-400">
-                                露天禁止大量用相同圖文刊登不同商品，建議放入卡號、卡名等變數，讓每項說明不同。
+                                {itemMode
+                                    ? '露天禁止大量用相同圖文刊登不同商品，建議放入 {商品名稱}、{規格} 等變數，讓每項說明不同。'
+                                    : '露天禁止大量用相同圖文刊登不同商品，建議放入卡號、卡名等變數，讓每項說明不同。'}
                             </span>
                         </span>
                         <textarea rows={3} value={settings.description} onChange={(e) => update({ description: e.target.value })} className={field} />

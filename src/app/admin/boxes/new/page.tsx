@@ -9,7 +9,7 @@ import AddCatalog from './add-catalog'
 // 離開再回來時 Next 會保留頁面狀態（Activity）：網址參數（?q= 簡稱、?wiki= 頁面）不同時用 key 重新開始
 export default function AddCatalogPage() {
     return (
-        <AdminOnly title="＋ 加入型錄">
+        <AdminOnly title="＋ 新增型錄 / 周邊">
             <Suspense fallback={<div className="p-8 text-center text-gray-500">載入中...</div>}>
                 <AddCatalogByParams />
             </Suspense>

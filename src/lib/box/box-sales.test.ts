@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+    ITEM_GROUP_LABEL,
     boxChips,
     activeStock,
     canStartPreorder,
@@ -108,16 +109,23 @@ describe('卡盒清單', () => {
         expect(matchBox({ code: 'RV02', name: 'RARITY' }, 'imph')).toBe(false)
     })
 
-    it('依發售年份分段，新到舊', () => {
+    it('依發售年份分段，新到舊；周邊商品獨立排在最前面', () => {
         const groups = groupByYear([
             { code: 'A', releaseDate: '2025-03-01T00:00:00+08:00' },
+            { code: 'SLEEVE-1', mode: 'ITEM', releaseDate: '2025-01-01T00:00:00+08:00' },
             { code: 'B', releaseDate: '2026-11-01T00:00:00+08:00' },
             { code: 'C', releaseDate: '2026-01-15T00:00:00+08:00' },
         ])
         expect(groups.map((g) => [g.year, g.boxes.map((b) => b.code)])).toEqual([
+            [ITEM_GROUP_LABEL, ['SLEEVE-1']],
             ['2026', ['B', 'C']],
             ['2025', ['A']],
         ])
+    })
+
+    it('周邊商品不開放單卡預購', () => {
+        expect(canStartPreorder({ mode: 'ITEM', sales: [] })).toBe(false)
+        expect(canStartPreorder({ mode: 'CATALOG', sales: [] })).toBe(true)
     })
 
     it('分類只有一種時一個', () => {

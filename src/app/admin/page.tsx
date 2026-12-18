@@ -13,6 +13,7 @@ import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress, { buildProgress } from '@/app/admin/_components/box-progress'
 import { getPlayerAccess } from '@/lib/box/box-status'
 import { activeStock, canStartPreorder, leftoverRutenMissing, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type SaleSummary } from '@/lib/box/box-sales'
+import { categoryLabel, isItemMode } from '@/lib/box/category'
 
 // 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與一次露天上架（規則見 lib/box/box-sales）
 // - 上方「目前卡盒 ＋ 切換」：按切換在原地展開卡盒清單（box-list：最近用過、有在賣 / 沒在賣 / 全部型錄、搜尋、加入型錄），
@@ -181,7 +182,7 @@ export default function AdminPage() {
 
     const addCatalog = admin && (
         <Link href="/admin/boxes/new" className="inline-block text-sm bg-emerald-600 text-white px-5 py-2.5 rounded-lg font-bold hover:bg-emerald-700">
-            ＋ 新增型錄
+            ＋ 新增型錄 / 周邊
         </Link>
     )
 
@@ -190,7 +191,7 @@ export default function AdminPage() {
             {/* 會員管理、財務、系統、說明、← 前台在頁首導覽那一排（admin-nav） */}
             <AdminHeader
                 title="⚙️ 管理後台"
-                subtitle="選卡盒，看它在賣什麼、下一步做什麼"
+                subtitle="選卡盒或周邊商品，看它在賣什麼、下一步做什麼"
                 // 回前台整頁載入：管理員剛公開 / 修改卡盒後回前台，一定看到最新的大廳（不沿用瀏覽器裡的舊頁面）
                 backHref="/"
                 backLabel="前台"
@@ -251,9 +252,9 @@ export default function AdminPage() {
                                     <p className="text-sm font-bold text-slate-700">換一盒</p>
                                 ) : (
                                     <div className="space-y-1">
-                                        <h2 className="text-xl font-black text-slate-800">要處理哪一盒？</h2>
+                                        <h2 className="text-xl font-black text-slate-800">要處理哪一項？</h2>
                                         <p className="text-xs text-gray-600 leading-relaxed">
-                                            選了會看到這盒在賣什麼、下一步做什麼，也可以從那裡「賣這盒」。
+                                            選卡盒或周邊商品，看它在賣什麼、下一步做什麼，也可以從那裡上架販售。
                                         </p>
                                     </div>
                                 )}
@@ -261,21 +262,35 @@ export default function AdminPage() {
                             </div>
                         ) : (
                             <>
-                                {/* 卡盒資料（型錄） */}
+                                {/* 卡盒 / 周邊主檔資料 */}
                                 <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex items-center gap-3">
                                     <div className="flex-1 min-w-0 text-xs text-gray-600 space-y-0.5">
-                                        <p>
-                                            發售日 {new Date(box.releaseDate).toLocaleDateString()}
-                                            {box.category !== 'YGO' && `・${box.category}`}
-                                            {(stats?.cardCount ?? box.cardCount) !== undefined && `・卡表 ${stats?.cardCount ?? box.cardCount} 張卡`}
-                                        </p>
-                                        {(stats?.cardCount ?? box.cardCount) === 0 && (
-                                            <p className="font-bold text-amber-700">⚠️ 尚未匯入卡表</p>
+                                        {isItemMode(box) ? (
+                                            <>
+                                                <p>
+                                                    {categoryLabel(box.category)}
+                                                    {(stats?.cardCount ?? box.cardCount) !== undefined && `・共 ${stats?.cardCount ?? box.cardCount} 項商品`}
+                                                </p>
+                                                {(stats?.cardCount ?? box.cardCount) === 0 && (
+                                                    <p className="font-bold text-amber-700">⚠️ 尚未新增商品</p>
+                                                )}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <p>
+                                                    發售日 {new Date(box.releaseDate).toLocaleDateString()}
+                                                    {box.category !== 'YGO' && `・${categoryLabel(box.category)}`}
+                                                    {(stats?.cardCount ?? box.cardCount) !== undefined && `・卡表 ${stats?.cardCount ?? box.cardCount} 張卡`}
+                                                </p>
+                                                {(stats?.cardCount ?? box.cardCount) === 0 && (
+                                                    <p className="font-bold text-amber-700">⚠️ 尚未匯入卡表</p>
+                                                )}
+                                            </>
                                         )}
                                     </div>
                                     {admin && (
                                         <Link href={`/admin/settings/${enc}#cards`} className="shrink-0 text-xs font-bold border rounded-lg px-3 py-2 hover:bg-slate-50">
-                                            🃏 型錄與卡表
+                                            {isItemMode(box) ? '📦 商品清單' : '🃏 型錄與卡表'}
                                         </Link>
                                     )}
                                 </section>
@@ -289,6 +304,7 @@ export default function AdminPage() {
                                             key={s.id}
                                             code={box.code}
                                             sale={s}
+                                            itemMode={isItemMode(box)}
                                             admin={admin}
                                             ending={endingSaleId === s.id}
                                             onEnd={() => endStock(s)}
@@ -296,10 +312,18 @@ export default function AdminPage() {
                                     )
                                 )}
 
-                                {/* 賣這盒：沒在賣時兩個大按鈕；有在賣時收成一列 */}
-                                {admin && <SellButtons code={box.code} canPreorder={canStartPreorder(box)} canStock={!activeStock(box)} big={active.length === 0} />}
+                                {/* 賣這盒 / 上架：沒在賣時大按鈕；有在賣時收成一列 */}
+                                {admin && (
+                                    <SellButtons
+                                        code={box.code}
+                                        itemMode={isItemMode(box)}
+                                        canPreorder={canStartPreorder(box)}
+                                        canStock={!activeStock(box)}
+                                        big={active.length === 0}
+                                    />
+                                )}
                                 {!admin && active.length === 0 && (
-                                    <p className="text-sm text-gray-500 text-center py-4">這盒目前沒在賣。</p>
+                                    <p className="text-sm text-gray-500 text-center py-4">{isItemMode(box) ? '這個項目目前沒在賣。' : '這盒目前沒在賣。'}</p>
                                 )}
 
                                 {/* 已結束的販售 */}
@@ -323,7 +347,11 @@ export default function AdminPage() {
                                                         </span>
                                                         {/* 導出露天的狀況：單卡預購是剩卡導出 */}
                                                         <span className={`ml-auto text-xs ${s.exportedItems > 0 ? 'text-slate-700 font-bold' : 'text-gray-400'}`}>
-                                                            {s.kind === 'STOCK' ? exportSummary(s) : s.exportedItems > 0 ? `剩卡${exportSummary(s)}` : '剩卡沒導出'}
+                                                            {s.kind === 'STOCK'
+                                                                ? exportSummary(s, isItemMode(box) ? '件' : '張')
+                                                                : s.exportedItems > 0
+                                                                  ? `剩卡${exportSummary(s)}`
+                                                                  : '剩卡沒導出'}
                                                         </span>
                                                         <span className="text-xs text-gray-400">查看 →</span>
                                                     </Link>
@@ -455,17 +483,20 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
 function StockCard({
     code,
     sale,
+    itemMode,
     admin,
     ending,
     onEnd,
 }: {
     code: string
     sale: SaleSummary
+    itemMode: boolean
     admin: boolean
     ending: boolean
     onEnd: () => void
 }) {
     const href = `/admin/ruten/${encodeURIComponent(code)}?sale=${sale.id}`
+    const unit = itemMode ? '件' : '張'
     return (
         <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
             <div className="flex items-center gap-2">
@@ -474,15 +505,15 @@ function StockCard({
                 <span className="ml-auto text-xs text-gray-500">{new Date(sale.createdAt).toLocaleDateString()} 開始</span>
             </div>
             <p className="text-sm">
-                手上 <strong>{sale.totalQty}</strong> 張
+                手上 <strong>{sale.totalQty}</strong> {unit}
                 <span className="text-xs text-gray-500">（露天賣掉的到露天導出頁扣掉）</span>
             </p>
             <p className={`text-xs ${sale.exportedItems > 0 ? 'text-slate-700' : 'text-amber-700 font-bold'}`}>
-                {sale.exportedItems > 0 ? `已導出 ${sale.exportedItems} / ${sale.stockItems} 項・${sale.exportedQty} 張` : '還沒導出'}
+                {sale.exportedItems > 0 ? `已導出 ${sale.exportedItems} / ${sale.stockItems} 項・${sale.exportedQty} ${unit}` : '還沒導出'}
             </p>
             <div className="flex flex-wrap gap-2">
                 <Link href={href} className="flex-1 text-center bg-orange-600 text-white text-sm font-bold px-4 py-2.5 rounded-lg hover:bg-orange-700">
-                    露天導出・改張數
+                    {itemMode ? '露天導出・改數量' : '露天導出・改張數'}
                 </Link>
                 {admin && (
                     <button
@@ -499,29 +530,54 @@ function StockCard({
     )
 }
 
-// ＋ 賣這盒：單卡預購（一盒一次）、上架露天（同時只能一次，結束後可以再開）；整盒預購之後的版本
-function SellButtons({ code, canPreorder, canStock, big }: { code: string; canPreorder: boolean; canStock: boolean; big: boolean }) {
+// ＋ 賣這盒：卡盒可開單卡預購（一盒一次）或上架露天；周邊商品只提供上架露天（同時只能一次，結束後可再開）
+function SellButtons({
+    code,
+    itemMode,
+    canPreorder,
+    canStock,
+    big,
+}: {
+    code: string
+    itemMode: boolean
+    canPreorder: boolean
+    canStock: boolean
+    big: boolean
+}) {
     const enc = encodeURIComponent(code)
-    const options = [
-        {
-            href: canPreorder ? `/admin/sell/${enc}?kind=preorder` : null,
-            icon: '📣',
-            label: '單卡預購',
-            hint: canPreorder ? '開給群友訂單卡，開盒後配卡（一盒一次，發售前開）' : '已開過單卡預購（一盒一次）',
-            off: '已開過單卡預購',
-        },
-        {
-            href: canStock ? `/admin/sell/${enc}?kind=stock` : null,
-            icon: '🛒',
-            label: '上架露天',
-            hint: canStock ? '填手上張數，導出露天批量上架（同時只能一次）' : '露天上架進行中（補貨在那次加張數）',
-            off: '露天上架進行中',
-        },
-    ]
+    const stockOption = {
+        href: canStock ? `/admin/sell/${enc}?kind=stock` : null,
+        icon: '🛒',
+        label: '上架露天',
+        hint: canStock
+            ? itemMode
+                ? '填手上數量，導出露天批量上架（同時只能一次）'
+                : '填手上張數，導出露天批量上架（同時只能一次）'
+            : itemMode
+              ? '露天上架進行中（補貨在那次加數量）'
+              : '露天上架進行中（補貨在那次加張數）',
+        off: '露天上架進行中',
+    }
+    const options = itemMode
+        ? [stockOption]
+        : [
+              {
+                  href: canPreorder ? `/admin/sell/${enc}?kind=preorder` : null,
+                  icon: '📣',
+                  label: '單卡預購',
+                  hint: canPreorder ? '開給群友訂單卡，開盒後配卡（一盒一次，發售前開）' : '已開過單卡預購（一盒一次）',
+                  off: '已開過單卡預購',
+              },
+              stockOption,
+          ]
+    // 周邊進行中時只剩「上架露天進行中」，不需再多畫一塊停用卡片
+    if (itemMode && !big && !canStock) return null
     return (
         <section className={big ? 'space-y-2' : 'bg-white/60 rounded-xl border border-dashed border-slate-300 p-3 space-y-2'}>
-            <h2 className="text-xs font-bold text-slate-500">{big ? '這盒目前沒在賣，要怎麼賣？' : '＋ 賣這盒'}</h2>
-            <div className={`grid gap-2 ${big ? 'sm:grid-cols-2' : 'grid-cols-2'}`}>
+            <h2 className="text-xs font-bold text-slate-500">
+                {big ? (itemMode ? '目前沒在賣，要上架露天嗎？' : '這盒目前沒在賣，要怎麼賣？') : itemMode ? '＋ 開始販售' : '＋ 賣這盒'}
+            </h2>
+            <div className={`grid gap-2 ${options.length === 1 ? 'grid-cols-1' : big ? 'sm:grid-cols-2' : 'grid-cols-2'}`}>
                 {options.map((o) =>
                     o.href ? (
                         <Link
@@ -548,7 +604,7 @@ function SellButtons({ code, canPreorder, canStock, big }: { code: string; canPr
                     )
                 )}
             </div>
-            <p className="text-[11px] text-gray-400">整盒預購排在之後的版本。</p>
+            {!itemMode && <p className="text-[11px] text-gray-400">整盒預購排在之後的版本。</p>}
         </section>
     )
 }

@@ -7,15 +7,8 @@ import { cardName } from '@/lib/box/display-name'
 import { requireStaff } from '@/lib/core/current-user'
 import { getLeftovers } from '@/lib/order/leftover'
 import { groupIdsBy } from '@/lib/core/group-ids'
-import {
-    DEFAULT_RUTEN_SETTINGS,
-    MAX_RUTEN_PRICE,
-    buildRutenCsv,
-    finalRutenPrice,
-    validateRutenSettings,
-    type RutenItem,
-    type RutenSettings,
-} from '@/lib/ruten/ruten'
+import { DEFAULT_ITEM_RUTEN_SETTINGS, DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildRutenCsv, finalRutenPrice, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
+import { defaultRutenCategory, isItemMode } from '@/lib/box/category'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { keyFromPublicUrl } from '@/lib/ruten/r2'
 import { MAX_STOCK_QTY } from '@/lib/sale/sale-input'
@@ -55,10 +48,10 @@ async function findBox(code: string, saleId: number | null) {
             pricesLockedAt: true,
             leftoverClosedAt: true,
             createdAt: true,
-            box: { select: { code: true, name: true } },
+            box: { select: { code: true, name: true, mode: true, category: true } },
         },
     })
-    const box = sale && { ...sale, code: sale.box.code, name: sale.box.name }
+    const box = sale && { ...sale, code: sale.box.code, name: sale.box.name, mode: sale.box.mode, category: sale.box.category }
     if (!box) return { error: NextResponse.json({ success: false, error: saleId ? '找不到這次露天上架' : '這盒沒有單卡預購' }, { status: 404 }) }
     const stock = box.kind === 'STOCK'
     const direct = stock || box.status === 'DRAFT'
@@ -148,6 +141,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             box: {
                 code: found.box.code,
                 name: found.box.name,
+                mode: found.box.mode,
+                category: found.box.category,
                 direct: found.box.direct,
                 // 上架露天：張數在這頁改；ended = 已結束（只能看，不能再導出或改）
                 saleId: found.box.id,
@@ -175,14 +170,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if ('error' in auth) return auth.error
 
         const body = await request.json().catch(() => ({}))
-        // 只接受已知欄位，其餘用預設值
-        const settings: RutenSettings = { ...DEFAULT_RUTEN_SETTINGS }
-        for (const key of Object.keys(DEFAULT_RUTEN_SETTINGS) as (keyof RutenSettings)[]) {
-            if (typeof body?.[key] === 'string') (settings as Record<string, string>)[key] = body[key].trim()
-        }
-        const invalid = validateRutenSettings(settings)
-        if (invalid) return NextResponse.json({ success: false, error: invalid }, { status: 400 })
-
         const skuIds = parseSkuIds(body?.skuIds)
         if (!skuIds) return NextResponse.json({ success: false, error: '請勾選要導出的品項' }, { status: 400 })
 
@@ -192,6 +179,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (box.status === 'ARCHIVED') {
             return NextResponse.json({ success: false, error: '這次販售已經結束，不能再導出' }, { status: 409 })
         }
+
+        // 只接受已知欄位，其餘依類型給預設值（周邊預設 000500140020 紙牌週邊、遊戲王預設 000500140001）
+        const base = isItemMode(box) ? DEFAULT_ITEM_RUTEN_SETTINGS : DEFAULT_RUTEN_SETTINGS
+        const settings: RutenSettings = { ...base, rutenCategory: defaultRutenCategory(box) }
+        for (const key of Object.keys(DEFAULT_RUTEN_SETTINGS) as (keyof RutenSettings)[]) {
+            if (typeof body?.[key] === 'string') (settings as Record<string, string>)[key] = body[key].trim()
+        }
+        const invalid = validateRutenSettings(settings)
+        if (invalid) return NextResponse.json({ success: false, error: invalid }, { status: 400 })
 
         // 只導出勾選、還有剩卡的品項；群友價與露天價都沒有的無法上架（露天的商品價格必填）
         const picked = new Set(skuIds)

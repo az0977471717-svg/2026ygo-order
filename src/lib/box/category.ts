@@ -89,14 +89,23 @@ export function validateItemVariants(variants: string[]): string {
     return ''
 }
 
-// 周邊品項是否鎖定（有導出過露天、或有設定上架數量、或有訂購紀錄）：鎖定時不能移除款式、不能切回單一款式、也不能刪除商品
-export function hasRutenActivity(saleItems: readonly { pulledQty: number | null; rutenExportedAt: Date | string | null }[]): boolean {
-    return saleItems.some((i) => i.rutenExportedAt !== null || (i.pulledQty ?? 0) > 0)
+// 周邊品項是否鎖定（只看進行中、尚未結束的上架：有導出過露天、或有設定上架數量）：
+// 已結束（ARCHIVED）的上架不鎖定，避免上架結束後商品或停產款式被永久鎖死
+export type RutenActivityItem = {
+    pulledQty: number | null
+    rutenExportedAt: Date | string | null
+    sale?: { status: string } | null
+}
+
+export function hasRutenActivity(saleItems: readonly RutenActivityItem[]): boolean {
+    return saleItems.some(
+        (i) => i.sale?.status !== 'ARCHIVED' && (i.rutenExportedAt !== null || (i.pulledQty ?? 0) > 0)
+    )
 }
 
 export function isItemSkuLocked(sku: {
     ticketCount?: number
-    saleItems?: readonly { pulledQty: number | null; rutenExportedAt: Date | string | null }[]
+    saleItems?: readonly RutenActivityItem[]
 }): boolean {
     return (sku.ticketCount ?? 0) > 0 || hasRutenActivity(sku.saleItems ?? [])
 }

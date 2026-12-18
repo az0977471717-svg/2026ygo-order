@@ -37,7 +37,14 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                         select: {
                             id: true,
                             rarity: true,
-                            ...(itemMode ? { saleItems: { select: { pulledQty: true, rutenExportedAt: true } } } : {}),
+                            ...(itemMode
+                                ? {
+                                      saleItems: {
+                                          where: { sale: { status: { not: 'ARCHIVED' } } },
+                                          select: { pulledQty: true, rutenExportedAt: true },
+                                      },
+                                  }
+                                : {}),
                         },
                     },
                 },

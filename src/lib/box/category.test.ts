@@ -84,14 +84,17 @@ describe('box category & mode rules', () => {
         expect(validateItemVariants([SINGLE_VARIANT, '黑'])).not.toBe('')
     })
 
-    it('hasRutenActivity 與 isItemSkuLocked 判斷導出過或有數量為鎖定', () => {
+    it('hasRutenActivity 與 isItemSkuLocked 只看進行中的上架（排除已結束 ARCHIVED）', () => {
         expect(hasRutenActivity([{ pulledQty: 0, rutenExportedAt: null }])).toBe(false)
         expect(hasRutenActivity([{ pulledQty: null, rutenExportedAt: null }])).toBe(false)
-        expect(hasRutenActivity([{ pulledQty: 1, rutenExportedAt: null }])).toBe(true)
-        expect(hasRutenActivity([{ pulledQty: 0, rutenExportedAt: '2026-12-18T00:00:00Z' }])).toBe(true)
+        expect(hasRutenActivity([{ pulledQty: 1, rutenExportedAt: null, sale: { status: 'DRAFT' } }])).toBe(true)
+        expect(hasRutenActivity([{ pulledQty: 0, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'DRAFT' } }])).toBe(true)
+        // 已結束的上架不鎖定，讓停產款式可移除、不再販賣的商品可刪除
+        expect(hasRutenActivity([{ pulledQty: 5, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'ARCHIVED' } }])).toBe(false)
 
         expect(isItemSkuLocked({ ticketCount: 0, saleItems: [{ pulledQty: 0, rutenExportedAt: null }] })).toBe(false)
-        expect(isItemSkuLocked({ ticketCount: 0, saleItems: [{ pulledQty: 2, rutenExportedAt: null }] })).toBe(true)
+        expect(isItemSkuLocked({ ticketCount: 0, saleItems: [{ pulledQty: 2, rutenExportedAt: null, sale: { status: 'DRAFT' } }] })).toBe(true)
+        expect(isItemSkuLocked({ ticketCount: 0, saleItems: [{ pulledQty: 2, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'ARCHIVED' } }] })).toBe(false)
         expect(isItemSkuLocked({ ticketCount: 1, saleItems: [] })).toBe(true)
     })
 

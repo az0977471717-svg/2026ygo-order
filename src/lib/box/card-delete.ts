@@ -39,7 +39,8 @@ export async function deleteUnorderedCards(
             skus: {
                 select: {
                     rarity: true,
-                    saleItems: { select: { rutenImageUrl: true, pulledQty: true, rutenExportedAt: true } },
+                    // 全部販售品項都要讀出來清 R2 照片；鎖定判斷交給 hasRutenActivity 自動排除已結束（ARCHIVED）的上架
+                    saleItems: { select: { rutenImageUrl: true, pulledQty: true, rutenExportedAt: true, sale: { select: { status: true } } } },
                     _count: { select: { tickets: true } },
                 },
             },

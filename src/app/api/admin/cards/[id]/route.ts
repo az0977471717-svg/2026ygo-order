@@ -37,7 +37,10 @@ async function loadCard(idParam: string, shopId: string) {
                 select: {
                     id: true,
                     rarity: true,
-                    saleItems: { select: { pulledQty: true, rutenExportedAt: true } },
+                    saleItems: {
+                        where: { sale: { status: { not: 'ARCHIVED' } } },
+                        select: { pulledQty: true, rutenExportedAt: true },
+                    },
                     _count: { select: { tickets: true } },
                 },
             },
@@ -134,7 +137,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 if (
                     itemMode &&
                     (await tx.saleItem.count({
-                        where: { skuId: { in: removeIds }, OR: [{ rutenExportedAt: { not: null } }, { pulledQty: { gt: 0 } }] },
+                        where: {
+                            skuId: { in: removeIds },
+                            sale: { status: { not: 'ARCHIVED' } },
+                            OR: [{ rutenExportedAt: { not: null } }, { pulledQty: { gt: 0 } }],
+                        },
                     })) > 0
                 ) {
                     throw new BoxConflict('有款式已經在露天上架或剛剛設定了數量，不能改；請重新整理。', 409)

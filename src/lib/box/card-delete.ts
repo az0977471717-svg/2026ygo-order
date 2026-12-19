@@ -2,7 +2,7 @@ import 'server-only'
 
 import type { Prisma } from '@/generated/prisma/client'
 import { lockBoxCatalog } from '@/lib/core/box-lock'
-import { hasRutenActivity, isItemMode } from './category'
+import { isItemDeleteLocked, isItemMode } from './category'
 
 // 刪除卡片（單張刪除與批次刪除共用，只在伺服器端使用）
 // 規則：卡的所有稀有度都沒有訂購紀錄（含已取消）才能刪除；有紀錄的略過，保留號碼牌紀錄
@@ -39,7 +39,7 @@ export async function deleteUnorderedCards(
             skus: {
                 select: {
                     rarity: true,
-                    // 全部販售品項都要讀出來清 R2 照片；鎖定判斷交給 hasRutenActivity 自動排除已結束（ARCHIVED）的上架
+                    // 全部販售品項都要讀出來清 R2 照片；鎖定判斷交給 isItemDeleteLocked 自動排除已結束（ARCHIVED）的上架
                     saleItems: { select: { rutenImageUrl: true, pulledQty: true, rutenExportedAt: true, sale: { select: { status: true } } } },
                     _count: { select: { tickets: true } },
                 },
@@ -47,7 +47,8 @@ export async function deleteUnorderedCards(
         },
     })
     const orderedCount = (c: (typeof cards)[number]) => c.skus.reduce((sum, s) => sum + s._count.tickets, 0)
-    const rutenLocked = (c: (typeof cards)[number]) => itemMode && c.skus.some((s) => hasRutenActivity(s.saleItems))
+    // 周邊：進行中上架已導出才擋；只填了數量的照刪（sale_items 一起清掉）
+    const rutenLocked = (c: (typeof cards)[number]) => itemMode && c.skus.some((s) => isItemDeleteLocked(s.saleItems))
     const isLocked = (c: (typeof cards)[number]) => orderedCount(c) > 0 || rutenLocked(c)
 
     const deletable = cards.filter((c) => !isLocked(c))

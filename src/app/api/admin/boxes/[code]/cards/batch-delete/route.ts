@@ -65,7 +65,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (result.deleted > 0) revalidateBox(code)
         const skippedText =
             result.skipped.length > 0
-                ? `\n略過 ${result.skipped.length} ${result.itemMode ? '項已有上架數量或曾導出露天的商品' : '張有訂購紀錄的卡'}：${result.skipped.slice(0, 20).join('、')}${result.skipped.length > 20 ? '…' : ''}`
+                ? `\n略過 ${result.skipped.length} ${result.itemMode ? '項這次露天上架已導出的商品' : '張有訂購紀錄的卡'}：${result.skipped.slice(0, 20).join('、')}${result.skipped.length > 20 ? '…' : ''}`
                 : ''
         return NextResponse.json({
             success: true,

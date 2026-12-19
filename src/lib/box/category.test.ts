@@ -8,6 +8,7 @@ import {
     categoryLabel,
     defaultRutenCategory,
     hasRutenActivity,
+    isItemDeleteLocked,
     hasWikiImport,
     isBoxMode,
     isItemMode,
@@ -96,6 +97,13 @@ describe('box category & mode rules', () => {
         expect('error' in normalizeItemVariants([{ name: '黑' }, { name: SINGLE_VARIANT }])).toBe(true)
         expect(validateItemVariants(['黑'])).toBe('')
         expect(validateItemVariants([SINGLE_VARIANT])).toBe('')
+    })
+
+    it('isItemDeleteLocked 只擋進行中上架已導出的商品；只填數量可刪', () => {
+        expect(isItemDeleteLocked([{ pulledQty: 3, rutenExportedAt: null, sale: { status: 'DRAFT' } }])).toBe(false)
+        expect(isItemDeleteLocked([{ pulledQty: 0, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'DRAFT' } }])).toBe(true)
+        expect(isItemDeleteLocked([{ pulledQty: 5, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'ARCHIVED' } }])).toBe(false)
+        expect(isItemDeleteLocked([])).toBe(false)
     })
 
     it('summarizeRutenActivity 與 hasRutenActivity 只看進行中的上架（排除已結束 ARCHIVED）', () => {

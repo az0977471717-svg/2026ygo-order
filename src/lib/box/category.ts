@@ -132,6 +132,12 @@ export function summarizeRutenActivity(saleItems: readonly RutenActivityItem[]):
     return { activeQty, activeExported, locked: activeExported || activeQty > 0 }
 }
 
+// 周邊商品能不能刪除：只有進行中的上架已導出到露天才擋（露天上可能已經刊登，刪了會對不上帳）；
+// 只填了上架數量、還沒導出的可以刪，數量跟著清掉（移除款式仍用 hasRutenActivity，數量也算）
+export function isItemDeleteLocked(saleItems: readonly RutenActivityItem[]): boolean {
+    return summarizeRutenActivity(saleItems).activeExported
+}
+
 export function hasRutenActivity(saleItems: readonly RutenActivityItem[]): boolean {
     return summarizeRutenActivity(saleItems).locked
 }

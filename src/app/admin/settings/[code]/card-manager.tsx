@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import RarityPicker from './rarity-picker'
 import VariantPicker, { createEmptyVariantRows, type VariantRow } from './variant-picker'
@@ -136,8 +137,10 @@ export default function CardManager({
             .slice(0, 10)
             .map((c) => `${c.cardNumber} ${cardName(c)}`)
             .join('\n')
+        const withQty = picked.filter((c) => activeQtyOf(c) > 0).length
+        const qtyNote = withQty > 0 ? `\n\n其中 ${withQty} 項在這次露天上架已填了數量，刪除後數量會一起清掉。` : ''
         if (
-            !(await ask(`確定刪除已選的 ${picked.length} ${itemMode ? '項商品' : '張卡'}？\n\n${preview}${picked.length > 10 ? `\n…等 ${picked.length} ${itemMode ? '項' : '張'}` : ''}\n\n刪除後無法復原。`, {
+            !(await ask(`確定刪除已選的 ${picked.length} ${itemMode ? '項商品' : '張卡'}？\n\n${preview}${picked.length > 10 ? `\n…等 ${picked.length} ${itemMode ? '項' : '張'}` : ''}${qtyNote}\n\n刪除後無法復原。`, {
                 danger: true,
                 confirmText: '刪除',
             }))
@@ -275,7 +278,9 @@ export default function CardManager({
     }
 
     const handleDelete = async (c: Card) => {
-        if (!(await ask(`確定刪除 ${c.cardNumber} ${cardName(c)}？`, { danger: true, confirmText: '刪除' }))) return
+        const qty = activeQtyOf(c)
+        const qtyNote = qty > 0 ? `\n\n這項在這次露天上架已填了 ${qty} 件，刪除後數量會一起清掉。` : ''
+        if (!(await ask(`確定刪除 ${c.cardNumber} ${cardName(c)}？${qtyNote}`, { danger: true, confirmText: '刪除' }))) return
         await send(`/api/admin/cards/${c.id}`, 'DELETE')
     }
 
@@ -291,7 +296,10 @@ export default function CardManager({
     }
     const field = 'w-full text-sm border rounded-lg px-2 py-1 bg-gray-50'
     const isSkuLocked = (s: Sku) => s.locked ?? s.ticketCount > 0
-    const isUsed = (c: Card) => c.skus.some(isSkuLocked)
+    // 能不能刪除：卡有訂購紀錄、周邊在進行中上架已導出就擋（伺服器 lib/box/card-delete 同規則）；周邊只填了數量的可以刪，數量一起清
+    const isUsed = (c: Card) => c.skus.some((s) => s.ticketCount > 0 || (itemMode && !!s.activeExported))
+    const activeQtyOf = (c: Card) => (itemMode ? c.skus.reduce((sum, s) => sum + (s.activeQty ?? 0), 0) : 0)
+    const usedTitle = itemMode ? '這次露天上架已導出，不能刪除' : '已有訂購紀錄，不能刪除'
     // 目前列表中可以刪除的卡（沒有訂購紀錄）
     const selectableInList = list.filter((c) => !isUsed(c))
     const allListSelected = selectableInList.length > 0 && selectableInList.every((c) => selected.has(c.id))
@@ -674,7 +682,7 @@ export default function CardManager({
                                                         checked={selected.has(c.id)}
                                                         onChange={() => toggleSelect(c.id)}
                                                         disabled={busy || used}
-                                                        title={used ? (itemMode ? '已經在露天上架或有設定上架數量，不能刪除' : '已有訂購紀錄，不能刪除') : undefined}
+                                                        title={used ? usedTitle : undefined}
                                                         aria-label={`選取 ${c.cardNumber}`}
                                                         className="w-5 h-5 disabled:opacity-30"
                                                     />
@@ -760,7 +768,7 @@ export default function CardManager({
                                                         <button
                                                             onClick={() => handleDelete(c)}
                                                             disabled={busy || used}
-                                                            title={used ? (itemMode ? '已經在露天上架或有設定上架數量，不能刪除' : '已有訂購紀錄，不能刪除') : undefined}
+                                                            title={used ? usedTitle : undefined}
                                                             className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 font-bold disabled:opacity-30"
                                                         >
                                                             刪除
@@ -768,6 +776,16 @@ export default function CardManager({
                                                     </span>
                                                 )}
                                             </div>
+                                            {/* 周邊被擋住刪除時直接寫原因（手機看不到 title），並給露天導出頁的路 */}
+                                            {itemMode && used && !isEditing && (
+                                                <p className="text-[11px] text-slate-500 pl-7">
+                                                    🔒 這次露天上架已導出，不能刪除。沒上傳到露天的話，到
+                                                    <Link href={`/admin/ruten/${encodeURIComponent(code)}`} className="underline font-bold text-sky-700 mx-0.5">
+                                                        露天導出頁
+                                                    </Link>
+                                                    清除導出標記；已在露天上賣的先下架再清除。
+                                                </p>
+                                            )}
                                             {images.activeId === c.id && (
                                                 <CardImageBar
                                                     card={c}

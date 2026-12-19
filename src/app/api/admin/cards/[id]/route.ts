@@ -260,7 +260,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
             if (skipped) {
                 if (skipped.rutenLocked) {
                     throw new BoxConflict(
-                        '這個商品已經在露天上架或有設定上架數量，不能刪除。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記（未導出則將數量調為 0）。'
+                        '這個商品這次露天上架已經導出過，不能刪除。如果其實沒有上傳到露天，到露天導出頁清除導出標記；已經在露天上賣的，先到露天下架再清除。'
                     )
                 }
                 throw new BoxConflict(`這張卡已經有 ${skipped.orderedCount} 張訂購紀錄，不能刪除`)

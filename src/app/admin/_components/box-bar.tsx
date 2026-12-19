@@ -50,13 +50,17 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
             </span>
             <span className="flex items-center gap-2 min-w-0">
                 <span
-                    className={`font-black tracking-wide leading-tight header-anim ${itemMode ? 'min-w-0 truncate' : ''}`}
-                    style={{ fontSize: `calc(${itemMode ? 24 : 30}px - ${itemMode ? 8 : 12}px * var(--p, 0))` }}
+                    className={`font-black tracking-wide leading-tight header-anim ${itemMode ? 'min-w-0 overflow-hidden [overflow-wrap:anywhere]' : ''}`}
+                    style={{
+                        fontSize: `calc(${itemMode ? 24 : 30}px - ${itemMode ? 8 : 12}px * var(--p, 0))`,
+                        // 周邊型錄名稱：展開時最多兩行，收合（--p = 1）時一行，超過用「…」
+                        ...(itemMode ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 'calc(2 - var(--p, 0))' as unknown as number } : {}),
+                    }}
                 >
                     {title}
                 </span>
                 {/* 收成一行時：只放第一個標籤（其他寫 +N）與名稱 */}
-                <span className="min-w-0 flex items-center gap-1.5 text-xs font-medium scroll-reveal">
+                <span className={`${itemMode ? 'shrink-0' : 'min-w-0'} flex items-center gap-1.5 text-xs font-medium scroll-reveal`}>
                     {chips[0] && (
                         <span className="shrink-0 font-bold px-1.5 py-0.5 rounded bg-white/70">
                             {chips[0].label}

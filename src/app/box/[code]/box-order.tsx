@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isNotYetOpen, isPreorderOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
-import { loadMe, type Me } from '@/lib/core/me'
+import { loadMeResult, type Me } from '@/lib/core/me'
 import type { BoxCatalog } from '@/lib/box/catalog'
 import { rarityRank } from '@/lib/box/rarity'
 import { cardName, cardNameMatches } from '@/lib/box/display-name'
@@ -211,10 +211,16 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
 
     useEffect(() => {
         let ignore = false
-        Promise.all([loadLive(code), loadMe()]).then(([result, user]) => {
+        Promise.all([loadLive(code), loadMeResult()]).then(([result, meRes]) => {
             if (ignore) return
+            const user = meRes.ok ? meRes.user : null
             setMe(user)
             applyLive(result)
+            // 讀不到登入狀態（網路暫時失敗）：不動草稿與待送資料（不還原也不覆寫，draftReady 維持 false），請群友重新整理
+            if (!meRes.ok) {
+                void notify('讀不到登入狀態（網路可能不穩），選到一半的卡都還在，請重新整理頁面。', { title: '連線不穩' })
+                return
+            }
             // 上次送出沒收到回應就離開或重新整理：已經送出就提示，否則還原已選的卡與同一個鍵
             const pending = result.live ? readPending(code) : null
             if (!result.live || !pending) {
@@ -283,6 +289,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     // max：剩卡加購時為剩餘張數，其餘為 99
     const changeQty = (skuId: number, delta: number, max = 99) => {
         submissionKey.current = null
+        // 改了張數，之前「沒收到回應」的待送資料就作廢（否則 1 小時內重新整理會把舊的選卡帶回來）
+        clearPending(code)
         setQtyMap((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(max, (prev[skuId] || 0) + delta)) }))
     }
 
@@ -379,13 +387,13 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         if (totalQty === 0) return
         if (!(await ask(`確定清空已選的 ${totalQty} 張卡嗎？`, { title: '清空已選', confirmText: '清空', danger: true }))) return
         submissionKey.current = null
+        clearPending(code)
         setQtyMap({})
         setOnlyPicked(false)
     }
 
-    const handleSubmit = async () => {
-        if (totalQty === 0 || submittingRef.current) return
-        // 送出前統一列出本次已選清單確認（避免誤觸，也讓開了篩選的群友看得到全部已選品項）
+    // 送出前統一列出本次已選清單確認（避免誤觸，也讓開了篩選的群友看得到全部已選品項）
+    const confirmSubmit = () => {
         const skuInfo = new Map(catalog.cards.flatMap((c) => c.skus.map((s) => [s.id, { card: c, rarity: s.rarity }] as const)))
         const lines = Object.entries(qtyMap)
             .filter(([, qty]) => qty > 0)
@@ -406,13 +414,21 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 : isLeftover
                   ? '\n\n剩卡先搶先得，買到即配到。確定要送出嗎？'
                   : '\n\n送出後會取得號碼牌；截單前都可以到「我的訂單」修改或取消。確定要送出嗎？'
-        const ok = await ask(`${lines.join('\n')}${summaryText}${noteText}`, {
+        return ask(`${lines.join('\n')}${summaryText}${noteText}`, {
             title: `確認送出${kind}`,
             confirmText: '確認送出',
             cancelText: '再檢查一下',
         })
-        if (!ok) return
+    }
+    const handleSubmit = async () => {
+        if (totalQty === 0 || submittingRef.current) return
+        // 一按就先擋：確認框出現前的連點不會排出第二個確認框（第一筆送完清掉冪等鍵後，第二個確認會變成重複下單）
         submittingRef.current = true
+        const ok = await Promise.resolve().then(confirmSubmit).catch(() => false)
+        if (!ok) {
+            submittingRef.current = false
+            return
+        }
         setSubmitting(true)
         submissionKey.current ??= newSubmissionKey()
         // 送出前我最大的號碼牌：沒收到回應時，用來判斷這次是不是其實已經送出

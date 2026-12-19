@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { usePathname } from 'next/navigation'
 
 // 頁面自己畫的對話框，取代瀏覽器內建的 confirm() / alert()
 // （內建視窗的標題列一定會顯示網站網址，例如「xxx.vercel.app 顯示」，群友容易覺得奇怪）
@@ -21,7 +22,7 @@ type AskOptions = {
 type NotifyOptions = { title?: string }
 
 type Entry =
-    | { kind: 'ask'; message: string; options: AskOptions; resolve: (ok: boolean) => void }
+    | { kind: 'ask'; message: string; options: AskOptions; resolve: (ok: boolean) => void; path: string }
     | { kind: 'notify'; message: string; options: NotifyOptions; resolve: () => void }
 
 let queue: Entry[] = []
@@ -48,15 +49,34 @@ function close(entry: Entry, ok: boolean) {
 }
 
 export function ask(message: string, options: AskOptions = {}): Promise<boolean> {
-    return new Promise((resolve) => push({ kind: 'ask', message, options, resolve }))
+    return new Promise((resolve) => push({ kind: 'ask', message, options, resolve, path: normPath(window.location.pathname) }))
 }
 
 export function notify(message: string, options: NotifyOptions = {}): Promise<void> {
     return new Promise((resolve) => push({ kind: 'notify', message, options, resolve }))
 }
 
+// 換頁（含手機左滑返回）時，舊頁面跳出的確認框一律當成「取消」關掉：不能疊在新頁上，按確定還去做舊頁的下單或結帳
+// 只關確認框；提示（notify）照常顯示（例如「已刪除」後才換頁的訊息）
+// 路徑比對前先解碼（卡盒代號可能有需要編碼的字，usePathname 與 location.pathname 的編碼不一定相同）
+function normPath(p: string) {
+    try {
+        return decodeURIComponent(p)
+    } catch {
+        return p
+    }
+}
+function dropStaleAsks(path: string) {
+    const stale = queue.filter((e) => e.kind === 'ask' && e.path !== normPath(path))
+    for (const e of stale) close(e, false)
+}
+
 export function DialogHost() {
     const entry = useSyncExternalStore(subscribe, current, () => null)
+    const pathname = usePathname()
+    useEffect(() => {
+        dropStaleAsks(pathname)
+    }, [pathname])
     const confirmRef = useRef<HTMLButtonElement>(null)
     const cancelRef = useRef<HTMLButtonElement>(null)
 

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { getBoxPhase, getBoxStatusBadge, msUntilNextPhaseChange } from '@/lib/box/box-status'
-import { loadMe, type Me } from '@/lib/core/me'
+import { loadMeResult, type Me } from '@/lib/core/me'
 import { formatPrice } from '@/lib/order/bill'
 import { formatReturnDeadline } from '@/lib/returns/return-deadline'
 import { groupBySku, orderRules, pickLatest, returnReason, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/order/my-order-rules'
@@ -77,10 +77,12 @@ export default function MyOrder() {
 
     useEffect(() => {
         let ignore = false
-        Promise.all([loadOrder(code), loadMe()]).then(([result, user]) => {
+        Promise.all([loadOrder(code), loadMeResult()]).then(([result, meRes]) => {
             if (ignore) return
-            setMe(user)
+            setMe(meRes.ok ? meRes.user : null)
             setData(result)
+            // 讀不到登入狀態時不要讓人以為沒權限，提示重新整理
+            if (!meRes.ok) void notify('讀不到登入狀態（網路可能不穩），請重新整理頁面再試一次。', { title: '連線不穩' })
         })
         return () => {
             ignore = true

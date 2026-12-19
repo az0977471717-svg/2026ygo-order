@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { leftoverQty, pickBackfill, queueRoom, remainingReleased } from './leftover-math'
+import { isOverAllocated, leftoverQty, pickBackfill, queueRoom, remainingReleased } from './leftover-math'
 
 describe('leftoverQty：剩卡張數', () => {
     it('沒有指定不遞補時與原本相同：沒人拿的卡先留給排隊的人', () => {
@@ -113,5 +113,20 @@ describe('pickBackfill：公布後增加張數時挑要補的號碼牌', () => {
 
     it('排隊人數少於 take 時全部補上', () => {
         expect(pickBackfill([t(1, 1, 1, 'a')], new Map([[1, 5]]), new Map())).toEqual([{ skuId: 1, ticketIds: [1] }])
+    })
+})
+
+describe('isOverAllocated：退卡後是不是超配', () => {
+    it('開 1 張卻配給 2 人，退掉 1 張後剩 1 人＝剛好補回缺口，不遞補', () => {
+        expect(isOverAllocated({ pulled: 1, allocatedAfter: 1 })).toBe(true)
+    })
+    it('配到的人比開出張數少才有空位遞補', () => {
+        expect(isOverAllocated({ pulled: 2, allocatedAfter: 1 })).toBe(false)
+    })
+    it('退了還是比開出張數多也不遞補', () => {
+        expect(isOverAllocated({ pulled: 1, allocatedAfter: 2 })).toBe(true)
+    })
+    it('沒填開出張數照原本規則', () => {
+        expect(isOverAllocated({ pulled: null, allocatedAfter: 3 })).toBe(false)
     })
 })

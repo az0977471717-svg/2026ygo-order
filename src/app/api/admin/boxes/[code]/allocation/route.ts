@@ -1,3 +1,5 @@
+import { republishBlock } from '@/lib/order/republish-rules'
+import { pendingReturnWhere } from '@/lib/returns/returns'
 import { getCurrentShopId, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
@@ -179,6 +181,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 // 已有玩家結帳時，重新計算可能改到已結帳的卡，因此不允許重新公布
                 const checkedOut = await tx.order.count({ where: { saleId: found.id, checkedOutAt: { not: null } } })
                 if (checkedOut > 0) throw new BoxConflict(`已有 ${checkedOut} 位玩家結帳，無法重新公布配卡結果`)
+                // 公布後已有退卡、遞補、剩卡購買等變動：重排會打亂，不給重新公布（lib/order/republish-rules）
+                if (current.allocatedAt) {
+                    const since = current.allocatedAt
+                    const [pendingReturns, returnedAfterPublish, addedAfterPublish] = await Promise.all([
+                        tx.orderCardTicket.count({ where: pendingReturnWhere(found.id) }),
+                        tx.orderCardTicket.count({ where: { status: 'CANCELLED', cancelledAt: { gt: since }, order: { saleId: found.id } } }),
+                        tx.orderCardTicket.count({ where: { status: 'ACTIVE', isAllocated: true, allocatedAt: { gt: since }, order: { saleId: found.id } } }),
+                    ])
+                    const blocked = republishBlock({ published: true, pendingReturns, returnedAfterPublish, addedAfterPublish })
+                    if (blocked) throw new BoxConflict(blocked)
+                }
 
                 const cards = await tx.card.findMany({
                     where: { boxId: found.boxId },

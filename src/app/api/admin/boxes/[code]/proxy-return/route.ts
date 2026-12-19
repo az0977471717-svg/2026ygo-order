@@ -110,14 +110,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
                 let promoted = 0
                 let leftover = 0
+                let overfilled = 0
                 for (const t of tickets) {
                     const r = await adminReturn(tx, t, { backfill, reason, actorUserId: auth.user.id })
                     if (t.isAllocated) {
                         if (r.promoted) promoted++
+                        else if (r.overfilled) overfilled++
                         else leftover++
                     }
                 }
-                return { count: tickets.length, promoted, leftover }
+                return { count: tickets.length, promoted, leftover, overfilled }
             },
             { timeout: 20000 }
         )
@@ -126,6 +128,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (result.promoted + result.leftover > 0) {
             message += `：遞補給其他號碼牌 ${result.promoted} 張、成為剩卡 ${result.leftover} 張`
         }
+        // 公布後調低過開出張數、配到的人比開出張數多：退掉的卡只補回缺口
+        if (result.overfilled > 0) message += `${result.promoted + result.leftover > 0 ? '；' : '：'}填補超配缺口 ${result.overfilled} 張（開出張數比配到的人少，不遞補）`
         return NextResponse.json({ success: true, message })
     } catch (error: unknown) {
         if (error instanceof ReturnConflict) return NextResponse.json({ success: false, error: error.message }, { status: 409 })

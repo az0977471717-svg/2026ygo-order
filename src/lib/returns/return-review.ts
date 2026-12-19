@@ -3,6 +3,7 @@ import 'server-only'
 import { getCurrentShopId } from '@/lib/core/shop'
 import type { Prisma } from '@/generated/prisma/client'
 import { backfillCandidates, returnedUsersBySku } from '@/lib/order/leftover'
+import { isOverAllocated } from '@/lib/order/leftover-math'
 
 // 管理員審核退卡申請（只在伺服器端、交易內使用）：退卡申請頁依玩家 / 品項批次審核（/api/admin/boxes/[code]/returns）
 // - 核准：該卡改為 CANCELLED；若這張卡已配到，遞補給同品項下一位還能遞補的號碼牌（規則見 lib/order/leftover），
@@ -29,7 +30,7 @@ export async function reviewReturn(
     ticket: ReturnTicket,
     approve: boolean,
     actorUserId: string
-): Promise<{ promoted: { id: number; ticketNo: number } | null }> {
+): Promise<{ promoted: { id: number; ticketNo: number } | null; overfilled: boolean }> {
     const saleId = ticket.order.saleId
     const boxId = ticket.order.sale.boxId
 
@@ -52,14 +53,14 @@ export async function reviewReturn(
                 beforeVal: { returnRequestedAt: ticket.returnRequestedAt },
             },
         })
-        return { promoted: null }
+        return { promoted: null, overfilled: false }
     }
 
     // 已結帳的帳單不能被退卡改動（正常流程不會發生：退卡審核中不能結帳、結帳後不能申請）
     if (ticket.order.checkedOutAt || ticket.unitPriceSnapshot !== null) {
         throw new ReturnConflict('此玩家已結帳，無法核准退卡，請改為駁回')
     }
-    const next = await cancelTicket(tx, ticket, { fromRequest: true, backfill: true })
+    const { next, overfilled } = await cancelTicket(tx, ticket, { fromRequest: true, backfill: true })
     await tx.auditLog.create({
         data: {
             shopId: await getCurrentShopId(),
@@ -78,7 +79,7 @@ export async function reviewReturn(
             },
         },
     })
-    return { promoted: next ? { id: next.id, ticketNo: next.ticketNo } : null }
+    return { promoted: next ? { id: next.id, ticketNo: next.ticketNo } : null, overfilled }
 }
 
 // 管理員代為退卡（群友沒有申請，例如過了退卡申請期限後在 LINE 上告知、管理員同意）
@@ -91,12 +92,12 @@ export async function adminReturn(
     tx: Prisma.TransactionClient,
     ticket: ReturnTicket,
     { backfill, reason, actorUserId }: { backfill: boolean; reason: string; actorUserId: string }
-): Promise<{ promoted: { id: number; ticketNo: number } | null }> {
+): Promise<{ promoted: { id: number; ticketNo: number } | null; overfilled: boolean }> {
     if (ticket.unitPriceSnapshot !== null) {
         throw new ReturnConflict('這張卡已結帳鎖定，無法退卡；要退的話請改開一筆退款')
     }
     if (ticket.returnRequestedAt) throw new ReturnConflict('有卡片已在審核中的退卡申請裡，請直接在上方審核')
-    const next = await cancelTicket(tx, ticket, { fromRequest: false, backfill })
+    const { next, overfilled } = await cancelTicket(tx, ticket, { fromRequest: false, backfill })
     await tx.auditLog.create({
         data: {
             shopId: await getCurrentShopId(),
@@ -111,13 +112,14 @@ export async function adminReturn(
             afterVal: {
                 status: 'CANCELLED',
                 backfill,
+                overfilled,
                 reason,
                 promotedTicketId: next?.id ?? null,
                 promotedUserId: next?.order.userId ?? null,
             },
         },
     })
-    return { promoted: next ? { id: next.id, ticketNo: next.ticketNo } : null }
+    return { promoted: next ? { id: next.id, ticketNo: next.ticketNo } : null, overfilled }
 }
 
 // 把卡改為 CANCELLED；已配到而且要遞補時，補給同品項下一位還能遞補的號碼牌（退的本人除外），回傳補到的號碼牌
@@ -139,7 +141,12 @@ async function cancelTicket(tx: Prisma.TransactionClient, ticket: ReturnTicket, 
         throw new ReturnConflict(fromRequest ? '有申請剛剛已被處理（可能玩家撤回或已結帳），請重新整理' : '有卡片狀態剛剛變了（可能已退、已結帳或剛申請退卡），請重新整理')
     }
 
-    if (!ticket.isAllocated || !backfill) return null
+    if (!ticket.isAllocated) return { next: null, overfilled: false }
+    // 超配（配到的人比開出張數多）：退掉的卡只是補回缺口，不遞補、也不算剩卡
+    const item = await tx.saleItem.findUnique({ where: { saleId_skuId: { saleId, skuId: ticket.skuId } }, select: { pulledQty: true } })
+    const allocatedAfter = await tx.orderCardTicket.count({ where: { skuId: ticket.skuId, status: 'ACTIVE', isAllocated: true, order: { saleId } } })
+    if (isOverAllocated({ pulled: item?.pulledQty ?? null, allocatedAfter })) return { next: null, overfilled: true }
+    if (!backfill) return { next: null, overfilled: false }
     const returned = (await returnedUsersBySku(tx, saleId, [ticket.skuId])).get(ticket.skuId) ?? new Set<string>()
     returned.add(ticket.order.userId)
     const next = (await backfillCandidates(tx, saleId, ticket.skuId, 1, returned))[0] ?? null
@@ -147,7 +154,7 @@ async function cancelTicket(tx: Prisma.TransactionClient, ticket: ReturnTicket, 
         // 記下配到的時間：分卡分組連結產生後才遞補的卡，列在「後來加的」
         await tx.orderCardTicket.update({ where: { id: next.id }, data: { isAllocated: true, allocatedAt: new Date() } })
     }
-    return next
+    return { next, overfilled: false }
 }
 
 // 交易內查詢審核要用的欄位

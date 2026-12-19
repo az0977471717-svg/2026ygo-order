@@ -78,7 +78,8 @@ export function orderRules({
     // 這次要結帳的卡：配到、還沒鎖定單價的（第一次結帳是全部；結帳後又買的剩卡要「補結帳」）
     const payBill = computeBill(isPublished ? tickets.filter((t) => t.isAllocated && t.unitPriceSnapshot === null) : [], true)
     const supplement = checkedOut && payBill.totalQty > 0
-    const pendingReturnCount = tickets.filter((t) => t.returnRequestedAt).length
+    // 只算配到的卡（與結帳 API 一致）
+    const pendingReturnCount = tickets.filter((t) => t.isAllocated && t.returnRequestedAt).length
 
     // 結帳條件：配卡已公布、價格已定版、要結帳的卡全部已定價、沒有審核中的退卡申請；回傳不能結帳的原因
     const checkoutBlocker = !isPublished

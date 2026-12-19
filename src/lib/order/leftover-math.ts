@@ -14,6 +14,13 @@ export function leftoverQty({ pulled, allocated, waiting, released }: { pulled: 
     return free - Math.min(waiting, free - kept)
 }
 
+// 退掉一張已配到的卡之後，這個品項是不是「超配」：公布後調低開出張數會出現配到的人比開出張數多
+// （例：開 2 張配給 A、B，之後改成開 1 張）；這時退掉的卡只是填補超配缺口，不能遞補、也不算剩卡
+// pulled = null（沒填開出張數）視為不超配，照原本規則遞補
+export function isOverAllocated({ pulled, allocatedAfter }: { pulled: number | null; allocatedAfter: number }) {
+    return pulled !== null && allocatedAfter >= pulled
+}
+
 // 公布後開出張數增加時，最多可以補給排隊的張數（指定不遞補的卡不補）
 export function queueRoom({ pulled, allocated, released }: { pulled: number; allocated: number; released: number }) {
     const free = Math.max(0, pulled - allocated)

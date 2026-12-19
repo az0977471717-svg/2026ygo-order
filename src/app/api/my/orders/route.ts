@@ -60,7 +60,7 @@ export async function GET() {
                     orderedQty: o.tickets.length,
                     allocatedQty: published ? o.tickets.filter((t) => t.isAllocated).length : null,
                     ticketNos: [...new Set(o.tickets.map((t) => t.ticketNo))],
-                    pendingReturns: o.tickets.filter((t) => t.returnRequestedAt).length,
+                    pendingReturns: o.tickets.filter((t) => t.isAllocated && t.returnRequestedAt).length,
                     // 配到的卡總額（已結帳的卡用鎖定單價，含待補結帳的剩卡）
                     total: bill.total,
                     unpricedQty: bill.unpricedQty,

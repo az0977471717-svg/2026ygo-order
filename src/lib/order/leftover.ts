@@ -45,15 +45,19 @@ export async function returnedUsersBySku(db: Db, saleId: number, skuIds: number[
 // 每個品項「管理員指定不遞補、還沒被買走」的張數：依操作紀錄先後重播（lib/order/leftover-math remainingReleased）
 // 大部分卡盒沒有指定過，先查有沒有指定，沒有就不再讀其他紀錄
 export async function releasedBySku(db: Db, saleId: number): Promise<Map<number, number>> {
-    const releases = await db.auditLog.findMany({
-        where: {
-            saleId,
-            actionType: 'TICKET_RETURN_BY_ADMIN',
-            beforeVal: { path: ['isAllocated'], equals: true },
-            afterVal: { path: ['backfill'], equals: false },
-        },
-        select: { id: true, skuId: true },
-    })
+    const releases = (
+        await db.auditLog.findMany({
+            where: {
+                saleId,
+                actionType: 'TICKET_RETURN_BY_ADMIN',
+                beforeVal: { path: ['isAllocated'], equals: true },
+                afterVal: { path: ['backfill'], equals: false },
+            },
+            select: { id: true, skuId: true, afterVal: true },
+        })
+    )
+        // 超配時退掉的卡只是補回缺口，不是「指定不遞補、轉成剩卡」（lib/returns/return-review）；舊紀錄沒有這個欄位
+        .filter((r) => !(r.afterVal && typeof r.afterVal === 'object' && 'overfilled' in r.afterVal && r.afterVal.overfilled === true))
     if (releases.length === 0) return new Map()
     const firstId = Math.min(...releases.map((r) => r.id))
     // 同一次販售的代退、買剩卡、公布配卡都先鎖販售才寫紀錄，依 id 排序就是發生的先後

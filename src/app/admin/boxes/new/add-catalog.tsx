@@ -71,7 +71,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     const [manualCodeInput, setManualCodeInput] = useState('')
     const [manualName, setManualName] = useState('')
     const [manualDate, setManualDate] = useState('')
-    // 周邊商品（非型錄）
+    // 周邊型錄（mode ITEM：沒有卡表、沒有發售日、只上露天）
     const [itemName, setItemName] = useState(params.get('q') ?? '')
     const [itemCodeInput, setItemCodeInput] = useState('')
     const [itemPreset, setItemPreset] = useState<string | null>(null)
@@ -388,7 +388,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                 mode === 'ITEM' ? 'border-emerald-600 bg-emerald-50/60' : 'border-slate-200 bg-white hover:bg-slate-50'
                             }`}
                         >
-                            <span className="block text-sm font-black text-slate-800">📦 周邊（非型錄）</span>
+                            <span className="block text-sm font-black text-slate-800">📦 周邊型錄</span>
                             <span className="block text-[11px] text-gray-500 mt-0.5">第一層卡套、卡盒、備牌盒等，批量上露天</span>
                         </button>
                     </div>

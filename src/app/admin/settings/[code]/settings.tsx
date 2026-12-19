@@ -394,7 +394,7 @@ export default function Settings() {
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}`, {
                     method: 'DELETE',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ confirmCode: deleteConfirm }),
+                    body: JSON.stringify(isItemMode(box) ? { confirmName: deleteConfirm.trim() } : { confirmCode: deleteConfirm.trim() }),
                 }),
             '刪除失敗'
         )
@@ -439,6 +439,8 @@ export default function Settings() {
 
     const itemMode = isItemMode(box)
     const wikiImport = hasWikiImport(box)
+    // 刪除確認要打的字：卡盒是代號；周邊型錄的代號自動給、畫面上不顯示，改打名稱
+    const deleteTarget = itemMode ? box.name.trim() : box.code
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
@@ -749,7 +751,7 @@ export default function Settings() {
                             </>
                         )}
                     </div>
-                    <p className="text-[10px] text-gray-400">代號 {box.code} 建立後不能修改。</p>
+                    {!itemMode && <p className="text-[10px] text-gray-400">代號 {box.code} 建立後不能修改。</p>}
                     <button
                         onClick={handleSaveCatalog}
                         disabled={busy}
@@ -836,19 +838,19 @@ export default function Settings() {
                                 </p>
                             )}
                             <p className="text-xs text-gray-500">
-                                請輸入代號 <strong>{box.code}</strong> 確認。
+                                {itemMode ? '請輸入型錄名稱' : '請輸入代號'} <strong>{deleteTarget}</strong> 確認。
                             </p>
                             <div className="flex gap-2">
                                 <input
                                     value={deleteConfirm}
                                     onChange={(e) => setDeleteConfirm(e.target.value)}
-                                    placeholder={box.code}
-                                    aria-label="輸入代號確認刪除型錄"
+                                    placeholder={deleteTarget}
+                                    aria-label={itemMode ? '輸入型錄名稱確認刪除' : '輸入代號確認刪除型錄'}
                                     className="flex-1 min-w-0 text-sm border border-red-200 rounded-lg px-2 py-1.5"
                                 />
                                 <button
                                     onClick={handleDelete}
-                                    disabled={busy || deleteConfirm !== box.code}
+                                    disabled={busy || deleteConfirm.trim() !== deleteTarget}
                                     className="shrink-0 bg-red-600 text-white px-4 rounded-lg font-bold text-xs disabled:opacity-40"
                                 >
                                     永久刪除

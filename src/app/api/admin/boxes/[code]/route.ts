@@ -1,4 +1,5 @@
 import { blockIfBusy } from '@/lib/box/box-busy'
+import { isItemMode } from '@/lib/box/category'
 import { getCurrentShopId, shopBoxWhere, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
@@ -272,9 +273,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
 
         const { code } = await params
         const body = await request.json().catch(() => ({}))
-        if (body?.confirmCode !== code) {
-            return NextResponse.json({ success: false, error: '確認代號不符' }, { status: 400 })
-        }
 
         // 以卡盒為準：還沒有販售的卡盒（選卡盒精靈做到一半）也能刪
         const found = await prisma.box.findUnique({
@@ -284,11 +282,18 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                 code: true,
                 name: true,
                 releaseDate: true,
+                mode: true,
                 sales: { orderBy: { id: 'asc' }, take: 1, select: { id: true, openAt: true, closeAt: true, status: true } },
             },
         })
         if (!found) {
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
+        }
+        // 確認：卡盒輸入代號；周邊型錄的代號是系統自動給、畫面上不顯示，改輸入型錄名稱
+        const itemMode = isItemMode(found)
+        const confirmed = itemMode ? typeof body?.confirmName === 'string' && body.confirmName.trim() === found.name.trim() : body?.confirmCode === code
+        if (!confirmed) {
+            return NextResponse.json({ success: false, error: itemMode ? '確認名稱不符' : '確認代號不符' }, { status: 400 })
         }
         const blocked = await blockIfBusy(auth.user.shopId, found.id, request)
         if (blocked) return blocked

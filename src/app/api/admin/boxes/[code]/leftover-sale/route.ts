@@ -4,6 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 
 // 群內剩卡加購開關（公布配卡後）  body: { open: boolean }
 // - 關閉：群友不能再自己買剩卡（例如剩卡轉上露天，避免兩邊重複賣出）；管理員代加不受影響
@@ -32,13 +33,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         }
 
         const open: boolean = body.open
-        // 條件更新：同時按兩次時只有一次會生效
-        const updated = await prisma.sale.updateMany({
-            where: { id: box.id, leftoverClosedAt: open ? { not: null } : null },
-            data: { leftoverClosedAt: open ? null : new Date() },
-        })
-        if (updated.count > 0) {
-            await prisma.auditLog.create({
+        // 鎖住這次販售後再確認狀態（避免同時被結束），條件更新：同時按兩次時只有一次會生效
+        const changed = await prisma.$transaction(async (tx) => {
+            const cur = await lockBox(tx, box.id)
+            if (!cur || cur.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，無法更改剩卡加購狀態')
+            const updated = await tx.sale.updateMany({
+                where: { id: box.id, leftoverClosedAt: open ? { not: null } : null },
+                data: { leftoverClosedAt: open ? null : new Date() },
+            })
+            if (updated.count === 0) return false
+            await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
                     boxId: box.boxId,
@@ -48,13 +52,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     beforeVal: { leftoverClosedAt: box.leftoverClosedAt?.toISOString() ?? null },
                 },
             })
-            revalidateBox(code)
-        }
+            return true
+        })
+        if (changed) revalidateBox(code)
         return NextResponse.json({
             success: true,
             message: open ? '已重新開放群內剩卡加購' : '已關閉群內剩卡加購（管理員仍可代加）',
         })
     } catch (error) {
+        if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

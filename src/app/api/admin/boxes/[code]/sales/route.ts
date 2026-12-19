@@ -1,3 +1,4 @@
+import { blockIfBusy } from '@/lib/box/box-busy'
 import { NextResponse } from 'next/server'
 import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
@@ -47,6 +48,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (itemMode && input.kind === 'PREORDER') {
             return NextResponse.json({ success: false, error: '周邊商品目前僅支援上架露天，不開放單卡預購' }, { status: 400 })
         }
+
+        // 別台正在匯入或補圖時先不開賣：開賣要依卡表建販售品項，卡表還在變
+        const blocked = await blockIfBusy(auth.user.shopId, box.id, request)
+        if (blocked) return blocked
 
         const shopId = await getCurrentShopId()
         const sale = await prisma.$transaction(async (tx) => {

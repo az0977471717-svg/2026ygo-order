@@ -1,3 +1,4 @@
+import { lockBoxCatalog } from '@/lib/core/box-lock'
 import { blockIfBusy } from '@/lib/box/box-busy'
 import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
@@ -133,6 +134,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         // 卡片和它的稀有度，以及這盒販售的販售品項，一起建立
         const card = await prisma.$transaction(async (tx) => {
+            // 改型錄前先鎖卡盒和它的販售（與開賣、下單同一套順序：先卡盒再販售），避免並發時新品項漏建販售品項
+            await lockBoxCatalog(tx, box.id)
             const created = await tx.card.create({
                 data: {
                     boxId: box.id,

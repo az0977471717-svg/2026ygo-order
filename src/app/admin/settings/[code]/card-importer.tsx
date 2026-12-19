@@ -1,5 +1,7 @@
 'use client'
 
+import { BoxTask, busyHeaders, isBusyInfo } from '@/app/admin/_components/box-task'
+import { busyWho } from '@/lib/box/box-busy-rules'
 import { useEffect, useRef, useState } from 'react'
 import type { PreviewRow } from '@/lib/box/card-import'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
@@ -230,10 +232,18 @@ export default function CardImporter({
             (unknown.length > 0 ? `\n\n⚠️ 有不認得的稀有度會照原文建立：${unknown.join('、')}` : '')
         if (!(await ask(msg, { title: `匯入卡表到 ${code}`, confirmText: mismatch ? '仍要匯入' : '匯入', danger: !!mismatch }))) return
         setBusy(true)
+        // 向伺服器登記「這台正在匯入」：別台這段時間看得到、也不能同時改這盒的型錄（box-task、lib/box/box-busy）
+        let task: BoxTask | null = null
         try {
+            const t = await BoxTask.start(code, 'IMPORT')
+            if (isBusyInfo(t)) {
+                await notify(`這盒正在由 ${busyWho(t)} 處理，等那邊做完再匯入。`, { title: '暫時不能匯入' })
+                return
+            }
+            task = t
             const res = await fetch('/api/admin/import', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...busyHeaders(code) },
                 body: JSON.stringify({
                     boxCode: code,
                     // 預覽裡的中文名就是最後要的值（已帶出原本的中文名），空白 = 清除
@@ -262,6 +272,7 @@ export default function CardImporter({
             console.error(e)
             await notify('匯入請求失敗，請確認網路狀態', { title: '匯入失敗' })
         } finally {
+            task?.end()
             setBusy(false)
         }
     }

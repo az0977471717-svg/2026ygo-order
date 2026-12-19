@@ -55,9 +55,12 @@ export async function shopSaleWhere(code: string, saleId?: number | null) {
     return saleId ? { id: saleId, box } : { box, kind: 'PREORDER' }
 }
 
-// 網址的 ?sale=（指定哪一次販售）；沒有或格式不對回傳 null
+// 網址的 ?sale=（指定哪一次販售）；沒帶回傳 null（= 這盒的單卡預購）
+// 有帶但格式不對（例：?sale=undefined）回傳 -1：查不到任何販售 → 404，
+// 不能退回成單卡預購（否則可能誤封存 / 誤改到預購）
 export function saleIdParam(request: Request): number | null {
     const raw = new URL(request.url).searchParams.get('sale')
+    if (raw === null || raw === '') return null
     const id = Number(raw)
-    return raw && Number.isInteger(id) && id > 0 ? id : null
+    return Number.isInteger(id) && id > 0 ? id : -1
 }

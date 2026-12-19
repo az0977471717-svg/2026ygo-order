@@ -6,7 +6,7 @@ import { requireAdmin } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
 import { parseCardInput } from '@/lib/box/card-input'
 import { matchExistingRarities } from '@/lib/box/card-import'
-import { BoxConflict } from '@/lib/core/box-lock'
+import { BoxConflict, lockBoxCatalog } from '@/lib/core/box-lock'
 import { deleteUnorderedCards } from '@/lib/box/card-delete'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { addSaleItemsForSkus } from '@/lib/sale/sale'
@@ -155,6 +155,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         }
 
         const removedImages = await prisma.$transaction(async (tx) => {
+            // 改型錄前先鎖卡盒和它的販售（與開賣、下單同一套順序：先卡盒再販售），避免並發時新品項漏建販售品項
+            await lockBoxCatalog(tx, card.boxId)
             let images: (string | null)[] = []
             await tx.card.update({
                 where: { id: card.id },

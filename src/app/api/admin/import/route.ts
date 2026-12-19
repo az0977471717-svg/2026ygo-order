@@ -1,3 +1,4 @@
+import { lockBoxCatalog } from '@/lib/core/box-lock'
 import { blockIfBusy } from '@/lib/box/box-busy'
 import { getCurrentShopId, shopBoxWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
@@ -135,6 +136,8 @@ export async function POST(request: Request) {
         // 3. 批次寫入：卡片與品項各一次批次查詢，加上操作紀錄，避免逐筆查詢在遠端資料庫上逾時
         const shopId = await getCurrentShopId()
         await prisma.$transaction(async (tx) => {
+            // 改型錄前先鎖卡盒和它的販售（與開賣、下單同一套順序：先卡盒再販售），避免並發時新品項漏建販售品項
+            await lockBoxCatalog(tx, box.id)
             // 一條 SQL 新增或更新所有卡片；卡圖沒提供時保留既有的
             // 中文名：exactZh 時照送來的值寫入（可清除），否則沒提供時保留既有的（例如之前手動補的中文名）
             const upserted = await tx.$queryRaw<{ id: number; card_number: string }[]>`

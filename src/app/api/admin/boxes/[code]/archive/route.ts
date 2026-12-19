@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 
 // 結束販售 / 取消結束  body: { archive: boolean }；網址帶 ?sale= 是指定那一次（上架露天），沒帶是這盒的單卡預購
 // - 結束：狀態改為 ARCHIVED，記住原本的狀態，列入這盒的販售紀錄
@@ -30,45 +31,41 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             return NextResponse.json({ success: false, error: '找不到這次販售' }, { status: 404 })
         }
 
-        let after: { status: string; statusBeforeArchive: string | null }
-        if (body.archive) {
-            if (box.status === 'ARCHIVED') {
-                return NextResponse.json({ success: false, error: '這次販售已經結束了' }, { status: 409 })
+        // 鎖住這次販售後在交易裡重新檢查（避免檢查完剛好有人申請退卡、或同時按兩次）
+        await prisma.$transaction(async (tx) => {
+            const cur = await lockBox(tx, box.id)
+            if (!cur) throw new BoxConflict('找不到這次販售')
+            const latest = await tx.sale.findUniqueOrThrow({ where: { id: box.id }, select: { status: true, statusBeforeArchive: true, allocatedAt: true } })
+            let after: { status: string; statusBeforeArchive: string | null }
+            if (body.archive) {
+                if (latest.status === 'ARCHIVED') throw new BoxConflict('這次販售已經結束了')
+                const pending = await tx.orderCardTicket.count({ where: pendingReturnWhere(box.id) })
+                if (pending > 0) throw new BoxConflict(`還有 ${pending} 筆退卡申請待審核，請先審核完再結束`)
+                after = { status: 'ARCHIVED', statusBeforeArchive: latest.status }
+            } else {
+                if (latest.status !== 'ARCHIVED') throw new BoxConflict('這次販售沒有結束')
+                // 露天上架同時只能有一次進行中：恢復前確認這盒沒有另一次露天上架正在進行
+                if (box.kind === 'STOCK') {
+                    const others = await tx.sale.count({ where: { boxId: box.boxId, kind: 'STOCK', status: { not: 'ARCHIVED' }, id: { not: box.id } } })
+                    if (others > 0) throw new BoxConflict('這盒已經有另一次露天上架正在進行，不能恢復這一次')
+                }
+                // 舊資料沒有記錄封存前狀態時：已公布配卡 → 剩卡加購，否則 → 依時間判斷的預購 / 加購
+                const restored = latest.statusBeforeArchive ?? (latest.allocatedAt ? 'ALLOCATING' : 'OPEN')
+                after = { status: restored, statusBeforeArchive: null }
             }
-            const pending = await prisma.orderCardTicket.count({
-                where: pendingReturnWhere(box.id),
+            await tx.sale.update({ where: { id: box.id }, data: after })
+            await tx.auditLog.create({
+                data: {
+                    shopId: await getCurrentShopId(),
+                    boxId: box.boxId,
+                    saleId: box.id,
+                    actorUserId: auth.user.id,
+                    actionType: body.archive ? 'BOX_ARCHIVE' : 'BOX_UNARCHIVE',
+                    beforeVal: { status: latest.status, statusBeforeArchive: latest.statusBeforeArchive },
+                    afterVal: after,
+                },
             })
-            if (pending > 0) {
-                return NextResponse.json(
-                    { success: false, error: `還有 ${pending} 筆退卡申請待審核，請先審核完再結束` },
-                    { status: 409 }
-                )
-            }
-            after = { status: 'ARCHIVED', statusBeforeArchive: box.status }
-        } else {
-            if (box.status !== 'ARCHIVED') {
-                return NextResponse.json({ success: false, error: '這次販售沒有結束' }, { status: 409 })
-            }
-            // 舊資料沒有記錄封存前狀態時：已公布配卡 → 剩卡加購，否則 → 依時間判斷的預購 / 加購
-            const restored = box.statusBeforeArchive ?? (box.allocatedAt ? 'ALLOCATING' : 'OPEN')
-            after = { status: restored, statusBeforeArchive: null }
-        }
-
-        // 條件更新：同時按兩次時只有一次會成功
-        const updated = await prisma.sale.updateMany({ where: { id: box.id, status: box.status }, data: after })
-        if (updated.count === 0) {
-            return NextResponse.json({ success: false, error: '卡盒狀態剛剛有變動，請重新整理' }, { status: 409 })
-        }
-        await prisma.auditLog.create({
-            data: {
-                shopId: await getCurrentShopId(),
-                boxId: box.boxId,
-                saleId: box.id,
-                actorUserId: auth.user.id,
-                actionType: body.archive ? 'BOX_ARCHIVE' : 'BOX_UNARCHIVE',
-                beforeVal: { status: box.status, statusBeforeArchive: box.statusBeforeArchive },
-                afterVal: after,
-            },
+            return null
         })
 
         revalidateBox(code)
@@ -81,6 +78,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 : '已取消結束',
         })
     } catch (error: any) {
+        if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -184,6 +184,17 @@ export default function Settings() {
         setLoading(false)
     }
     const reload = async () => apply(await loadBox(code))
+    // 收起折疊區 = 放棄這一區沒儲存的修改；只還原自己的欄位，不動另一區正在編輯的內容
+    const resetInfoInputs = () => {
+        setOpenAtInput(box ? toLocalInput(box.openAt) : '')
+        setCloseAtInput(box ? toLocalInput(box.closeAt) : '')
+        setCloseNow(false)
+    }
+    const resetCatalogInputs = () => {
+        setNameInput(box?.name ?? '')
+        setOfficialInput(box?.officialUrl ?? '')
+        setReleaseInput(box ? toLocalInput(box.releaseDate).slice(0, 10) : '')
+    }
     // 卡片異動時只更新卡盒摘要與張數，不覆蓋還沒儲存的型錄表單輸入
     const reloadMeta = async () => apply(await loadBox(code), true)
 
@@ -620,7 +631,7 @@ export default function Settings() {
                     summary={box.openAt ? `開放 ${short(box.openAt)}・截止 ${short(box.closeAt)}` : '還沒填'}
                     open={infoOpen}
                     onToggle={() => {
-                        if (infoOpen) apply({ box, error: '' })
+                        if (infoOpen) resetInfoInputs()
                         setInfoOpen(!infoOpen)
                     }}
                 >
@@ -740,7 +751,7 @@ export default function Settings() {
                     summary={itemMode ? box.name : `${box.name}・發售 ${toLocalInput(box.releaseDate).slice(0, 10)}`}
                     open={catalogOpen}
                     onToggle={() => {
-                        if (catalogOpen) apply({ box, error: '' })
+                        if (catalogOpen) resetCatalogInputs()
                         setCatalogOpen(!catalogOpen)
                     }}
                 >

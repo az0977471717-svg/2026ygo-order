@@ -6,7 +6,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
-import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { BoxConflict, lockBox, lockBoxCatalog } from '@/lib/core/box-lock'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
@@ -305,8 +305,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
         const withOrders = body?.withOrders === true
         const shopId = await getCurrentShopId()
         const deleted = await prisma.$transaction(async (tx) => {
-            // 鎖住這盒每次販售（下單、定版也鎖同一列），交易中再檢查一次，避免檢查後剛好有人下單或按了定版
-            for (const s of await tx.sale.findMany({ where: { boxId: box.id }, select: { id: true } })) await lockBox(tx, s.id)
+            // 鎖住卡盒和它每次販售（下單、定版也鎖販售列），交易中再檢查一次，避免檢查後剛好有人下單或按了定版
+            await lockBoxCatalog(tx, box.id)
             const summary = await summarizeBoxOrders(tx, shopId, box.id)
             const reason = boxDeleteBlock({ orders: summary.orders, priceLocked: summary.priceLocked, withOrders })
             if (reason) return { blocked: reason }

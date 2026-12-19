@@ -437,7 +437,7 @@ export default function CardManager({
                     )}
                 </div>
                 <label className="space-y-0.5 sm:col-span-2">
-                    <span>編號（選填，留空自動編號；露天料號會自動加上這個周邊型錄的代號（{code}-））</span>
+                    <span>編號（選填，留空自動編號；露天料號會自動加上這個周邊型錄的代號「{code}-」）</span>
                     <input
                         value={f.cardNumber}
                         onChange={(e) => set({ ...f, cardNumber: e.target.value })}

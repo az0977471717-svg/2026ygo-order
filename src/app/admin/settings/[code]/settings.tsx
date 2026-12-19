@@ -394,6 +394,7 @@ export default function Settings() {
     const jumpTo = (id: 'manage' | 'delete' | 'archive') => {
         switchTab(id === 'archive' ? 'settings' : 'cards')
         if (id === 'delete') setDeleteOpen(true)
+        if (id === 'archive') setAdvancedOpen(true) // 封存在「結束與進階操作」裡，要先展開
         setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
     }
 

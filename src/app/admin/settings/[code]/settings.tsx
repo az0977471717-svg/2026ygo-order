@@ -16,6 +16,8 @@ import OfficialUrlField from '@/app/admin/_components/official-url-field'
 import { busyHeaders } from '@/app/admin/_components/box-task'
 import { busyWho, lastSeenText, taskLabel, type BusyInfo } from '@/lib/box/box-busy-rules'
 import { hasWikiImport, isItemMode } from '@/lib/box/category'
+import DeleteBox from './delete-box'
+import WrongImportHint from './wrong-import-hint'
 
 // 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#leftover、#archive／#catalog、#import、#delete
 // 分兩個分頁：
@@ -65,7 +67,7 @@ function Fold({
 
 type Tab = 'settings' | 'cards'
 const ADVANCED_ANCHORS = ['leftover', 'archive']
-const CARDS_ANCHORS = ['cards', 'catalog', 'import', 'delete']
+const CARDS_ANCHORS = ['cards', 'catalog', 'import', 'manage', 'delete']
 
 // Date → <input type="datetime-local"> 需要的本地時間字串（YYYY-MM-DDTHH:mm）
 // 沒有時間（直接上露天的販售）回傳空字串
@@ -103,7 +105,7 @@ export default function Settings() {
     const [busy, setBusy] = useState(false)
     // 匯入後讓卡片管理重新載入
     const [cardsVersion, setCardsVersion] = useState(0)
-    const [deleteConfirm, setDeleteConfirm] = useState('')
+    const [justImported, setJustImported] = useState(false) // 剛匯入完：顯示「匯入錯了？」
     const [deleteOpen, setDeleteOpen] = useState(false)
     // 長時間操作進行中（補參考卡圖 / 讀取或匯入卡表）：這頁其他會改卡片或型錄的操作先鎖住，只剩那個操作自己的「停止」
     const [cardTask, setCardTask] = useState<'補參考卡圖' | '檢查卡表' | null>(null)
@@ -388,13 +390,20 @@ export default function Settings() {
         }
     }
 
-    const handleDelete = async () => {
+    // 跳到同頁的區塊：卡片管理（manage）、刪除（delete，順便展開）在型錄與卡表分頁；封存（archive）在預購設定分頁
+    const jumpTo = (id: 'manage' | 'delete' | 'archive') => {
+        switchTab(id === 'archive' ? 'settings' : 'cards')
+        if (id === 'delete') setDeleteOpen(true)
+        setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+    }
+
+    const handleDelete = async (confirm: string, withOrders: boolean) => {
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}`, {
                     method: 'DELETE',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(isItemMode(box) ? { confirmName: deleteConfirm.trim() } : { confirmCode: deleteConfirm.trim() }),
+                    body: JSON.stringify({ ...(isItemMode(box) ? { confirmName: confirm } : { confirmCode: confirm }), withOrders }),
                 }),
             '刪除失敗'
         )
@@ -439,8 +448,6 @@ export default function Settings() {
 
     const itemMode = isItemMode(box)
     const wikiImport = hasWikiImport(box)
-    // 刪除確認要打的字：卡盒是代號；周邊型錄的代號自動給、畫面上不顯示，改打名稱
-    const deleteTarget = itemMode ? box.name.trim() : box.code
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
@@ -759,6 +766,9 @@ export default function Settings() {
                     >
                         {itemMode ? '💾 儲存基本資料' : '💾 儲存型錄資料'}
                     </button>
+                    <button type="button" onClick={() => jumpTo('delete')} className="w-full text-center text-[11px] text-gray-500 pt-1">
+                        建錯{itemMode ? '周邊型錄' : '型錄'}了？<span className="underline">刪除這個{itemMode ? '周邊型錄' : '型錄'} →</span>
+                    </button>
                 </Fold>
                 </fieldset>
 
@@ -785,6 +795,7 @@ export default function Settings() {
                             onImported={() => {
                                 setCardsVersion((v) => v + 1)
                                 setImportOpen(false)
+                                setJustImported(true)
                                 void reloadMeta()
                             }}
                         />
@@ -792,7 +803,13 @@ export default function Settings() {
                     </fieldset>
                 )}
 
+                {/* 剛匯入完：匯入錯了的兩條路（卡表不對 → 清空重匯；選錯卡盒 → 刪除型錄） */}
+                {justImported && !itemMode && (
+                    <WrongImportHint onManage={() => jumpTo('manage')} onDelete={() => jumpTo('delete')} onClose={() => setJustImported(false)} />
+                )}
+
                 {/* 卡片 / 商品管理 */}
+                <div id="manage" className="scroll-mt-32">
                 <CardManager
                     key={cardsVersion}
                     code={code}
@@ -802,65 +819,24 @@ export default function Settings() {
                     itemMode={itemMode}
                     wikiImport={wikiImport}
                 />
+                </div>
 
-                {/* 刪除這個型錄 / 周邊商品冊（平常收起來）：給建錯的用
-                    規則：有群友下過單就不能刪（走「預購設定 → 結束」）；其他都可以（含露天上架），導出過露天的多一段警告 */}
-                <fieldset id="delete" disabled={locked} className="min-w-0 scroll-mt-32 space-y-2">
-                    <button
-                        type="button"
-                        onClick={() => setDeleteOpen((v) => !v)}
-                        aria-expanded={deleteOpen}
-                        className="w-full text-center text-xs text-gray-500"
-                    >
-                        {itemMode ? '建錯周邊了？' : '建錯型錄了？'}
-                        <span className="underline">
-                            {itemMode ? '刪除這個周邊' : '刪除這個型錄'} {locked ? '（暫停中）' : deleteOpen ? '▴' : '▾'}
-                        </span>
-                    </button>
-                    {deleteOpen && (
-                    <div className="bg-white rounded-xl shadow-sm border border-red-200 px-5 py-4 space-y-3">
-                    <h2 className="font-bold text-sm text-red-700">{itemMode ? '🗑️ 刪除這個周邊' : '🗑️ 刪除這個型錄'}</h2>
-                    {box.orderCount > 0 ? (
-                        <p className="text-xs text-gray-500">
-                            已有 {box.orderCount} 位群友下過單，不能刪除（保留號碼牌與帳務紀錄）。不再賣了請到「預購設定」結束這次預購。
-                        </p>
-                    ) : (
-                        <>
-                            <p className="text-xs text-gray-500">
-                                {itemMode
-                                    ? `連同 ${box.cardCount} 項商品、圖片與露天上架紀錄一起永久刪除，無法復原。`
-                                    : `給建錯的型錄使用：連同 ${box.cardCount} 張卡、卡圖、這盒的販售（沒人下過單的預購、露天上架）一起永久刪除，無法復原。`}
-                            </p>
-                            {box.rutenExported?.items > 0 && (
-                                <p className="text-xs bg-red-50 border border-red-300 text-red-800 rounded-lg px-3 py-2">
-                                    ⚠️ 曾導出過 <strong>{box.rutenExported.items} 項・{box.rutenExported.qty} {itemMode ? '件' : '張'}</strong>到露天。
-                                    <strong>露天上的商品不會一起下架</strong>，刪掉後這裡就查不到導出紀錄和露天照片，請先到露天處理好再刪。
-                                </p>
-                            )}
-                            <p className="text-xs text-gray-500">
-                                {itemMode ? '請輸入型錄名稱' : '請輸入代號'} <strong>{deleteTarget}</strong> 確認。
-                            </p>
-                            <div className="flex gap-2">
-                                <input
-                                    value={deleteConfirm}
-                                    onChange={(e) => setDeleteConfirm(e.target.value)}
-                                    placeholder={deleteTarget}
-                                    aria-label={itemMode ? '輸入型錄名稱確認刪除' : '輸入代號確認刪除型錄'}
-                                    className="flex-1 min-w-0 text-sm border border-red-200 rounded-lg px-2 py-1.5"
-                                />
-                                <button
-                                    onClick={handleDelete}
-                                    disabled={busy || deleteConfirm.trim() !== deleteTarget}
-                                    className="shrink-0 bg-red-600 text-white px-4 rounded-lg font-bold text-xs disabled:opacity-40"
-                                >
-                                    永久刪除
-                                </button>
-                            </div>
-                        </>
-                    )}
-                    </div>
-                    )}
-                </fieldset>
+                {/* 刪除這個型錄 / 周邊型錄（平常收起來）：給建錯的用；有訂單沒定版可連同訂單刪，定版後只能封存（delete-box、lib/box/box-delete） */}
+                <DeleteBox
+                    code={box.code}
+                    name={box.name}
+                    itemMode={itemMode}
+                    cardCount={box.cardCount}
+                    orderCount={box.orderCount}
+                    rutenExported={box.rutenExported}
+                    open={deleteOpen}
+                    locked={locked}
+                    busy={busy}
+                    onToggle={() => setDeleteOpen((v) => !v)}
+                    onDelete={handleDelete}
+                    onJumpManage={() => jumpTo('manage')}
+                    onJumpArchive={() => jumpTo('archive')}
+                />
                 </div>
             </div>
         </main>

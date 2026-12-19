@@ -157,6 +157,14 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return after.kind === 'STOCK'
                 ? `上架露天：${num(after.skuCount) ?? 0} 個品項、共 ${num(after.totalQty) ?? 0} 張`
                 : `單卡預購：${num(after.skuCount) ?? 0} 個品項${num(after.skippedSkuCount) ? `（不賣 ${num(after.skippedSkuCount)} 個）` : ''}`
+        case 'BOX_DELETE': {
+            const o = obj(before.orders)
+            const players = Array.isArray(o.players) ? o.players.map(String) : []
+            const base = `${str(before.code) ?? ''} ${str(before.name) ?? ''}`.trim()
+            return players.length > 0
+                ? `${base}（連同 ${players.length} 位群友的訂單、${num(o.tickets) ?? 0} 張號碼牌：${players.slice(0, 10).join('、')}${players.length > 10 ? '…' : ''}）`
+                : base
+        }
         case 'BOX_UPDATE':
             return `修改：${Object.keys(after).join('、') || '—'}`
         case 'CARD_IMPORT':

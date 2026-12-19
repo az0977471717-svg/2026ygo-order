@@ -1,5 +1,6 @@
 import { blockIfBusy } from '@/lib/box/box-busy'
 import { isItemMode } from '@/lib/box/category'
+import { boxDeleteBlock, deleteBoxCascade, summarizeBoxOrders } from '@/lib/box/box-delete'
 import { getCurrentShopId, shopBoxWhere, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
@@ -301,50 +302,46 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
         const sale = sales[0] ?? null
         const box = { ...boxInfo, openAt: sale?.openAt ?? null, closeAt: sale?.closeAt ?? null, status: sale?.status ?? null }
 
+        const withOrders = body?.withOrders === true
+        const shopId = await getCurrentShopId()
         const deleted = await prisma.$transaction(async (tx) => {
-            // 在交易中再檢查一次，避免檢查後剛好有人下單
-            // 這盒所有販售都沒有訂單才能刪（目前一盒一次販售）
-            const orders = await tx.order.count({ where: { sale: { boxId: box.id } } })
-            if (orders > 0) return { orders }
-            // 先記下露天照片與卡圖，交易成功後清掉 R2 上的檔案（外部網址的卡圖會略過）
-            const images = await tx.saleItem.findMany({
-                where: { sale: { boxId: box.id }, rutenImageUrl: { not: null } },
-                select: { rutenImageUrl: true },
-            })
-            const cardImages = await tx.card.findMany({
-                where: { boxId: box.id, imageUrl: { not: null } },
-                select: { imageUrl: true },
-            })
-            // 分卡連結、販售品項、販售、品項、卡片、卡盒依外鍵順序刪除
-            await tx.pickLink.deleteMany({ where: { saleId: { in: (await tx.sale.findMany({ where: { boxId: box.id }, select: { id: true } })).map((x) => x.id) } } })
-            await tx.saleItem.deleteMany({ where: { sale: { boxId: box.id } } })
-            await tx.sale.deleteMany({ where: { boxId: box.id } })
-            const skus = await tx.cardSku.deleteMany({ where: { card: { boxId: box.id } } })
-            const cards = await tx.card.deleteMany({ where: { boxId: box.id } })
-            await tx.box.delete({ where: { id: box.id } })
+            // 鎖住這盒每次販售（下單、定版也鎖同一列），交易中再檢查一次，避免檢查後剛好有人下單或按了定版
+            for (const s of await tx.sale.findMany({ where: { boxId: box.id }, select: { id: true } })) await lockBox(tx, s.id)
+            const summary = await summarizeBoxOrders(tx, shopId, box.id)
+            const reason = boxDeleteBlock({ orders: summary.orders, priceLocked: summary.priceLocked, withOrders })
+            if (reason) return { blocked: reason }
+            const result = await deleteBoxCascade(tx, box.id)
             await tx.auditLog.create({
                 data: {
-                    shopId: await getCurrentShopId(),
+                    shopId,
                     boxId: box.id,
                     saleId: sale?.id ?? null,
                     actorUserId: auth.user.id,
                     actionType: 'BOX_DELETE',
-                    beforeVal: { ...box, cards: cards.count, skus: skus.count },
+                    // 連同訂單刪除時留下摘要（誰、幾張號碼牌），操作紀錄不跟著刪，事後查得到
+                    beforeVal: {
+                        ...box,
+                        cards: result.cards,
+                        skus: result.skus,
+                        ...(summary.orders > 0
+                            ? { orders: { players: summary.players, count: summary.orders, tickets: summary.tickets, activeTickets: summary.activeTickets, pendingReturns: summary.pendingReturns, adjustments: summary.adjustments } }
+                            : {}),
+                    },
                 },
             })
-            return { cards: cards.count, imageUrls: [...images.map((s) => s.rutenImageUrl), ...cardImages.map((c) => c.imageUrl)] }
+            return { cards: result.cards, orders: summary.orders, imageUrls: result.imageUrls }
         })
-        if ('orders' in deleted) {
-            return NextResponse.json(
-                { success: false, error: `已有 ${deleted.orders} 位玩家下過單，不能刪除，請改用「結束這次預購」` },
-                { status: 409 }
-            )
+        if ('blocked' in deleted) {
+            return NextResponse.json({ success: false, error: deleted.blocked }, { status: 409 })
         }
 
         deleteImagesAfterResponse(deleted.imageUrls)
         // 立即過期：不能讓大廳在背景重新產生前繼續顯示已刪除的卡盒（點進去會 404）
         revalidateBox(code, true)
-        return NextResponse.json({ success: true, message: `已刪除型錄 ${code}（${deleted.cards} 張卡）` })
+        return NextResponse.json({
+            success: true,
+            message: `已刪除${itemMode ? `周邊型錄「${found.name}」` : `型錄 ${code}`}（${deleted.cards} ${itemMode ? '項商品' : '張卡'}${deleted.orders > 0 ? `，連同 ${deleted.orders} 位群友的訂單` : ''}）`,
+        })
     } catch (error: any) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }

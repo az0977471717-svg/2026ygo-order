@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import WrongImportHint from '@/app/admin/settings/[code]/wrong-import-hint'
 import { rememberBox } from '@/app/admin/_components/box-list'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import { BoxTask, busyHeaders, isBusyInfo } from '@/app/admin/_components/box-task'
@@ -748,6 +749,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                         </div>
                                     ) : null
                                 })()}
+                                <WrongImportHint code={run.code} onLeave={leave} />
                                 <p className="text-xs text-gray-500">接著要賣的話：</p>
                                 <div className="flex gap-2">
                                     <button onClick={() => leave(`/admin/sell/${encodeURIComponent(run.code)}?kind=preorder`)} className="flex-1 bg-emerald-600 text-white rounded-xl py-3 text-sm font-bold">

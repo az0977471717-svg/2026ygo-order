@@ -10,7 +10,7 @@ import { busyWho } from '@/lib/box/box-busy-rules'
 import { notify } from '@/app/_components/dialog'
 import type { WikiPack } from '@/lib/box/wiki-search'
 import type { ImportRow } from '@/lib/box/card-import'
-import { ITEM_PRESETS, RUTEN_CATEGORY_ACCESSORY, uniqueBoxCode, type BoxMode } from '@/lib/box/category'
+import { RUTEN_CATEGORY_ACCESSORY, uniqueBoxCode, type BoxMode } from '@/lib/box/category'
 import { chunk, codeFromQuery, findDuplicate, guessCode, progressPercent, rowsSummary, type Duplicate } from './catalog-rules'
 
 // 加入型錄精靈（只支援遊戲王 OCG 日版）：打簡稱 → 確認是這盒 → 自動匯入
@@ -74,7 +74,6 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     // 周邊型錄（mode ITEM：沒有卡表、沒有發售日、只上露天）
     const [itemName, setItemName] = useState(params.get('q') ?? '')
     const [itemCodeInput, setItemCodeInput] = useState('')
-    const [itemPreset, setItemPreset] = useState<string | null>(null)
 
     const running = !!run && run.step !== 'done' && !run.error
     const step = run ? 2 : found ? 1 : 0
@@ -83,7 +82,12 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     useEffect(() => {
         fetch('/api/admin/boxes')
             .then((r) => r.json())
-            .then((d) => setCatalog(d.success ? d.boxes.map((b: Catalog) => ({ code: b.code, name: b.name })) : []))
+            .then((d) => {
+                const list: Catalog[] = d.success ? d.boxes.map((b: Catalog) => ({ code: b.code, name: b.name })) : []
+                setCatalog(list)
+                // 周邊型錄代號：自動帶一個不重複的（ITEM、ITEM-2…），可改
+                setItemCodeInput((v) => v || uniqueBoxCode('ITEM', list.map((b) => b.code)))
+            })
             .catch(() => setCatalog([]))
     }, [])
 
@@ -308,17 +312,6 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     const existingCodes = (catalog ?? []).map((b) => b.code)
     const itemCode = codeFromQuery(itemCodeInput)
     const itemCodeDup = !!itemCode && existingCodes.some((c) => c.toUpperCase() === itemCode.toUpperCase())
-    const pickItemPreset = (preset: { name: string; code: string } | null) => {
-        if (!preset) {
-            setItemPreset('__custom__')
-            setItemName('')
-            setItemCodeInput(uniqueBoxCode('ITEM', existingCodes))
-            return
-        }
-        setItemPreset(preset.code)
-        setItemName(preset.name)
-        setItemCodeInput(uniqueBoxCode(preset.code, existingCodes))
-    }
     const submitItem = async () => {
         if (!itemCode || !itemName.trim() || itemCodeDup || busy || catalog === null) return
         setBusy('建立周邊中…')
@@ -337,7 +330,6 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
             resetAll()
             setItemName('')
             setItemCodeInput('')
-            setItemPreset(null)
             router.push(`/admin/settings/${encodeURIComponent(itemCode)}#cards`)
         } catch (e) {
             console.error(e)
@@ -360,7 +352,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
         <main className="min-h-screen bg-gray-100 pb-16 text-gray-800">
             <AdminHeader
                 title="＋ 新增型錄 / 周邊"
-                subtitle={mode === 'ITEM' ? '建立第一層卡套、卡盒、備牌盒等周邊' : '只要打簡稱，代號、名稱、發售日、卡表自動帶入'}
+                subtitle={mode === 'ITEM' ? '建一個周邊型錄，裡面放卡套、卡盒、備牌盒等商品' : '只要打簡稱，代號、名稱、發售日、卡表自動帶入'}
                 backHref="/admin"
             />
             <div className="max-w-2xl mx-auto p-4 space-y-4">
@@ -413,42 +405,16 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                 {/* 周邊商品建立表單 */}
                 {mode === 'ITEM' && !found && !run && (
                     <section className="space-y-3">
-                        <h1 className="text-2xl font-black">要新增哪一種周邊？</h1>
+                        <h1 className="text-2xl font-black">建立周邊型錄</h1>
+                        <p className="text-xs text-gray-500">型錄像一個資料夾，裡面可以放很多種周邊（卡套、卡盒、備牌盒…），建好後再一項項新增。</p>
                         <div className="bg-white rounded-xl p-4 border border-slate-200 space-y-4">
-                            <div className="space-y-2">
-                                <p className="text-xs font-bold text-slate-600">常見分類（點一下快速帶入）</p>
-                                <div className="flex flex-wrap gap-2">
-                                    {ITEM_PRESETS.map((p) => (
-                                        <button
-                                            key={p.code}
-                                            type="button"
-                                            onClick={() => pickItemPreset(p)}
-                                            className={`text-xs px-3 py-1.5 rounded-full border font-bold ${
-                                                itemPreset === p.code ? 'bg-slate-800 border-slate-800 text-white' : 'bg-slate-50 border-slate-300 hover:bg-slate-100'
-                                            }`}
-                                        >
-                                            {p.name}
-                                        </button>
-                                    ))}
-                                    <button
-                                        type="button"
-                                        onClick={() => pickItemPreset(null)}
-                                        className={`text-xs px-3 py-1.5 rounded-full border font-bold ${
-                                            itemPreset === '__custom__' ? 'bg-slate-800 border-slate-800 text-white' : 'bg-white border-dashed border-slate-300 text-slate-600 hover:bg-slate-50'
-                                        }`}
-                                    >
-                                        自訂…
-                                    </button>
-                                </div>
-                            </div>
-
                             <label className="block space-y-1 text-xs text-gray-600">
-                                <span className="font-bold text-slate-700">名稱（例如：第一層卡套、卡盒、備牌盒）</span>
+                                <span className="font-bold text-slate-700">型錄名稱</span>
                                 <input
                                     value={itemName}
                                     onChange={(e) => setItemName(e.target.value)}
                                     maxLength={100}
-                                    placeholder="例：第一層卡套"
+                                    placeholder="例：12 月周邊進貨、KMC 卡套系列"
                                     className="w-full text-sm font-bold border rounded-lg px-3 py-2 bg-gray-50"
                                 />
                             </label>
@@ -459,7 +425,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                     value={itemCodeInput}
                                     onChange={(e) => setItemCodeInput(e.target.value)}
                                     maxLength={32}
-                                    placeholder="例：SLEEVE-1、DECKBOX、SIDEBOX"
+                                    placeholder="例：ITEM、KMC"
                                     className="w-full text-sm font-bold uppercase border rounded-lg px-3 py-2 bg-gray-50"
                                 />
                             </label>

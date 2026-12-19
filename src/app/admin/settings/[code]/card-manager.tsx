@@ -11,7 +11,7 @@ import RarityRename from './rarity-rename'
 import CardListCheck from './card-list-check'
 import type { RenamedCard } from './yugipedia-names'
 import { sortRarities } from '@/lib/box/rarity'
-import { isSingleVariant, nextAutoItemCode, normalizeItemVariants } from '@/lib/box/category'
+import { ITEM_NAME_SUGGESTIONS, isSingleVariant, nextAutoItemCode, normalizeItemVariants } from '@/lib/box/category'
 
 // 卡盒設定頁「卡表」分頁的卡片管理：切到分頁時才載入卡片清單
 // - 清單固定高度、框內捲動；快速篩選「無中文名」「無卡圖」找出要補的卡
@@ -334,6 +334,22 @@ export default function CardManager({
                         placeholder="例：KMC 第一層透明卡套 60×87mm 100入"
                         className={field}
                     />
+                    {!editCard && (
+                        <span className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <span className="text-[11px] text-gray-500">常用品名：</span>
+                            {ITEM_NAME_SUGGESTIONS.map((n) => (
+                                <button
+                                    key={n}
+                                    type="button"
+                                    // 空白時直接帶入；已有字就接在後面（例：先打「KMC」再點「第一層卡套」）
+                                    onClick={() => set({ ...f, name: f.name.trim() ? `${f.name.trim()} ${n}` : n })}
+                                    className="text-[11px] px-2 py-0.5 rounded-full border border-slate-300 bg-slate-50 hover:bg-slate-100 font-bold text-slate-700"
+                                >
+                                    {n}
+                                </button>
+                            ))}
+                        </span>
+                    )}
                 </label>
                 <div className="space-y-1 sm:col-span-2">
                     <span className="font-bold text-slate-700 block">款式（選填，沒有不同款式就留空）</span>

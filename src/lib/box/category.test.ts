@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
     COMMON_VARIANTS,
-    ITEM_PRESETS,
+    ITEM_NAME_SUGGESTIONS,
     RUTEN_CATEGORY_ACCESSORY,
     RUTEN_CATEGORY_YGO,
     SINGLE_VARIANT,
@@ -131,9 +131,8 @@ describe('box category & mode rules', () => {
         expect(COMMON_VARIANTS).toContain('透明')
     })
 
-    it('快選已將桌墊與卡本拆成兩個獨立項目', () => {
-        const codes = ITEM_PRESETS.map((p) => p.code)
-        expect(codes).toContain('PLAYMAT')
-        expect(codes).toContain('BINDER')
+    it('常用品名把桌墊與卡本拆成兩個獨立項目', () => {
+        expect(ITEM_NAME_SUGGESTIONS).toContain('桌墊')
+        expect(ITEM_NAME_SUGGESTIONS).toContain('卡本')
     })
 })

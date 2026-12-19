@@ -57,8 +57,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {children}
         {/* 系統維護狀態檢查：進入 / 結束維護時自動重新整理 */}
         <MaintenanceWatcher />
-        {/* 頁面自己畫的確認 / 提示視窗（取代瀏覽器內建視窗，不會顯示網址） */}
-        <DialogHost />
+        {/* 頁面自己畫的確認 / 提示視窗（取代瀏覽器內建視窗，不會顯示網址）；換頁要關舊視窗所以讀網址，要包 Suspense */}
+        <Suspense fallback={null}>
+          <DialogHost />
+        </Suspense>
         {/* 手機打字時，固定的頁首與底部按鈕列讓出畫面（不被鍵盤和上下兩條夾住） */}
         <TypingWatcher />
       </body>

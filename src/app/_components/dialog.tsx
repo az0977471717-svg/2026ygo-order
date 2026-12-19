@@ -23,7 +23,7 @@ type NotifyOptions = { title?: string }
 
 type Entry =
     | { kind: 'ask'; message: string; options: AskOptions; resolve: (ok: boolean) => void; path: string }
-    | { kind: 'notify'; message: string; options: NotifyOptions; resolve: () => void }
+    | { kind: 'notify'; message: string; options: NotifyOptions; resolve: () => void; path: string }
 
 let queue: Entry[] = []
 const listeners = new Set<() => void>()
@@ -53,11 +53,11 @@ export function ask(message: string, options: AskOptions = {}): Promise<boolean>
 }
 
 export function notify(message: string, options: NotifyOptions = {}): Promise<void> {
-    return new Promise((resolve) => push({ kind: 'notify', message, options, resolve }))
+    return new Promise((resolve) => push({ kind: 'notify', message, options, resolve, path: normPath(window.location.pathname) }))
 }
 
-// 換頁（含手機左滑返回）時，舊頁面跳出的確認框一律當成「取消」關掉：不能疊在新頁上，按確定還去做舊頁的下單或結帳
-// 只關確認框；提示（notify）照常顯示（例如「已刪除」後才換頁的訊息）
+// 換頁（含手機左滑返回）時，舊頁面跳出的對話框一律關掉：確認框當成「取消」（不能疊在新頁上，按確定還去做舊頁的下單或結帳），
+// 舊頁的提示也關掉（例：「已帶回選到一半的卡」不能跟到大廳）；要換頁前顯示的訊息都是 await notify 關掉後才換頁，不受影響
 // 路徑比對前先解碼（卡盒代號可能有需要編碼的字，usePathname 與 location.pathname 的編碼不一定相同）
 function normPath(p: string) {
     try {
@@ -66,8 +66,8 @@ function normPath(p: string) {
         return p
     }
 }
-function dropStaleAsks(path: string) {
-    const stale = queue.filter((e) => e.kind === 'ask' && e.path !== normPath(path))
+function dropStaleDialogs(path: string) {
+    const stale = queue.filter((e) => e.path !== normPath(path))
     for (const e of stale) close(e, false)
 }
 
@@ -75,7 +75,7 @@ export function DialogHost() {
     const entry = useSyncExternalStore(subscribe, current, () => null)
     const pathname = usePathname()
     useEffect(() => {
-        dropStaleAsks(pathname)
+        dropStaleDialogs(pathname)
     }, [pathname])
     const confirmRef = useRef<HTMLButtonElement>(null)
     const cancelRef = useRef<HTMLButtonElement>(null)

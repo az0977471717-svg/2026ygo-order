@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-    COMMON_VARIANTS,
-    ITEM_NAME_SUGGESTIONS,
     RUTEN_CATEGORY_ACCESSORY,
     RUTEN_CATEGORY_YGO,
     SINGLE_VARIANT,
@@ -129,18 +127,5 @@ describe('box category & mode rules', () => {
         expect(isItemSkuLocked({ ticketCount: 0, saleItems: [{ pulledQty: 2, rutenExportedAt: null, sale: { status: 'DRAFT' } }] })).toBe(true)
         expect(isItemSkuLocked({ ticketCount: 0, saleItems: [{ pulledQty: 2, rutenExportedAt: '2026-12-18T00:00:00Z', sale: { status: 'ARCHIVED' } }] })).toBe(false)
         expect(isItemSkuLocked({ ticketCount: 1, saleItems: [] })).toBe(true)
-    })
-
-    it('COMMON_VARIANTS 排除單一款式與入數類，避免誘導當成標籤', () => {
-        expect(COMMON_VARIANTS).not.toContain(SINGLE_VARIANT)
-        expect(COMMON_VARIANTS).not.toContain('60入')
-        expect(COMMON_VARIANTS).not.toContain('100入')
-        expect(COMMON_VARIANTS).toContain('黑')
-        expect(COMMON_VARIANTS).toContain('透明')
-    })
-
-    it('常用品名把桌墊與卡本拆成兩個獨立項目', () => {
-        expect(ITEM_NAME_SUGGESTIONS).toContain('桌墊')
-        expect(ITEM_NAME_SUGGESTIONS).toContain('卡本')
     })
 })

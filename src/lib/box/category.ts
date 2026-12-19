@@ -46,12 +46,6 @@ export const BOX_CATEGORIES: Record<string, CategoryDef> = {
 }
 
 // 建立周邊時的常見種類快選（點一下帶入名稱與建議代號，仍可自行修改）
-// 周邊常用品名（新增商品時點一下帶入名稱，手機少打字）：只是填字，不是分類也不是標籤，不會另外存
-export const ITEM_NAME_SUGGESTIONS = ['第一層卡套', '外層卡套', '卡盒', '備牌盒', '桌墊', '卡本'] as const
-
-// 周邊商品的常用款式快選（純顏色／表面類，手機少打字；刻意不放「單一款式」與「60入/100入」避免被當成標籤拆成多筆）
-export const COMMON_VARIANTS = ['黑', '白', '透明', '霧面', '紅', '藍'] as const
-
 export function isBoxMode(v: unknown): v is BoxMode {
     return v === 'CATALOG' || v === 'ITEM'
 }

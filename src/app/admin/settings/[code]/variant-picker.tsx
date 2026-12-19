@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef } from 'react'
-import { COMMON_VARIANTS, isSingleVariant, normalizeItemVariants } from '@/lib/box/category'
+import { isSingleVariant, normalizeItemVariants } from '@/lib/box/category'
 
 // 周邊商品的可編輯款式清單：
 // - 「只有一種」＝ 只有 1 列而且名字留空（底層存成「單一款式」）
@@ -43,8 +43,8 @@ export default function VariantPicker({
     const nextKey = () => `new-${seqRef.current++}`
 
     const currentNames = new Set(value.map((r) => r.name.trim()).filter(Boolean))
-    // 快選：這個周邊已用過的款式 + 顏色／表面常用快選（排除「單一款式」與目前已填的名稱）
-    const quickOptions = [...new Set([...boxVariants, ...COMMON_VARIANTS])].filter(
+    // 快選：只放這個周邊型錄裡已用過的款式（不內建預設款式，避免被誤會成系統分類）；排除「單一款式」與目前已填的名稱
+    const quickOptions = [...new Set(boxVariants)].filter(
         (v) => !isSingleVariant(v) && !currentNames.has(v)
     )
 

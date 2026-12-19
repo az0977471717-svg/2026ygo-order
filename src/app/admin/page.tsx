@@ -198,7 +198,7 @@ export default function AdminPage() {
                 🃏 ＋ 新增卡盒型錄
             </Link>
             <Link href="/admin/boxes/new?mode=item" className="inline-block text-sm bg-slate-800 text-white px-4 py-2.5 rounded-lg font-bold hover:bg-slate-900">
-                📦 ＋ 新增周邊
+                📦 ＋ 新增周邊型錄
             </Link>
         </div>
     )

@@ -74,13 +74,14 @@ export default function AdminHeader({
             >
                 {boxPage ? (
                     <div className="flex items-center">
-                        {/* 左側返回鈕常駐顯示（36px）：一進頁面就能單手回到這盒／這個周邊的總覽 */}
+                        {/* 左側返回鈕常駐顯示：一進頁面就能單手回到這盒／這個周邊型錄的總覽；跟著頁首收合從 36px 縮到 28px */}
                         {backHref && (
                             <Link
                                 href={backHref}
                                 title={`回${resolvedBackLabel}`}
                                 aria-label={`回${resolvedBackLabel}`}
-                                className="shrink-0 w-9 h-9 mr-2 flex items-center justify-center rounded-lg bg-slate-700 text-slate-100 hover:bg-slate-600 font-bold text-base"
+                                className="header-anim shrink-0 mr-2 flex items-center justify-center rounded-lg bg-slate-700 text-slate-100 hover:bg-slate-600 font-bold"
+                                style={{ width: 'calc(36px - 8px * var(--p, 0))', height: 'calc(36px - 8px * var(--p, 0))', fontSize: 'calc(16px - 2px * var(--p, 0))' }}
                             >
                                 ←
                             </Link>

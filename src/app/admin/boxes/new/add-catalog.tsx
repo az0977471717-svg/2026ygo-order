@@ -303,6 +303,9 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     }
 
     // 建立周邊商品（第一層卡套、卡盒、備牌盒等）
+    // 型錄名稱撞名只提醒不擋（同名之後在清單不好分）；前後空白、大小寫不算差別，卡盒與周邊一起比
+    const sameName = (a: string) => a.trim().toLowerCase()
+    const itemNameDup = itemName.trim() ? (catalog ?? []).find((b) => sameName(b.name) === sameName(itemName)) : undefined
     const submitItem = async () => {
         if (!itemName.trim() || busy || catalog === null) return
         // 周邊型錄代號完全自動（ITEM、ITEM-2…），畫面上不顯示：只當網址與露天料號前綴用，建好後不能改
@@ -410,6 +413,11 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                     className="w-full text-sm font-bold border rounded-lg px-3 py-2 bg-gray-50"
                                 />
                             </label>
+                            {itemNameDup && (
+                                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                    已經有一個叫「{itemNameDup.name}」的型錄了，同名之後在清單不好分，建議換個名稱。
+                                </p>
+                            )}
 
                             <p className="text-[11px] text-gray-500 bg-slate-50 rounded-lg p-2.5 leading-relaxed">
                                 建立後會進到「商品清單」新增各款商品、款式與照片。上架露天時預設使用類別編號 <strong>{RUTEN_CATEGORY_ACCESSORY}</strong>（紙牌週邊），導出前隨時可改。

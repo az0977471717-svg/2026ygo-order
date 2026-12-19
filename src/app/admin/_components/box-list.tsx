@@ -121,7 +121,7 @@ export default function BoxList({
                         href={`/admin/boxes/new?mode=item${qSuffix}`}
                         className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-bold px-3 py-2.5 rounded-xl shadow-sm"
                     >
-                        <span>📦 ＋ 新增周邊</span>
+                        <span>📦 ＋ 新增周邊型錄</span>
                     </Link>
                 </div>
             )}

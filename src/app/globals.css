@@ -75,7 +75,7 @@ body {
   transition: max-width 180ms ease-out, opacity 140ms ease-out;
 }
 .header-anim {
-  transition: padding 180ms ease-out, margin 180ms ease-out, width 180ms ease-out, opacity 140ms ease-out, font-size 180ms ease-out, border-radius 180ms ease-out;
+  transition: padding 180ms ease-out, margin 180ms ease-out, width 180ms ease-out, height 180ms ease-out, opacity 140ms ease-out, font-size 180ms ease-out, border-radius 180ms ease-out;
 }
 [data-measuring],
 [data-measuring] * {

@@ -48,8 +48,8 @@ export default function RutenSwitcher({ box, current, admin }: { box: BoxSummary
     const ring = { pre: 'border-amber-600 text-amber-700', stock: 'border-sky-600 text-sky-700', add: '' }
     return (
         <div className="space-y-2">
-            <p className="text-[11px] font-bold text-slate-500">{items.length > 1 ? '這盒的露天，有兩種：' : '這盒的露天：'}</p>
-            <nav aria-label="這盒的露天" className="flex gap-1 bg-slate-200 rounded-xl p-1">
+            <p className="text-[11px] font-bold text-slate-500">{item ? '這個周邊型錄的露天：' : items.length > 1 ? '這盒的露天，有兩種：' : '這盒的露天：'}</p>
+            <nav aria-label={item ? '這個周邊型錄的露天' : '這盒的露天'} className="flex gap-1 bg-slate-200 rounded-xl p-1">
                 {items.map((it) => (
                     <Link
                         key={it.key}

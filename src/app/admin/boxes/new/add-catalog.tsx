@@ -73,7 +73,6 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     const [manualDate, setManualDate] = useState('')
     // 周邊型錄（mode ITEM：沒有卡表、沒有發售日、只上露天）
     const [itemName, setItemName] = useState(params.get('q') ?? '')
-    const [itemCodeInput, setItemCodeInput] = useState('')
 
     const running = !!run && run.step !== 'done' && !run.error
     const step = run ? 2 : found ? 1 : 0
@@ -82,12 +81,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     useEffect(() => {
         fetch('/api/admin/boxes')
             .then((r) => r.json())
-            .then((d) => {
-                const list: Catalog[] = d.success ? d.boxes.map((b: Catalog) => ({ code: b.code, name: b.name })) : []
-                setCatalog(list)
-                // 周邊型錄代號：自動帶一個不重複的（ITEM、ITEM-2…），可改
-                setItemCodeInput((v) => v || uniqueBoxCode('ITEM', list.map((b) => b.code)))
-            })
+            .then((d) => setCatalog(d.success ? d.boxes.map((b: Catalog) => ({ code: b.code, name: b.name })) : []))
             .catch(() => setCatalog([]))
     }, [])
 
@@ -309,11 +303,10 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     }
 
     // 建立周邊商品（第一層卡套、卡盒、備牌盒等）
-    const existingCodes = (catalog ?? []).map((b) => b.code)
-    const itemCode = codeFromQuery(itemCodeInput)
-    const itemCodeDup = !!itemCode && existingCodes.some((c) => c.toUpperCase() === itemCode.toUpperCase())
     const submitItem = async () => {
-        if (!itemCode || !itemName.trim() || itemCodeDup || busy || catalog === null) return
+        if (!itemName.trim() || busy || catalog === null) return
+        // 周邊型錄代號完全自動（ITEM、ITEM-2…），畫面上不顯示：只當網址與露天料號前綴用，建好後不能改
+        const itemCode = uniqueBoxCode('ITEM', catalog.map((b) => b.code))
         setBusy('建立周邊中…')
         try {
             const data = await postJson('/api/admin/boxes', {
@@ -329,7 +322,6 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
             rememberBox(itemCode)
             resetAll()
             setItemName('')
-            setItemCodeInput('')
             router.push(`/admin/settings/${encodeURIComponent(itemCode)}#cards`)
         } catch (e) {
             console.error(e)
@@ -419,28 +411,6 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                 />
                             </label>
 
-                            <label className="block space-y-1 text-xs text-gray-600">
-                                <span className="font-bold text-slate-700">代號（網址與清單辨識用，限英數字、- 和 _）</span>
-                                <input
-                                    value={itemCodeInput}
-                                    onChange={(e) => setItemCodeInput(e.target.value)}
-                                    maxLength={32}
-                                    placeholder="例：ITEM、KMC"
-                                    className="w-full text-sm font-bold uppercase border rounded-lg px-3 py-2 bg-gray-50"
-                                />
-                            </label>
-                            {itemCodeInput.trim() && !itemCode && (
-                                <p className="text-xs text-red-600">代號只能有英數字、- 和 _（最多 32 字）。</p>
-                            )}
-                            {itemCode && itemCodeDup && (
-                                <p className="text-xs text-red-600">代號 <strong>{itemCode}</strong> 已經存在，請換一個代號。</p>
-                            )}
-                            {itemCode && !itemCodeDup && (
-                                <p className="text-[11px] text-emerald-700">
-                                    建立代號：<strong>{itemCode}</strong>
-                                </p>
-                            )}
-
                             <p className="text-[11px] text-gray-500 bg-slate-50 rounded-lg p-2.5 leading-relaxed">
                                 建立後會進到「商品清單」新增各款商品、款式與照片。上架露天時預設使用類別編號 <strong>{RUTEN_CATEGORY_ACCESSORY}</strong>（紙牌週邊），導出前隨時可改。
                             </p>
@@ -448,7 +418,7 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                             <button
                                 type="button"
                                 onClick={submitItem}
-                                disabled={!itemCode || itemCodeDup || !itemName.trim() || !!busy || catalog === null}
+                                disabled={!itemName.trim() || !!busy || catalog === null}
                                 className="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 text-sm font-bold disabled:opacity-40"
                             >
                                 {busy ?? '建立，去新增商品 →'}

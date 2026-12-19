@@ -41,14 +41,19 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
     const chips = box ? mergeChips(boxChips(box)) : []
     const itemMode = isItemMode(box)
     const name = box ? box.name : box === null ? '找不到此項目' : ' '
+    // 周邊型錄的代號是系統自動給的（ITEM、ITEM-2…），大字改放名稱，下面不再重複名稱
+    const title = itemMode && box ? box.name : code
     return (
         <span className="block flex-1 min-w-0">
             <span data-collapse className="block text-[10px] font-bold opacity-70 scroll-collapse">
-                {itemMode ? '目前周邊' : '目前型錄'}
+                {itemMode ? '目前周邊型錄' : '目前型錄'}
             </span>
             <span className="flex items-center gap-2 min-w-0">
-                <span className="font-black tracking-wide leading-tight header-anim" style={{ fontSize: 'calc(30px - 12px * var(--p, 0))' }}>
-                    {code}
+                <span
+                    className={`font-black tracking-wide leading-tight header-anim ${itemMode ? 'min-w-0 truncate' : ''}`}
+                    style={{ fontSize: `calc(${itemMode ? 24 : 30}px - ${itemMode ? 8 : 12}px * var(--p, 0))` }}
+                >
+                    {title}
                 </span>
                 {/* 收成一行時：只放第一個標籤（其他寫 +N）與名稱 */}
                 <span className="min-w-0 flex items-center gap-1.5 text-xs font-medium scroll-reveal">
@@ -59,7 +64,7 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
                             {chips.length > 1 && ` +${chips.length - 1}`}
                         </span>
                     )}
-                    <span className="min-w-0 truncate">{name}</span>
+                    {!itemMode && <span className="min-w-0 truncate">{name}</span>}
                 </span>
             </span>
             {/* 狀態標籤自己一行，放不下換行（不跟代號擠在一起） */}
@@ -73,9 +78,11 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
                     ))}
                 </span>
             )}
-            <span data-collapse className="block text-sm font-medium scroll-line scroll-collapse">
-                {name}
-            </span>
+            {!itemMode && (
+                <span data-collapse className="block text-sm font-medium scroll-line scroll-collapse">
+                    {name}
+                </span>
+            )}
             {children}
         </span>
     )

@@ -21,6 +21,9 @@ export default function RutenSwitcher({ box, current, admin }: { box: BoxSummary
     const preorder = preorderOf(box)
     const stock = activeStock(box)
     const items: Item[] = []
+    // 周邊只有現貨，不寫「手上現貨」；卡盒要寫，跟「剩卡轉露天」分開。日期是這一輪開始上架的日子（不是開盒）
+    const item = isItemMode(box)
+    const stockPrefix = item ? '' : '手上現貨・'
     if (preorder) {
         const missing = leftoverRutenMissing(preorder)
         items.push({
@@ -33,12 +36,12 @@ export default function RutenSwitcher({ box, current, admin }: { box: BoxSummary
         })
     }
     if (stock) {
-        items.push({ key: 'stock', title: '📦 露天上架', sub: `手上現貨・${short(stock.createdAt)} 開`, href: `/admin/ruten/${enc}?sale=${stock.id}`, tone: 'stock', on: current?.id === stock.id })
+        items.push({ key: 'stock', title: '📦 露天上架', sub: `${stockPrefix}${short(stock.createdAt)} 起上架`, href: `/admin/ruten/${enc}?sale=${stock.id}`, tone: 'stock', on: current?.id === stock.id })
     } else if (preorder && admin) {
-        items.push({ key: 'add', title: '＋ 露天上架', sub: '手上現貨，還沒開', href: `/admin/sell/${enc}?kind=stock`, tone: 'add', on: false })
+        items.push({ key: 'add', title: '＋ 露天上架', sub: item ? '還沒上架' : '手上現貨，還沒上架', href: `/admin/sell/${enc}?kind=stock`, tone: 'add', on: false })
     }
     if (current && current.kind === 'STOCK' && isEnded(current)) {
-        items.push({ key: 'ended', title: '📦 露天上架（已結束）', sub: `${short(current.createdAt)} 開`, href: `/admin/ruten/${enc}?sale=${current.id}`, tone: 'stock', on: true })
+        items.push({ key: 'ended', title: '📦 露天上架（已結束）', sub: `${short(current.createdAt)} 起上架`, href: `/admin/ruten/${enc}?sale=${current.id}`, tone: 'stock', on: true })
     }
     const ended = box.sales.filter((s) => s.kind === 'STOCK' && isEnded(s)).length
 
@@ -73,7 +76,8 @@ export default function RutenSwitcher({ box, current, admin }: { box: BoxSummary
             )}
             {current?.kind === 'STOCK' && (
                 <p className="bg-sky-50 border border-sky-300 text-sky-900 rounded-lg px-3 py-2 text-xs">
-                    <strong>你在：露天上架</strong>（手上現貨，{short(current.createdAt)} 開的這一次；{isItemMode(box) ? '數量' : '張數'}自己填、露天賣掉自己扣）。
+                    <strong>你在：露天上架</strong>（{item ? '' : '手上現貨，'}
+                    {short(current.createdAt)} 開始上架；{item ? '數量' : '張數'}自己填，露天賣出後自己扣）。
                     {preorder && '單卡預購的剩卡，點上面「剩卡轉露天」。'}
                 </p>
             )}

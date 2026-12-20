@@ -87,7 +87,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         if (result) return NextResponse.json({ success: false, error: result.error }, { status: result.status })
 
         return NextResponse.json({ success: true, message: '已清除個資，訂單與帳務紀錄保留' })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

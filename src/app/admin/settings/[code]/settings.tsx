@@ -78,7 +78,31 @@ function toLocalInput(value: string | Date | null) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-async function loadBox(code: string): Promise<{ box: any; error: string }> {
+// GET /api/admin/boxes/[code] 回傳的卡盒＋單卡預購（日期經 JSON 變成字串；沒有預購時 status = NONE）
+type SettingsBox = {
+    code: string
+    name: string
+    mode: string
+    category: string
+    releaseDate: string
+    officialUrl: string | null
+    kind: string | null
+    status: string
+    statusBeforeArchive: string | null
+    openAt: string | null
+    closeAt: string | null
+    allocatedAt: string | null
+    pricesLockedAt: string | null
+    leftoverClosedAt: string | null
+    cardCount: number
+    orderCount: number
+    pendingReturns: number
+    rutenExport: { at: string; rows: number; qty: number } | null
+    rutenExported: { items: number; qty: number }
+    activeStockSaleId: number | null
+}
+
+async function loadBox(code: string): Promise<{ box: SettingsBox | null; error: string }> {
     try {
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}`)
         const data = await res.json()
@@ -92,7 +116,7 @@ async function loadBox(code: string): Promise<{ box: any; error: string }> {
 export default function Settings() {
     const { code } = useParams<{ code: string }>()
     const router = useRouter()
-    const [box, setBox] = useState<any>(null)
+    const [box, setBox] = useState<SettingsBox | null>(null)
     const [error, setError] = useState('')
     const [loading, setLoading] = useState(true)
     const [nameInput, setNameInput] = useState('')
@@ -275,6 +299,7 @@ export default function Settings() {
 
     // 預購時間：開放、截止（只送有改的）
     const handleSaveTimes = async () => {
+        if (!box) return
         if (!openAtInput || (!closeAtInput && !closeNow)) {
             await notify('請填寫開放與截止時間！')
             return
@@ -323,12 +348,13 @@ export default function Settings() {
     }
 
     const handlePublish = async (publish: boolean) => {
+        if (!box) return
         if (publish && (!box.openAt || !box.closeAt)) {
             await notify('還沒有預購時間：請先在「預購時間」填開放與截止時間，再公開')
             setInfoOpen(true)
             return
         }
-        const opens = new Date(box.openAt).toLocaleString()
+        const opens = new Date(box.openAt ?? 0).toLocaleString()
         // 準備中時曾直接導出露天：公開後群友預購、配卡都用目前的開出張數，露天賣掉的卡要先扣掉
         const exported = publish ? box.rutenExport : null
         if (
@@ -351,7 +377,7 @@ export default function Settings() {
             return
         }
         const msg = publish
-            ? new Date() < new Date(box.openAt)
+            ? new Date() < new Date(box.openAt ?? 0)
                 ? `確定公開 ${code} 給玩家？\n還沒到開放時間：玩家在 ${opens} 開放後才會在大廳看到此卡盒並下單，開放前看不到。`
                 : `確定公開 ${code} 給玩家？\n玩家會在大廳看到此卡盒，現在就可以下單。`
             : `確定取消公開 ${code}？\n玩家會看不到此卡盒（目前還沒有人下單）。`
@@ -373,6 +399,7 @@ export default function Settings() {
 
     // 結束這次單卡預購（結束的販售不再恢復）
     const handleArchive = async () => {
+        if (!box) return
         const risks: string[] = []
         if (box.status === 'DRAFT') {
             risks.push('⚠️ 這盒還在「準備中」，從未公開過預購；單卡預購一盒只能開一次，現在結束後這盒將無法再開啟單卡預購。')

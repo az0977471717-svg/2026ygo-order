@@ -10,40 +10,41 @@ export const MAX_RARITIES = 20
 export type CardInput = { cardNumber: string; name: string; nameZh: string | null; imageUrl: string | null; rarities: string[] }
 
 // 回傳 { input } 或 { error }；partial = 編輯時只驗證有傳的欄位；itemMode = 周邊商品用語
-export function parseCardInput(body: any, partial = false, itemMode = false): { input: Partial<CardInput> } | { error: string } {
+export function parseCardInput(body: unknown, partial = false, itemMode = false): { input: Partial<CardInput> } | { error: string } {
+    const b = (body ?? {}) as Record<string, unknown>
     const input: Partial<CardInput> = {}
     const numLabel = itemMode ? '編號' : '卡號'
     const nameLabel = itemMode ? '商品名稱' : '卡名'
     const imgLabel = itemMode ? '商品圖' : '卡圖'
     const varLabel = itemMode ? '款式' : '稀有度'
 
-    if (!partial || body?.cardNumber !== undefined) {
-        const cardNumber = typeof body?.cardNumber === 'string' ? body.cardNumber.trim() : ''
+    if (!partial || b.cardNumber !== undefined) {
+        const cardNumber = typeof b.cardNumber === 'string' ? b.cardNumber.trim() : ''
         if (!cardNumber) return { error: `請填寫${numLabel}` }
         if (cardNumber.length > MAX_CARD_NUMBER) return { error: `${numLabel}限 ${MAX_CARD_NUMBER} 字` }
         input.cardNumber = cardNumber
     }
-    if (!partial || body?.name !== undefined) {
-        const name = typeof body?.name === 'string' ? body.name.trim() : ''
+    if (!partial || b.name !== undefined) {
+        const name = typeof b.name === 'string' ? b.name.trim() : ''
         if (!name) return { error: `請填寫${nameLabel}` }
         if (name.length > MAX_NAME) return { error: `${nameLabel}限 ${MAX_NAME} 字` }
         input.name = name
     }
-    if (!partial || body?.nameZh !== undefined) {
-        const nameZh = typeof body?.nameZh === 'string' ? body.nameZh.trim() : ''
+    if (!partial || b.nameZh !== undefined) {
+        const nameZh = typeof b.nameZh === 'string' ? b.nameZh.trim() : ''
         if (nameZh.length > MAX_NAME) return { error: `中文卡名限 ${MAX_NAME} 字` }
         input.nameZh = nameZh || null
     }
-    if (!partial || body?.imageUrl !== undefined) {
-        const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl.trim() : ''
+    if (!partial || b.imageUrl !== undefined) {
+        const imageUrl = typeof b.imageUrl === 'string' ? b.imageUrl.trim() : ''
         if (imageUrl && !/^https?:\/\/\S+$/.test(imageUrl)) return { error: `${imgLabel}需為 http(s) 網址` }
         input.imageUrl = imageUrl || null
     }
-    if (!partial || body?.rarities !== undefined) {
-        if (body?.rarities !== undefined && !Array.isArray(body.rarities)) return { error: `${varLabel}格式錯誤` }
-        const list: string[] = (body?.rarities ?? [])
-            .filter((r: unknown) => typeof r === 'string' && r.trim())
-            .map((r: string) => r.trim())
+    if (!partial || b.rarities !== undefined) {
+        if (b.rarities !== undefined && !Array.isArray(b.rarities)) return { error: `${varLabel}格式錯誤` }
+        const list = (Array.isArray(b.rarities) ? (b.rarities as unknown[]) : [])
+            .filter((r): r is string => typeof r === 'string' && r.trim() !== '')
+            .map((r) => r.trim())
         const rarities = [...new Set(list)]
         if (rarities.some((r) => r.length > MAX_RARITY)) return { error: `${varLabel}限 ${MAX_RARITY} 字` }
         if (rarities.length > MAX_RARITIES) return { error: `${varLabel}最多 ${MAX_RARITIES} 種` }

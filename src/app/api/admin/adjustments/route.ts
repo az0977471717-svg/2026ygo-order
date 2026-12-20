@@ -118,7 +118,7 @@ export async function GET(request: Request) {
             })),
             nextCursor: hasMore ? page[page.length - 1].id : null,
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
@@ -167,7 +167,7 @@ export async function POST(request: Request) {
         })
 
         return NextResponse.json({ success: true, message: '已新增調整' })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

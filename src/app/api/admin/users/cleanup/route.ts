@@ -58,7 +58,7 @@ export async function POST() {
             deleted,
             message: deleted > 0 ? `已刪除 ${deleted} 個待審核超過 ${CLEANUP_PENDING_DAYS} 天的帳號` : '沒有需要清除的帳號',
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

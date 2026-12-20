@@ -77,7 +77,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     : '已結束單卡預購，群友只能結帳，大廳不再顯示'
                 : '已取消結束',
         })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }

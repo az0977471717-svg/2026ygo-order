@@ -238,7 +238,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         deleteImagesAfterResponse(removedImages)
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
@@ -278,7 +278,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true, message: `已刪除 ${card.cardNumber} ${card.name}` })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }

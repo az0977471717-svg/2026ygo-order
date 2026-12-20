@@ -207,7 +207,7 @@ export async function POST(request: Request) {
                 (noRarityText ? `\n${noRarityText}` : ''),
             skippedNoRarity: noRarity.map((c) => c.cardNumber),
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

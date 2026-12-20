@@ -73,7 +73,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             skipped: result.skipped,
             message: `已刪除 ${result.deleted} ${result.itemMode ? '項商品' : '張卡'}。${skippedText}`,
         })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }

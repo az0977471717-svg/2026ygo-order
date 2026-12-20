@@ -28,7 +28,22 @@ const MEMBER_STATUS: Record<string, { label: string; className: string }> = {
 }
 const TABS = ['PENDING', 'APPROVED', 'DISABLED'] as const
 
-type UsersResult = { users: any[]; cleanupDays: number; cleanupCount: number; error: string }
+// GET /api/admin/users 回傳的成員（日期經 JSON 變成字串）
+type Member = {
+    id: string
+    lineUserId: string
+    lineDisplayName: string
+    groupNickname: string | null
+    role: string
+    status: string
+    createdAt: string
+    orderCount: number
+    anonymized: boolean
+    hasStaffRecords: boolean
+    configuredAdmin: boolean
+}
+
+type UsersResult = { users: Member[]; cleanupDays: number; cleanupCount: number; error: string }
 
 async function loadUsers(): Promise<UsersResult> {
     try {
@@ -45,7 +60,7 @@ async function loadUsers(): Promise<UsersResult> {
 
 export default function MembersPage() {
     const [me, setMe] = useState<Me | null>(null)
-    const [users, setUsers] = useState<any[]>([])
+    const [users, setUsers] = useState<Member[]>([])
     const [error, setError] = useState('')
     const [loading, setLoading] = useState(true)
     const [tab, setTab] = useState<(typeof TABS)[number] | null>(null)
@@ -106,7 +121,7 @@ export default function MembersPage() {
         }
     }
 
-    const deleteMember = (u: any) =>
+    const deleteMember = (u: Member) =>
         runAction(
             `確定刪除「${u.groupNickname || u.lineDisplayName}」？\n這位會員沒有下過單，帳號會整筆刪除。對方之後再登入會重新從待審核開始。`,
             '刪除',
@@ -115,7 +130,7 @@ export default function MembersPage() {
             '刪除失敗'
         )
 
-    const anonymizeMember = (u: any) =>
+    const anonymizeMember = (u: Member) =>
         runAction(
             `確定清除「${u.groupNickname || u.lineDisplayName}」的個資？\n\n` +
                 `⚠️ 只在本人要求刪除資料時使用。一般退群、不再參加請改用「停用」，帳務上才看得到是誰。\n\n` +
@@ -195,7 +210,7 @@ export default function MembersPage() {
     // 沒選分頁時：有待審核就顯示待審核，否則顯示已核准
     const activeTab = tab ?? (counts.PENDING > 0 ? 'PENDING' : 'APPROVED')
     const keyword = query.trim().toLowerCase()
-    const matches = (u: any) =>
+    const matches = (u: Member) =>
         !keyword ||
         u.lineDisplayName.toLowerCase().includes(keyword) ||
         (u.groupNickname ?? '').toLowerCase().includes(keyword)

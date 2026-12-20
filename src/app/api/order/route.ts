@@ -52,7 +52,7 @@ export async function POST(request: Request) {
                 `${kind}提交成功！號碼牌 #${ticketNo}，共 ${createdCount} 張卡。` +
                 (afterCheckout ? '\n先前已結帳，新買的剩卡請到「我的訂單」按「補結帳」。' : ''),
         })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof OrderConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }

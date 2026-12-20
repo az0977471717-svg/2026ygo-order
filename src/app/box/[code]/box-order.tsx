@@ -700,6 +700,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                         className="shrink-0 self-start"
                                         aria-label={`放大 ${cardName(card)} 卡圖`}
                                     >
+                                        {/* 卡圖在 R2 等外部網址，不走 next/image 圖片優化（要設網域、可能產生費用） */}
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
                                         <img
                                             src={card.imageUrl}
                                             alt={cardName(card)}
@@ -837,6 +839,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     >
                         ✕
                     </button>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={zoom.src} alt={zoom.alt} className="max-w-full max-h-[85vh] rounded-lg shadow-xl" />
                 </div>
             )}

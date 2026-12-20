@@ -159,7 +159,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             }),
             items,
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
@@ -256,7 +256,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 'X-Ruten-Replaced': String(replaced),
             },
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
@@ -318,7 +318,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         ])
 
         return NextResponse.json({ success: true })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

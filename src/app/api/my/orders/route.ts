@@ -69,7 +69,7 @@ export async function GET() {
                 }
             }),
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

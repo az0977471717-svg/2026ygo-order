@@ -90,7 +90,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         })
 
         return NextResponse.json({ success: true, message: `已更新 ${items.length} 個品項的價格` })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }

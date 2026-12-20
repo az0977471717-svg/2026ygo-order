@@ -149,7 +149,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             },
             members: [...members.values()].sort((a, b) => a.name.localeCompare(b.name)),
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

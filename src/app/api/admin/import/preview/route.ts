@@ -73,7 +73,7 @@ export async function POST(request: Request) {
             skipped,
             zhLookupFailed: failed,
         })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof WikiFetchError) {
             return NextResponse.json({ success: false, error: error.message }, { status: 400 })
         }

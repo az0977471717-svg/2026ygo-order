@@ -156,7 +156,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     ? `已為 ${result.refunds.length} 位已結帳的玩家記錄退款，共 ${formatPrice(total)}，可在「財務」查看。`
                     : '沒有需要退款的已結帳玩家。'),
         })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: 409 })
         }

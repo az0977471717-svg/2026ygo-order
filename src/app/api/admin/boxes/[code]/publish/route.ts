@@ -105,7 +105,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             success: true,
             message: body.publish ? '已公開，玩家可以在大廳看到此卡盒' : '已取消公開，玩家看不到此卡盒',
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

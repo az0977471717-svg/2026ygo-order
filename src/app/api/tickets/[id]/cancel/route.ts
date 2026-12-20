@@ -91,7 +91,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         })
 
         return NextResponse.json({ success: true, message: `號碼牌 #${ticket.ticketNo} 的這張卡已取消` })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }

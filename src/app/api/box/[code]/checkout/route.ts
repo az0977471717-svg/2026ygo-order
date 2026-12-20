@@ -165,7 +165,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 ? `補結帳完成：${result.qty} 張剩卡，金額 $${result.total.toLocaleString('zh-TW')}，付款後由店長確認。`
                 : `結帳完成，金額 $${result.total.toLocaleString('zh-TW')}`,
         })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }

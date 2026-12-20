@@ -116,7 +116,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 rutenExported,
             },
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
@@ -256,7 +256,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         // 大廳與卡盒頁快取的名稱 / 時間要更新
         revalidateBox(code)
         return NextResponse.json({ success: true, box: updated })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
@@ -342,7 +342,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             success: true,
             message: `已刪除${itemMode ? `周邊型錄「${found.name}」` : `型錄 ${code}`}（${deleted.cards} ${itemMode ? '項商品' : '張卡'}${deleted.orders > 0 ? `，連同 ${deleted.orders} 位群友的訂單` : ''}）`,
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -145,7 +145,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 ? { checkedOutAt: order.checkedOutAt, checkoutTotal: order.checkoutTotal }
                 : null,
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

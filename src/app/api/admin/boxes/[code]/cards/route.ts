@@ -80,7 +80,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 }),
             })),
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
@@ -156,7 +156,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         revalidateBox(code)
         return NextResponse.json({ success: true, cardId: card.id, message: `已新增 ${input.cardNumber} ${input.name}` })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

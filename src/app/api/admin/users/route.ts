@@ -54,7 +54,7 @@ export async function GET() {
                 configuredAdmin: isConfiguredAdmin(u.lineUserId),
             })),
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

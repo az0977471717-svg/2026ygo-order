@@ -143,7 +143,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             promoted: promotedCount,
             message: promotedCount > 0 ? `已儲存。調高的張數先補給排隊的群友 ${promotedCount} 張，剩下的變成剩卡。` : '已儲存',
         })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: 409 })
         }
@@ -264,7 +264,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 `配卡結果已公布：預購 ${demand} 張，配到 ${allocated} 張，未配到 ${demand - allocated} 張` +
                 (revokedLinks > 0 ? '\n原本的分卡分組連結已失效，請到分卡清單重新產生。' : ''),
         })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }

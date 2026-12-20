@@ -73,7 +73,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             leftoverPrices,
             unpricedLeftovers,
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

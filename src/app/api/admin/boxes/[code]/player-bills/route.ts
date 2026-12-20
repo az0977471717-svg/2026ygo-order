@@ -90,7 +90,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             })
 
         return NextResponse.json({ success: true, published, players })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

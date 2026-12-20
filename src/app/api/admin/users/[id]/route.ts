@@ -84,7 +84,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 status: member.status,
             },
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
@@ -137,7 +137,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
         if (result) return NextResponse.json({ success: false, error: result.error }, { status: result.status })
 
         return NextResponse.json({ success: true, message: '已刪除會員' })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

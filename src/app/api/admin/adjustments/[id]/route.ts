@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         })
 
         return NextResponse.json({ success: true })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

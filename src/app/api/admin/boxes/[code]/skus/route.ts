@@ -113,7 +113,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             },
             rows,
         })
-    } catch (error: any) {
+    } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

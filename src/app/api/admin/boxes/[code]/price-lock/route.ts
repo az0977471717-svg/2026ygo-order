@@ -91,7 +91,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             success: true,
             message: body.lock ? '價格已定版，玩家配卡公布後即可結帳' : '已解除定版，可以重新修改價格',
         })
-    } catch (error: any) {
+    } catch (error) {
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: 409 })
         }

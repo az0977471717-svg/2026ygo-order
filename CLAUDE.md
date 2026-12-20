@@ -21,7 +21,7 @@
 
 ## 推送與發版
 - 推送前一定跑 `npm run build`（dev、tsc、lint、測試抓不到預先渲染錯誤）。
-- lint 目前基準是 54 個問題（50 errors、4 warnings），不要讓它變多。
+- lint 必須 0 個問題（2026-12-20 已清零）；外部網址的 `<img>` 用單行 eslint-disable 並註明原因，底線開頭的變數視為刻意不用。
 - 不要對整個既有檔案跑 prettier（repo 沒有統一格式化，會產生巨大 diff）。
 - 沒有 migrations 資料夾：schema 改動用 `prisma db push`。上線前先推到每個資料庫再部署讀新欄位的程式：
   - 正式站：`npm run db:diff:prod` 確認 → `npm run db:push:prod`

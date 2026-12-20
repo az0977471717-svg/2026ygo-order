@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
-import { addOf, appendSummary, decreasedRows, isPrefilled, parseAppendDrafts, parseQty, pendingPrefilled, pulledOf, pulledValue } from './opening-rules'
+import { addOf, appendSummary, decreasedRows, isPrefilled, parseAppendDrafts, parseQty, pendingPrefilled, pulledOf, pulledValue, hasAppendDrafts, hasInvalidPulled, isInvalidPulled } from './opening-rules'
 
 const row = (skuId: number, over: Partial<SkuRow> = {}): SkuRow => ({
     skuId,
@@ -112,5 +112,26 @@ describe('parseQty', () => {
         expect(parseQty(' ').valid).toBe(false)
         expect(parseQty('1000').valid).toBe(false)
         expect(parseQty('2.5').valid).toBe(false)
+    })
+})
+
+describe('開出張數輸入檢查', () => {
+    it('空白、0 ~ 999 的整數合格', () => {
+        for (const v of ['', ' ', '0', '3', '999']) expect(isInvalidPulled(v)).toBe(false)
+    })
+    it('負數、小數、超過 999、非數字不合格', () => {
+        for (const v of ['-1', '1.5', '1000', 'abc']) expect(isInvalidPulled(v)).toBe(true)
+    })
+    it('草稿裡有一格不合格就不能儲存', () => {
+        expect(hasInvalidPulled({ 1: '2', 2: '' })).toBe(false)
+        expect(hasInvalidPulled({ 1: '2', 2: '-1' })).toBe(true)
+    })
+})
+
+describe('追加開盒有沒有草稿', () => {
+    it('清成空白的不算（不跳離開提醒）', () => {
+        expect(hasAppendDrafts({})).toBe(false)
+        expect(hasAppendDrafts({ 1: '', 2: ' ' })).toBe(false)
+        expect(hasAppendDrafts({ 1: '', 2: '1' })).toBe(true)
     })
 })

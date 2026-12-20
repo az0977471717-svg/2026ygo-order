@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { useIsAdmin } from '@/app/admin/_components/use-role'
 
 // 開盒配卡頁上方依卡盒狀態的提醒（擇一或多個）：
 // - 已結束：唯讀提示
@@ -24,6 +25,8 @@ export default function StatusNotices({
     isArchived: boolean
     checkedOutCount: number
 }) {
+    // 預購設定只有管理員能進：助手看到的是請管理員公開，不給點不進去的連結
+    const admin = useIsAdmin()
     return (
         <>
             {isArchived && (
@@ -35,15 +38,20 @@ export default function StatusNotices({
             {!isArchived && isDraft && (
                 <div className="bg-sky-50 border border-sky-200 text-sky-900 text-sm p-3 rounded-lg space-y-2">
                     <p>
-                        這盒<strong>還沒公開給群友</strong>（準備中），不能公布配卡。要開團請先到預購設定「公開給玩家」。
+                        這盒<strong>還沒公開給群友</strong>（準備中），不能公布配卡。
+                        {admin ? '要開團請先到預購設定「公開給玩家」。' : '要開團請管理員到預購設定「公開給玩家」。'}
                     </p>
-                    <p className="text-xs">如果這盒不開團、只想直接上露天，請回後台點這盒的「＋ 賣這盒 → 上架露天」。</p>
-                    <Link
-                        href={`/admin/settings/${encodeURIComponent(code)}`}
-                        className="block w-full text-center bg-sky-600 text-white py-2 rounded-lg font-bold"
-                    >
-                        ⚙️ 前往預購設定 →
-                    </Link>
+                    {admin && (
+                        <>
+                            <p className="text-xs">如果這盒不開團、只想直接上露天，請回後台點這盒的「＋ 賣這盒 → 上架露天」。</p>
+                            <Link
+                                href={`/admin/settings/${encodeURIComponent(code)}`}
+                                className="block w-full text-center bg-sky-600 text-white py-2 rounded-lg font-bold"
+                            >
+                                ⚙️ 前往預購設定 →
+                            </Link>
+                        </>
+                    )}
                 </div>
             )}
             {!isArchived && !isDraft && !isClosed && (

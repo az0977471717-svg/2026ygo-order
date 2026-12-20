@@ -7,7 +7,7 @@ import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
-import { decreasedRows, isPrefilled, pendingPrefilled, pulledOf, pulledValue, type PrefillDrafts, type PulledDrafts } from './opening-rules'
+import { decreasedRows, isPrefilled, pendingPrefilled, pulledOf, pulledValue, type PrefillDrafts, type PulledDrafts, hasInvalidPulled } from './opening-rules'
 import { useAppendMode } from './use-append-mode'
 import AppendPanel from './append-panel'
 import StatusNotices from './status-notices'
@@ -565,6 +565,7 @@ export default function Opening() {
                 decreasedCount={decreased.length}
                 saving={saving}
                 dirty={dirty}
+                invalid={hasInvalidPulled(drafts)}
                 isDraft={isDraft}
                 isPublished={isPublished}
                 isArchived={isArchived}

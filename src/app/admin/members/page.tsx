@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { loadMe, type Me } from '@/lib/core/me'
-import { ROLE_LABELS, isAdmin, type Role } from '@/lib/core/roles'
+import { ROLE_LABELS, isAdmin, type Role, isStaffRole } from '@/lib/core/roles'
 import AdminHeader from '@/app/admin/_components/admin-header'
 import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 import { ask, notify } from '@/app/_components/dialog'
@@ -306,7 +306,7 @@ export default function MembersPage() {
                                             </div>
                                         </div>
                                         <div className="flex flex-wrap justify-end gap-2 shrink-0">
-                                            {u.status !== 'APPROVED' && (admin || u.status === 'PENDING') && (
+                                            {u.status !== 'APPROVED' && (admin || (u.status === 'PENDING' && !isStaffRole(u.role))) && (
                                                 <button
                                                     onClick={() => updateMember(u.id, { status: 'APPROVED' })}
                                                     disabled={busy}

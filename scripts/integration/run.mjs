@@ -154,6 +154,8 @@ try {
     await order('A', [{ skuId: sku.X, qty: 1 }, { skuId: sku.Y, qty: 1 }])
     await order('B', [{ skuId: sku.X, qty: 1 }])
     await order('C', [{ skuId: sku.X, qty: 1 }, { skuId: sku.Z, qty: 1 }])
+    // 店長自己也在團裡訂卡（Z 開出 0 張，公布後不會配到）
+    await order('admin', [{ skuId: sku.Z, qty: 1 }])
     console.log(`卡盒 ${CODE}（販售 ${saleId}），截單 ${closeAt.toLocaleTimeString()}`)
 
     // ---------- 退卡面板：截單時退卡面板自動關掉 ----------
@@ -220,6 +222,15 @@ try {
     check('未定價品項', '首頁未定價品項數不算開出 0 張的 Z', stats.stats.unpricedOrderedSkuCount === 0, `目前 ${stats.stats.unpricedOrderedSkuCount}`)
     const lock2 = await api('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: true })
     check('未定價品項', 'Z 沒價格也能定版', lock2.data?.success, lock2.data?.error ?? '')
+
+    // ---------- 員工取消自己的號碼牌：截單後只有員工能取消，紀錄要算店長代為操作 ----------
+    const [adminZ] = await tickets(jars.admin.id, saleId)
+    await must('admin', 'POST', `/api/tickets/${adminZ.id}/cancel`)
+    const [cancelLog] = await q(`SELECT after_val->>'byAdmin' AS by FROM audit_logs WHERE sale_id = $1 AND action_type = 'TICKET_CANCEL' AND $2 = ANY(ticket_ids)`, [
+        saleId,
+        adminZ.id,
+    ])
+    check('操作紀錄', '員工截單後取消自己的號碼牌：記為店長代為操作', cancelLog?.by === 'true', `byAdmin = ${cancelLog?.by}`)
 
     // ---------- 頁首紅點：退卡審核後頁首紅點即時更新 ----------
     const aY = a1.find((t) => t.num === nums.Y)
@@ -288,6 +299,21 @@ try {
     const zero = await q(`SELECT count(*)::int AS n FROM order_adjustments a JOIN orders o ON o.id = a.order_id WHERE o.sale_id = $1 AND a.amount = 0`, [saleId])
     check('結帳與改價', '沒有產生 $0 的調整帳', zero[0].n === 0)
 
+    // ---------- 露天導出：鎖住販售後讀剩卡、寫導出張數；同時兩台導出不互相蓋掉 ----------
+    // Y：A 退卡核准、沒人排隊 → 剩卡 1 張
+    const exportOnce = () =>
+        fetch(`${BASE_URL}/api/admin/boxes/${CODE}/ruten`, {
+            method: 'POST',
+            headers: { cookie: jars.admin.cookie, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ skuIds: [sku.Y] }),
+        })
+    const both = await Promise.all([exportOnce(), exportOnce()])
+    check('露天導出', '同時兩台導出都成功', both.every((r) => r.status === 200), both.map((r) => r.status).join(', '))
+    const [ry] = await q(`SELECT ruten_exported_qty AS qty FROM sale_items WHERE sale_id = $1 AND sku_id = $2`, [saleId, sku.Y])
+    check('露天導出', '導出張數記為剩卡張數 1', ry?.qty === 1, `ruten_exported_qty = ${ry?.qty}`)
+    const [exLogs] = await q(`SELECT count(*)::int AS n FROM audit_logs WHERE sale_id = $1 AND action_type = 'RUTEN_EXPORT'`, [saleId])
+    check('露天導出', '兩次導出各記一筆操作紀錄', exLogs.n === 2, `${exLogs.n} 筆`)
+
     // ---------- 封存與準備中：已封存、準備中 ----------
     const links = await must('admin', 'POST', `/api/admin/boxes/${CODE}/pick-links`, { groups: 1 })
     const token = (links.links ?? links.groups ?? [])[0]?.token ?? (await q(`SELECT token FROM pick_links WHERE sale_id = $1 LIMIT 1`, [saleId]))[0]?.token
@@ -297,6 +323,8 @@ try {
     check('封存與準備中', '已封存不能解除定版', !unlock.data?.success && /已封存/.test(unlock.data?.error ?? ''), unlock.data?.error)
     const relink = await api('admin', 'POST', `/api/admin/boxes/${CODE}/pick-links`, { groups: 1 })
     check('封存與準備中', '已封存不能重新產生分卡連結', !relink.data?.success && /已封存/.test(relink.data?.error ?? ''), relink.data?.error)
+    const exArch = await api('admin', 'POST', `/api/admin/boxes/${CODE}/ruten`, { skuIds: [sku.Y] })
+    check('封存與準備中', '已封存不能導出露天', exArch.status === 409, exArch.data?.error)
     const old = await fetch(`${BASE_URL}/api/pick/${token}`)
     check('封存與準備中', '舊的分卡連結仍可使用', old.status === 200, `HTTP ${old.status}`)
     await goto(pm, `/admin/bills/${CODE}`)

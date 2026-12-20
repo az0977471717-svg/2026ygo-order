@@ -89,6 +89,8 @@ export function orderProgress(o: MyOrder, now: Date = new Date()): { text: strin
         if (o.pendingReturns > 0) return { text: '退卡審核中', tone: 'wait' }
         return o.box.pricesLockedAt && (o.unpricedQty ?? 0) === 0 ? { text: '待結帳', tone: 'action' } : { text: '等待定價', tone: 'wait' }
     }
+    // 沒公布配卡就封存（這次預購不開了）：不是「等待配卡」
+    if (o.box.status === 'ARCHIVED') return { text: '已結束', tone: 'done' }
     const phase = getBoxPhase(o.box, now)
     if (phase === 'OPEN') return { text: '預購中・可修改', tone: 'open' }
     if (phase === 'CLOSED') return { text: '已截單・店長配卡中', tone: 'wait' }

@@ -98,7 +98,8 @@ export default function CardManager({
 
     // 卡圖上傳 / 移除後只更新這張卡（不重新載入整份清單，捲動位置不跳）
     const images = useCardImages((cardId, imageUrl) =>
-        setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev)
+        setCards((prev) => prev?.map((c) => (c.id === cardId ? { ...c, imageUrl } : c)) ?? prev),
+        blocked
     )
 
     const clearPendingPhoto = () => {

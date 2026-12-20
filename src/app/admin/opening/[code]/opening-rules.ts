@@ -29,6 +29,18 @@ export function decreasedRows(rows: SkuRow[], drafts: PulledDrafts, isPublished:
     })
 }
 
+// 開出張數輸入框的字是否不合格（空白 = 清空，算合格）：要是 0 ~ 999 的整數，與後端（/api/admin/boxes/[code]/allocation）一致
+export const MAX_PULLED = 999
+export function isInvalidPulled(text: string) {
+    if (text.trim() === '') return false
+    const n = Number(text)
+    return !Number.isInteger(n) || n < 0 || n > MAX_PULLED
+}
+export const hasInvalidPulled = (drafts: PulledDrafts) => Object.values(drafts).some(isInvalidPulled)
+
+// 追加開盒有沒有填了值的草稿（清成空白的不算，不用跳離開提醒）
+export const hasAppendDrafts = (addDrafts: PulledDrafts) => Object.values(addDrafts).some((v) => v.trim() !== '')
+
 // ---------- 追加開盒：每一行只填這次新開出幾張（+N） ----------
 
 export const MAX_APPEND = 999

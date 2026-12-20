@@ -66,6 +66,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             if (!isAdmin && !canPlayerCancelTicket(ticket, currentSale)) {
                 throw new BoxConflict('已截單，如需取消請聯絡店長')
             }
+            // 店長代為操作：取消別人的號碼牌，或員工在截單後取消自己的（一般群友截單後不能取消，要在管理員紀錄看得到）
+            const byAdmin = isAdmin && (!isOwner || !canPlayerCancelTicket(ticket, currentSale))
 
             // 條件更新：同時送出兩次取消時，只有一次會成功
             const result = await tx.orderCardTicket.updateMany({
@@ -85,7 +87,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
                     skuId: ticket.skuId,
                     ticketIds: [ticketId],
                     beforeVal: { status: 'ACTIVE' },
-                    afterVal: { status: 'CANCELLED', byAdmin: isAdmin && !isOwner },
+                    afterVal: { status: 'CANCELLED', byAdmin },
                 },
             })
         })

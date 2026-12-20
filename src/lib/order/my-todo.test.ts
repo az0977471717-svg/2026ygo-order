@@ -58,6 +58,9 @@ describe('summarizeTodo', () => {
 })
 
 describe('orderProgress', () => {
+    it('沒公布配卡就封存：顯示已結束，不是等待配卡', () => {
+        expect(orderProgress(order({}, { status: 'ARCHIVED', closeAt: past }), now)).toEqual({ text: '已結束', tone: 'done' })
+    })
     it('卡已全部退回、還有未結清的帳：標出待補繳 / 退款待確認', () => {
         const locked = { ...allocated, pricesLockedAt: past }
         expect(orderProgress(order({ orderedQty: 0, allocatedQty: 0, openRefund: 200 }, locked), now)).toEqual({ text: '卡已全部退回・有一筆退款待確認', tone: 'wait' })

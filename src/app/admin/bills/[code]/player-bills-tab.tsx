@@ -87,6 +87,17 @@ export default function PlayerBillsTab({
         }
     }
 
+    // 明細載入失敗時重試（不用重新整理整頁）
+    const retryPlayer = async (userId: string) => {
+        setPlayerLines((prev) => {
+            const next = { ...prev }
+            delete next[userId]
+            return next
+        })
+        const lines = await loadPlayerLines(code, userId)
+        setPlayerLines((prev) => ({ ...prev, [userId]: lines }))
+    }
+
     if (!active) return null
     if (playerData === undefined) return <p className="text-xs text-gray-400 text-center py-6">載入玩家費用中...</p>
     if (playerData === null) {
@@ -199,7 +210,12 @@ export default function PlayerBillsTab({
                         {lines === undefined ? (
                             <p className="text-gray-400 py-1">載入明細中...</p>
                         ) : lines === null ? (
-                            <p className="text-red-500 py-1">明細載入失敗，請重新整理。</p>
+                            <p className="text-red-500 py-1">
+                                明細載入失敗。
+                                <button type="button" onClick={() => retryPlayer(p.userId)} className="ml-1 underline font-bold">
+                                    重試
+                                </button>
+                            </p>
                         ) : (
                             <div className="divide-y divide-gray-100 border-t border-gray-100">
                                 {lines.map((l) => (

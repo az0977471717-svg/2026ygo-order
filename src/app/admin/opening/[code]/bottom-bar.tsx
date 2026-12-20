@@ -10,6 +10,7 @@ export default function BottomBar({
     decreasedCount,
     saving,
     dirty,
+    invalid = false,
     isDraft,
     isPublished,
     isArchived,
@@ -22,6 +23,7 @@ export default function BottomBar({
     decreasedCount: number
     saving: boolean
     dirty: boolean
+    invalid?: boolean // 有開出張數格式不對（負數、小數、超過 999）：不能儲存 / 公布
     isDraft: boolean
     isPublished: boolean
     isArchived: boolean
@@ -62,15 +64,15 @@ export default function BottomBar({
                 <div className="max-w-md mx-auto flex gap-2">
                     <button
                         onClick={onSave}
-                        disabled={saving || !dirty}
+                        disabled={saving || !dirty || invalid}
                         className="flex-1 bg-slate-200 text-slate-800 py-3 rounded-lg font-bold text-sm disabled:opacity-50"
                     >
-                        {saving ? '處理中...' : '💾 儲存張數'}
+                        {saving ? '處理中...' : invalid ? '開出張數格式錯誤' : '💾 儲存張數'}
                     </button>
                     {!isDraft && !republishLocked && (
                         <button
                             onClick={onPublish}
-                            disabled={saving || !canPublish}
+                            disabled={saving || !canPublish || invalid}
                             className="flex-1 bg-emerald-600 text-white py-3 rounded-lg font-bold text-sm disabled:opacity-50"
                         >
                             {isPublished ? '🔄 重新公布' : '📢 公布配卡'}

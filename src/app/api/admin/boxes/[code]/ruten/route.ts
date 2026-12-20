@@ -12,6 +12,8 @@ import { defaultRutenCategory, isItemMode } from '@/lib/box/category'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { keyFromPublicUrl } from '@/lib/ruten/r2'
 import { MAX_STOCK_QTY } from '@/lib/sale/sale-input'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import type { Prisma } from '@/generated/prisma/client'
 
 // 導出露天批量上架（管理員與助手都可以；群內剩卡停售開關另外只有管理員能用）
 // 網址帶 ?sale= 時是指定的那一次販售（上架露天），沒帶是這盒的單卡預購；可以導出的有：
@@ -92,9 +94,10 @@ function refImageOf(url: string | null) {
     }
 }
 
-async function loadItems(box: { id: number; name: string; stock: boolean }): Promise<RutenItem[]> {
-    const leftovers = await getLeftovers(prisma, box.id)
-    const saleItems = await prisma.saleItem.findMany({
+// db：導出時傳交易（鎖住販售後讀，與調張數、買剩卡依序執行）
+async function loadItems(box: { id: number; name: string; stock: boolean }, db: Prisma.TransactionClient = prisma): Promise<RutenItem[]> {
+    const leftovers = await getLeftovers(db, box.id)
+    const saleItems = await db.saleItem.findMany({
         // 有剩卡的品項，加上導出過的品項（剩卡變 0 時也要提醒到露天調整）；上架露天列出全部品項（張數可以在這頁從 0 改上去）
         where: box.stock ? { saleId: box.id } : { saleId: box.id, OR: [{ skuId: { in: [...leftovers.keys()] } }, { rutenExportedAt: { not: null } }] },
         select: {
@@ -195,38 +198,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         // ZIP 裡有、但沒有實卡照的品項，是導出時選了用參考卡圖補上的
         // CSV 只看 rutenImageUrl 有沒有值來決定「圖片1」要不要填檔名（檔名依品項 id），ZIP 裡有就一定要填
         const inZip = new Set(parseSkuIds(body?.photoSkuIds) ?? [])
-        const loaded = (await loadItems(box)).filter((i) => picked.has(i.skuId) && i.qty > 0 && finalRutenPrice(i, settings) !== null)
-        const refImages = loaded.filter((i) => inZip.has(i.skuId) && !i.rutenImageUrl).length
-        const items = loaded.map((i) =>
-            inZip.has(i.skuId) ? { ...i, rutenImageUrl: i.rutenImageUrl ?? i.refImageUrl ?? 'zip' } : { ...i, rutenImageUrl: null }
-        )
-        if (items.length === 0) {
-            return NextResponse.json({ success: false, error: '勾選的品項都沒有剩卡或還沒有價格，沒有可以上架的品項' }, { status: 409 })
-        }
+        // 鎖住這次販售後再讀剩卡、寫導出張數：與調手上張數、買剩卡、另一台同時導出依序執行，導出張數不會互相蓋掉
+        const items = await prisma.$transaction(async (tx) => {
+            const current = await lockBox(tx, box.id)
+            if (!current) throw new BoxConflict('找不到這次販售')
+            if (current.status === 'ARCHIVED') throw new BoxConflict('這次販售已經結束，不能再導出')
+            const loaded = (await loadItems(box, tx)).filter((i) => picked.has(i.skuId) && i.qty > 0 && finalRutenPrice(i, settings) !== null)
+            const refImages = loaded.filter((i) => inZip.has(i.skuId) && !i.rutenImageUrl).length
+            const items = loaded.map((i) =>
+                inZip.has(i.skuId) ? { ...i, rutenImageUrl: i.rutenImageUrl ?? i.refImageUrl ?? 'zip' } : { ...i, rutenImageUrl: null }
+            )
+            if (items.length === 0) throw new BoxConflict('勾選的品項都沒有剩卡或還沒有價格，沒有可以上架的品項')
 
-        const csv = buildRutenCsv(items, settings, { boxCode: box.code, itemMode: isItemMode(box) })
-
-        let bytes: Buffer
-        let replaced = 0
-        if (settings.encoding === 'big5') {
-            bytes = iconv.encode(csv, 'big5')
-            // Big5 無法表示的字（例如表情符號、部分日文）會變成「?」，計算有幾列受影響讓管理員知道
-            const decoded = iconv.decode(bytes, 'big5').split('\r\n')
-            const original = csv.split('\r\n')
-            replaced = original.filter((line, i) => line !== decoded[i]).length
-        } else {
-            // UTF-8 加 BOM，Excel 開啟時才不會亂碼
-            bytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(csv, 'utf8')])
-        }
-
-        // 下載當下就記為已導出（下次預設不勾，避免重複刊登）；沒有真的上傳到露天可在前台清除標記
-        const exportedAt = new Date()
-        const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
-        await prisma.$transaction([
-            ...[...byQty].map(([qty, ids]) =>
-                prisma.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenExportedAt: exportedAt, rutenExportedQty: qty } })
-            ),
-            prisma.auditLog.create({
+            // 下載當下就記為已導出（下次預設不勾，避免重複刊登）；沒有真的上傳到露天可在前台清除標記
+            const exportedAt = new Date()
+            const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
+            for (const [qty, ids] of byQty) {
+                await tx.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenExportedAt: exportedAt, rutenExportedQty: qty } })
+            }
+            await tx.auditLog.create({
                 data: {
                     shopId: await getCurrentShopId(),
                     boxId: box.boxId,
@@ -243,8 +233,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                         settings,
                     },
                 },
-            }),
-        ])
+            })
+            return items
+        })
+
+        const csv = buildRutenCsv(items, settings, { boxCode: box.code, itemMode: isItemMode(box) })
+
+        let bytes: Buffer
+        let replaced = 0
+        if (settings.encoding === 'big5') {
+            bytes = iconv.encode(csv, 'big5')
+            // Big5 無法表示的字（例如表情符號、部分日文）會變成「?」，計算有幾列受影響讓管理員知道
+            const decoded = iconv.decode(bytes, 'big5').split('\r\n')
+            const original = csv.split('\r\n')
+            replaced = original.filter((line, i) => line !== decoded[i]).length
+        } else {
+            // UTF-8 加 BOM，Excel 開啟時才不會亂碼
+            bytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(csv, 'utf8')])
+        }
 
         return new NextResponse(new Uint8Array(bytes), {
             headers: {
@@ -257,6 +263,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             },
         })
     } catch (error) {
+        if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }
@@ -416,39 +423,50 @@ async function setStockQty(request: Request, params: Promise<{ code: string }>, 
     if (sale.status === 'ARCHIVED') return NextResponse.json({ success: false, error: '這次露天上架已經結束' }, { status: 409 })
     const skuIds = [...new Set(items.map((i) => i.skuId))]
     if (skuIds.length !== items.length) return NextResponse.json({ success: false, error: '同一個品項重複了' }, { status: 400 })
-    const before = await prisma.saleItem.findMany({
-        where: { saleId: sale.id, skuId: { in: skuIds } },
-        select: { skuId: true, pulledQty: true, rutenExportedAt: true, rutenExportedQty: true },
-    })
-    if (before.length !== skuIds.length) return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
+    // 鎖住這次販售後再讀目前張數、寫回：與導出露天、另一台同時調張數依序執行，導出張數不會互相蓋掉
+    try {
+        await prisma.$transaction(async (tx) => {
+            const current = await lockBox(tx, sale.id)
+            if (!current) throw new BoxConflict('找不到這次露天上架')
+            if (current.status === 'ARCHIVED') throw new BoxConflict('這次露天上架已經結束')
+            const before = await tx.saleItem.findMany({
+                where: { saleId: sale.id, skuId: { in: skuIds } },
+                select: { skuId: true, pulledQty: true, rutenExportedAt: true, rutenExportedQty: true },
+            })
+            if (before.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項', 400)
 
-    const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
-    // 露天賣掉的：導出紀錄的張數扣掉同樣的數量（露天那邊已經自動扣了）
-    const exportedSync = soldOnRuten
-        ? items.flatMap((i) => {
-              const b = before.find((x) => x.skuId === i.skuId)!
-              const sold = (b.pulledQty ?? 0) - i.qty
-              return b.rutenExportedAt && b.rutenExportedQty !== null && sold > 0
-                  ? [{ skuId: i.skuId, exportedQty: Math.max(0, b.rutenExportedQty - sold) }]
-                  : []
-          })
-        : []
-    await prisma.$transaction([
-        ...[...byQty].map(([qty, ids]) => prisma.saleItem.updateMany({ where: { saleId: sale.id, skuId: { in: ids } }, data: { pulledQty: qty } })),
-        ...exportedSync.map((e) =>
-            prisma.saleItem.updateMany({ where: { saleId: sale.id, skuId: e.skuId }, data: { rutenExportedQty: e.exportedQty } })
-        ),
-        prisma.auditLog.create({
-            data: {
-                shopId: await getCurrentShopId(),
-                boxId: sale.boxId,
-                saleId: sale.id,
-                actorUserId,
-                actionType: 'STOCK_QTY_UPDATE',
-                beforeVal: { items: before.map(({ skuId, pulledQty }) => ({ skuId, qty: pulledQty })) },
-                afterVal: { items, soldOnRuten },
-            },
-        }),
-    ])
+            const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
+            // 露天賣掉的：導出紀錄的張數扣掉同樣的數量（露天那邊已經自動扣了）
+            const exportedSync = soldOnRuten
+                ? items.flatMap((i) => {
+                      const b = before.find((x) => x.skuId === i.skuId)!
+                      const sold = (b.pulledQty ?? 0) - i.qty
+                      return b.rutenExportedAt && b.rutenExportedQty !== null && sold > 0
+                          ? [{ skuId: i.skuId, exportedQty: Math.max(0, b.rutenExportedQty - sold) }]
+                          : []
+                  })
+                : []
+            for (const [qty, ids] of byQty) {
+                await tx.saleItem.updateMany({ where: { saleId: sale.id, skuId: { in: ids } }, data: { pulledQty: qty } })
+            }
+            for (const e of exportedSync) {
+                await tx.saleItem.updateMany({ where: { saleId: sale.id, skuId: e.skuId }, data: { rutenExportedQty: e.exportedQty } })
+            }
+            await tx.auditLog.create({
+                data: {
+                    shopId: await getCurrentShopId(),
+                    boxId: sale.boxId,
+                    saleId: sale.id,
+                    actorUserId,
+                    actionType: 'STOCK_QTY_UPDATE',
+                    beforeVal: { items: before.map(({ skuId, pulledQty }) => ({ skuId, qty: pulledQty })) },
+                    afterVal: { items, soldOnRuten },
+                },
+            })
+        })
+    } catch (error) {
+        if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        throw error
+    }
     return NextResponse.json({ success: true })
 }

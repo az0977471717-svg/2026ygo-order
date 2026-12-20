@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
-import { addOf, appendSummary, parseAppendDrafts, parseQty, type PulledDrafts } from './opening-rules'
+import { addOf, appendSummary, parseAppendDrafts, parseQty, type PulledDrafts, hasAppendDrafts } from './opening-rules'
 
 // 追加開盒（同一個卡盒再開盒）：每一行只填這次新開出幾張（+N），伺服器加到原本的張數，原本的紀錄不動
 // 可依稀有度批次追加；已公布配卡時新開出的卡先補給排隊的群友，剩下的才變剩卡（/api/admin/boxes/[code]/pulled-add）
@@ -110,7 +110,7 @@ export function useAppendMode({
     return {
         active,
         addDrafts,
-        hasDrafts: Object.keys(addDrafts).length > 0,
+        hasDrafts: hasAppendDrafts(addDrafts),
         addOf: (skuId: number) => addOf(addDrafts, skuId),
         setAdd: (skuId: number, value: string) => {
             setAddDrafts((prev) => ({ ...prev, [skuId]: value }))

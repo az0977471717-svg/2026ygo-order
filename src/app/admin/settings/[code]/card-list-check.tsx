@@ -49,7 +49,13 @@ export default function CardListCheck({
     onBusyChange?: (busy: boolean) => void // 檢查 / 套用卡名中：這頁其他操作先鎖住
 }) {
     const [busy, setBusy] = useState(false)
-    useEffect(() => onBusyChange?.(busy), [busy, onBusyChange])
+    // 檢查中被移除（例如切換頁面區塊）時也要解除，不然整頁一直鎖著
+    useEffect(() => {
+        onBusyChange?.(busy)
+        return () => {
+            if (busy) onBusyChange?.(false)
+        }
+    }, [busy, onBusyChange])
     const [check, setCheck] = useState<Check | null>(null)
 
     const run = async () => {

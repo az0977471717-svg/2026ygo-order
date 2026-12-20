@@ -14,6 +14,7 @@ import { ask, notify } from '../../_components/dialog'
 import { ChevronLeftIcon, ExternalLinkIcon, ImageIcon, UserIcon } from '../../_components/icons'
 import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type PendingSubmission } from '@/lib/order/submission'
 import { buildDraft, draftStorageKey, restoreDraft } from '@/lib/order/order-draft'
+import { MAX_QTY_PER_SKU } from '@/lib/order/order-items'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前店長配卡中，只能檢視
 // 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
@@ -339,7 +340,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
           )
         : null
     // 剩卡加購：最多買剩餘張數；尚未定價的剩卡不能買
-    const skuMax = (skuId: number) => (isLeftover ? (isUnpriced(skuId) ? 0 : leftoverOf(skuId)) : 99)
+    // 一次最多 99 張（MAX_QTY_PER_SKU，後端同一個上限）；剩卡加購再受剩卡張數限制
+    const skuMax = (skuId: number) => (isLeftover ? (isUnpriced(skuId) ? 0 : Math.min(MAX_QTY_PER_SKU, leftoverOf(skuId))) : MAX_QTY_PER_SKU)
     // 剩卡加購只列出還有剩的品項
     const visibleCards = isLeftover
         ? catalog.cards

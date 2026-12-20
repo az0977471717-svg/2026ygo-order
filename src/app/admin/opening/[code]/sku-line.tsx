@@ -1,4 +1,5 @@
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
+import { isInvalidPulled } from './opening-rules'
 
 // 開盒對照的一行（有人訂購 demand / 無人訂購 empty 共用）
 // - 一般模式：開出張數輸入框；開出比需求少標紅、預填標黃並有「✓ 正確」，下方顯示缺 / 多幾張
@@ -142,8 +143,15 @@ export default function SkuLine({
                         value={pulledValue}
                         onChange={(e) => onPulledChange(e.target.value)}
                         aria-label={`${r.cardNumber} ${r.rarity} 開出張數`}
+                        aria-invalid={isInvalidPulled(pulledValue) || undefined}
                         className={`w-12 h-10 text-center text-base font-bold border rounded-lg ${
-                            short ? 'border-red-300 bg-red-50' : prefilled ? 'border-amber-300 bg-amber-50' : 'bg-gray-50'
+                            isInvalidPulled(pulledValue)
+                                ? 'border-red-500 bg-red-50 text-red-700'
+                                : short
+                                  ? 'border-red-300 bg-red-50'
+                                  : prefilled
+                                    ? 'border-amber-300 bg-amber-50'
+                                    : 'bg-gray-50'
                         }`}
                     />
                     <button

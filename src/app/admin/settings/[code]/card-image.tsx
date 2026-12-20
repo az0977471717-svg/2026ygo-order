@@ -40,7 +40,13 @@ export async function uploadCardImage(cardId: number, file: Blob, reference?: 'y
 const firstImage = (files: FileList | null | undefined) => [...(files ?? [])].find((f) => f.type.startsWith('image/')) ?? null
 
 // onSaved：上傳或移除成功後更新畫面上這張卡的卡圖
-export function useCardImages(onSaved: (cardId: number, imageUrl: string | null) => void) {
+// locked：這頁正在做其他長時間操作（匯入、補參考卡圖、檢查卡名）：拖放與 Ctrl+V 貼圖也不上傳
+// （<fieldset disabled> 只擋得住按鈕和輸入框，擋不住拖放與貼上事件）
+export function useCardImages(onSaved: (cardId: number, imageUrl: string | null) => void, locked = false) {
+    const lockedRef = useRef(locked)
+    useEffect(() => {
+        lockedRef.current = locked
+    }, [locked])
     const [uploading, setUploading] = useState<Record<number, boolean>>({})
     const [activeId, setActiveId] = useState<number | null>(null)
     const inputRef = useRef<HTMLInputElement>(null)
@@ -48,6 +54,7 @@ export function useCardImages(onSaved: (cardId: number, imageUrl: string | null)
     const setBusy = (id: number, busy: boolean) => setUploading((u) => ({ ...u, [id]: busy }))
 
     const upload = async (card: ImageCard, file: File) => {
+        if (lockedRef.current) return
         setBusy(card.id, true)
         try {
             const url = await uploadCardImage(card.id, file)

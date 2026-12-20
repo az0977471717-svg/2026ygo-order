@@ -287,13 +287,22 @@ try {
             el.remove()
             return v
         }
-        const r = { slate: get('text-slate-700', 'color'), orange: get('text-orange-900', 'color'), indigo: get('bg-indigo-50', 'backgroundColor') }
+        const r = {
+            slate: get('text-slate-700', 'color'),
+            orange: get('text-orange-900', 'color'),
+            indigo: get('bg-indigo-50', 'backgroundColor'),
+            emerald300: get('text-emerald-300', 'color'),
+            slate300: get('text-slate-300', 'color'),
+        }
         document.documentElement.classList.remove('player-dark')
         return r
     })
     check('深色模式', 'text-slate-700 變成淺色字', colors.slate === 'rgb(232, 234, 237)', colors.slate)
     check('深色模式', 'text-orange-900 變成亮橘', colors.orange === 'rgb(253, 186, 116)', colors.orange)
     check('深色模式', 'bg-indigo-50 變成深色', colors.indigo === 'rgb(37, 36, 74)', colors.indigo)
+    // 分卡頁復原鈕（text-emerald-300）與深色頁首小字（text-slate-300）：深色主題把這兩個色票改成背景用的深色，當文字要變亮
+    check('深色模式', 'text-emerald-300 變成亮綠', colors.emerald300 === 'rgb(110, 231, 183)', colors.emerald300)
+    check('深色模式', 'text-slate-300 變成淺灰', colors.slate300 === 'rgb(198, 204, 211)', colors.slate300)
 
     // ---------- 切回分頁自動更新：A 停在舊畫面（還寫著提前定版），店長公布後切回來 ----------
     await must('admin', 'POST', `/api/admin/boxes/${CODE}/allocation`, {})
@@ -451,6 +460,27 @@ try {
     await sleep(300)
     const undone = await pa.evaluate(() => !document.querySelector('input[type=checkbox][aria-label^="標記第"]').checked)
     check('分卡頁', '勾完成後出現復原，按下改回沒完成', toast.includes('已完成') && toast.includes('復原') && undone)
+    // 深色模式下復原條看得清楚：開深色、再勾一次，量「復原」字色與復原條底色的對比
+    await pa.evaluate(() => localStorage.setItem('player-dark-mode', '1'))
+    await goto(pa, `/pick/${token}`)
+    await pa.click('input[type=checkbox][aria-label^="標記第"]')
+    await sleep(300)
+    const undoContrast = await pa.evaluate(() => {
+        const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '復原')
+        if (!btn) return null
+        const rgb = (c) => c.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number)
+        const lum = ([r, g, b]) => {
+            const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+        }
+        const fg = lum(rgb(getComputedStyle(btn).color))
+        const bg = lum(rgb(getComputedStyle(btn.parentElement).backgroundColor))
+        return Math.round((((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)) * 100)) / 100
+    })
+    await shot(pa, '9-pick-undo-dark')
+    await pa.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '復原')?.click())
+    await pa.evaluate(() => localStorage.removeItem('player-dark-mode'))
+    check('分卡頁', '深色模式下「復原」對比至少 4.5:1', undoContrast !== null && undoContrast >= 4.5, `${undoContrast}:1`)
     const arch = await api('admin', 'POST', `/api/admin/boxes/${CODE}/archive`, { archive: true })
     check('封存與準備中', '封存成功', arch.data?.success, arch.data?.error ?? '')
     const unlock = await api('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: false })

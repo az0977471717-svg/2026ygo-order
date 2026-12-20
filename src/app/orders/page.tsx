@@ -12,6 +12,7 @@ import PlayerNav from '../_components/player-nav'
 import { ClockIcon, ReceiptIcon, RefundIcon, WalletIcon } from '../_components/icons'
 import { DarkModeToggle } from '../_components/player-theme'
 import { useRefreshOnReturn } from '../_components/use-refresh-on-return'
+import { msUntilNextPhaseChange } from '@/lib/box/box-status'
 
 // 我的訂單（群友的「我的」頁）：
 // - 身分列：暱稱、會員身分、登出
@@ -122,6 +123,14 @@ export default function OrdersPage() {
 
     // 切到背景一陣子再回來：重抓訂單（例如在 LINE 看到公布配卡）
     useRefreshOnReturn(() => setReloadKey((k) => k + 1))
+
+    // 有卡盒到了截單、開放等時間點：自動重抓一次（例如截單後「截單前可修改」要換成等公布）
+    useEffect(() => {
+        const ms = msUntilNextPhaseChange(orders.map((o) => o.box))
+        if (ms === null) return
+        const timer = window.setTimeout(() => setReloadKey((k) => k + 1), ms + 500)
+        return () => window.clearTimeout(timer)
+    }, [orders])
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入我的訂單中...</div>
 

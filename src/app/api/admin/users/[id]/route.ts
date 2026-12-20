@@ -5,6 +5,9 @@ import { isStaffRole, memberUpdateDenial, type MemberUpdate } from '@/lib/core/r
 import { isAnonymized, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
+// 群組暱稱上限（後台會員頁的輸入框同樣限制）
+const MAX_GROUP_NICKNAME = 30
+
 const STATUSES = ['PENDING', 'APPROVED', 'DISABLED']
 
 // 審核會員（核准 / 停用）、設定群組暱稱、設定角色（PLAYER / ASSISTANT / ADMIN）；改的是這位會員在這家店的成員資料
@@ -32,6 +35,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (body?.role !== undefined) data.role = String(body.role)
         if (body?.groupNickname !== undefined) {
             const nickname = typeof body.groupNickname === 'string' ? body.groupNickname.trim() : ''
+            if ([...nickname].length > MAX_GROUP_NICKNAME) {
+                return NextResponse.json({ success: false, error: `群組暱稱限 ${MAX_GROUP_NICKNAME} 字` }, { status: 400 })
+            }
             data.groupNickname = nickname || null
         }
 
@@ -57,22 +63,25 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             return NextResponse.json({ success: false, error: denied.error }, { status: denied.forbidden ? 403 : 409 })
         }
 
-        const member = await prisma.shopMember.update({
-            where: { shopId_userId: { shopId, userId: id } },
-            data,
-            include: { user: true },
-        })
-
-        // 審核紀錄寫入操作紀錄表，之後可追查是誰核准的
-        await prisma.auditLog.create({
-            data: {
-                shopId,
-                actorUserId: auth.user.id,
-                targetUserId: id,
-                actionType: 'USER_UPDATE',
-                beforeVal: { status: target.status, groupNickname: target.groupNickname, role: target.role },
-                afterVal: { status: member.status, groupNickname: member.groupNickname, role: member.role },
-            },
+        // 更新與操作紀錄在同一個交易：不會改了卻沒留下是誰改的
+        const member = await prisma.$transaction(async (tx) => {
+            const updated = await tx.shopMember.update({
+                where: { shopId_userId: { shopId, userId: id } },
+                data,
+                include: { user: true },
+            })
+            // 審核紀錄寫入操作紀錄表，之後可追查是誰核准的
+            await tx.auditLog.create({
+                data: {
+                    shopId,
+                    actorUserId: auth.user.id,
+                    targetUserId: id,
+                    actionType: 'USER_UPDATE',
+                    beforeVal: { status: target.status, groupNickname: target.groupNickname, role: target.role },
+                    afterVal: { status: updated.status, groupNickname: updated.groupNickname, role: updated.role },
+                },
+            })
+            return updated
         })
 
         return NextResponse.json({

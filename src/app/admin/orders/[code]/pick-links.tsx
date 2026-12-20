@@ -21,9 +21,11 @@ export default function PickLinks({
     memberCount,
     refreshKey,
     onNumbers,
+    archived = false,
 }: {
     code: string
     memberCount: number
+    archived?: boolean // 已封存：不能再產生（後端也會擋），已產生的連結照常可用、可停用
     refreshKey: number // 代加剩卡、取消後重新載入
     onNumbers: (numbers: Record<string, number> | null) => void // 固定的編號，給分卡清單顯示
 }) {
@@ -190,6 +192,10 @@ export default function PickLinks({
             )}
 
             <div className="flex items-center gap-2 text-xs">
+                {archived ? (
+                    <p className="flex-1 text-gray-500">這盒已封存，不能再產生分卡連結；已產生的連結照常可用。</p>
+                ) : (
+                <>
                 <label className="flex items-center gap-1 text-gray-600 shrink-0">
                     切成
                     <input
@@ -218,6 +224,8 @@ export default function PickLinks({
                 >
                     {busy ? '處理中...' : hasLinks ? '🔄 重新產生' : '產生分卡連結'}
                 </button>
+                </>
+                )}
                 {hasLinks && (
                     <button
                         onClick={() => run('DELETE', '確定停用全部分卡連結？拿到連結的人就看不到了。')}

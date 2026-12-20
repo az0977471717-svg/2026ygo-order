@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 function Q({ q, children }: { q: string; children: ReactNode }) {
     return (
         <details className="group bg-white rounded-2xl shadow-sm">
-            <summary className="cursor-pointer list-none flex justify-between items-center gap-2 px-4 py-3.5 font-bold text-sm">
+            <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex justify-between items-center gap-2 px-4 py-3.5 font-bold text-sm">
                 <span>{q}</span>
                 <ChevronDownIcon size={18} className="shrink-0 text-gray-500 group-open:rotate-180 transition-transform" />
             </summary>

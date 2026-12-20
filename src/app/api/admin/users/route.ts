@@ -35,7 +35,11 @@ export async function GET() {
         }))
         const order: Record<string, number> = { PENDING: 0, APPROVED: 1, DISABLED: 2 }
         users.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9))
-        const staff = await staffRecordUserIds(prisma)
+        // 只查沒下過單的（下過單的本來就不能刪，畫面也不顯示刪除鈕）：帶清單才用得到 audit_logs(actor_user_id) 索引，不用掃整張表
+        const staff = await staffRecordUserIds(
+            prisma,
+            users.filter((u) => u.orderCount === 0).map((u) => u.id)
+        )
 
         // 批次清除的對象數量（條件與 /api/admin/users/cleanup 相同）
         const cutoff = cleanupCutoff()

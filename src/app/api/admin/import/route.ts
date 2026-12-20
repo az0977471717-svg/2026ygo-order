@@ -62,7 +62,9 @@ export async function POST(request: Request) {
                 skippedCount++
                 continue
             }
-            const imageUrl = typeof item.imageUrl === 'string' && item.imageUrl.trim() ? item.imageUrl.trim() : null
+            // 卡圖網址只收 http(s)（與手動新增卡片 lib/box/card-input 相同）；其他格式當作沒有卡圖，不擋整份匯入
+            const rawImage = typeof item.imageUrl === 'string' ? item.imageUrl.trim() : ''
+            const imageUrl = /^https?:\/\/\S+$/.test(rawImage) ? rawImage : null
             const nameZh = (typeof item.nameZh === 'string' ? item.nameZh.trim() : '') || null
             // 稀有度統一成系統縮寫（例：Ultra → UR）；不認得的保留原文
             const rarities: string[] = Array.isArray(item.rarities)

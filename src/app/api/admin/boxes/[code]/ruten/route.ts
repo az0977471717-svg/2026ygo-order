@@ -301,6 +301,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         }
 
         const skuIds = [...new Set(items.map((i) => i.skuId))]
+        // 同一個品項出現兩次（兩個露天價）會不知道以哪個為準：直接擋下
+        if (skuIds.length !== items.length) return NextResponse.json({ success: false, error: '同一個品項重複出現，請重新整理後再試' }, { status: 400 })
         const valid = await prisma.saleItem.count({ where: { saleId: box.id, skuId: { in: skuIds } } })
         if (valid !== skuIds.length) {
             return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
@@ -345,44 +347,38 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const found = await findBox((await params).code, saleIdParam(request))
         if ('error' in found) return found.error
         const { box } = found
-        if (box.status === 'ARCHIVED') {
-            return NextResponse.json({ success: false, error: '這次販售已經結束，無法更新導出狀態' }, { status: 409 })
-        }
-
-        const skus = (
-            await prisma.saleItem.findMany({
-                where: { saleId: box.id, skuId: { in: skuIds } },
-                select: { skuId: true, rutenExportedAt: true, rutenExportedQty: true },
-            })
-        ).map(({ skuId, ...i }) => ({ ...i, id: skuId }))
-        if (skus.length !== skuIds.length) {
-            return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
-        }
-        const before = { items: skus.map((s) => ({ skuId: s.id, exportedAt: s.rutenExportedAt, exportedQty: s.rutenExportedQty })) }
         const shopId = await getCurrentShopId()
 
-        if (clear) {
-            await prisma.$transaction([
-                prisma.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: skuIds } }, data: { rutenExportedAt: null, rutenExportedQty: null } }),
-                prisma.auditLog.create({
-                    data: { shopId, boxId: box.boxId, saleId: box.id, actorUserId: auth.user.id, actionType: 'RUTEN_EXPORT_CLEAR', beforeVal: before },
-                }),
-            ])
-            return NextResponse.json({ success: true })
-        }
+        // 鎖住這次販售再讀剩卡與導出狀態、寫回（與導出、調庫存、買剩卡、退卡依序執行，不會用到舊的剩卡張數）
+        await prisma.$transaction(async (tx) => {
+            const current = await lockBox(tx, box.id)
+            if (!current || current.status === 'ARCHIVED') throw new BoxConflict('這次販售已經結束，無法更新導出狀態', 409)
+            const skus = (
+                await tx.saleItem.findMany({
+                    where: { saleId: box.id, skuId: { in: skuIds } },
+                    select: { skuId: true, rutenExportedAt: true, rutenExportedQty: true },
+                })
+            ).map(({ skuId, ...i }) => ({ ...i, id: skuId }))
+            if (skus.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項', 400)
+            const before = { items: skus.map((s) => ({ skuId: s.id, exportedAt: s.rutenExportedAt, exportedQty: s.rutenExportedQty })) }
 
-        if (skus.some((s) => !s.rutenExportedAt)) {
-            return NextResponse.json({ success: false, error: '包含沒有導出過的品項' }, { status: 400 })
-        }
-        // 張數以伺服器算的目前剩卡為準（不用前台送的數字）
-        const leftovers = await getLeftovers(prisma, box.id)
-        const items = skuIds.map((skuId) => ({ skuId, qty: leftovers.get(skuId) ?? 0 }))
-        const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
-        await prisma.$transaction([
-            ...[...byQty].map(([qty, ids]) =>
-                prisma.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenExportedQty: qty } })
-            ),
-            prisma.auditLog.create({
+            if (clear) {
+                await tx.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: skuIds } }, data: { rutenExportedAt: null, rutenExportedQty: null } })
+                await tx.auditLog.create({
+                    data: { shopId, boxId: box.boxId, saleId: box.id, actorUserId: auth.user.id, actionType: 'RUTEN_EXPORT_CLEAR', beforeVal: before },
+                })
+                return
+            }
+
+            if (skus.some((s) => !s.rutenExportedAt)) throw new BoxConflict('包含沒有導出過的品項', 400)
+            // 張數以伺服器算的目前剩卡為準（不用前台送的數字）
+            const leftovers = await getLeftovers(tx, box.id)
+            const items = skuIds.map((skuId) => ({ skuId, qty: leftovers.get(skuId) ?? 0 }))
+            const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
+            for (const [qty, ids] of byQty) {
+                await tx.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenExportedQty: qty } })
+            }
+            await tx.auditLog.create({
                 data: {
                     shopId,
                     boxId: box.boxId,
@@ -392,10 +388,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
                     beforeVal: before,
                     afterVal: { items },
                 },
-            }),
-        ])
+            })
+        })
         return NextResponse.json({ success: true })
     } catch (error) {
+        if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

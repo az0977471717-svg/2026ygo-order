@@ -403,6 +403,11 @@ try {
     check('露天導出', '導出張數記為剩卡張數 1', ry?.qty === 1, `ruten_exported_qty = ${ry?.qty}`)
     const [exLogs] = await q(`SELECT count(*)::int AS n FROM audit_logs WHERE sale_id = $1 AND action_type = 'RUTEN_EXPORT'`, [saleId])
     check('露天導出', '兩次導出各記一筆操作紀錄', exLogs.n === 2, `${exLogs.n} 筆`)
+    const adj = await api('admin', 'PATCH', `/api/admin/boxes/${CODE}/ruten`, { qtyAdjusted: [sku.Y] })
+    const [adjLog] = await q(`SELECT count(*)::int AS n FROM audit_logs WHERE sale_id = $1 AND action_type = 'RUTEN_QTY_ADJUSTED'`, [saleId])
+    check('露天導出', '標記已調張數成功並記一筆紀錄', adj.data?.success && adjLog.n === 1, adj.data?.error ?? `${adjLog.n} 筆`)
+    const dup = await api('admin', 'PUT', `/api/admin/boxes/${CODE}/prices`, { items: [{ skuId: sku.X, price: 100 }, { skuId: sku.X, price: 1 }] })
+    check('防呆', '同一個品項重複出現時擋下', dup.status === 400, dup.data?.error)
 
     // ---------- 封存與準備中：已封存、準備中 ----------
     const links = await must('admin', 'POST', `/api/admin/boxes/${CODE}/pick-links`, { groups: 1 })
@@ -413,6 +418,8 @@ try {
     check('封存與準備中', '已封存不能解除定版', !unlock.data?.success && /已封存/.test(unlock.data?.error ?? ''), unlock.data?.error)
     const relink = await api('admin', 'POST', `/api/admin/boxes/${CODE}/pick-links`, { groups: 1 })
     check('封存與準備中', '已封存不能重新產生分卡連結', !relink.data?.success && /已封存/.test(relink.data?.error ?? ''), relink.data?.error)
+    const adjArch = await api('admin', 'PATCH', `/api/admin/boxes/${CODE}/ruten`, { clearExported: [sku.Y] })
+    check('封存與準備中', '已封存不能清除露天導出標記', adjArch.status === 409, adjArch.data?.error)
     const exArch = await api('admin', 'POST', `/api/admin/boxes/${CODE}/ruten`, { skuIds: [sku.Y] })
     check('封存與準備中', '已封存不能導出露天', exArch.status === 409, exArch.data?.error)
     const old = await fetch(`${BASE_URL}/api/pick/${token}`)

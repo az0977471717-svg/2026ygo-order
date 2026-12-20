@@ -98,8 +98,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const raw = await request.json().catch(() => ({}))
         const itemMode = isItemMode(box)
+        // 周邊沒填編號：自動編號。這裡先算一個給格式檢查用，真正的編號在下面鎖住型錄後重算（兩台同時新增不會撞號）
+        const autoNumber = itemMode && (typeof raw?.cardNumber !== 'string' || !raw.cardNumber.trim())
         if (itemMode) {
-            if (typeof raw?.cardNumber !== 'string' || !raw.cardNumber.trim()) {
+            if (autoNumber) {
                 const existing = await prisma.card.findMany({ where: { boxId: box.id }, select: { cardNumber: true } })
                 raw.cardNumber = nextAutoItemCode(existing.map((c) => c.cardNumber))
             }
@@ -128,7 +130,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             where: { boxId_cardNumber: { boxId: box.id, cardNumber: input.cardNumber } },
             select: { id: true },
         })
-        if (exists) {
+        if (exists && !autoNumber) {
             return NextResponse.json({ success: false, error: `${itemMode ? '編號' : '卡號'} ${input.cardNumber} 已經存在，請直接編輯` }, { status: 409 })
         }
 
@@ -136,6 +138,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const card = await prisma.$transaction(async (tx) => {
             // 改型錄前先鎖卡盒和它的販售（與開賣、下單同一套順序：先卡盒再販售），避免並發時新品項漏建販售品項
             await lockBoxCatalog(tx, box.id)
+            if (autoNumber) {
+                const existing = await tx.card.findMany({ where: { boxId: box.id }, select: { cardNumber: true } })
+                input.cardNumber = nextAutoItemCode(existing.map((c) => c.cardNumber))
+            }
             const created = await tx.card.create({
                 data: {
                     boxId: box.id,

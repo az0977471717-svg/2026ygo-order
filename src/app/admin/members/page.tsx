@@ -368,6 +368,7 @@ export default function MembersPage() {
                                             value={draft}
                                             onChange={(e) => setNicknameDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))}
                                             placeholder="群組暱稱"
+                                            maxLength={30}
                                             aria-label={`${u.lineDisplayName} 的群組暱稱`}
                                             className="flex-1 min-w-0 text-xs border rounded px-2 py-1 bg-gray-50"
                                         />

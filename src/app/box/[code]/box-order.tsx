@@ -178,6 +178,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         }
     }, [zoom])
 
+    // 上次即時資料的階段（null = 還沒載入過）：判斷是不是從預購跨到剩卡加購
+    const phaseRef = useRef<'OPEN' | 'LEFTOVER' | 'OTHER' | null>(null)
     const applyLive = useCallback(
         (result: Awaited<ReturnType<typeof loadLive>>) => {
             setLive(result.live)
@@ -186,7 +188,11 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             const nextBox = { ...catalog, ...result.live.box }
             const orderable = isBoxOrderable(nextBox)
             const leftoverPhase = getBoxPhase(nextBox) === 'LEFTOVER'
-            if (!orderable) {
+            // 上次看到的是預購、這次變成剩卡加購（例如手機休眠沒跑到截單計時器，切回來才更新）：
+            // 預購時選的卡不能當成剩卡購物車，清掉重選
+            const prevPhase = phaseRef.current
+            phaseRef.current = leftoverPhase ? 'LEFTOVER' : orderable ? 'OPEN' : 'OTHER'
+            if (!orderable || (leftoverPhase && prevPhase !== null && prevPhase !== 'LEFTOVER')) {
                 submissionKey.current = null
                 setQtyMap({})
                 setOnlyPicked(false)
@@ -206,6 +212,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         if (clamped > 0) next[id] = clamped
                     }
                     if (changed) submissionKey.current = null
+                    // 剩卡被搶光、已選全被清掉：一併關掉「只看已選」（不然下次選第一張時卡表只剩那張）
+                    if (changed && Object.keys(next).length === 0) setOnlyPicked(false)
                     return changed ? next : prev
                 })
             }
@@ -421,19 +429,22 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 const info = skuInfo.get(id)
                 const p = isLeftover ? leftoverPriceOf(id) : null
                 const label = info ? `${cardName(info.card)}（${info.rarity}）` : `#${id}`
-                return `• ${label} × ${qty}${p !== null ? `（${formatPrice(p * qty)}）` : ''}`
+                return `• ${label} × ${qty}${p !== null ? `（${formatPrice(p * qty)}）` : isLeftover ? '（尚未定價）' : ''}`
             })
         const summaryText =
             isLeftover && leftoverSummary && (leftoverSummary.total > 0 || leftoverSummary.unpricedQty === 0)
                 ? `\n${isPriceLocked ? '合計' : '預估'}：${formatPrice(leftoverSummary.total)}（共 ${totalQty} 張）`
                 : `\n共 ${totalQty} 張`
+        // 和底部小計一樣：有還沒定價的剩卡要寫出來，價格定了才知道金額
+        const unpricedText =
+            isLeftover && leftoverSummary && leftoverSummary.unpricedQty > 0 ? `，含 ${leftoverSummary.unpricedQty} 張尚未定價（定價後才知道金額）` : ''
         const noteText =
             isLeftover && isPriceLocked
                 ? '\n\n⚠️ 價格已定版，購買剩卡後恕不開放線上申請退卡（無反悔期），如有問題需聯絡店長。確定要送出嗎？'
                 : isLeftover
                   ? '\n\n剩卡先搶先得，買到即配到。確定要送出嗎？'
                   : '\n\n送出後會取得號碼牌；截單前都可以到「我的訂單」修改或取消。確定要送出嗎？'
-        return ask(`${lines.join('\n')}${summaryText}${noteText}`, {
+        return ask(`${lines.join('\n')}${summaryText}${unpricedText}${noteText}`, {
             title: `確認送出${kind}`,
             confirmText: '確認送出',
             cancelText: '再檢查一下',
@@ -499,14 +510,33 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         if (go) router.push(orderUrl)
                     })
                 } else {
-                    void notify(`${data.message}\n可在上方「我的訂單」查看與修改。`, { title: `${kind}完成` })
+                    void ask(`${data.message}\n截單前都可以到本盒訂單查看與修改。`, {
+                        title: `${kind}完成`,
+                        confirmText: '查看本盒訂單 →',
+                        cancelText: '繼續逛',
+                    }).then((go) => {
+                        if (go) router.push(orderUrl)
+                    })
                 }
                 await refreshPromise
             } else {
                 const refreshed = await loadLive(code)
                 // 剩卡搶購失敗時，同步更新並裁切已歸零／不足的品項，避免畫面藏掉卻卡死無法重送
                 applyLive(refreshed)
-                const extra = isLeftover ? '\n已更新為最新剩卡張數並自動調整已選數量，確認後可直接再送出。' : ''
+                // 「確認後可直接再送出」只在還能買、而且還有已選的卡時才寫（停售、被搶光時不會誤導群友再按一次）
+                const stillOpen = refreshed.live ? isBoxOrderable({ ...catalog, ...refreshed.live.box }) : false
+                const stillPicked =
+                    stillOpen &&
+                    Object.entries(qtyMap).some(
+                        ([k, q]) => q > 0 && !(refreshed.live?.unpricedLeftovers ?? []).includes(Number(k)) && (refreshed.live?.leftovers?.[Number(k)] ?? 0) > 0
+                    )
+                const extra = !isLeftover
+                    ? ''
+                    : stillPicked
+                      ? '\n已更新為最新剩卡張數並自動調整已選數量，確認後可直接再送出。'
+                      : stillOpen
+                        ? '\n你選的剩卡已經沒有了，畫面已更新為最新剩卡。'
+                        : '\n剩卡加購已經停止，畫面已更新。'
                 void notify(`${kind}失敗: ${data.error}${extra}`, { title: '操作失敗' })
             }
         } finally {

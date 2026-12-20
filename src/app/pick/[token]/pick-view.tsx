@@ -47,6 +47,12 @@ export default function PickView() {
     const [reloadKey, setReloadKey] = useState(0)
     const [doneNos, setDoneNos] = useState<number[]>(() => (typeof window === 'undefined' ? [] : readDone(token)))
     const [hideDone, setHideDone] = useState(false)
+    // 換到另一組的連結（同一個畫面換 token）：改讀那一組的勾選，不沿用上一組的
+    const [doneToken, setDoneToken] = useState(token)
+    if (doneToken !== token) {
+        setDoneToken(token)
+        setDoneNos(readDone(token))
+    }
 
     useEffect(() => {
         let ignore = false

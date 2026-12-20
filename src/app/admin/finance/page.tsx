@@ -90,7 +90,7 @@ export default function FinancePage() {
 
     const load = async () => {
         const [f, a] = await Promise.all([getJson('/api/admin/finance'), getJson('/api/admin/adjustments?status=OPEN')])
-        if (!f || !a) setError('載入失敗，請確認是管理員帳號並稍後再試')
+        if (!f || !a) setError('載入失敗，請確認網路狀態後再試一次')
         setBoxes(f?.boxes ?? [])
         setOpen(a?.adjustments ?? [])
         setRefreshKey((k) => k + 1)
@@ -105,7 +105,7 @@ export default function FinancePage() {
             getJson('/api/admin/overdue'),
         ]).then(([f, a, o]) => {
             if (ignore) return
-            if (!f || !a) setError('載入失敗，請確認是管理員帳號並稍後再試')
+            if (!f || !a) setError('載入失敗，請確認網路狀態後再試一次')
             setBoxes(f?.boxes ?? [])
             setOpen(a?.adjustments ?? [])
             setUnpaid(o?.unpaid ?? [])

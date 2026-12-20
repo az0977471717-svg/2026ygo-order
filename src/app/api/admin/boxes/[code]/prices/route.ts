@@ -45,6 +45,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         }
 
         const skuIds = [...new Set(items.map((i) => i.skuId))]
+        // 同一個品項出現兩次（兩個價格）會不知道以哪個為準：直接擋下
+        if (skuIds.length !== items.length) return NextResponse.json({ success: false, error: '同一個品項重複出現，請重新整理後再試' }, { status: 400 })
         // 同價格的品項合併成一次 updateMany，品項很多時也只需要少數幾次查詢
         const now = new Date()
         const byPrice = groupIdsBy(items, (i) => i.price, (i) => i.skuId)

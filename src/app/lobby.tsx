@@ -231,7 +231,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                 // 狀態小標籤：預購中標截單時間（快截單變紅）；日期依瀏覽器時區，載入後才顯示
                                 const tag = isOpen
                                     ? {
-                                          text: soon ?? (ready ? `${fmtClose(box.closeAt)} 截單` : '預購中'),
+                                          text: soon ?? (now ? `${fmtClose(box.closeAt)} 截單` : '預購中'),
                                           className: soon ? 'bg-red-100 text-red-700' : 'bg-emerald-50 text-emerald-700',
                                       }
                                     : isLeftover
@@ -307,7 +307,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                                 className="w-full flex items-center justify-between gap-2 py-3 text-sm text-gray-600"
                                             >
                                                 <span>
-                                                    {hasMine ? '另有' : '共'} <strong>{others.length}</strong> 盒配卡中{me ? '（你沒有訂）' : ''}
+                                                    {hasMine ? '另有' : '共'} <strong>{others.length}</strong> 盒配卡中{me && !loadError ? '（你沒有訂）' : ''}
                                                 </span>
                                                 <span className="text-xs shrink-0">{showOthers ? '收起 ▲' : '展開 ▼'}</span>
                                             </button>

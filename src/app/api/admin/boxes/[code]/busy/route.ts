@@ -41,7 +41,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (!boxId) return notFound()
         const r = await startBusy(auth.user.shopId, boxId, auth.user.id, task, request)
         if (!r) return notFound()
-        if ('busy' in r) return NextResponse.json({ success: false, busy: r.busy }, { status: 409 })
+        if ('busy' in r) return NextResponse.json({ success: false, busy: r.busy, error: '這盒正在由其他裝置處理，等那邊做完再試' }, { status: 409 })
         return NextResponse.json({ success: true, token: r.token })
     } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })

@@ -65,6 +65,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             if (current.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，無法修改配卡')
 
             const skuIds = [...new Set(items.map((i) => i.skuId))]
+            // 同一個品項出現兩次（兩個張數）會不知道以哪個為準：直接擋下
+            if (skuIds.length !== items.length) throw new BoxConflict('同一個品項重複出現，請重新整理後再試', 400)
             const skus = await tx.saleItem.findMany({
                 where: { saleId: found.id, skuId: { in: skuIds } },
                 select: { skuId: true, pulledQty: true },
@@ -145,7 +147,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         })
     } catch (error) {
         if (error instanceof BoxConflict) {
-            return NextResponse.json({ success: false, error: error.message }, { status: 409 })
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }

@@ -192,7 +192,7 @@ export default function AdminOrders() {
                 )}
                 {/* 開盒當天：切成幾組免登入的分卡連結給幫忙的人 */}
                 {published && (
-                    <PickLinks code={result.box.code} memberCount={memberCount} refreshKey={refreshKey} onNumbers={setPickNumbers} />
+                    <PickLinks code={result.box.code} memberCount={memberCount} refreshKey={refreshKey} archived={isArchived} onNumbers={setPickNumbers} />
                 )}
                 {/* 現場有人要多買剩卡：管理員代加（只限公布配卡後且未結束） */}
                 {published && !isArchived && (

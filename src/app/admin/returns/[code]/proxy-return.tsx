@@ -64,6 +64,8 @@ export default function ProxyReturn({
     const [userQuery, setUserQuery] = useState('')
     const [user, setUser] = useState<User | null>(null)
     const [player, setPlayer] = useState<PlayerTickets | null>(null)
+    // 載入這位群友的卡失敗（不然畫面一直停在「載入中」）
+    const [playerError, setPlayerError] = useState('')
     const [cardQuery, setCardQuery] = useState('')
     const [qty, setQty] = useState<Record<number, number>>({})
     const [backfill, setBackfill] = useState(true)
@@ -95,14 +97,15 @@ export default function ProxyReturn({
 
     const loadPlayer = async (u: User) => {
         setPlayer(null)
+        setPlayerError('')
         setQty({})
         try {
             const d = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/proxy-return?user=${encodeURIComponent(u.id)}`).then((r) => r.json())
             if (d.success) setPlayer({ checkedOut: d.checkedOut, pendingCount: d.pendingCount, rows: toRows(d.tickets) })
-            else await notify(`載入失敗: ${d.error}`, { title: '操作失敗' })
+            else setPlayerError(d.error || '載入失敗')
         } catch (e) {
             console.error(e)
-            await notify('請求失敗，請確認網路狀態', { title: '操作失敗' })
+            setPlayerError('請求失敗，請確認網路狀態')
         }
     }
 
@@ -253,7 +256,15 @@ export default function ProxyReturn({
                     )}
 
                     {/* 選卡 */}
-                    {user && !player && <p className="text-xs text-gray-400">載入中...</p>}
+                    {user && !player && !playerError && <p className="text-xs text-gray-400">載入中...</p>}
+                    {user && !player && playerError && (
+                        <p className="text-xs text-red-600">
+                            {playerError}
+                            <button type="button" onClick={() => loadPlayer(user)} className="ml-2 underline font-bold">
+                                重新載入
+                            </button>
+                        </p>
+                    )}
                     {user && player && (
                         <>
                             {player.pendingCount > 0 && (

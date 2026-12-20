@@ -27,6 +27,7 @@ export type MyOrder = {
     openCharge: number
     pendingReturns: number
     unpricedQty?: number
+    orderedQty?: number // 還有效的明細張數；0 = 卡已全部退回、只剩未結清的退款 / 補收
 }
 
 // /api/my/orders 回傳的一盒（畫面用到的欄位）
@@ -72,6 +73,11 @@ export function summarizeTodo(orders: MyOrder[]) {
 // 每盒的進度標籤；tone 對應顏色：action 群友要動手、open 還能下單 / 修改、done 完成、wait 等管理員
 export type ProgressTone = 'action' | 'open' | 'done' | 'wait'
 export function orderProgress(o: MyOrder, now: Date = new Date()): { text: string; tone: ProgressTone } {
+    // 卡已全部退回、還有未結清的帳（/api/my/orders 只列還有明細或還有未結清帳的訂單）
+    if (o.orderedQty === 0) {
+        if (o.openCharge > 0) return { text: '卡已全部退回・待補繳', tone: 'action' }
+        if (o.openRefund > 0) return { text: '卡已全部退回・有一筆退款待確認', tone: 'wait' }
+    }
     if (o.checkedOutAt && o.supplementQty > 0) {
         return o.box.pricesLockedAt && (o.unpricedQty ?? 0) === 0
             ? { text: '剩卡待補結帳', tone: 'action' }

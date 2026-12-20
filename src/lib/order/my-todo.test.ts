@@ -58,6 +58,11 @@ describe('summarizeTodo', () => {
 })
 
 describe('orderProgress', () => {
+    it('卡已全部退回、還有未結清的帳：標出待補繳 / 退款待確認', () => {
+        const locked = { ...allocated, pricesLockedAt: past }
+        expect(orderProgress(order({ orderedQty: 0, allocatedQty: 0, openRefund: 200 }, locked), now)).toEqual({ text: '卡已全部退回・有一筆退款待確認', tone: 'wait' })
+        expect(orderProgress(order({ orderedQty: 0, allocatedQty: 0, openCharge: 50 }, locked), now)).toEqual({ text: '卡已全部退回・待補繳', tone: 'action' })
+    })
     it('依階段給標籤', () => {
         expect(orderProgress(order(), now)).toEqual({ text: '預購中・可修改', tone: 'open' })
         expect(orderProgress(order({}, { closeAt: past }), now)).toEqual({ text: '已截單・店長配卡中', tone: 'wait' })

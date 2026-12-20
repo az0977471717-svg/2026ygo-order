@@ -47,6 +47,24 @@ describe('queueRoom：開出張數增加時可以補給排隊的張數', () => {
 })
 
 describe('remainingReleased：重播操作紀錄', () => {
+    it('代退不遞補 → 那張在露天賣掉、調低開出張數 1 → 再追加開盒 1：空位給排隊的群友', () => {
+        // 開 2 張、2 人配到；代退 A 不遞補（剩卡 1 張留著）→ 調低 2→1 → 追加 1 張（開出 2）
+        const released = remainingReleased([
+            { kind: 'release', skuId: 1 },
+            { kind: 'decrease', skuId: 1, qty: 1 },
+        ])
+        expect(released.get(1)).toBeUndefined()
+        expect(queueRoom({ pulled: 2, allocated: 1, released: released.get(1) ?? 0 })).toBe(1)
+    })
+    it('調低張數超過不遞補的張數：扣到 0 為止，不影響其他品項', () => {
+        const released = remainingReleased([
+            { kind: 'release', skuId: 1 },
+            { kind: 'release', skuId: 2 },
+            { kind: 'decrease', skuId: 1, qty: 3 },
+        ])
+        expect(released.get(1)).toBeUndefined()
+        expect(released.get(2)).toBe(1)
+    })
     it('代退不遞補 +1，買走就抵掉', () => {
         const left = remainingReleased([
             { kind: 'release', skuId: 1 },

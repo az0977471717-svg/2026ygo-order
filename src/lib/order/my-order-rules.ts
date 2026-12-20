@@ -115,6 +115,29 @@ export function orderRules({
     }
 }
 
+// 定版後「我的訂單」頂端的提示要顯示哪一種；null = 不顯示
+// - early：公布配卡前就定版（店長提前定版），還不能結帳，但退卡期限已經開始算
+// - closed：已過退卡申請期限，請盡快結帳
+// - returnable：還有可以申請（或審核中）的退卡，提醒期限
+// - checkout：沒有可退的卡（例如都是定版後買的剩卡），請確認金額結帳
+// 未核准的會員看不到訂單操作，不顯示
+export type LockNotice = 'early' | 'closed' | 'returnable' | 'checkout' | null
+export function lockNotice(p: {
+    locked: boolean
+    isPublished: boolean
+    approved: boolean
+    checkedOut: boolean
+    isArchived: boolean
+    totalQty: number
+    returnClosed: boolean
+    hasReturnableOrPending: boolean
+}): LockNotice {
+    if (!p.locked || !p.approved || p.checkedOut || p.isArchived || p.totalQty === 0) return null
+    if (!p.isPublished) return 'early'
+    if (p.returnClosed) return 'closed'
+    return p.hasReturnableOrPending ? 'returnable' : 'checkout'
+}
+
 export type SkuGroup = { skuId: number; cardNumber: string; name: string; rarity: string; pulledQty: number | null; tickets: OrderTicket[] }
 
 // 依品項分組，依卡號排序，同卡號依品項建立順序（與費用明細一致）

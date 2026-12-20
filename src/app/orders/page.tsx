@@ -259,9 +259,15 @@ export default function OrdersPage() {
                                             <div className="min-w-0">
                                                 <h3 className="font-bold truncate">{o.box.name}</h3>
                                                 <p className="text-xs text-gray-600 mt-0.5">
-                                                    訂 {o.orderedQty} 張
-                                                    {o.allocatedQty !== null && `・配到 ${o.allocatedQty} 張`}
-                                                    ・{o.ticketNos.map((n) => `#${n}`).join('、')}
+                                                    {o.orderedQty === 0 ? (
+                                                        '卡已全部退回'
+                                                    ) : (
+                                                        <>
+                                                            訂 {o.orderedQty} 張
+                                                            {o.allocatedQty !== null && `・配到 ${o.allocatedQty} 張`}
+                                                            ・{o.ticketNos.map((n) => `#${n}`).join('、')}
+                                                        </>
+                                                    )}
                                                 </p>
                                             </div>
                                             {o.total === 0 && o.unpricedQty > 0 ? (

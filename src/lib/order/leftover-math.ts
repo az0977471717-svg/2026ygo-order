@@ -31,8 +31,14 @@ export function queueRoom({ pulled, allocated, released }: { pulled: number; all
 // - release：管理員代為退卡、選不遞補（退的是已配到的卡）→ +1
 // - sold：剩卡加購 / 管理員代加買走了這個品項 → 先抵掉指定不遞補的張數
 //   （有人排隊時，剩卡只會是指定不遞補的卡；沒人排隊時抵掉哪一張都一樣，之後也不會再有人排隊）
+// - decrease：公布後調低開出張數（例如指定不遞補的那張在露天賣掉了）→ 與 sold 相同，先抵掉指定不遞補的張數
+//   （拿掉的通常是剩卡、不是已配給群友的卡；不抵掉的話之後追加開盒會少算空位、跳過排隊的群友）
 // - reset：重新公布配卡，全部重新依號碼牌分配，之前的指定失效
-export type ReleaseEvent = { kind: 'release'; skuId: number } | { kind: 'sold'; items: { skuId: number; qty: number }[] } | { kind: 'reset' }
+export type ReleaseEvent =
+    | { kind: 'release'; skuId: number }
+    | { kind: 'sold'; items: { skuId: number; qty: number }[] }
+    | { kind: 'decrease'; skuId: number; qty: number }
+    | { kind: 'reset' }
 
 export function remainingReleased(events: ReleaseEvent[]): Map<number, number> {
     const left = new Map<number, number>()
@@ -40,7 +46,8 @@ export function remainingReleased(events: ReleaseEvent[]): Map<number, number> {
         if (e.kind === 'reset') left.clear()
         else if (e.kind === 'release') left.set(e.skuId, (left.get(e.skuId) ?? 0) + 1)
         else {
-            for (const { skuId, qty } of e.items) {
+            const items = e.kind === 'decrease' ? [{ skuId: e.skuId, qty: e.qty }] : e.items
+            for (const { skuId, qty } of items) {
                 const n = left.get(skuId)
                 if (n === undefined) continue
                 const rest = n - qty

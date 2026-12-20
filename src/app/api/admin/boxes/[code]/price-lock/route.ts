@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/core/current-user'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { priceLockDenial } from '@/lib/box/price-lock-rules'
+import { unpricedNeededWhere } from '@/lib/box/price-lock-where'
 
 // 價格定版 / 解除定版  body: { lock: boolean }
 // - 定版：必須已截單（lib/box/price-lock-rules）、有人訂購的品項都必須已定價；定版後玩家才能結帳，管理員不能直接改價（要用「定版後改價」）
@@ -40,19 +41,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 // 已公布配卡時只檢查有配到卡（isAllocated: true）的品項；公布前檢查所有有人訂購的品項
                 const published = !!current.allocatedAt
                 const unpriced = await tx.saleItem.findMany({
-                    where: {
-                        saleId: box.id,
-                        referencePrice: null,
-                        sku: {
-                            tickets: {
-                                some: {
-                                    status: 'ACTIVE',
-                                    ...(published ? { isAllocated: true } : {}),
-                                    order: { saleId: box.id },
-                                },
-                            },
-                        },
-                    },
+                    where: unpricedNeededWhere(box.id, published),
                     select: { sku: { select: { rarity: true, card: { select: { cardNumber: true } } } } },
                     orderBy: { skuId: 'asc' },
                 })

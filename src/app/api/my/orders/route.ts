@@ -15,7 +15,12 @@ export async function GET() {
         }
 
         const orders = await prisma.order.findMany({
-            where: { userId: user.id, sale: { box: { shopId: user.shopId } }, tickets: { some: { status: 'ACTIVE' } } },
+            // 還有有效明細，或卡已全部退回但還有未結清的退款 / 補收（不然群友看不到店長要退給他的錢）
+            where: {
+                userId: user.id,
+                sale: { box: { shopId: user.shopId } },
+                OR: [{ tickets: { some: { status: 'ACTIVE' } } }, { adjustments: { some: { status: 'OPEN' } } }],
+            },
             include: {
                 sale: { include: { box: true } },
                 adjustments: { where: { status: 'OPEN' }, select: { amount: true } },

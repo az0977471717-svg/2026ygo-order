@@ -7,7 +7,7 @@ import { getBoxPhase, getBoxStatusBadge, msUntilNextPhaseChange } from '@/lib/bo
 import { loadMeResult, type Me } from '@/lib/core/me'
 import { formatPrice } from '@/lib/order/bill'
 import { formatReturnDeadline } from '@/lib/returns/return-deadline'
-import { groupBySku, orderRules, pickLatest, returnReason, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/order/my-order-rules'
+import { groupBySku, lockNotice, orderRules, pickLatest, returnReason, type OrderBox, type OrderTicket, type SkuGroup } from '@/lib/order/my-order-rules'
 import MemberNotice from '../../member-notice'
 import { ask, notify } from '../../_components/dialog'
 import { ChevronLeftIcon, HomeIcon } from '../../_components/icons'
@@ -307,6 +307,16 @@ export default function MyOrder() {
     const hasPostLockLeftover =
         isLocked && billedGroups.some((g) => g.billed.some((t) => new Date(t.createdAt) >= new Date(box.pricesLockedAt!)))
     const hasReturnableOrPending = billedGroups.some((g) => g.billed.some((t) => canReturn(t) || !!t.returnRequestedAt))
+    const notice = lockNotice({
+        locked: isLocked,
+        isPublished,
+        approved,
+        checkedOut: !!checkout,
+        isArchived,
+        totalQty: bill.totalQty,
+        returnClosed,
+        hasReturnableOrPending,
+    })
     const multiQty = multi ? Object.values(multi).reduce((sum, n) => sum + n, 0) : 0
     const multiItems = multi ? Object.values(multi).filter((n) => n > 0).length : 0
 
@@ -377,16 +387,20 @@ export default function MyOrder() {
                     </div>
                 )}
 
-                {/* 退卡申請期限：定版後、還沒結帳時提醒（期限是定版當天 23:59；純定版後剩卡則說明無反悔期） */}
-                {returnDeadline && !checkout && !isArchived && bill.totalQty > 0 && (
+                {/* 退卡申請期限：定版後、還沒結帳時提醒（期限是定版當天 23:59；純定版後剩卡則說明無反悔期；規則見 lockNotice） */}
+                {notice && returnDeadline && (
                     <div
-                        className={`text-sm p-3 rounded-lg border ${returnClosed || !hasReturnableOrPending ? 'bg-gray-100 border-gray-300 text-gray-700' : 'bg-amber-50 border-amber-200 text-amber-900'}`}
+                        className={`text-sm p-3 rounded-lg border ${notice === 'returnable' || (notice === 'early' && !returnClosed) ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-gray-100 border-gray-300 text-gray-700'}`}
                     >
-                        {returnClosed
-                            ? `價格已於 ${new Date(box.pricesLockedAt!).toLocaleDateString()} 定版，請盡快結帳。已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡店長。`
-                            : hasReturnableOrPending
-                              ? `價格已定版。覺得價格太高要退卡，請在 ${formatReturnDeadline(returnDeadline)} 前申請，過了期限就不能自己申請。${hasPostLockLeftover ? '（定版後購買的剩卡不開放線上申請退卡）' : ''}`
-                              : '價格已定版，請確認下方金額並結帳；定版後購買的剩卡不開放線上申請退卡，如有問題請聯絡店長。'}
+                        {notice === 'early'
+                            ? returnClosed
+                                ? `價格已定版，店長公布配卡後就能結帳。已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡店長。`
+                                : `價格已定版，店長公布配卡後就能結帳。退卡申請期限是 ${formatReturnDeadline(returnDeadline)}，過了期限就不能自己申請。`
+                            : notice === 'closed'
+                              ? `價格已於 ${new Date(box.pricesLockedAt!).toLocaleDateString()} 定版，請盡快結帳。已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡店長。`
+                              : notice === 'returnable'
+                                ? `價格已定版。覺得價格太高要退卡，請在 ${formatReturnDeadline(returnDeadline)} 前申請，過了期限就不能自己申請。${hasPostLockLeftover ? '（定版後購買的剩卡不開放線上申請退卡）' : ''}`
+                                : '價格已定版，請確認下方金額並結帳；定版後購買的剩卡不開放線上申請退卡，如有問題請聯絡店長。'}
                     </div>
                 )}
 

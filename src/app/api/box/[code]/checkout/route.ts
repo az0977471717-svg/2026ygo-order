@@ -7,6 +7,7 @@ import { getCurrentUser } from '@/lib/core/current-user'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { groupIdsBy } from '@/lib/core/group-ids'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { supplementChargeAmount } from '@/lib/order/adjustments'
 
 type CheckoutResult = { error: string; status: number; code?: string } | { total: number; supplement: boolean; qty: number }
 
@@ -118,12 +119,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             }
 
             // 補結帳：另外記一筆補繳，原本的結帳金額不變
+            // 金額 0（剩卡定價 $0）不記（lib/order/adjustments supplementChargeAmount）
             let adjustmentId: number | null = null
-            if (supplement) {
+            const charge = supplementChargeAmount(supplement, total)
+            if (charge !== null) {
                 const adj = await tx.orderAdjustment.create({
                     data: {
                         orderId: order.id,
-                        amount: total,
+                        amount: charge,
                         reason: `剩卡加購補結帳（${toLock.length} 張）`,
                         source: 'LEFTOVER_CHECKOUT',
                         createdBy: user.id,
@@ -162,7 +165,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         return NextResponse.json({
             success: true,
             message: result.supplement
-                ? `補結帳完成：${result.qty} 張剩卡，金額 $${result.total.toLocaleString('zh-TW')}，付款後由店長確認。`
+                ? result.total === 0
+                    ? `補結帳完成：${result.qty} 張剩卡，金額 $0，不用另外付款。`
+                    : `補結帳完成：${result.qty} 張剩卡，金額 $${result.total.toLocaleString('zh-TW')}，付款後由店長確認。`
                 : `結帳完成，金額 $${result.total.toLocaleString('zh-TW')}`,
         })
     } catch (error) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupBySku, orderRules, pickLatest, priceInfo, qtyNoticeSkuIds, returnReason, type OrderBox, type OrderTicket } from './my-order-rules'
+import { groupBySku, orderRules, pickLatest, priceInfo, qtyNoticeSkuIds, returnReason, type OrderBox, type OrderTicket, lockNotice } from './my-order-rules'
 
 const openAt = '2026-11-01T12:00:00+08:00'
 const closeAt = '2026-11-10T20:00:00+08:00'
@@ -213,5 +213,25 @@ describe('priceInfo', () => {
 
     it('未定價的不計入小計', () => {
         expect(priceInfo([ticket({}, { referencePrice: null })])).toEqual({ unpriced: 1, subtotal: 0, unit: null })
+    })
+})
+
+describe('lockNotice：定版後頂端提示', () => {
+    const base = { locked: true, isPublished: true, approved: true, checkedOut: false, isArchived: false, totalQty: 3, returnClosed: false, hasReturnableOrPending: true }
+    it('公布配卡前就定版：提示等公布後結帳，不叫群友現在結帳', () => {
+        expect(lockNotice({ ...base, isPublished: false, hasReturnableOrPending: false })).toBe('early')
+        expect(lockNotice({ ...base, isPublished: false, returnClosed: true })).toBe('early')
+    })
+    it('未核准、已結帳、已封存、沒有卡、還沒定版：不顯示', () => {
+        expect(lockNotice({ ...base, approved: false })).toBeNull()
+        expect(lockNotice({ ...base, checkedOut: true })).toBeNull()
+        expect(lockNotice({ ...base, isArchived: true })).toBeNull()
+        expect(lockNotice({ ...base, totalQty: 0 })).toBeNull()
+        expect(lockNotice({ ...base, locked: false })).toBeNull()
+    })
+    it('公布後：過期 / 可退 / 只剩結帳', () => {
+        expect(lockNotice({ ...base, returnClosed: true })).toBe('closed')
+        expect(lockNotice(base)).toBe('returnable')
+        expect(lockNotice({ ...base, hasReturnableOrPending: false })).toBe('checkout')
     })
 })

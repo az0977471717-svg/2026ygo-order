@@ -62,18 +62,28 @@ export async function releasedBySku(db: Db, saleId: number): Promise<Map<number,
     const firstId = Math.min(...releases.map((r) => r.id))
     // 同一次販售的代退、買剩卡、公布配卡都先鎖販售才寫紀錄，依 id 排序就是發生的先後
     const others = await db.auditLog.findMany({
-        where: { saleId, id: { gt: firstId }, actionType: { in: ['LEFTOVER_PURCHASE', 'ALLOCATION_PUBLISH'] } },
-        select: { id: true, actionType: true, afterVal: true },
+        where: { saleId, id: { gt: firstId }, actionType: { in: ['LEFTOVER_PURCHASE', 'ALLOCATION_PUBLISH', 'PULLED_QTY_DECREASE'] } },
+        select: { id: true, actionType: true, skuId: true, beforeVal: true, afterVal: true },
     })
+    // 調低開出張數：紀錄裡有調低前後的張數
+    const pulledOf = (v: unknown) => {
+        const n = v && typeof v === 'object' && 'pulledQty' in v ? Number((v as { pulledQty: unknown }).pulledQty) : 0
+        return Number.isFinite(n) ? n : 0
+    }
+    const toEvent = (o: (typeof others)[number]): ReleaseEvent | null => {
+        if (o.actionType === 'ALLOCATION_PUBLISH') return { kind: 'reset' }
+        if (o.actionType === 'PULLED_QTY_DECREASE') {
+            const qty = pulledOf(o.beforeVal) - pulledOf(o.afterVal)
+            return o.skuId !== null && qty > 0 ? { kind: 'decrease', skuId: o.skuId, qty } : null
+        }
+        return { kind: 'sold', items: ((o.afterVal ?? {}) as { items?: { skuId: number; qty: number }[] }).items ?? [] }
+    }
     const events: { id: number; event: ReleaseEvent }[] = [
         ...releases.filter((r) => r.skuId !== null).map((r) => ({ id: r.id, event: { kind: 'release', skuId: r.skuId! } as const })),
-        ...others.map((o) => ({
-            id: o.id,
-            event:
-                o.actionType === 'ALLOCATION_PUBLISH'
-                    ? ({ kind: 'reset' } as const)
-                    : ({ kind: 'sold', items: ((o.afterVal ?? {}) as { items?: { skuId: number; qty: number }[] }).items ?? [] } as const),
-        })),
+        ...others.flatMap((o) => {
+            const event = toEvent(o)
+            return event ? [{ id: o.id, event }] : []
+        }),
     ]
     events.sort((a, b) => a.id - b.id)
     return remainingReleased(events.map((e) => e.event))

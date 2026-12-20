@@ -8,7 +8,7 @@ import { canBypassMaintenance, getMaintenance } from '@/lib/core/maintenance'
 // - 不擋：登入（/api/auth/*、/test-login，管理員才登入得了）、維護狀態查詢、維護畫面本身、靜態檔案（見 config.matcher）
 //   以及分卡分組連結（/pick/*、/api/pick/*）：開盒分卡時可能正開著維護，幫忙分卡的人要看得到
 //   以及排程工作（/api/cron/*，Vercel Cron 呼叫，用 CRON_SECRET 驗證）
-// - 已開著頁面的人：頁面每 30 秒檢查一次狀態（app/maintenance-watcher.tsx），進入維護就重新整理
+// - 已開著頁面的人：頁面在前景時定時檢查狀態（app/maintenance-watcher.tsx，間隔在 lib/core/timing），進入維護就重新整理
 // - 讀不到維護狀態（例如資料庫暫時連不上）時放行，不因為這裡的錯誤讓整個網站打不開
 
 const DEFAULT_MESSAGE = '系統維護中，請稍後再試'

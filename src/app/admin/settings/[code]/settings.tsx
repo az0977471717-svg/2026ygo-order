@@ -18,6 +18,7 @@ import { busyWho, lastSeenText, taskLabel, type BusyInfo } from '@/lib/box/box-b
 import { hasWikiImport, isItemMode } from '@/lib/box/category'
 import DeleteBox from './delete-box'
 import WrongImportHint from './wrong-import-hint'
+import { BOX_BUSY_POLL_MS, pollWhileVisible } from '@/lib/core/timing'
 
 // 區塊錨點（後台首頁流程進度會連過來）：#publish、#info、#leftover、#archive／#catalog、#import、#delete
 // 分兩個分頁：
@@ -151,13 +152,11 @@ export default function Settings() {
     }, [code])
     useEffect(() => {
         const first = setTimeout(checkBusy, 0)
-        const timer = setInterval(checkBusy, 15_000)
-        const onVisible = () => document.visibilityState === 'visible' && checkBusy()
-        document.addEventListener('visibilitychange', onVisible)
+        // 只在前景定時查（背景分頁不打 API），切回來立刻查；間隔在 lib/core/timing 調
+        const stop = pollWhileVisible(checkBusy, BOX_BUSY_POLL_MS)
         return () => {
             clearTimeout(first)
-            clearInterval(timer)
-            document.removeEventListener('visibilitychange', onVisible)
+            stop()
         }
     }, [checkBusy])
     const locked = !!cardTask || importing || !!otherBusy

@@ -2,15 +2,15 @@
 
 import { useEffect } from 'react'
 import { MAINTENANCE_SCREEN_ID, loadMaintenance } from '@/lib/core/maintenance-status'
+import { MAINTENANCE_POLL_MS, pollWhileVisible } from '@/lib/core/timing'
 
 // 每一頁都會掛的維護狀態檢查（放在根 layout，不顯示任何東西）
-// - 每 30 秒、以及切回這個分頁時檢查一次
+// - 畫面在前景時每 MAINTENANCE_POLL_MS（lib/core/timing）、以及切回這個分頁時檢查一次
 // - 進入維護、且自己不能使用（不是管理員）→ 重新整理，proxy 會換成維護畫面
 // - 停在維護畫面、維護已結束 → 重新整理，回到原本的頁面
 // 登入狀態不受影響，重新整理後就能繼續使用
 // 分卡分組連結（/pick/*）不受維護模式影響，這裡也略過
 
-const INTERVAL_MS = 30_000
 
 export default function MaintenanceWatcher() {
     useEffect(() => {
@@ -25,15 +25,11 @@ export default function MaintenanceWatcher() {
             const blocked = status.maintenance && !status.canBypass
             if (blocked !== onScreen) window.location.reload()
         }
-        const onVisible = () => {
-            if (document.visibilityState === 'visible') check()
-        }
-        const timer = window.setInterval(check, INTERVAL_MS)
-        document.addEventListener('visibilitychange', onVisible)
+        // 只在畫面在前景時查（背景分頁、手機鎖屏不打 API），切回來立刻查一次；間隔在 lib/core/timing 調
+        const stop = pollWhileVisible(check, MAINTENANCE_POLL_MS)
         return () => {
             stopped = true
-            window.clearInterval(timer)
-            document.removeEventListener('visibilitychange', onVisible)
+            stop()
         }
     }, [])
     return null

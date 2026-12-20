@@ -4,14 +4,16 @@ import { prisma } from '@/lib/core/prisma'
 import { MAX_MAINTENANCE_MESSAGE } from '@/lib/core/maintenance-status'
 import { getCurrentShopId } from '@/lib/core/shop'
 import { isAdmin } from '@/lib/core/roles'
+import { MAINTENANCE_CACHE_MS } from '@/lib/core/timing'
 
 // 系統維護模式（只在伺服器端使用）
 // - 狀態存在 shop_settings（每家店一列），管理員在後台首頁切換
 // - 開啟時 src/proxy.ts 擋下所有請求：只有這家店已核准的管理員能使用，
 //   其他人的頁面換成「系統維護中」、API 回 503；登入狀態不清除，維護結束後重新整理即可繼續使用
 // - 每個請求都會經過 proxy，所以狀態與管理員身分在記憶體快取 CACHE_MS，切換後最多 CACHE_MS 內全部生效
+//   （時間在 lib/core/timing 調）
 
-const CACHE_MS = 5_000
+const CACHE_MS = MAINTENANCE_CACHE_MS
 export { MAX_MAINTENANCE_MESSAGE }
 
 export type MaintenanceState = { on: boolean; message: string | null; since: Date | null }

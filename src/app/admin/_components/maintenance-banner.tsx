@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { loadMaintenance } from '@/lib/core/maintenance-status'
 import { useIsAdmin } from './use-role'
+import { MAINTENANCE_BANNER_POLL_MS, pollWhileVisible } from '@/lib/core/timing'
 
 // 後台每一頁頁首下方的「維護中」提醒，避免做完事忘了關閉維護模式
 // 開關在系統分頁（/admin/system 的 MaintenanceToggle）；切換後送出 maintenance-changed 事件，這裡立即更新
 export const MAINTENANCE_CHANGED_EVENT = 'maintenance-changed'
 
-const INTERVAL_MS = 30_000
 
 export default function MaintenanceBanner() {
     const admin = useIsAdmin() === true
@@ -25,11 +25,12 @@ export default function MaintenanceBanner() {
             setMessage(s.message)
         }
         refresh()
-        const timer = window.setInterval(refresh, INTERVAL_MS)
+        // 只在前景定時更新，切回來立刻更新；間隔在 lib/core/timing 調
+        const stop = pollWhileVisible(refresh, MAINTENANCE_BANNER_POLL_MS)
         window.addEventListener(MAINTENANCE_CHANGED_EVENT, refresh)
         return () => {
             stopped = true
-            window.clearInterval(timer)
+            stop()
             window.removeEventListener(MAINTENANCE_CHANGED_EVENT, refresh)
         }
     }, [])

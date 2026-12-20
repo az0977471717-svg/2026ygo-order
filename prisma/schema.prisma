@@ -175,6 +175,8 @@ model Order {
   submissions          OrderSubmission[]
 
   @@unique([saleId, userId])
+  // 只用 userId 查（我的訂單、會員資料）：上面的 (saleId, userId) 唯一索引用不到
+  @@index([userId])
   @@map("orders")
 }
 
@@ -262,6 +264,8 @@ model AuditLog {
   @@index([boxId, actionType])
   @@index([saleId, actionType])
   @@index([shopId, createdAt])
+  // 會員頁判斷誰有後台操作紀錄、不能整筆刪除（lib/members/member-cleanup staffRecordUserIds）
+  @@index([actorUserId])
   @@map("audit_logs")
 }
 

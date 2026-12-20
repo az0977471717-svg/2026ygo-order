@@ -1,0 +1,331 @@
+// 整合回歸測試：本機 dev 站 + 測試庫，一條龍跑完一盒單卡預購（下單 → 截單 → 開盒配卡 → 定價定版 → 退卡 → 代退 → 追加開盒 → 結帳 → 剩卡 → 封存）
+// 用法：先 npx next dev -p 3100，再 npm run integration
+// 安全閥沿用 CDP 巡檢（scripts/cdp/safety.mjs）：只打 localhost:3100、.env 資料庫不能是正式站／朋友站；只建 Z 開頭的測試卡盒
+// 會留下的資料（測試庫）：卡盒 ZINTxxxx（封存）與 ZDRFxxxx（準備中）、測試帳號 測店長 / 測A / 測B / 測C 的訂單與調整帳
+// 截圖與結果在 artifacts/integration/<卡盒代號>/（不進 repo）
+// 中間會等截單時間到（約 2 分鐘），測截單時頁面自動重新載入
+// 新增情境：照下面的格式加一段，check('功能', '說明', 條件, 備註)
+import fs from 'node:fs'
+import path from 'node:path'
+import { readFileSync } from 'node:fs'
+import { parseEnv } from 'node:util'
+import pg from 'pg'
+import puppeteer from 'puppeteer-core'
+import { BASE_URL, checkSafety } from '../cdp/safety.mjs'
+
+checkSafety()
+const env = parseEnv(readFileSync('.env', 'utf8'))
+const db = new pg.Client({ connectionString: env.DATABASE_URL })
+await db.connect()
+const q = async (sql, args = []) => (await db.query(sql, args)).rows
+
+const stamp = Date.now().toString(36).slice(-4).toUpperCase()
+const CODE = `ZINT${stamp}`
+const DRAFT = `ZDRF${stamp}`
+const outDir = path.resolve('artifacts', 'integration', CODE)
+fs.mkdirSync(outDir, { recursive: true })
+const results = []
+const check = (step, name, ok, note = '') => {
+    results.push({ step, name, ok: !!ok, note })
+    console.log(`${ok ? 'PASS' : 'FAIL'} [${step}] ${name}${note ? '：' + note : ''}`)
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const key = () => `int-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+
+// ---------- API ----------
+const jars = {}
+async function login(who, nickname, role) {
+    const res = await fetch(`${BASE_URL}/api/auth/test-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nickname, role, passcode: env.TEST_LOGIN_PASSCODE ?? '' }),
+    })
+    const data = await res.json()
+    if (!data.success) throw new Error(`登入失敗 ${nickname}：${data.error}`)
+    jars[who] = { cookie: res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; '), id: data.user.id, nickname }
+}
+async function api(who, method, p, body) {
+    const res = await fetch(BASE_URL + p, {
+        method,
+        headers: { cookie: jars[who].cookie, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+    })
+    const data = await res.json().catch(() => null)
+    return { status: res.status, data }
+}
+async function must(who, method, p, body) {
+    const r = await api(who, method, p, body)
+    if (!r.data?.success) throw new Error(`${method} ${p} 失敗（${r.status}）：${r.data?.error}`)
+    return r.data
+}
+
+// ---------- 瀏覽器 ----------
+const chrome = [
+    path.join(process.env.LOCALAPPDATA ?? '', 'Google/Chrome/Application/chrome.exe'),
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+].find((p) => fs.existsSync(p))
+const browser = await puppeteer.launch({ executablePath: chrome, headless: true, defaultViewport: { width: 420, height: 900 } })
+async function pageAs(who) {
+    const ctx = await browser.createBrowserContext()
+    const page = await ctx.newPage()
+    await page.setRequestInterception(true)
+    page.on('request', (r) => (new URL(r.url()).hostname === 'localhost' || r.url().startsWith('data:') ? r.continue() : r.abort()))
+    const cookies = jars[who].cookie.split('; ').map((c) => {
+        const i = c.indexOf('=')
+        return { name: c.slice(0, i), value: c.slice(i + 1), url: BASE_URL }
+    })
+    await page.setCookie(...cookies)
+    return page
+}
+async function goto(page, p) {
+    await page.goto(BASE_URL + p, { waitUntil: 'load', timeout: 180000 })
+    await page.waitForNetworkIdle({ idleTime: 800, timeout: 30000 }).catch(() => {})
+}
+const text = (page) => page.evaluate(() => document.body.innerText)
+const shot = (page, name) => page.screenshot({ path: path.join(outDir, `${name}.png`) })
+// 點確認框的確認鈕、通知框的按鈕（最多 n 個）
+async function confirmDialogs(page, n = 3) {
+    for (let i = 0; i < n; i++) {
+        await sleep(600)
+        const done = await page.evaluate(() => {
+            const d = document.querySelector('[role=alertdialog]') ?? document.querySelector('[role=dialog][aria-describedby=app-dialog-message]')
+            if (!d) return false
+            const bs = d.querySelectorAll('button')
+            bs[bs.length - 1].click()
+            return true
+        })
+        if (!done) return
+    }
+}
+async function clickByText(page, selector, startsWith) {
+    const ok = await page.evaluate(
+        (sel, t) => {
+            const el = [...document.querySelectorAll(sel)].find((b) => b.textContent.trim().startsWith(t))
+            if (!el) return false
+            el.click()
+            return true
+        },
+        selector,
+        startsWith
+    )
+    if (!ok) throw new Error(`找不到按鈕：${startsWith}`)
+}
+const badge = (page, hrefPrefix) =>
+    page.evaluate((h) => {
+        const a = [...document.querySelectorAll('a[href]')].find((x) => x.getAttribute('href').startsWith(h))
+        const m = a?.innerText.match(/\d+/)
+        return m ? Number(m[0]) : 0
+    }, hrefPrefix)
+
+const tickets = (userId, saleId) =>
+    q(
+        `SELECT t.id, t.status, t.is_allocated AS alloc, c.card_number AS num FROM order_card_tickets t
+         JOIN orders o ON o.id = t.order_id JOIN card_skus s ON s.id = t.sku_id JOIN cards c ON c.id = s.card_id
+         WHERE o.user_id = $1 AND o.sale_id = $2 ORDER BY t.id`,
+        [userId, saleId]
+    )
+
+try {
+    await login('admin', '測店長', 'ADMIN')
+    await login('A', '測A', 'PLAYER')
+    await login('B', '測B', 'PLAYER')
+    await login('C', '測C', 'PLAYER')
+
+    // ---------- 準備：卡盒、卡片、預購 ----------
+    await must('admin', 'POST', '/api/admin/boxes', { code: CODE, name: `整合測試 ${CODE}`, releaseDate: new Date().toISOString() })
+    const nums = { X: `${CODE}-001`, Y: `${CODE}-002`, Z: `${CODE}-003`, W: `${CODE}-004` }
+    for (const [k, n] of Object.entries(nums)) await must('admin', 'POST', `/api/admin/boxes/${CODE}/cards`, { cardNumber: n, name: `卡${k}`, rarities: ['R'] })
+    const skuRows = await q(
+        `SELECT s.id, c.card_number AS num FROM card_skus s JOIN cards c ON c.id = s.card_id JOIN boxes b ON b.id = c.box_id WHERE b.code = $1`,
+        [CODE]
+    )
+    const sku = Object.fromEntries(Object.entries(nums).map(([k, n]) => [k, skuRows.find((r) => r.num === n).id]))
+    const closeAt = new Date(Date.now() + 100_000)
+    await must('admin', 'POST', `/api/admin/boxes/${CODE}/sales`, {
+        kind: 'PREORDER',
+        openAt: new Date(Date.now() - 60_000).toISOString(),
+        closeAt: closeAt.toISOString(),
+        skuIds: Object.values(sku),
+        publish: true,
+    })
+    const [{ id: saleId, box_id: boxId }] = await q(`SELECT s.id, s.box_id FROM sales s JOIN boxes b ON b.id = s.box_id WHERE b.code = $1 AND s.kind = 'PREORDER'`, [CODE])
+    const order = (who, items) => must(who, 'POST', '/api/order', { boxId, items, submissionKey: key() })
+    await order('A', [{ skuId: sku.X, qty: 1 }, { skuId: sku.Y, qty: 1 }])
+    await order('B', [{ skuId: sku.X, qty: 1 }])
+    await order('C', [{ skuId: sku.X, qty: 1 }, { skuId: sku.Z, qty: 1 }])
+    console.log(`卡盒 ${CODE}（販售 ${saleId}），截單 ${closeAt.toLocaleTimeString()}`)
+
+    // ---------- 退卡面板：截單時退卡面板自動關掉 ----------
+    const pa = await pageAs('A')
+    await goto(pa, `/orders/${CODE}`)
+    // 找 Y 那一列的「退卡（立即生效）」：往上找到含 Y 卡號、但不含 X 卡號的區塊
+    await pa.evaluate(
+        (y, x) => {
+            const btn = [...document.querySelectorAll('button')].find((b) => {
+                if (!(b.textContent.includes('退卡') && b.textContent.includes('立即生效'))) return false
+                let el = b
+                for (let i = 0; i < 8 && el; i++, el = el.parentElement) if (el.textContent.includes(y)) return !el.textContent.includes(x)
+                return false
+            })
+            btn?.click()
+        },
+        nums.Y,
+        nums.X
+    )
+    await sleep(500)
+    const openBefore = (await text(pa)).includes('退卡・立即生效')
+    await shot(pa, '2-before-close')
+    check('退卡面板', '截單前展開 Y 的退卡面板', openBefore)
+    await sleep(Math.max(0, closeAt.getTime() - Date.now()) + 6000)
+    await pa.waitForNetworkIdle({ idleTime: 800, timeout: 30000 }).catch(() => {})
+    const after = await text(pa)
+    await shot(pa, '2-after-close')
+    check('退卡面板', '截單後頁面自動重新載入、退卡面板關掉', !after.includes('退卡・立即生效'), after.includes('配卡') ? '頁面顯示配卡中' : '')
+
+    // ---------- 提前定版提示：公布前定版 ----------
+    await must('admin', 'PUT', `/api/admin/boxes/${CODE}/allocation`, {
+        items: [
+            { skuId: sku.X, pulledQty: 2 },
+            { skuId: sku.Y, pulledQty: 1 },
+            { skuId: sku.Z, pulledQty: 0 },
+            { skuId: sku.W, pulledQty: 1 },
+        ],
+    })
+    await must('admin', 'PUT', `/api/admin/boxes/${CODE}/prices`, {
+        items: [
+            { skuId: sku.X, price: 100 },
+            { skuId: sku.Y, price: 80 },
+            { skuId: sku.Z, price: 50 },
+            { skuId: sku.W, price: 0 },
+        ],
+    })
+    await must('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: true })
+    await goto(pa, `/orders/${CODE}`)
+    const early = await text(pa)
+    await shot(pa, '3-early-lock')
+    check('提前定版提示', '公布前定版：提示「店長公布配卡後就能結帳」', early.includes('店長公布配卡後就能結帳'))
+    check('提前定版提示', '公布前定版：不叫群友現在結帳', !early.includes('請確認下方金額並結帳'))
+    await must('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: false })
+
+    // ---------- 未定價品項：未定價品項數 ----------
+    await must('admin', 'POST', `/api/admin/boxes/${CODE}/allocation`, {})
+    const a1 = await tickets(jars.A.id, saleId)
+    const b1 = await tickets(jars.B.id, saleId)
+    const c1 = await tickets(jars.C.id, saleId)
+    check('未定價品項', '公布配卡：A 配到 X、Y，B 配到 X', a1.every((t) => t.alloc) && b1.every((t) => t.alloc))
+    check('未定價品項', '公布配卡：C 的 X 排隊、Z 沒配到', c1.every((t) => !t.alloc))
+    await must('admin', 'PUT', `/api/admin/boxes/${CODE}/prices`, { items: [{ skuId: sku.Z, price: null }] })
+    const stats = await must('admin', 'GET', `/api/admin/boxes/${CODE}/stats`)
+    check('未定價品項', '首頁未定價品項數不算開出 0 張的 Z', stats.stats.unpricedOrderedSkuCount === 0, `目前 ${stats.stats.unpricedOrderedSkuCount}`)
+    const lock2 = await api('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: true })
+    check('未定價品項', 'Z 沒價格也能定版', lock2.data?.success, lock2.data?.error ?? '')
+
+    // ---------- 頁首紅點：退卡審核後頁首紅點即時更新 ----------
+    const aY = a1.find((t) => t.num === nums.Y)
+    await must('A', 'POST', `/api/box/${CODE}/return-requests`, { ticketIds: [aY.id] })
+    const pm = await pageAs('admin')
+    await goto(pm, `/admin/returns/${CODE}`)
+    const before5 = await badge(pm, `/admin/returns/${CODE}`)
+    await clickByText(pm, 'button', '全部核准')
+    await confirmDialogs(pm)
+    await sleep(2500)
+    const after5 = await badge(pm, `/admin/returns/${CODE}`)
+    await shot(pm, '5-after-approve')
+    check('頁首紅點', '核准前退卡紅點 1', before5 === 1, `前 ${before5}`)
+    check('頁首紅點', '核准後不換頁紅點就消失', after5 === 0, `後 ${after5}`)
+
+    // ---------- 追加開盒遞補：代退不遞補 → 調低 → 追加開盒 ----------
+    const bX = b1.find((t) => t.num === nums.X)
+    await must('admin', 'POST', `/api/admin/boxes/${CODE}/proxy-return`, { ticketIds: [bX.id], backfill: false, reason: '整合測試：代退不遞補' })
+    check('追加開盒遞補', '代退不遞補後 C 仍在排隊', (await tickets(jars.C.id, saleId)).find((t) => t.num === nums.X && !t.alloc))
+    await must('admin', 'PUT', `/api/admin/boxes/${CODE}/allocation`, { items: [{ skuId: sku.X, pulledQty: 1 }], reason: '剩卡在露天賣掉' })
+    const add = await must('admin', 'POST', `/api/admin/boxes/${CODE}/pulled-add`, { items: [{ skuId: sku.X, add: 1 }], requestId: key() })
+    const cX = (await tickets(jars.C.id, saleId)).find((t) => t.num === nums.X)
+    check('追加開盒遞補', '追加開盒後 C 的 X 配到', cX?.alloc, add.message)
+
+    // ---------- 全退仍有帳：卡全退光但還有未結清退款 ----------
+    await must('admin', 'POST', '/api/admin/adjustments', { boxCode: CODE, userId: jars.B.id, amount: 50, direction: 'REFUND', reason: '整合測試' })
+    const myB = await must('B', 'GET', '/api/my/orders')
+    const rowB = myB.orders.find((o) => o.box.code === CODE)
+    check('全退仍有帳', '我的訂單仍列出這盒', rowB, rowB ? `張數 ${rowB.orderedQty}、待退款 ${rowB.openRefund}` : '列表沒有這盒')
+    const pb = await pageAs('B')
+    await goto(pb, '/orders')
+    const listB = await text(pb)
+    await shot(pb, '7-my-orders')
+    check('全退仍有帳', '狀態顯示「卡已全部退回・有一筆退款待確認」', listB.includes('卡已全部退回・有一筆退款待確認'))
+
+    // ---------- 結帳與改價：結帳、改價紅點、$0 剩卡補結帳 ----------
+    await must('A', 'POST', `/api/box/${CODE}/checkout`, { expectedTotal: 100 })
+    await goto(pm, `/admin/bills/${CODE}`)
+    // 卡盒功能頁的頁首只有卡盒分頁（沒有財務紅點）：檢查改價後頁首有重新抓提醒數字（頁面載入後才開始算，頁首不會定時重抓）
+    let navFetches = 0
+    pm.on('request', (r) => r.url().includes('/api/admin/nav-counts') && navFetches++)
+    await pm.evaluate((n) => {
+        const btn = [...document.querySelectorAll('button')].find((b) => {
+            if (b.textContent.trim() !== '改價') return false
+            let el = b
+            for (let i = 0; i < 8 && el; i++, el = el.parentElement) if (el.textContent.includes(n)) return true
+            return false
+        })
+        btn?.click()
+    }, nums.X)
+    await sleep(500)
+    await pm.click('input[aria-label="新價格"]', { clickCount: 3 })
+    await pm.type('input[aria-label="新價格"]', '90')
+    await pm.type('input[aria-label="改價原因"]', '整合測試修正')
+    await clickByText(pm, 'label', '修正價格')
+    await clickByText(pm, 'button', '確定改價')
+    await confirmDialogs(pm)
+    await sleep(2500)
+    await shot(pm, '8-after-reprice')
+    check('結帳與改價', '定版後修正降價：頁首重新抓提醒數字', navFetches > 0, `nav-counts 請求 ${navFetches} 次`)
+    const refund = await q(`SELECT a.amount FROM order_adjustments a JOIN orders o ON o.id = a.order_id WHERE o.sale_id = $1 AND o.user_id = $2 AND a.source = 'PRICE_CHANGE'`, [saleId, jars.A.id])
+    check('結帳與改價', '修正降價記一筆退款 $10', refund.length === 1 && refund[0].amount === -10, JSON.stringify(refund))
+    await order('A', [{ skuId: sku.W, qty: 1 }])
+    const sup = await must('A', 'POST', `/api/box/${CODE}/checkout`, { expectedTotal: 0 })
+    check('結帳與改價', '$0 剩卡補結帳訊息', sup.message.includes('不用另外付款'), sup.message)
+    const zero = await q(`SELECT count(*)::int AS n FROM order_adjustments a JOIN orders o ON o.id = a.order_id WHERE o.sale_id = $1 AND a.amount = 0`, [saleId])
+    check('結帳與改價', '沒有產生 $0 的調整帳', zero[0].n === 0)
+
+    // ---------- 封存與準備中：已封存、準備中 ----------
+    const links = await must('admin', 'POST', `/api/admin/boxes/${CODE}/pick-links`, { groups: 1 })
+    const token = (links.links ?? links.groups ?? [])[0]?.token ?? (await q(`SELECT token FROM pick_links WHERE sale_id = $1 LIMIT 1`, [saleId]))[0]?.token
+    const arch = await api('admin', 'POST', `/api/admin/boxes/${CODE}/archive`, { archive: true })
+    check('封存與準備中', '封存成功', arch.data?.success, arch.data?.error ?? '')
+    const unlock = await api('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: false })
+    check('封存與準備中', '已封存不能解除定版', !unlock.data?.success && /已封存/.test(unlock.data?.error ?? ''), unlock.data?.error)
+    const relink = await api('admin', 'POST', `/api/admin/boxes/${CODE}/pick-links`, { groups: 1 })
+    check('封存與準備中', '已封存不能重新產生分卡連結', !relink.data?.success && /已封存/.test(relink.data?.error ?? ''), relink.data?.error)
+    const old = await fetch(`${BASE_URL}/api/pick/${token}`)
+    check('封存與準備中', '舊的分卡連結仍可使用', old.status === 200, `HTTP ${old.status}`)
+    await goto(pm, `/admin/bills/${CODE}`)
+    const billsArch = await text(pm)
+    await shot(pm, '9-archived-bills')
+    check('封存與準備中', '定價頁顯示「這盒已封存，要改價請先取消封存」', billsArch.includes('這盒已封存，要改價請先取消封存'))
+
+    await must('admin', 'POST', '/api/admin/boxes', { code: DRAFT, name: `整合測試準備中 ${DRAFT}`, releaseDate: new Date().toISOString() })
+    await must('admin', 'POST', `/api/admin/boxes/${DRAFT}/cards`, { cardNumber: `${DRAFT}-001`, name: '卡D', rarities: ['R'] })
+    const [dsku] = await q(`SELECT s.id FROM card_skus s JOIN cards c ON c.id = s.card_id JOIN boxes b ON b.id = c.box_id WHERE b.code = $1`, [DRAFT])
+    await must('admin', 'POST', `/api/admin/boxes/${DRAFT}/sales`, {
+        kind: 'PREORDER',
+        openAt: new Date(Date.now() - 60_000).toISOString(),
+        closeAt: new Date(Date.now() + 120_000).toISOString(),
+        skuIds: [dsku.id],
+        publish: false,
+    })
+    await must('admin', 'PATCH', `/api/admin/boxes/${DRAFT}`, { closeNow: true })
+    const dl = await api('admin', 'POST', `/api/admin/boxes/${DRAFT}/price-lock`, { lock: true })
+    check('封存與準備中', '準備中（已過截單時間）不能定版', !dl.data?.success && /還沒公開/.test(dl.data?.error ?? ''), dl.data?.error)
+    await goto(pm, `/admin/bills/${DRAFT}`)
+    await shot(pm, '9-draft-bills')
+    check('封存與準備中', '準備中定價頁顯示原因', (await text(pm)).includes('這盒還沒公開給群友，不能定版'))
+} catch (e) {
+    check('!', '腳本中斷', false, e.message)
+} finally {
+    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, results }, null, 2))
+    const fail = results.filter((r) => !r.ok).length
+    console.log(`\n共 ${results.length} 項，失敗 ${fail} 項；截圖在 ${outDir}`)
+    await browser.close()
+    await db.end()
+}

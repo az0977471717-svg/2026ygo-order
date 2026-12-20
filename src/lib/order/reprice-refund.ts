@@ -1,21 +1,28 @@
-// 定版後「修正價格（CORRECTION）」的單筆訂單退款計算（純函式，方便單元測試）
-// - 只針對結帳快照單價高於新價（snapshot > newPrice）的卡計算退款，避免同訂單曾用較低價結帳的卡倒扣高價卡應退款
-// - 扣掉先前已記錄的 PRICE_CHANGE 退款，且每張卡計算基準不超過改價前的價格（行情調整降掉的那段不補退）
+// 定版後「修正價格（CORRECTION）」的退款計算（純函式，方便單元測試）
+// 逐張計算：每張的有效價 = 結帳單價 − 這張先前因改價已退的金額（order_card_tickets.refunded_amount）
+// - 有效價高於新價才退，退到新價為止
+// - 計算基準不超過改價前的價格（行情調整降掉的那段不補退）
+// - 先前的退款只扣在當時退到的那幾張，不會吃掉之後才結帳的卡應退的錢
+export type RepriceTicket = { id: number; snapshot: number; refunded: number }
+
+export function computeTicketRefund(ticket: RepriceTicket, priceBefore: number | null, newPrice: number): number {
+    const effective = ticket.snapshot - ticket.refunded
+    const basis = priceBefore === null ? effective : Math.min(effective, priceBefore)
+    return Math.max(0, basis - newPrice)
+}
+
+// 一筆訂單裡同一品項的卡：回傳這次總共要退的金額與每張退多少（只列有退的）
 export function computeRepriceRefund({
-    snapshots,
+    tickets,
     priceBefore,
     newPrice,
-    priorRefunded,
 }: {
-    snapshots: number[]
+    tickets: RepriceTicket[]
     priceBefore: number | null
     newPrice: number
-    priorRefunded: number
-}): number {
-    const eligible = snapshots.filter((s) => s > newPrice)
-    if (eligible.length === 0) return 0
-    const eligibleTotal = eligible.reduce((sum, s) => sum + s, 0)
-    const cap = priceBefore === null ? Infinity : priceBefore * eligible.length
-    const basis = Math.min(eligibleTotal - priorRefunded, cap)
-    return Math.max(0, basis - newPrice * eligible.length)
+}): { total: number; perTicket: { id: number; amount: number }[] } {
+    const perTicket = tickets
+        .map((t) => ({ id: t.id, amount: computeTicketRefund(t, priceBefore, newPrice) }))
+        .filter((t) => t.amount > 0)
+    return { total: perTicket.reduce((sum, t) => sum + t.amount, 0), perTicket }
 }

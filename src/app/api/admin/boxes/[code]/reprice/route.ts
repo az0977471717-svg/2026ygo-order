@@ -5,7 +5,7 @@ import { cardName } from '@/lib/box/display-name'
 import { requireAdmin } from '@/lib/core/current-user'
 import { MAX_PRICE, formatPrice } from '@/lib/order/bill'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
-import { computeRepriceRefund } from '@/lib/order/reprice-refund'
+import { computeRepriceRefund, type RepriceTicket } from '@/lib/order/reprice-refund'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 定版後改價  body: { skuId, price, reason, kind }
@@ -102,12 +102,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     unitPriceSnapshot: { not: null },
                     order: { saleId: box.id },
                 },
-                select: { orderId: true, unitPriceSnapshot: true },
+                select: { id: true, orderId: true, unitPriceSnapshot: true, refundedAmount: true },
             })
-            const paid = new Map<number, number[]>()
+            const paid = new Map<number, RepriceTicket[]>()
             for (const t of tickets) {
                 const list = paid.get(t.orderId) ?? []
-                list.push(t.unitPriceSnapshot ?? 0)
+                list.push({ id: t.id, snapshot: t.unitPriceSnapshot ?? 0, refunded: t.refundedAmount })
                 paid.set(t.orderId, list)
             }
             if (paid.size === 0) {
@@ -115,23 +115,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 return { refunds: [] as { orderId: number; amount: number }[], priceBefore }
             }
 
-            // 先前因改價已記錄的退款（不論是否已結清）
-            const previous = await tx.orderAdjustment.groupBy({
-                by: ['orderId'],
-                where: { orderId: { in: [...paid.keys()] }, skuId: sku.id, source: 'PRICE_CHANGE' },
-                _sum: { amount: true },
-            })
-            const refunded = new Map(previous.map((p) => [p.orderId, -(p._sum.amount ?? 0)]))
-
+            // 逐張計算：先前因改價已退的金額記在每張的 refundedAmount（不論退款是否已結清）
             const refunds: { orderId: number; amount: number }[] = []
-            for (const [orderId, snapshots] of paid) {
-                const refund = computeRepriceRefund({
-                    snapshots,
-                    priceBefore,
-                    newPrice: price,
-                    priorRefunded: refunded.get(orderId) ?? 0,
-                })
-                if (refund > 0) refunds.push({ orderId, amount: refund })
+            const ticketRefunds: { id: number; amount: number }[] = []
+            for (const [orderId, list] of paid) {
+                const r = computeRepriceRefund({ tickets: list, priceBefore, newPrice: price })
+                if (r.total > 0) refunds.push({ orderId, amount: r.total })
+                ticketRefunds.push(...r.perTicket)
+            }
+            // 同金額的一起更新，減少查詢次數
+            const byAmount = new Map<number, number[]>()
+            for (const t of ticketRefunds) byAmount.set(t.amount, [...(byAmount.get(t.amount) ?? []), t.id])
+            for (const [amount, ids] of byAmount) {
+                await tx.orderCardTicket.updateMany({ where: { id: { in: ids } }, data: { refundedAmount: { increment: amount } } })
             }
             if (refunds.length > 0) {
                 await tx.orderAdjustment.createMany({

@@ -8,6 +8,7 @@ export default function PriceLockBanner({
     dirty,
     unpricedDemandRows,
     lockDenial,
+    unlockDenial = null,
     busy,
     readOnly = false,
     onLock,
@@ -17,6 +18,7 @@ export default function PriceLockBanner({
     dirty: boolean
     unpricedDemandRows: number
     lockDenial: string | null // 不能定版的原因（例如還沒截單）
+    unlockDenial?: string | null // 不能解除定版的原因（例如已封存）
     busy: boolean
     readOnly?: boolean
     onLock: (lock: boolean) => void
@@ -30,7 +32,9 @@ export default function PriceLockBanner({
                         玩家可以結帳；要改價請按各品項的「改價」並填寫原因。還沒定價的品項（例如剩卡）可以直接填價格儲存。
                     </span>
                 </span>
-                {readOnly ? null : checkedOutCount === 0 ? (
+                {readOnly ? null : unlockDenial ? (
+                    <span className="shrink-0 text-[11px] text-gray-500">{unlockDenial}</span>
+                ) : checkedOutCount === 0 ? (
                     <button onClick={() => onLock(false)} disabled={busy} className="shrink-0 text-xs underline text-emerald-800">
                         解除定版
                     </button>

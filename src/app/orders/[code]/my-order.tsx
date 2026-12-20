@@ -106,7 +106,12 @@ export default function MyOrder() {
         ])
         if (ms === null) return
         const timer = window.setTimeout(() => {
-            loadOrder(code).then(setData)
+            loadOrder(code).then((d) => {
+                setData(d)
+                // 截單 / 公布後可退的卡可能變了：關掉退卡面板與多項選擇，避免用舊的張數送出
+                setPanel(null)
+                setMulti(null)
+            })
         }, ms + 500)
         return () => window.clearTimeout(timer)
     }, [code, boxOpenAt, boxCloseAt, boxStatus, boxAllocatedAt])
@@ -204,7 +209,13 @@ export default function MyOrder() {
         if (!multi) return
         const picked = groups.map((g) => ({ g, qty: multi[g.skuId] ?? 0 })).filter((x) => x.qty > 0)
         const ids = picked.flatMap((x) => pickLatest(x.g.tickets, canReturn, x.qty).map((t) => t.id))
-        if (ids.length === 0) return
+        if (ids.length === 0) {
+            if (picked.length > 0) {
+                setMulti(null)
+                await notify('選的卡已經不能退卡（訂單狀態剛剛有變動），請看一下最新的明細。', { title: '申請退卡' })
+            }
+            return
+        }
         const lines = picked.map((x) => `・${x.g.name} (${x.g.rarity}) × ${x.qty}`).join('\n')
         const promote = isPublished ? '\n退回的卡會遞補給排在後面的其他群友。' : ''
         const ok = await ask(`確定申請退回以下 ${ids.length} 張？\n${lines}\n\n店長核准後才會生效。${promote}`, {
@@ -227,10 +238,16 @@ export default function MyOrder() {
 
     const submitPanel = async (g: SkuGroup) => {
         if (!panel) return
-        const label = `「${g.name} (${g.rarity})」${panel.qty} 張`
+        // 張數以實際挑到的為準（可退張數剛好變少時不會寫錯）
+        const labelOf = (n: number) => `「${g.name} (${g.rarity})」${n} 張`
         if (panel.mode === 'cancel') {
             const list = pickLatest(g.tickets, canCancel, panel.qty)
-            const ok = await ask(`確定退卡${label}？\n立即生效，會先退排在最後面的號碼牌；之後重新登記會排到最後面。`, {
+        if (list.length === 0) {
+            setPanel(null)
+            await notify('這項已經不能退卡（訂單狀態剛剛有變動），請看一下最新的明細。', { title: '退卡' })
+            return
+        }
+            const ok = await ask(`確定退卡${labelOf(list.length)}？\n立即生效，會先退排在最後面的號碼牌；之後重新登記會排到最後面。`, {
                 title: '退卡',
                 confirmText: '退卡',
                 danger: true,
@@ -239,8 +256,13 @@ export default function MyOrder() {
             await sendBatchCancel(list.map((t) => t.id))
         } else {
             const list = pickLatest(g.tickets, canReturn, panel.qty)
+        if (list.length === 0) {
+            setPanel(null)
+            await notify('這項已經不能退卡（訂單狀態剛剛有變動），請看一下最新的明細。', { title: '退卡' })
+            return
+        }
             const promote = isPublished ? '，退回的卡會遞補給排在後面的其他群友' : ''
-            const ok = await ask(`確定申請退卡${label}？\n需要店長審核，核准後才會生效${promote}。`, {
+            const ok = await ask(`確定申請退卡${labelOf(list.length)}？\n需要店長審核，核准後才會生效${promote}。`, {
                 title: '申請退卡',
                 confirmText: '申請退卡',
                 danger: true,

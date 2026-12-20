@@ -4,7 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
-import { priceLockDenial } from '@/lib/box/price-lock-rules'
+import { priceLockDenial, priceUnlockDenial } from '@/lib/box/price-lock-rules'
 import { unpricedNeededWhere } from '@/lib/box/price-lock-where'
 
 // 價格定版 / 解除定版  body: { lock: boolean }
@@ -35,7 +35,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
             if (body.lock) {
                 if (current.pricesLockedAt) throw new BoxConflict('已經定版')
-                // 截單前不能定版（規則見 lib/box/price-lock-rules）
+                // 準備中、已封存、截單前不能定版（規則見 lib/box/price-lock-rules）
                 const denial = priceLockDenial(current)
                 if (denial) throw new BoxConflict(denial)
                 // 已公布配卡時只檢查有配到卡（isAllocated: true）的品項；公布前檢查所有有人訂購的品項
@@ -53,6 +53,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 }
             } else {
                 if (!current.pricesLockedAt) throw new BoxConflict('尚未定版')
+                const unlockDenial = priceUnlockDenial(current)
+                if (unlockDenial) throw new BoxConflict(unlockDenial)
                 const checkedOut = await tx.order.count({ where: { saleId: box.id, checkedOutAt: { not: null } } })
                 if (checkedOut > 0) {
                     throw new BoxConflict(

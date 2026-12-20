@@ -7,12 +7,20 @@
 //   後台要先提醒（earlyLockWarning）
 
 // closeAt：截單時間；沒有預購時間（不開團）的販售沒有「截單前」可言，隨時可以定版
-type BoxForLock = { closeAt: string | Date | null; allocatedAt: string | Date | null }
+// status：販售狀態（DRAFT 準備中、ARCHIVED 已封存…）；沒給就不檢查狀態
+type BoxForLock = { closeAt: string | Date | null; allocatedAt: string | Date | null; status?: string }
 
 export const LOCK_BEFORE_CLOSE_MESSAGE = '還沒截單，不能定版：預購期間可能還有人訂新的品項，退卡期限也會從定版當天開始算'
 
 // 不能定版的原因；可以定版回傳 null（「有人訂購的品項都已定價」另外由 API 檢查）
+export const LOCK_DRAFT_MESSAGE = '這盒還沒公開給群友，不能定版'
+export const LOCK_ARCHIVED_MESSAGE = '這盒已封存，要改價請先取消封存'
+
+// - 準備中：還沒公開（可能也還沒填截單時間），不能定版
+// - 已封存：不再變動，定版和解除定版都不行（priceUnlockDenial）
 export function priceLockDenial(box: BoxForLock, now: Date = new Date()): string | null {
+    if (box.status === 'DRAFT') return LOCK_DRAFT_MESSAGE
+    if (box.status === 'ARCHIVED') return LOCK_ARCHIVED_MESSAGE
     if (box.closeAt && now <= new Date(box.closeAt)) return LOCK_BEFORE_CLOSE_MESSAGE
     return null
 }
@@ -20,4 +28,9 @@ export function priceLockDenial(box: BoxForLock, now: Date = new Date()): string
 // 截單後、還沒公布配卡就定版：要先提醒退卡期限
 export function isEarlyLock(box: BoxForLock, now: Date = new Date()) {
     return priceLockDenial(box, now) === null && !box.allocatedAt
+}
+
+// 解除定版的狀態限制（已有人結帳不能解除另外在 API 檢查）
+export function priceUnlockDenial(box: { status?: string }): string | null {
+    return box.status === 'ARCHIVED' ? LOCK_ARCHIVED_MESSAGE : null
 }

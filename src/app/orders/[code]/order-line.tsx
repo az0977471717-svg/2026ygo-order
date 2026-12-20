@@ -199,7 +199,7 @@ export default function OrderLine({
                             </button>
                             <button
                                 onClick={onPanelSubmit}
-                                disabled={busy}
+                                disabled={busy || max === 0}
                                 className="min-h-9 bg-red-600 text-white px-3.5 py-1.5 rounded-lg font-bold disabled:opacity-50"
                             >
                                 {busy ? '處理中...' : '確定'}

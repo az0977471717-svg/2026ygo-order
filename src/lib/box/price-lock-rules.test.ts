@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LOCK_BEFORE_CLOSE_MESSAGE, isEarlyLock, priceLockDenial } from './price-lock-rules'
+import { LOCK_ARCHIVED_MESSAGE, LOCK_BEFORE_CLOSE_MESSAGE, LOCK_DRAFT_MESSAGE, isEarlyLock, priceLockDenial, priceUnlockDenial } from './price-lock-rules'
 
 const closeAt = new Date('2026-11-20T12:00:00Z')
 const before = new Date('2026-11-20T11:59:59Z')
@@ -29,5 +29,19 @@ describe('isEarlyLock', () => {
 
     it('截單前本來就不能定版，不算提早定版', () => {
         expect(isEarlyLock({ closeAt, allocatedAt: null }, before)).toBe(false)
+    })
+})
+
+describe('定版的卡盒狀態限制', () => {
+    it('準備中不能定版（沒有截單時間也一樣）', () => {
+        expect(priceLockDenial({ closeAt: null, allocatedAt: null, status: 'DRAFT' }, after)).toBe(LOCK_DRAFT_MESSAGE)
+    })
+    it('已封存不能定版、也不能解除定版', () => {
+        expect(priceLockDenial({ closeAt, allocatedAt: closeAt, status: 'ARCHIVED' }, after)).toBe(LOCK_ARCHIVED_MESSAGE)
+        expect(priceUnlockDenial({ status: 'ARCHIVED' })).toBe(LOCK_ARCHIVED_MESSAGE)
+    })
+    it('配卡中可以定版與解除定版', () => {
+        expect(priceLockDenial({ closeAt, allocatedAt: closeAt, status: 'ALLOCATING' }, after)).toBeNull()
+        expect(priceUnlockDenial({ status: 'ALLOCATING' })).toBeNull()
     })
 })

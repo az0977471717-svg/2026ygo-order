@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { ask, notify } from '@/app/_components/dialog'
 import ProxyReturn from './proxy-return'
+import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 
 // 退卡申請審核：玩家截單後申請退卡，核准後才生效
 // 已配到的卡核准退回後，會自動遞補給同品項下一位號碼牌（跳過退卡的本人）
@@ -89,8 +90,11 @@ export default function Returns() {
                 body: JSON.stringify({ ticketIds: tickets.map((t) => t.id), approve }),
             })
             const data = await res.json()
-            if (data.success) await notify(data.message)
-            else await notify(`${action}失敗: ${data.error}`, { title: '操作失敗' })
+            if (data.success) {
+                // 待審退卡數變了：頁首紅點跟著更新
+                notifyAdminNavChanged()
+                await notify(data.message)
+            } else await notify(`${action}失敗: ${data.error}`, { title: '操作失敗' })
             setResult(await loadReturns(code))
         } catch (e) {
             console.error(e)

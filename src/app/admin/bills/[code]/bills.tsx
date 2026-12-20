@@ -13,8 +13,9 @@ import BatchPriceForm from './batch-price-form'
 import PriceRow, { type Repricing } from './price-row'
 import PlayerBillsTab from './player-bills-tab'
 import { ask, notify } from '@/app/_components/dialog'
-import { isEarlyLock, priceLockDenial } from '@/lib/box/price-lock-rules'
+import { isEarlyLock, priceLockDenial, priceUnlockDenial } from '@/lib/box/price-lock-rules'
 import { formatReturnDeadline, returnDeadline } from '@/lib/returns/return-deadline'
+import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 
 // 後台定價與費用頁
 // 1. 定價：為每個品項（卡 × 稀有度）設定單價；無人訂購的品項展開才載入
@@ -172,6 +173,8 @@ export default function Bills() {
                 await notify(`${failLabel}: ${data.error}`, { title: '操作失敗' })
                 return false
             }
+            // 定版 / 解除定版會改卡盒狀態、定版後改價會新增待退款：頁首紅點與卡盒狀態跟著更新
+            notifyAdminNavChanged()
             if (data.message) await notify(data.message)
             await reloadPrices()
             return true
@@ -314,6 +317,7 @@ export default function Bills() {
                             dirty={dirty}
                             unpricedDemandRows={unpricedDemandRows}
                             lockDenial={priceLockDenial(box, phaseNow)}
+                            unlockDenial={priceUnlockDenial(box)}
                             busy={busy || saving}
                             readOnly={readOnly}
                             onLock={handleLock}

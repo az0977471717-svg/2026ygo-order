@@ -186,6 +186,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             if (!orderable) {
                 submissionKey.current = null
                 setQtyMap({})
+                setOnlyPicked(false)
                 return
             }
             if (leftoverPhase) {
@@ -292,6 +293,9 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         // 改了張數，之前「沒收到回應」的待送資料就作廢（否則 1 小時內重新整理會把舊的選卡帶回來）
         clearPending(code)
         setQtyMap((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(max, (prev[skuId] || 0) + delta)) }))
+        // 減到一張都沒選：關掉「只看已選」（不然下次選第一張時整份卡表會只剩那張）
+        const next = Math.max(0, Math.min(max, (qtyMap[skuId] || 0) + delta))
+        if (totalQty - (qtyMap[skuId] || 0) + next === 0) setOnlyPicked(false)
     }
 
     const totalQty = Object.values(qtyMap).reduce((sum, q) => sum + q, 0)
@@ -452,6 +456,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     clearPending(code)
                     submissionKey.current = null
                     setQtyMap({})
+                    setOnlyPicked(false)
                     void notify(`網路不穩沒收到回應，但${kind}已經送出了（號碼牌 #${sent[0].ticketNo}）。\n請到上方「我的訂單」確認張數。`, {
                         title: `${kind}完成`,
                     })
@@ -468,6 +473,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             if (data.success) {
                 submissionKey.current = null
                 setQtyMap({})
+                setOnlyPicked(false)
                 const refreshPromise = loadLive(code).then(applyLive)
                 if (isLeftover) {
                     void ask(`${data.message}\n要直接前往本盒訂單查看或結帳嗎？`, {

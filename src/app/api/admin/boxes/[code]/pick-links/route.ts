@@ -4,6 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
 import { MAX_PICK_GROUPS, endOfTaipeiDay, loadPickMembers, loadPickState, newPickToken, splitIntoGroups } from '@/lib/order/pick-list'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 
 // 分卡分組連結（公布配卡後）
 // - GET：目前有效的連結（每組的編號範圍、人數、張數）、後來加的（產生連結後才有的卡，最後再拿）、
@@ -81,6 +82,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const expiresAt = endOfTaipeiDay()
 
         await prisma.$transaction(async (tx) => {
+            // 鎖住這次販售後再檢查：已封存（不再變動）不能重新產生；已產生的連結照樣能用到當天 23:59
+            const current = await lockBox(tx, box.id)
+            if (current?.status === 'ARCHIVED') throw new BoxConflict('已封存的卡盒不能產生分卡連結')
             await tx.pickLink.deleteMany({ where: { saleId: box.id } })
             await tx.pickLink.createMany({
                 data: split.map((g, i) => ({
@@ -112,6 +116,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             ...(await currentState(box.id)),
         })
     } catch (error) {
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        }
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -14,6 +14,7 @@ import { ChevronLeftIcon, HomeIcon } from '../../_components/icons'
 import type { PriceChange, QtyChange } from './change-notes'
 import OrderLine, { type Panel } from './order-line'
 import AdjustmentsSection, { type Adjustment, type Checkout } from './adjustments-section'
+import CheckedOutSummary from './checked-out-summary'
 import MissedSection from './missed-section'
 import { CheckoutBar, MultiReturnBar } from './checkout-bar'
 import { useRefreshOnReturn } from '@/app/_components/use-refresh-on-return'
@@ -146,6 +147,8 @@ export default function MyOrder() {
     const phase = getBoxPhase(box)
     const rules = orderRules({ box, tickets, approved, checkedOut: !!checkout })
     const { isPreorder, isPublished, isAllocating, isArchived, isLocked, returnDeadline, returnClosed, canCancel, canReturn, bill, payBill, supplement, pendingReturnCount } = rules
+    // 已結帳、沒有剩卡待補結帳：底部不放固定列（沒有按鈕可按），改在頁面裡放已結帳小結
+    const checkedOutOnly = !!checkout && !supplement
 
     // 下單入口：預購或開放中的剩卡加購期間才顯示（群內停售後不顯示）
     const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' && !box.leftoverClosedAt ? '剩卡加購' : null
@@ -355,7 +358,7 @@ export default function MyOrder() {
     const multiItems = multi ? Object.values(multi).filter((n) => n > 0).length : 0
 
     return (
-        <main className="min-h-screen bg-gray-100 pb-32 text-gray-800">
+        <main className={`min-h-screen bg-gray-100 ${checkedOutOnly ? 'pb-8' : 'pb-32'} text-gray-800`}>
             {/* 跟大廳、卡盒頁同樣的淺色頁首 */}
             <header className="bg-white border-b border-gray-200 sticky top-0 z-10 typing-static">
                 <div className="max-w-md mx-auto px-4 pt-3 pb-3">
@@ -454,7 +457,7 @@ export default function MyOrder() {
                     {!multi && (returnableGroupCount >= 2 || (pendingReturnCount > 0 && !isArchived)) && (
                         <div className="px-4 pb-2 flex flex-wrap justify-end gap-2 text-xs">
                             {pendingReturnCount > 0 && !isArchived && (
-                                <button onClick={withdrawAll} disabled={busy} className="text-gray-600 border border-gray-300 bg-white px-2 py-0.5 rounded">
+                                <button onClick={withdrawAll} disabled={busy} className="min-h-9 text-gray-600 border border-gray-300 bg-white px-3 py-1.5 rounded-lg font-bold">
                                     全部撤回（{pendingReturnCount} 張）
                                 </button>
                             )}
@@ -465,7 +468,7 @@ export default function MyOrder() {
                                         setMulti({})
                                     }}
                                     disabled={busy}
-                                    className="text-red-600 border border-red-200 bg-white px-2 py-0.5 rounded font-bold"
+                                    className="min-h-9 text-red-600 border border-red-200 bg-white px-3 py-1.5 rounded-lg font-bold"
                                 >
                                     申請退卡（多項）
                                 </button>
@@ -538,6 +541,7 @@ export default function MyOrder() {
                     )}
                 </section>
 
+                {checkedOutOnly && <CheckedOutSummary checkoutTotal={checkout?.checkoutTotal ?? bill.total} adjustments={adjustments} />}
                 <AdjustmentsSection adjustments={adjustments} checkout={checkout} busy={busy} onConfirmRefund={handleConfirmRefund} />
                 <MissedSection groups={missedGroups} qtyChanges={qtyChanges} />
 
@@ -556,7 +560,7 @@ export default function MyOrder() {
             {multi && (
                 <MultiReturnBar qty={multiQty} items={multiItems} busy={busy} onCancel={() => setMulti(null)} onSubmit={submitMulti} />
             )}
-            {bill.totalQty > 0 && !multi && (
+            {bill.totalQty > 0 && !multi && !checkedOutOnly && (
                 <CheckoutBar
                     bill={bill}
                     payBill={payBill}

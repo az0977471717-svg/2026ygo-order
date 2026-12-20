@@ -212,6 +212,26 @@ try {
     await sleep(300)
     const cleared = await pf.evaluate(() => ({ v: document.querySelector('input[type=search]').value, t: document.body.innerText }))
     check('卡表篩選', '按清除篩選後清空關鍵字、卡表回來', cleared.v === '' && cleared.t.includes('卡X') && cleared.t.includes('卡Y'))
+    // 往下捲收起頁首的卡盒名稱，往上捲展開
+    await pf.setViewport({ width: 420, height: 420 })
+    const h1Hidden = () => pf.evaluate(() => document.querySelector('header h1')?.classList.contains('sr-only') ?? false)
+    await pf.evaluate(() => window.scrollTo(0, 0))
+    await sleep(400)
+    for (const y of [60, 150, 260]) {
+        await pf.evaluate((v) => window.scrollTo(0, v), y)
+        await sleep(450)
+    }
+    const collapsed = await h1Hidden()
+    await shot(pf, '1-header-collapsed')
+    for (const y of [200, 120]) {
+        await pf.evaluate((v) => window.scrollTo(0, v), y)
+        await sleep(450)
+    }
+    const expanded = !(await h1Hidden())
+    check('卡盒頁頁首', '往下捲收起卡盒名稱、往上捲展開', collapsed && expanded, `收起 ${collapsed}、展開 ${expanded}`)
+    await pf.setViewport({ width: 420, height: 900 })
+    await pf.evaluate(() => window.scrollTo(0, 0))
+    await sleep(300)
     await pf.click('button[aria-label="增加 卡X R"]')
     await pf.type('input[type=search]', '卡Y')
     await sleep(300)
@@ -388,6 +408,15 @@ try {
     check('結帳與改價', '$0 剩卡補結帳訊息', sup.message.includes('不用另外付款'), sup.message)
     const zero = await q(`SELECT count(*)::int AS n FROM order_adjustments a JOIN orders o ON o.id = a.order_id WHERE o.sale_id = $1 AND a.amount = 0`, [saleId])
     check('結帳與改價', '沒有產生 $0 的調整帳', zero[0].n === 0)
+    // 已結帳、沒有待補：底部不放固定列，頁面裡有已結帳小結（結帳時金額、待結清的退款）
+    await goto(pa, `/orders/${CODE}`)
+    const done = await pa.evaluate(() => ({
+        t: document.body.innerText,
+        bar: [...document.querySelectorAll('.fixed')].some((el) => el.textContent.includes('已結帳・')),
+    }))
+    await shot(pa, '8-checked-out-summary')
+    check('已結帳小結', '底部沒有固定的已結帳列', !done.bar)
+    check('已結帳小結', '頁面有結帳時金額與待結清的退款', done.t.includes('結帳時金額') && done.t.includes('還有退款待結清'))
 
     // ---------- 露天導出：鎖住販售後讀剩卡、寫導出張數；同時兩台導出不互相蓋掉 ----------
     // Y：A 退卡核准、沒人排隊 → 剩卡 1 張
@@ -412,6 +441,16 @@ try {
     // ---------- 封存與準備中：已封存、準備中 ----------
     const links = await must('admin', 'POST', `/api/admin/boxes/${CODE}/pick-links`, { groups: 1 })
     const token = (links.links ?? links.groups ?? [])[0]?.token ?? (await q(`SELECT token FROM pick_links WHERE sale_id = $1 LIMIT 1`, [saleId]))[0]?.token
+    // 分卡頁：勾完成後底部有「復原」，按下就改回沒完成
+    await goto(pa, `/pick/${token}`)
+    await pa.click('input[type=checkbox][aria-label^="標記第"]')
+    await sleep(300)
+    const toast = await text(pa)
+    await shot(pa, '9-pick-undo')
+    await pa.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '復原')?.click())
+    await sleep(300)
+    const undone = await pa.evaluate(() => !document.querySelector('input[type=checkbox][aria-label^="標記第"]').checked)
+    check('分卡頁', '勾完成後出現復原，按下改回沒完成', toast.includes('已完成') && toast.includes('復原') && undone)
     const arch = await api('admin', 'POST', `/api/admin/boxes/${CODE}/archive`, { archive: true })
     check('封存與準備中', '封存成功', arch.data?.success, arch.data?.error ?? '')
     const unlock = await api('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: false })

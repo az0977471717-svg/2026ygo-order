@@ -71,7 +71,7 @@ export default function AdjustmentsSection({
                     <span>
                         結帳 {formatPrice(checkout.checkoutTotal)} {adjustmentTotal < 0 ? '−' : '+'} 調整 {formatPrice(Math.abs(adjustmentTotal))}
                     </span>
-                    <strong>實付 {formatPrice(checkout.checkoutTotal + adjustmentTotal)}</strong>
+                    <strong>全部結清後實付 {formatPrice(checkout.checkoutTotal + adjustmentTotal)}</strong>
                 </div>
             )}
         </section>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 
 // 分卡分組連結（免登入、唯讀）：開盒當天給幫忙分卡的人
@@ -69,12 +69,32 @@ export default function PickView() {
         }
     }, [token, reloadKey])
 
-    const toggleDone = (no: number) => {
+    // 剛勾完成的那一位：底部浮出 4 秒「復原」（誤觸時一鍵改回；開著隱藏已完成時那一列會馬上消失）
+    const [undo, setUndo] = useState<{ no: number; name: string } | null>(null)
+    const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+    useEffect(() => () => {
+        if (undoTimer.current) clearTimeout(undoTimer.current)
+    }, [])
+    const setDone = (no: number, done: boolean) =>
         setDoneNos((prev) => {
-            const next = prev.includes(no) ? prev.filter((x) => x !== no) : [...prev, no]
+            const next = done ? (prev.includes(no) ? prev : [...prev, no]) : prev.filter((x) => x !== no)
             saveDone(token, next)
             return next
         })
+    const toggleDone = (m: { no: number; name: string }) => {
+        const nowDone = !doneNos.includes(m.no)
+        setDone(m.no, nowDone)
+        if (undoTimer.current) clearTimeout(undoTimer.current)
+        if (nowDone) {
+            setUndo({ no: m.no, name: m.name })
+            undoTimer.current = setTimeout(() => setUndo(null), 4000)
+        } else setUndo(null)
+    }
+    const undoDone = () => {
+        if (!undo) return
+        setDone(undo.no, false)
+        if (undoTimer.current) clearTimeout(undoTimer.current)
+        setUndo(null)
     }
 
     if (error) {
@@ -105,7 +125,7 @@ export default function PickView() {
     const percent = data.members.length > 0 ? Math.round((doneCount / data.members.length) * 100) : 0
 
     return (
-        <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
+        <main className="min-h-screen bg-gray-100 pb-24 text-gray-800">
             <header className="bg-slate-800 text-white p-4 shadow-md sticky top-0 z-10 typing-static">
                 <h1 className="text-lg font-bold">
                     📋 {data.box?.code} 第 {data.groupNo} 組
@@ -169,7 +189,7 @@ export default function PickView() {
                                         <input
                                             type="checkbox"
                                             checked={done}
-                                            onChange={() => toggleDone(m.no)}
+                                            onChange={() => toggleDone(m)}
                                             aria-label={`標記第 ${m.no} 號 ${m.name} 已分完`}
                                             className="w-5 h-5 shrink-0 accent-emerald-600"
                                         />
@@ -204,6 +224,19 @@ export default function PickView() {
                     })
                 )}
             </div>
+            {undo && (
+                <div
+                    role="status"
+                    className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 max-w-md mx-auto bg-gray-800 text-white rounded-xl shadow-lg pl-4 pr-2 py-2 flex items-center justify-between gap-2 text-sm"
+                >
+                    <span className="min-w-0 truncate">
+                        ✓ #{undo.no} {undo.name} 已完成
+                    </span>
+                    <button type="button" onClick={undoDone} className="shrink-0 min-h-9 px-3 font-bold text-emerald-300 underline">
+                        復原
+                    </button>
+                </div>
+            )}
         </main>
     )
 }

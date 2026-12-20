@@ -17,6 +17,7 @@ import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type Pendi
 import { buildDraft, draftStorageKey, restoreDraft } from '@/lib/order/order-draft'
 import { MAX_QTY_PER_SKU } from '@/lib/order/order-items'
 import { useRefreshOnReturn } from '@/app/_components/use-refresh-on-return'
+import { useCollapseOnScroll } from '@/app/_components/use-collapse-on-scroll'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前店長配卡中，只能檢視
 // 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
@@ -178,6 +179,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         }
     }, [zoom])
 
+    const headerCollapsed = useCollapseOnScroll()
     // 上次即時資料的階段（null = 還沒載入過）：判斷是不是從預購跨到剩卡加購
     const phaseRef = useRef<'OPEN' | 'LEFTOVER' | 'OTHER' | null>(null)
     const applyLive = useCallback(
@@ -549,8 +551,9 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         <main className="min-h-screen bg-gray-100 pb-28 text-gray-800">
             {/* 跟大廳同樣的淺色頁首；加購、剩卡加購用標題旁的標籤提示（原本整條頁首變黃色） */}
             <header className="bg-white border-b border-gray-200 sticky top-0 z-10 typing-static">
-                <div className="max-w-md mx-auto px-4 pt-3 pb-2">
-                    <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                {/* 往下捲時收起大廳連結與卡盒名稱，只留「盒號・截單」一行（搜尋與篩選照樣固定），往上捲再展開 */}
+                <div className={`max-w-md mx-auto px-4 ${headerCollapsed ? 'pt-1.5 pb-1' : 'pt-3 pb-2'}`}>
+                    <div className={`flex items-center justify-between gap-2 text-xs font-bold ${headerCollapsed ? 'hidden' : ''}`}>
                         <Link href="/" className="flex items-center gap-1 text-gray-600 hover:text-gray-800 py-1.5 pr-2">
                             <ChevronLeftIcon size={16} />
                             大廳
@@ -562,7 +565,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                             </Link>
                         )}
                     </div>
-                    <h1 className="text-lg font-black leading-snug scroll-line">{catalog.name}</h1>
+                    <h1 className={`text-lg font-black leading-snug scroll-line ${headerCollapsed ? 'sr-only' : ''}`}>{catalog.name}</h1>
                     <p className="flex items-center gap-2 text-xs text-gray-600 mt-0.5 min-w-0">
                         {isAddon && (
                             <span

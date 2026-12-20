@@ -1,4 +1,5 @@
-// CDP 巡檢（MVP）：用本機 Chrome 走一遍群友頁、後台露天頁的照片上傳與導出，產出精簡報告與截圖
+// CDP 巡檢：用本機 Chrome 走一遍群友頁（含深色模式對比度）、後台常用頁、露天頁的照片上傳與導出，產出精簡報告與截圖
+// 與 npm run integration 分工：這裡只看畫面（溢出、錯誤、對比度、小按鈕），互動流程與資料正確性交給整合測試
 // 用法：先 npx next dev -p 3100，再 npm run cdp [-- --box ZCODE] [--headful]
 // 安全閥（見 safety.mjs）：只打 localhost:3100、.env 資料庫不能等於正式站／朋友站、只碰 Z 開頭的測試卡盒
 // 網路隔離：非本機請求一律擋下；R2 的 PUT 回假的 200、讀圖回固定小圖，不會真的上傳或下載 R2
@@ -31,6 +32,10 @@ const apiErrors = [] // { method, path, status }
 const consoleErrors = [] // { where, text }
 const blocked = new Set() // 被擋下的非本機網域
 const dialogs = [] // 導出時自動處理的對話框
+const colorIssues = [] // { where, level: 高風險|提示, ratio, text, fg, bg }
+const smallTargets = [] // { where, text, w, h }
+const coverage = [] // { area, label, status: 已巡|略過, reason }
+const cover = (area, label, status, reason = '') => coverage.push({ area, label, status, reason })
 let where = '啟動'
 // 精準豁免：只在「我的訂單：無對外單卡預購的防呆」檢查期間，豁免這一盒 GET /api/my/orders/<盒> 的 404（API 與對應的主控台訊息）
 let guard = null // { path, hits: [status...] }
@@ -199,6 +204,162 @@ async function inspectPage(page, label, p, vp) {
     if (apiErrors.length > before.api) problems.push(`API 錯誤 ${apiErrors.length - before.api} 筆`)
     if (consoleErrors.length > before.con) problems.push(`主控台錯誤 ${consoleErrors.length - before.con} 筆`)
     add(`${label}（${vp.name}）`, problems.length ? 'FAIL' : 'PASS', problems.length ? `${problems.join('、')}｜${file}` : file)
+}
+
+// ---- 深色模式對比度（只跑手機尺寸；色票與寬度無關） ----
+// 文字色對「實際看到的背景」：背景常是透明的，沿著上層一路合成（最底當白色）；顏色字串交給 canvas 轉成 RGB（oklch 等格式也能算）
+// 排除：看不見的（隱藏、sr-only、寬高很小）、停用或半透明的（disabled:opacity-40 本來就淡）、壓在圖片／漸層上的（算不出背景）
+// 分級：< 2.5 高風險（這次壞掉的都在 1.1～2.1）、2.5～3 提示（次要灰字常落在這區，不算失敗）
+async function auditColors(page) {
+    return page.evaluate(() => {
+        const cv = document.createElement('canvas')
+        cv.width = cv.height = 1
+        const ctx = cv.getContext('2d', { willReadFrequently: true })
+        const cache = new Map()
+        const rgba = (c) => {
+            if (cache.has(c)) return cache.get(c)
+            ctx.clearRect(0, 0, 1, 1)
+            ctx.fillStyle = '#000'
+            ctx.fillStyle = c
+            ctx.fillRect(0, 0, 1, 1)
+            const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+            const v = { r, g, b, a: a / 255 }
+            cache.set(c, v)
+            return v
+        }
+        const over = (top, base) => ({
+            r: top.r * top.a + base.r * (1 - top.a),
+            g: top.g * top.a + base.g * (1 - top.a),
+            b: top.b * top.a + base.b * (1 - top.a),
+            a: 1,
+        })
+        const lum = ({ r, g, b }) => {
+            const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+        }
+        const hex = ({ r, g, b }) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')
+        const out = []
+        const seen = new Set()
+        for (const el of document.body.querySelectorAll('*')) {
+            if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'svg', 'PATH', 'path'].includes(el.tagName)) continue
+            const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(' ').trim()
+            if (!own || !/[\p{L}\p{N}]/u.test(own)) continue
+            const rect = el.getBoundingClientRect()
+            if (rect.width < 4 || rect.height < 4) continue
+            const cs = getComputedStyle(el)
+            if (cs.visibility !== 'visible' || cs.display === 'none') continue
+            if (el.closest('button:disabled, fieldset:disabled, [aria-disabled="true"], input:disabled')) continue
+            // 背景：由自己往上收集，遇到圖片／漸層就不判；任何一層半透明（opacity < 1）就不判
+            const layers = []
+            let skip = false
+            for (let n = el; n; n = n.parentElement) {
+                const ns = getComputedStyle(n)
+                if (ns.backgroundImage !== 'none' || Number(ns.opacity) < 1) {
+                    skip = true
+                    break
+                }
+                const bg = rgba(ns.backgroundColor)
+                if (bg.a > 0) layers.push(bg)
+                if (bg.a >= 1) break
+            }
+            if (skip) continue
+            let bg = { r: 255, g: 255, b: 255, a: 1 }
+            for (const l of layers.reverse()) bg = over(l, bg)
+            const fgRaw = rgba(cs.color)
+            if (fgRaw.a === 0) continue
+            const fg = over(fgRaw, bg)
+            const [l1, l2] = [lum(fg), lum(bg)].sort((a, b) => b - a)
+            const ratio = (l1 + 0.05) / (l2 + 0.05)
+            if (ratio >= 3) continue
+            const text = own.slice(0, 30)
+            const key = `${text}|${hex(fg)}|${hex(bg)}`
+            if (seen.has(key)) continue
+            seen.add(key)
+            const level = ratio < 2.5 ? '高風險' : '提示'
+            if (level === '高風險') el.style.outline = '3px solid #ff00ff'
+            out.push({ level, ratio: Math.round(ratio * 100) / 100, text, fg: hex(fg), bg: hex(bg) })
+        }
+        return out
+    })
+}
+
+// ---- 手機小按鈕（只列報告參考，不算失敗）：按鈕、role=button、非行內的連結，寬高較小的一邊 < 32px ----
+async function auditTapTargets(page) {
+    return page.evaluate(() => {
+        const out = []
+        const seen = new Set()
+        for (const el of document.querySelectorAll('button, [role="button"], a[href]')) {
+            if (el.matches(':disabled, [aria-disabled="true"]')) continue
+            const cs = getComputedStyle(el)
+            if (cs.visibility !== 'visible' || cs.display === 'none') continue
+            if (el.tagName === 'A' && cs.display === 'inline') continue
+            const r = el.getBoundingClientRect()
+            if (r.width < 2 || r.height < 2) continue
+            if (Math.min(r.width, r.height) >= 32) continue
+            const text = (el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 24) || '（無文字）'
+            const key = `${text}|${Math.round(r.width)}x${Math.round(r.height)}`
+            if (seen.has(key)) continue
+            seen.add(key)
+            out.push({ text, w: Math.round(r.width), h: Math.round(r.height) })
+        }
+        return out
+    })
+}
+
+// 手機頁面巡檢後，順手量小按鈕
+async function inspectMobile(page, label, p) {
+    await inspectPage(page, label, p, VIEWPORTS[0])
+    const list = await auditTapTargets(page).catch(() => [])
+    for (const t of list) smallTargets.push({ where: label, ...t })
+}
+
+// 深色模式巡檢一頁：一般巡檢＋對比度；有高風險就框起來另存一張整頁截圖，項目算失敗
+async function inspectDark(page, label, p) {
+    const name = `${label}（深色）`
+    await inspectPage(page, name, p, VIEWPORTS[0])
+    const dark = await page
+        .waitForFunction(() => document.documentElement.classList.contains('player-dark'), { timeout: 10000 })
+        .then(() => true)
+        .catch(() => false)
+    if (!dark) return add(`${name} 對比度`, 'FAIL', '頁面沒有套上深色模式（player-dark）')
+    await recordColors(page, name)
+}
+
+async function recordColors(page, name) {
+    const list = await auditColors(page).catch((e) => (add(`${name} 對比度`, 'FAIL', `量測中斷：${short(e.message, 60)}`), null))
+    if (!list) return
+    for (const c of list) colorIssues.push({ where: name, ...c })
+    const high = list.filter((c) => c.level === '高風險')
+    const warn = list.length - high.length
+    if (high.length) {
+        const file = `${name}-對比度.png`
+        await page.screenshot({ path: path.join(outDir, file), fullPage: true })
+        add(`${name} 對比度`, 'FAIL', `高風險 ${high.length} 處（洋紅框）：${high.slice(0, 3).map((c) => `「${c.text}」${c.ratio}:1`).join('、')}｜${file}`)
+    } else add(`${name} 對比度`, 'PASS', warn ? `提示 ${warn} 處（2.5～3:1，見下方清單）` : '全部 ≥ 3:1')
+}
+
+// 分卡頁復原條（深色）：勾第一位完成 → 量對比 → 按復原改回；勾選只存在這台的本機儲存，不動伺服器資料
+async function checkPickUndo(page) {
+    const name = '分卡頁復原條（深色）'
+    where = name
+    try {
+        const box = await page.$('input[type=checkbox][aria-label^="標記第"]')
+        if (!box) return add(name, 'SKIP', '這組沒有群友')
+        if (await box.evaluate((el) => el.checked)) return add(name, 'SKIP', '第一位已經勾完成（不動既有勾選）')
+        await box.click()
+        const shown = await page
+            .waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '復原'), { timeout: 3000 })
+            .then(() => true)
+            .catch(() => false)
+        if (!shown) return add(name, 'FAIL', '勾完成後沒有出現「復原」')
+        await recordColors(page, name)
+        await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '復原')?.click())
+        await new Promise((r) => setTimeout(r, 300))
+        const undone = await box.evaluate((el) => !el.checked)
+        add(`${name}：按復原改回`, undone ? 'PASS' : 'FAIL', undone ? '' : '按復原後仍是已完成（請手動取消勾選）')
+    } catch (e) {
+        add(name, 'FAIL', `檢查中斷：${short(e.message, 80)}`)
+    }
 }
 
 async function setViewport(page, vp) {
@@ -436,6 +597,13 @@ function writeReport(meta) {
         lines.push('', `## ${title}（${arr.length}）`, ...arr.slice(0, 20).map(fmt))
         if (arr.length > 20) lines.push(`- …還有 ${arr.length - 20} 筆`)
     }
+    // 涵蓋範圍：避免「全部通過但其實一半略過」的假安心
+    lines.push('', '## 涵蓋範圍', '', '| 區塊 | 頁面 | 狀態 | 說明 |', '|---|---|---|---|')
+    for (const c of coverage) lines.push(`| ${c.area} | ${c.label} | ${c.status === '已巡' ? '✅ 已巡' : '⏭️ 略過'} | ${c.reason} |`)
+    const high = colorIssues.filter((c) => c.level === '高風險')
+    section('深色模式對比度：高風險（< 2.5:1，畫面上框洋紅色）', high, (c) => `- ${c.where}：「${c.text}」${c.ratio}:1（字 ${c.fg}／底 ${c.bg}）`)
+    section('深色模式對比度：提示（2.5～3:1，次要灰字常在這區）', colorIssues.filter((c) => c.level === '提示'), (c) => `- ${c.where}：「${c.text}」${c.ratio}:1（字 ${c.fg}／底 ${c.bg}）`)
+    section('手機小按鈕（寬或高 < 32px，只供參考、不算失敗）', smallTargets, (t) => `- ${t.where}：「${t.text}」${t.w}×${t.h}`)
     section('API 錯誤', apiErrors, (e) => `- ${e.where}：${e.method} ${e.path} → ${e.status}`)
     section('主控台錯誤', consoleErrors, (e) => `- ${e.where}：${e.text}`)
     section('導出時自動處理的對話框', dialogs, (d) => `- ${d}`)
@@ -473,27 +641,76 @@ async function main() {
         playerBoxCode = playerBox?.code ?? null
         const rutenBoxInfo = box ? zBoxes.find((b) => b.code === box.code) : null
 
-        // 群友頁（大廳、說明不綁卡盒，照常巡檢）
+        // 分卡頁：只用現成的分組連結（主動產生會讓既有連結失效），找有對外單卡預購的 Z 盒
+        let pickToken = null
+        for (const b of zBoxes.filter(hasLivePreorder).slice(0, 10)) {
+            const r = await getJson(page, `/api/admin/boxes/${encodeURIComponent(b.code)}/pick-links`)
+            const t = r.data?.links?.[0]?.token
+            if (t) {
+                pickToken = t
+                break
+            }
+        }
+
+        // 群友頁（大廳、說明、我的訂單總覽不綁卡盒，照常巡檢）
         await login(page, 'CDP巡檢群友', 'PLAYER', passcode)
-        const playerPages = [['大廳', '/'], ['說明', '/help']]
+        const playerPages = [['大廳', '/'], ['說明', '/help'], ['我的訂單總覽', '/orders']]
         if (playerBox) playerPages.push(['卡盒頁', `/box/${playerBox.code}`], ['我的訂單', `/orders/${playerBox.code}`])
-        else add('卡盒頁／我的訂單', 'SKIP', '找不到 Z 開頭、有非草稿單卡預購的卡盒，群友卡盒頁與訂單頁的正常顯示本次未驗證')
+        else {
+            add('卡盒頁／我的訂單', 'SKIP', '找不到 Z 開頭、有非草稿單卡預購的卡盒，群友卡盒頁與訂單頁的正常顯示這次不驗')
+            cover('群友', '卡盒頁、單盒訂單頁', '略過', '沒有 Z 開頭、有對外單卡預購的卡盒')
+        }
         for (const vp of VIEWPORTS) {
             await setViewport(page, vp)
-            for (const [label, p] of playerPages) await inspectPage(page, label, p, vp)
+            for (const [label, p] of playerPages) {
+                if (vp === VIEWPORTS[0]) await inspectMobile(page, label, p)
+                else await inspectPage(page, label, p, vp)
+            }
         }
+        for (const [label] of playerPages) cover('群友', label, '已巡', '手機＋桌面')
         // 露天測試盒沒有對外單卡預購：確認「我的訂單」擋得住
         if (box && rutenBoxInfo && !hasLivePreorder(rutenBoxInfo)) await checkOrdersGuard(page, box.code)
+
+        // 深色模式（只跑手機；開關存在本機，巡完關掉）
+        await setViewport(page, VIEWPORTS[0])
+        await goto(page, '/help')
+        await page.evaluate(() => localStorage.setItem('player-dark-mode', '1'))
+        for (const [label, p] of playerPages) await inspectDark(page, label, p)
+        if (pickToken) {
+            await inspectDark(page, '分卡頁', `/pick/${pickToken}`)
+            await checkPickUndo(page)
+            cover('深色', '分卡頁（含復原條）', '已巡', '用現成的分組連結')
+        } else cover('深色', '分卡頁', '略過', '沒有現成、未過期的分組連結（不主動產生，避免既有連結失效）')
+        await page.evaluate(() => localStorage.removeItem('player-dark-mode'))
+        cover('深色', playerPages.map(([l]) => l).join('、'), '已巡', '手機')
 
         // 後台
         await login(page, 'CDP巡檢店長', 'ADMIN', passcode)
         for (const vp of VIEWPORTS) {
             await setViewport(page, vp)
-            await inspectPage(page, '後台首頁', '/admin', vp)
+            if (vp === VIEWPORTS[0]) await inspectMobile(page, '後台首頁', '/admin')
+            else await inspectPage(page, '後台首頁', '/admin', vp)
         }
+        cover('後台', '後台首頁', '已巡', '手機＋桌面')
+        // 店長在手機上常用的頁面：只打開看，不按會改資料的按鈕
+        await setViewport(page, VIEWPORTS[0])
+        const adminPages = [['財務', '/admin/finance'], ['會員', '/admin/members'], ['操作紀錄', '/admin/logs'], ['系統設定', '/admin/system']]
+        const settingsBox = playerBox?.code ?? box?.code ?? null
+        if (settingsBox) adminPages.push(['設定頁', `/admin/settings/${settingsBox}`])
+        else cover('後台', '設定頁', '略過', '沒有 Z 開頭的測試卡盒')
+        // 開盒、訂單、退卡、帳單只對有單卡預購的卡盒有效（純上架露天的盒會 404）
+        if (playerBox) {
+            const c = playerBox.code
+            adminPages.push(['開盒配卡', `/admin/opening/${c}`], ['訂單', `/admin/orders/${c}`], ['退卡', `/admin/returns/${c}`], ['帳單', `/admin/bills/${c}`])
+        } else cover('後台', '開盒配卡、訂單、退卡、帳單', '略過', '沒有 Z 開頭、有對外單卡預購的卡盒')
+        for (const [label, p] of adminPages) await inspectMobile(page, label, p)
+        cover('後台', adminPages.map(([l]) => l).join('、'), '已巡', '手機')
+
         if (!box || box.unusable) {
+            cover('後台', '露天頁（上傳、導出）', '略過', '沒有可用的 Z 開頭露天測試盒')
             add('露天上傳與導出', 'SKIP', '找不到露天頁可用（沒結束、有品項）的 Z 開頭卡盒（可用 --box ZCODE --sale 販售id 指定）')
         } else {
+            cover('後台', '露天頁（上傳、導出）', '已巡', `桌面；${box.code}${box.sale ? `（販售 ${box.sale}）` : ''}`)
             await setViewport(page, VIEWPORTS[1])
             await inspectPage(page, '露天頁', `/admin/ruten/${box.code}${box.sale ? `?sale=${box.sale}` : ''}`, VIEWPORTS[1])
             where = '露天頁'

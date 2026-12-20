@@ -28,6 +28,7 @@
   - 朋友站：`npm run db:diff:friend` → `npm run db:push:friend`
   - 會刪欄位、改格式的破壞性改動要先寫搬移腳本並備份。
 - 每次上線 main：升版本（`npm version x.y.0 --no-git-tag-version`）、commit `chore(main):版本 x.y.0`、打標籤 `vx.y.0`、`git push origin main vx.y.0`。
+  - 只有小修正（例如幾行樣式、文案，加上測試或腳本）時升修訂號 x.y.z（例 2.8.0 → 2.8.1），其餘照舊升 x.y.0。
 - 推完 `origin main` 後，**主動提醒並詢問使用者要不要一起推朋友站**（未經使用者明確同意不自行推）。
 - 朋友站：`git push friend main` → `npm run deploy:friend`（有 schema 改動時先 `db:diff:friend` → `db:push:friend`）。不要繞過朋友那邊的存取控管。
 

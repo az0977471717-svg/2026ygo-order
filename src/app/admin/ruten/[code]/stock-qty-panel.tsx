@@ -231,7 +231,13 @@ export default function StockQtyPanel({
                                     </span>
                                 </span>
                                 <span className={`flex items-center border rounded-lg ${isChanged(i) ? 'bg-amber-50 border-amber-400' : 'border-slate-300'}`}>
-                                    <button type="button" onClick={() => step(i, -1)} aria-label={`${i.cardNumber} ${i.rarity} 少一${unit}`} className="w-8 h-8 text-base">
+                                    <button
+                                        type="button"
+                                        onClick={() => step(i, -1)}
+                                        disabled={(Number(valueOf(i)) || 0) <= 0}
+                                        aria-label={`${i.cardNumber} ${i.rarity} 少一${unit}`}
+                                        className="w-8 h-8 text-base disabled:opacity-30"
+                                    >
                                         −
                                     </button>
                                     <input

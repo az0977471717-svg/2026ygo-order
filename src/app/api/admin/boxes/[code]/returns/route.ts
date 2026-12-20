@@ -8,6 +8,7 @@ import { RETURN_ACTIONS } from '@/lib/order/leftover'
 import { ReturnConflict, returnTicketSelect, reviewReturn } from '@/lib/returns/return-review'
 import { cardName, memberDisplayName } from '@/lib/box/display-name'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { partialReturnMessage, runReturnChunks } from '@/lib/returns/return-batch'
 
 // 卡盒的退卡申請
 // - GET：待審核的申請（依申請時間先後），前端依玩家分組；附上申請人的退卡紀錄（history）
@@ -125,17 +126,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
-        const result = await prisma.$transaction(
+        // 先檢查整批（不鎖）：都還在申請中、同一位玩家；排好處理順序再分批
+        const ordered = await prisma.orderCardTicket.findMany({
+            where: { id: { in: ids as number[] }, ...pendingReturnWhere(box.id) },
+            orderBy: [{ returnRequestedAt: 'asc' }, { id: 'asc' }],
+            select: { id: true, order: { select: { userId: true } } },
+        })
+        if (ordered.length !== ids.length) throw new ReturnConflict('有申請剛剛已被處理（可能玩家撤回了），請重新整理')
+        if (new Set(ordered.map((t) => t.order.userId)).size !== 1) throw new ReturnConflict('一次審核只限同一位玩家')
+
+        // 每批一個交易（lib/returns/return-batch）：一次上百張不會因為超過交易時限整批失敗
+        const { tally: result, error: batchError } = await runReturnChunks(ordered.map((t) => t.id), (part) => prisma.$transaction(
             async (tx) => {
                 // 核准會遞補：鎖住卡盒，與結帳、重新公布配卡依序執行
                 if (approve) await lockBox(tx, box.id)
                 const tickets = await tx.orderCardTicket.findMany({
-                    where: { id: { in: ids as number[] }, ...pendingReturnWhere(box.id) },
+                    where: { id: { in: part }, ...pendingReturnWhere(box.id) },
                     orderBy: [{ returnRequestedAt: 'asc' }, { id: 'asc' }],
                     select: returnTicketSelect,
                 })
-                if (tickets.length !== ids.length) throw new ReturnConflict('有申請剛剛已被處理（可能玩家撤回了），請重新整理')
-                if (new Set(tickets.map((t) => t.order.userId)).size !== 1) throw new ReturnConflict('一次審核只限同一位玩家')
+                if (tickets.length !== part.length) throw new ReturnConflict('有申請剛剛已被處理（可能玩家撤回了），請重新整理')
 
                 let promoted = 0
                 let leftover = 0
@@ -151,7 +161,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 return { count: tickets.length, promoted, leftover, overfilled }
             },
             { timeout: 20000 }
-        )
+        ))
+        if (batchError) {
+            if (result.count === 0) throw batchError
+            const reason = batchError instanceof ReturnConflict ? batchError.message : serverErrorMessage(batchError)
+            return NextResponse.json(
+                { success: false, error: partialReturnMessage(approve ? '核准' : '駁回', result.count, ids.length, reason), partial: result.count },
+                { status: 409 }
+            )
+        }
 
         let message = approve ? `已核准 ${result.count} 張退卡` : `已駁回 ${result.count} 張退卡申請`
         if (approve && result.promoted + result.leftover > 0) {

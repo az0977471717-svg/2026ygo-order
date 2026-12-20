@@ -94,7 +94,11 @@ export default function Returns() {
                 // 待審退卡數變了：頁首紅點跟著更新
                 notifyAdminNavChanged()
                 await notify(data.message)
-            } else await notify(`${action}失敗: ${data.error}`, { title: '操作失敗' })
+            } else {
+                // 分批處理中途失敗：前面的批次已生效，紅點也要更新
+                if (data.partial) notifyAdminNavChanged()
+                await notify(`${action}失敗: ${data.error}`, { title: '操作失敗' })
+            }
             setResult(await loadReturns(code))
         } catch (e) {
             console.error(e)

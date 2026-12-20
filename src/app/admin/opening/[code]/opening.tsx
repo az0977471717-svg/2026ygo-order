@@ -390,7 +390,9 @@ export default function Opening() {
                 {/* 預填沒確認：一次全部確認（張數不變） */}
                 {!isArchived && !append.active && pendingAll > 0 && (
                     <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs text-amber-900">
-                        <span className="flex-1 min-w-0">還有 {pendingAll} 項開出張數是預填、沒確認（黃色）</span>
+                        <span className="flex-1 min-w-0">
+                            還有 {pendingAll} 項開出張數是預填、沒確認（黃色）：有人訂購 {pendingPrefill.length}、無人訂購 {pendingEmptyCount}
+                        </span>
                         <button
                             onClick={confirmAllPrefilled}
                             disabled={saving}
@@ -449,7 +451,7 @@ export default function Opening() {
                                 [
                                     ['all', '全部'],
                                     ['unfilled', `未填 (${unfilledDemand.length})`],
-                                    ['prefilled', `預填 (${pendingPrefill.length})`],
+                                    ['prefilled', `有人訂購的預填 (${pendingPrefill.length})`],
                                     ['short', `缺卡 (${shortDemandCount})`],
                                 ] as const
                             ).map(([id, label]) => (
@@ -565,6 +567,7 @@ export default function Opening() {
                 decreasedCount={decreased.length}
                 saving={saving}
                 dirty={dirty}
+                dirtyCount={Object.keys(drafts).length}
                 invalid={hasInvalidPulled(drafts)}
                 isDraft={isDraft}
                 isPublished={isPublished}
@@ -581,6 +584,9 @@ export default function Opening() {
                     aria-modal="true"
                     aria-label="填寫調低開出張數的原因"
                     className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+                    onKeyDown={(e) => {
+                        if (e.key === 'Escape') setReasonDialog(null)
+                    }}
                 >
                     <div className="w-full max-w-md rounded-xl bg-white p-4 shadow-xl space-y-3">
                         <h2 className="font-bold text-base text-slate-900">填寫調低開出張數的原因</h2>
@@ -599,6 +605,11 @@ export default function Opening() {
                             onChange={(e) => setReason(e.target.value)}
                             maxLength={200}
                             autoFocus
+                            enterKeyHint="done"
+                            onKeyDown={(e) => {
+                                // Enter 送出（輸入法選字中的 Enter 不算）
+                                if (e.key === 'Enter' && !e.nativeEvent.isComposing && reason.trim()) confirmReasonDialog()
+                            }}
                             placeholder="例：剩卡已於面交售出、張數填錯更正"
                             className="w-full text-sm border rounded-lg px-3 py-2 bg-gray-50"
                         />

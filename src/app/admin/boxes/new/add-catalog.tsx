@@ -89,6 +89,8 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
     // 匯入中離開（use-leave-guard）：點頁面上的連結先問（說清楚會少掉什麼）；關分頁 / 重新整理用瀏覽器內建的確認；
     // 離開就停在目前這一步，不在背景接著匯入（回來到「型錄與卡表」再匯入一次）
     const leftRef = useRef(false)
+    // 已查過的中文卡名（依卡盒代號）：失敗後按重試只查還沒查過的，不從第 0 張重查
+    const zhCacheRef = useRef<{ code: string; names: Map<string, string>; queried: Set<string> } | null>(null)
     // 型錄建好後向伺服器登記「這台正在匯入」：其他裝置暫時不能改這盒的型錄和卡片（box-task / lib/box/box-busy）
     const taskRef = useRef<BoxTask | null>(null)
     const LEFT = '離開了這頁，匯入停在這一步；按「重試」從這裡繼續'
@@ -229,15 +231,20 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
             const t = await BoxTask.start(code, 'IMPORT')
             if (isBusyInfo(t)) throw new Error(`這盒正在由 ${busyWho(t)} 處理，等那邊做完再按重試`)
             taskRef.current = t
-            update({ step: 'zh', zhDone: 0, zhFound: 0 })
-            const zh = new Map<string, string>()
+            if (zhCacheRef.current?.code !== code) zhCacheRef.current = { code, names: new Map(), queried: new Set() }
+            const cache = zhCacheRef.current
+            const zh = cache.names
+            const todo = names.filter((n) => !cache.queried.has(n))
+            update({ step: 'zh', zhDone: names.length - todo.length, zhFound: zh.size })
             let failed = false
-            for (const part of chunk(names, ZH_BATCH)) {
+            for (const part of chunk(todo, ZH_BATCH)) {
                 if (leftRef.current) throw new Error(LEFT)
                 const data = await postJson('/api/admin/import/zh-names', { names: part }).catch(() => ({ success: false }))
                 if (data.success) {
                     for (const [jp, name] of Object.entries(data.names as Record<string, string>)) zh.set(jp, name)
                     failed ||= !!data.failed
+                    // 這批有查到結果才記成查過（伺服器回報部分失敗時，下次重試再查一次）
+                    if (!data.failed) for (const n of part) cache.queried.add(n)
                 } else {
                     failed = true
                 }

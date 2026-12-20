@@ -147,10 +147,11 @@ try {
     await login('A', '測A', 'PLAYER')
     await login('B', '測B', 'PLAYER')
     await login('C', '測C', 'PLAYER')
+    await login('D', '測D', 'PLAYER')
 
     // ---------- 準備：卡盒、卡片、預購 ----------
     await must('admin', 'POST', '/api/admin/boxes', { code: CODE, name: `整合測試 ${CODE}`, releaseDate: new Date().toISOString() })
-    const nums = { X: `${CODE}-001`, Y: `${CODE}-002`, Z: `${CODE}-003`, W: `${CODE}-004` }
+    const nums = { X: `${CODE}-001`, Y: `${CODE}-002`, Z: `${CODE}-003`, W: `${CODE}-004`, V: `${CODE}-005`, U: `${CODE}-006` }
     for (const [k, n] of Object.entries(nums)) await must('admin', 'POST', `/api/admin/boxes/${CODE}/cards`, { cardNumber: n, name: `卡${k}`, rarities: ['R'] })
     const skuRows = await q(
         `SELECT s.id, c.card_number AS num FROM card_skus s JOIN cards c ON c.id = s.card_id JOIN boxes b ON b.id = c.box_id WHERE b.code = $1`,
@@ -172,6 +173,8 @@ try {
     await order('C', [{ skuId: sku.X, qty: 1 }, { skuId: sku.Z, qty: 1 }])
     // 店長自己也在團裡訂卡（Z 開出 0 張，公布後不會配到）
     await order('admin', [{ skuId: sku.Z, qty: 1 }])
+    // D 一次訂 120 張（V 99 + U 21），公布後測大批代為退卡
+    await order('D', [{ skuId: sku.V, qty: 99 }, { skuId: sku.U, qty: 21 }])
     console.log(`卡盒 ${CODE}（販售 ${saleId}），截單 ${closeAt.toLocaleTimeString()}`)
 
     // ---------- 退卡面板：截單時退卡面板自動關掉 ----------
@@ -231,6 +234,8 @@ try {
             { skuId: sku.Y, pulledQty: 1 },
             { skuId: sku.Z, pulledQty: 0 },
             { skuId: sku.W, pulledQty: 1 },
+            { skuId: sku.V, pulledQty: 99 },
+            { skuId: sku.U, pulledQty: 21 },
         ],
     })
     await must('admin', 'PUT', `/api/admin/boxes/${CODE}/prices`, {
@@ -238,6 +243,8 @@ try {
             { skuId: sku.X, price: 100 },
             { skuId: sku.Y, price: 80 },
             { skuId: sku.Z, price: 50 },
+            { skuId: sku.V, price: 10 },
+            { skuId: sku.U, price: 10 },
             { skuId: sku.W, price: 0 },
         ],
     })
@@ -290,6 +297,21 @@ try {
     check('未定價品項', '首頁未定價品項數不算開出 0 張的 Z', stats.stats.unpricedOrderedSkuCount === 0, `目前 ${stats.stats.unpricedOrderedSkuCount}`)
     const lock2 = await api('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: true })
     check('未定價品項', 'Z 沒價格也能定版', lock2.data?.success, lock2.data?.error ?? '')
+
+    // ---------- 大批代為退卡：一次 120 張分批交易，全部完成 ----------
+    const dTickets = await tickets(jars.D.id, saleId)
+    const t0 = Date.now()
+    const bulk = await api('admin', 'POST', `/api/admin/boxes/${CODE}/proxy-return`, {
+        ticketIds: dTickets.map((t) => t.id),
+        backfill: false,
+        reason: '整合測試大批代退',
+    })
+    const bulkMs = Date.now() - t0
+    const [dLeft] = await q(
+        `SELECT count(*)::int AS n FROM order_card_tickets t JOIN orders o ON o.id = t.order_id WHERE o.sale_id = $1 AND o.user_id = $2 AND t.status = 'ACTIVE'`,
+        [saleId, jars.D.id]
+    )
+    check('大批退卡', `一次代退 ${dTickets.length} 張全部完成`, bulk.data?.success && dLeft.n === 0, `${bulk.data?.message ?? bulk.data?.error}；剩 ${dLeft.n} 張；${(bulkMs / 1000).toFixed(1)} 秒`)
 
     // ---------- 員工取消自己的號碼牌：截單後只有員工能取消，紀錄要算店長代為操作 ----------
     const [adminZ] = await tickets(jars.admin.id, saleId)

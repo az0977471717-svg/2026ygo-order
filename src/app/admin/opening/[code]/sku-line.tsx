@@ -1,5 +1,15 @@
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
+import type { FocusEvent } from 'react'
 import { isInvalidPulled } from './opening-rules'
+
+// 點進開出張數就全選：預填的數字直接打新的蓋掉，不用先按退格
+const selectAll = (e: FocusEvent<HTMLInputElement>) => {
+    try {
+        e.currentTarget.select()
+    } catch {
+        // 少數瀏覽器的數字輸入框不支援選取，維持原本行為
+    }
+}
 
 // 開盒對照的一行（有人訂購 demand / 無人訂購 empty 共用）
 // - 一般模式：開出張數輸入框；開出比需求少標紅、預填標黃並有「✓ 正確」，下方顯示缺 / 多幾張
@@ -97,6 +107,7 @@ export default function SkuLine({
                     <input
                         type="number"
                         inputMode="numeric"
+                        onFocus={selectAll}
                         min={0}
                         value={addValue}
                         onChange={(e) => onAddChange(e.target.value)}
@@ -117,6 +128,7 @@ export default function SkuLine({
                 <input
                     type="number"
                     inputMode="numeric"
+                        onFocus={selectAll}
                     min={0}
                     value={pulledValue}
                     disabled
@@ -139,6 +151,7 @@ export default function SkuLine({
                     <input
                         type="number"
                         inputMode="numeric"
+                        onFocus={selectAll}
                         min={0}
                         value={pulledValue}
                         onChange={(e) => onPulledChange(e.target.value)}

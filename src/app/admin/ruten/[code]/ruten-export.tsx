@@ -130,6 +130,8 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     const [exporting, setExporting] = useState(false)
     const itemModeFlag = isItemMode(preview?.box)
     const qtyWord = itemModeFlag ? '數量' : '張數'
+    // 已結束（唯讀）又沒有剛導出的檔案要補下載：底部導出列只會是灰掉的按鈕，不佔手機畫面
+    const hideBottomBar = !!preview?.box?.ended && !lastCsv && !lastZip
     useLeaveGuard(
         exporting || photo.anyUploading || dirty || stockDirty,
         exporting || photo.anyUploading
@@ -446,7 +448,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
             }`
 
     return (
-        <main className={`min-h-screen bg-gray-100 text-gray-800 ${lastCsv || lastZip ? 'pb-36' : 'pb-28'}`}>
+        <main className={`min-h-screen bg-gray-100 text-gray-800 ${hideBottomBar ? 'pb-6' : lastCsv || lastZip ? 'pb-36' : 'pb-28'}`}>
             <AdminHeader
                 title="🛒 導出露天批量上架工具"
                 subtitle={`${preview.box.stock ? '露天上架' : preview.box.direct ? '不開團' : '單卡預購剩卡'} ${items.filter((i) => i.qty > 0).length} 項`}
@@ -700,7 +702,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                                     boxCode={preview.box?.code}
                                     onPick={(checked) => setPicked((p) => ({ ...p, [i.skuId]: checked }))}
                                     onOpenPhoto={() => photo.openPicker(i)}
-                                    onRemovePhoto={() => photo.remove(i)}
+                                    onRemovePhoto={() => photo.remove(i, itemModeFlag)}
                                     onClearExported={() => clearExported([i])}
                                     onPriceChange={(v) => setDraftPrice(i, v)}
                                     onPriceFocus={jump.keepInputVisible}
@@ -713,6 +715,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
 
             {/* 底部：導出按鈕（手機輸入時先隱藏，收起鍵盤後出現） */}
             {/* 手機打字時隱藏（typing-hidden，見 _components/typing-watcher），避免和鍵盤一起蓋住輸入格 */}
+            {!hideBottomBar && (
             <div className="fixed bottom-0 inset-x-0 z-10 bg-white border-t shadow-lg px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] typing-hidden">
                 {(lastCsv || lastZip) && (
                     <div className="max-w-2xl mx-auto mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
@@ -767,6 +770,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     )}
                 </div>
             </div>
+            )}
 
             {/* 露天照片共用的選檔框：手機會讓使用者選拍照或從相簿選 */}
             <input type="file" accept="image/*" className="hidden" {...photo.inputProps} />

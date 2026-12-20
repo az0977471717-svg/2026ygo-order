@@ -158,6 +158,8 @@ export default function ProxyReturn({
                 onDone()
             } else {
                 await notify(`代為退卡失敗: ${d.error}`, { title: '操作失敗' })
+                // 分批處理中途失敗：前面的批次已生效，跟成功一樣更新上方清單
+                if (d.partial) onDone()
             }
             await loadPlayer(user)
         } catch (e) {

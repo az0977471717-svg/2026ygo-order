@@ -58,6 +58,8 @@ export default function ReferenceFill({
     const [current, setCurrent] = useState('')
     const [result, setResult] = useState<Result | null>(null)
     const stopRef = useRef(false)
+    // 查詢 Yugipedia 清單中（planning）按停止：中斷這次請求，不再等結果（伺服器那邊跑完就丟掉）
+    const planAbort = useRef<AbortController | null>(null)
     // 離開這頁而停下：結束時不再跳視窗（人已經在別頁了）
     const leftRef = useRef(false)
     // 補圖期間向伺服器登記「這台正在補」：其他裝置暫時不能改這盒的型錄和卡片（box-task / lib/box/box-busy）
@@ -86,6 +88,7 @@ export default function ReferenceFill({
         () => {
             leftRef.current = true
             stopRef.current = true
+            planAbort.current?.abort()
             endTask()
         }
     )
@@ -194,15 +197,23 @@ ${r.hint ?? '請隔半小時以上再按一次「補參考卡圖」，會從還�
 
         let items: Item[]
         try {
-            const data = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/reference-images`, { method: 'POST' }).then((res) => res.json())
+            planAbort.current = new AbortController()
+            const data = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/reference-images`, {
+                method: 'POST',
+                signal: planAbort.current.signal,
+            }).then((res) => res.json())
             if (!data.success) return finish({ ...r, failed: data.error, remaining: missing })
             items = data.items
             r.notFound.push(...(data.notFound as Miss[]))
             r.mismatch.push(...((data.mismatch ?? []) as Mismatch[]))
             onMismatch(r.mismatch)
         } catch {
+            if (stopRef.current) return finish({ ...r, stopped: true, remaining: missing })
             return finish({ ...r, failed: '查詢請求失敗，請確認網路狀態', remaining: missing })
+        } finally {
+            planAbort.current = null
         }
+        if (stopRef.current) return finish({ ...r, stopped: true, remaining: missing })
 
         setPhase('running')
         setDone(0)
@@ -275,8 +286,14 @@ ${r.hint ?? '請隔半小時以上再按一次「補參考卡圖」，會從還�
                             {phase === 'planning' ? '查詢 Yugipedia 中...' : `補參考卡圖 ${done} / ${total}`}
                         </span>
                         <span className="flex-1 min-w-0 truncate text-gray-500">{current && `正在補 ${current}`}</span>
-                        {phase === 'running' && (
-                            <button onClick={() => (stopRef.current = true)} className="text-red-600 underline">
+                        {(
+                            <button
+                                onClick={() => {
+                                    stopRef.current = true
+                                    planAbort.current?.abort()
+                                }}
+                                className="text-red-600 underline"
+                            >
                                 停止
                             </button>
                         )}

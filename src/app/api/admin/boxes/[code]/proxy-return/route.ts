@@ -6,6 +6,7 @@ import { lockBox } from '@/lib/core/box-lock'
 import { adminReturn, ReturnConflict, returnTicketSelect } from '@/lib/returns/return-review'
 import { cardName } from '@/lib/box/display-name'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { partialReturnMessage, runReturnChunks } from '@/lib/returns/return-batch'
 
 // 管理員代為退卡（退卡申請頁）：群友沒有自己申請（例如過了退卡申請期限，在 LINE 上告知、管理員同意）
 // - GET ?user=<userId>：這位群友在這盒可以代退的卡（還沒結帳、沒有審核中的申請；配卡公布後只列配到的卡）
@@ -91,19 +92,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
-        const result = await prisma.$transaction(
+        // 先檢查整批（不鎖）：都還有效、同一位群友；排好處理順序再分批
+        const ordered = await prisma.orderCardTicket.findMany({
+            where: { id: { in: ids as number[] }, status: 'ACTIVE', order: { saleId: box.id } },
+            orderBy: [{ ticketNo: 'desc' }, { id: 'desc' }],
+            select: { id: true, order: { select: { userId: true } } },
+        })
+        if (ordered.length !== ids.length) throw new ReturnConflict('有卡片狀態剛剛變了（可能已退或已取消），請重新整理')
+        if (new Set(ordered.map((t) => t.order.userId)).size !== 1) throw new ReturnConflict('一次只能替一位群友退卡')
+
+        // 每批一個交易（lib/returns/return-batch）：一次上百張不會因為超過交易時限整批失敗
+        const { tally: result, error: batchError } = await runReturnChunks(ordered.map((t) => t.id), (part) => prisma.$transaction(
             async (tx) => {
                 // 遞補 / 剩卡都會動到配卡：鎖住卡盒，與結帳、買剩卡、重新公布配卡依序執行
                 const current = await lockBox(tx, box.id)
                 if (!current) throw new ReturnConflict('找不到此卡盒')
                 if (current.status === 'ARCHIVED') throw new ReturnConflict('這盒的單卡預購已結束，無法退卡')
                 const tickets = await tx.orderCardTicket.findMany({
-                    where: { id: { in: ids as number[] }, status: 'ACTIVE', order: { saleId: box.id } },
+                    where: { id: { in: part }, status: 'ACTIVE', order: { saleId: box.id } },
                     orderBy: [{ ticketNo: 'desc' }, { id: 'desc' }],
                     select: returnTicketSelect,
                 })
-                if (tickets.length !== ids.length) throw new ReturnConflict('有卡片狀態剛剛變了（可能已退或已取消），請重新整理')
-                if (new Set(tickets.map((t) => t.order.userId)).size !== 1) throw new ReturnConflict('一次只能替一位群友退卡')
+                if (tickets.length !== part.length) throw new ReturnConflict('有卡片狀態剛剛變了（可能已退或已取消），請重新整理')
                 if (current.allocatedAt && tickets.some((t) => !t.isAllocated)) {
                     throw new ReturnConflict('有卡片沒有配到，不需要退，請重新整理')
                 }
@@ -122,7 +132,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 return { count: tickets.length, promoted, leftover, overfilled }
             },
             { timeout: 20000 }
-        )
+        ))
+        if (batchError) {
+            if (result.count === 0) throw batchError
+            const reason = batchError instanceof ReturnConflict ? batchError.message : serverErrorMessage(batchError)
+            return NextResponse.json({ success: false, error: partialReturnMessage('代為退卡', result.count, ids.length, reason), partial: result.count }, { status: 409 })
+        }
 
         let message = `已代為退卡 ${result.count} 張`
         if (result.promoted + result.leftover > 0) {

@@ -10,6 +10,7 @@ export default function BottomBar({
     decreasedCount,
     saving,
     dirty,
+    dirtyCount = 0,
     invalid = false,
     isDraft,
     isPublished,
@@ -23,6 +24,7 @@ export default function BottomBar({
     decreasedCount: number
     saving: boolean
     dirty: boolean
+    dirtyCount?: number // 改了幾項還沒存（含按「✓ 正確」的），顯示在儲存鈕上
     invalid?: boolean // 有開出張數格式不對（負數、小數、超過 999）：不能儲存 / 公布
     isDraft: boolean
     isPublished: boolean
@@ -67,7 +69,7 @@ export default function BottomBar({
                         disabled={saving || !dirty || invalid}
                         className="flex-1 bg-slate-200 text-slate-800 py-3 rounded-lg font-bold text-sm disabled:opacity-50"
                     >
-                        {saving ? '處理中...' : invalid ? '開出張數格式錯誤' : '💾 儲存張數'}
+                        {saving ? '處理中...' : invalid ? '開出張數格式錯誤' : dirtyCount > 0 ? `💾 儲存張數（${dirtyCount} 項）` : '💾 儲存張數'}
                     </button>
                     {!isDraft && !republishLocked && (
                         <button

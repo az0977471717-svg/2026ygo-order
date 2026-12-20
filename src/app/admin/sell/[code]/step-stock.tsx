@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ask } from '@/app/_components/dialog'
+import { ask, notify } from '@/app/_components/dialog'
 import { fillByRarity, filterCards, MAX_QTY, parseQty, raritiesOf, type WizardCard } from './sell-rules'
 import { isSingleVariant } from '@/lib/box/category'
 
@@ -38,7 +38,10 @@ export default function StepStock({
     const planNumbers = Object.fromEntries(Object.entries(plan).filter(([, v]) => v !== '').map(([r, v]) => [r, parseQty(v)]))
     const applyPlan = async (onlyEmpty: boolean) => {
         const result = fillByRarity(cards, qty, planNumbers, onlyEmpty)
-        if (result.items === 0) return
+        if (result.items === 0) {
+            await notify(onlyEmpty ? '照這個稀有度填法，品項都已經填了，沒有要改的。' : '照這個稀有度填法，沒有符合的品項。', { title: '沒有要填的' })
+            return
+        }
         const lines = Object.entries(planNumbers)
             .map(([r, n]) => `${r} 填 ${n}`)
             .join('、')

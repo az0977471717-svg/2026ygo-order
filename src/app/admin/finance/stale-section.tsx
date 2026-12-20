@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { formatPrice } from '@/lib/order/bill'
 import { countPeople, groupUnpaidByBox, reminderMessage, type UnpaidRow } from '@/lib/order/unpaid-reminder'
 import { notify } from '@/app/_components/dialog'
+import { copyText } from '@/lib/core/clipboard'
 
 // 財務頁「催結帳」分頁：定版超過 7 天還沒結帳的群友（包含結帳後買的剩卡還沒補結帳）
 // 資料：/api/admin/overdue（規則見 lib/order/overdue-rules），由財務頁載入後傳進來（分頁標籤要顯示人數）
@@ -59,11 +60,11 @@ export default function StaleSection({ unpaid }: { unpaid: UnpaidRow[] }) {
             supplement: picked.filter((r) => r.supplement).map((r) => r.userName),
         }
         const msg = reminderMessage(group, names, `${window.location.origin}/orders`)
-        try {
-            await navigator.clipboard.writeText(msg)
+        // copyText 有舊方法備援（LINE 內建瀏覽器不支援 navigator.clipboard）
+        if (await copyText(msg)) {
             setCopied(boxCode)
             setTimeout(() => setCopied((c) => (c === boxCode ? null : c)), 2000)
-        } catch {
+        } else {
             await notify(`無法自動複製，請手動選取下面的文字複製：\n\n${msg}`, { title: '複製失敗' })
         }
     }

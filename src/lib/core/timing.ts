@@ -37,3 +37,12 @@ export function pollWhileVisible(fn: () => void, intervalMs: number): () => void
         document.removeEventListener('visibilitychange', onVisible)
     }
 }
+
+// 群友頁切到背景（例如去 LINE 看公告）超過這麼久、切回來時自動重抓一次即時資料
+// 只在「回來」時打一次，背景期間不打；太短會讓來回切換的人一直重抓
+export const RETURN_REFRESH_MS = 30_000
+
+// 切回前景時要不要重抓：離開超過 minHiddenMs 才算（hiddenAt = 切到背景的時間，null = 沒離開過）
+export function shouldRefreshOnReturn(hiddenAt: number | null, now: number, minHiddenMs = RETURN_REFRESH_MS) {
+    return hiddenAt !== null && now - hiddenAt >= minHiddenMs
+}

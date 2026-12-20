@@ -44,6 +44,7 @@ export default function PickView() {
     const { token } = useParams<{ token: string }>()
     const [data, setData] = useState<Data | null>(null)
     const [error, setError] = useState('')
+    const [reloadKey, setReloadKey] = useState(0)
     const [doneNos, setDoneNos] = useState<number[]>(() => (typeof window === 'undefined' ? [] : readDone(token)))
     const [hideDone, setHideDone] = useState(false)
 
@@ -56,11 +57,11 @@ export default function PickView() {
                 if (d.success) setData(d)
                 else setError(d.error)
             })
-            .catch(() => !ignore && setError('載入失敗，請確認網路狀態後重新整理'))
+            .catch(() => !ignore && setError('載入失敗，請確認網路狀態後再試一次'))
         return () => {
             ignore = true
         }
-    }, [token])
+    }, [token, reloadKey])
 
     const toggleDone = (no: number) => {
         setDoneNos((prev) => {
@@ -73,7 +74,19 @@ export default function PickView() {
     if (error) {
         return (
             <main className="min-h-screen flex items-center justify-center bg-gray-100 p-6">
-                <p className="text-sm text-gray-600 text-center">{error}</p>
+                <div className="text-center space-y-3">
+                    <p className="text-sm text-gray-600">{error}</p>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setError('')
+                            setReloadKey((k) => k + 1)
+                        }}
+                        className="text-sm bg-white border border-gray-300 px-4 py-2 rounded-lg font-bold text-gray-700"
+                    >
+                        重新載入
+                    </button>
+                </div>
             </main>
         )
     }

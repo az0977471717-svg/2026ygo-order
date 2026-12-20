@@ -11,6 +11,7 @@ import MemberNotice from '../member-notice'
 import PlayerNav from '../_components/player-nav'
 import { ClockIcon, ReceiptIcon, RefundIcon, WalletIcon } from '../_components/icons'
 import { DarkModeToggle } from '../_components/player-theme'
+import { useRefreshOnReturn } from '../_components/use-refresh-on-return'
 
 // 我的訂單（群友的「我的」頁）：
 // - 身分列：暱稱、會員身分、登出
@@ -118,6 +119,9 @@ export default function OrdersPage() {
             ignore = true
         }
     }, [reloadKey])
+
+    // 切到背景一陣子再回來：重抓訂單（例如在 LINE 看到公布配卡）
+    useRefreshOnReturn(() => setReloadKey((k) => k + 1))
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入我的訂單中...</div>
 

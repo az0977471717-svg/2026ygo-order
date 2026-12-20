@@ -10,6 +10,8 @@ import { loadMeResult, type Me } from '@/lib/core/me'
 import type { LobbyBox } from '@/lib/box/catalog'
 import MemberNotice from './member-notice'
 import { closingSoonText, groupLobbyBoxes, msUntilLobbyRefresh, type LobbySectionKey } from './lobby-sections'
+import { useRouter } from 'next/navigation'
+import { useRefreshOnReturn } from './_components/use-refresh-on-return'
 
 // 卡盒依群友能做什麼分區（預購 / 剩卡加購 / 配卡中），有兩區以上時標題列有快速跳轉
 // 說明、我的訂單、後台在底部導覽（player-nav）；已核准的會員資料與登出在「我的訂單」
@@ -121,6 +123,14 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
             ignore = true
         }
     }, [boxes, reloadKey])
+
+    // 切到背景一陣子再回來：重抓卡盒清單（伺服器端快取）與我的訂單
+    const router = useRouter()
+    useRefreshOnReturn(() => {
+        router.refresh()
+        setNow(new Date())
+        setReloadKey((k) => k + 1)
+    })
 
     // 開放 / 截單時間到時更新現在時間：尚未開放的卡盒自動出現、截單的卡盒自動換到配卡中；
     // 離截單 2 小時內的倒數每分鐘更新

@@ -16,6 +16,7 @@ import OrderLine, { type Panel } from './order-line'
 import AdjustmentsSection, { type Adjustment, type Checkout } from './adjustments-section'
 import MissedSection from './missed-section'
 import { CheckoutBar, MultiReturnBar } from './checkout-bar'
+import { useRefreshOnReturn } from '@/app/_components/use-refresh-on-return'
 
 // 我的訂單（單一卡盒）：明細與費用合併在同一張表，一張卡（同稀有度）一行
 // 能不能取消、申請退卡、結帳的規則在 lib/order/my-order-rules（有單元測試），這裡負責載入、送出與組合畫面
@@ -88,6 +89,17 @@ export default function MyOrder() {
             ignore = true
         }
     }, [code])
+
+    // 切到背景一陣子再回來：重抓明細；可退的卡可能變了，關掉退卡面板與多項選擇（與跨截單點重載相同）
+    useRefreshOnReturn(() => {
+        loadOrder(code).then((d) => {
+            // 回來那一下網路不穩：保留原本畫面，不換成錯誤
+            if (!d.box) return
+            setData(d)
+            setPanel(null)
+            setMulti(null)
+        })
+    })
 
     // 跨截單點自動重載，避免畫面還停留於可取消狀態
     const boxOpenAt = data?.box?.openAt ?? null

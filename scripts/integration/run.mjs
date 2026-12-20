@@ -85,6 +85,22 @@ async function goto(page, p) {
 const text = (page) => page.evaluate(() => document.body.innerText)
 const shot = (page, name) => page.screenshot({ path: path.join(outDir, `${name}.png`) })
 // 點確認框的確認鈕、通知框的按鈕（最多 n 個）
+// 模擬切到別的 App 一陣子再回來：觸發 visibilitychange，回來那一刻的時間往後推 awayMs
+async function awayAndBack(page, awayMs = 31_000) {
+    await page.evaluate((away) => {
+        let state = 'visible'
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+        state = 'hidden'
+        document.dispatchEvent(new Event('visibilitychange'))
+        const real = Date.now
+        Date.now = () => real.call(Date) + away
+        state = 'visible'
+        document.dispatchEvent(new Event('visibilitychange'))
+        Date.now = real
+    }, awayMs)
+    await sleep(500)
+    await page.waitForNetworkIdle({ idleTime: 800, timeout: 30000 }).catch(() => {})
+}
 async function confirmDialogs(page, n = 3) {
     for (let i = 0; i < n; i++) {
         await sleep(600)
@@ -141,7 +157,7 @@ try {
         [CODE]
     )
     const sku = Object.fromEntries(Object.entries(nums).map(([k, n]) => [k, skuRows.find((r) => r.num === n).id]))
-    const closeAt = new Date(Date.now() + 100_000)
+    const closeAt = new Date(Date.now() + 180_000)
     await must('admin', 'POST', `/api/admin/boxes/${CODE}/sales`, {
         kind: 'PREORDER',
         openAt: new Date(Date.now() - 60_000).toISOString(),
@@ -179,6 +195,29 @@ try {
     const openBefore = (await text(pa)).includes('退卡・立即生效')
     await shot(pa, '2-before-close')
     check('退卡面板', '截單前展開 Y 的退卡面板', openBefore)
+
+    // ---------- 卡表篩選：搜尋 ✕、清除篩選、只看已選不受篩選影響（截單前，B 在卡盒頁） ----------
+    const pf = await pageAs('B')
+    await goto(pf, `/box/${CODE}`)
+    await pf.type('input[type=search]', 'zzz')
+    await sleep(300)
+    const noMatch = await text(pf)
+    const hasX = await pf.$('button[aria-label="清除搜尋"]')
+    check('卡表篩選', '搜尋框有自己的 ✕ 清除鈕', !!hasX)
+    check('卡表篩選', '沒有符合的卡時有「清除篩選」', noMatch.includes('清除篩選'))
+    await pf.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '清除篩選')?.click())
+    await sleep(300)
+    const cleared = await pf.evaluate(() => ({ v: document.querySelector('input[type=search]').value, t: document.body.innerText }))
+    check('卡表篩選', '按清除篩選後清空關鍵字、卡表回來', cleared.v === '' && cleared.t.includes('卡X') && cleared.t.includes('卡Y'))
+    await pf.click('button[aria-label="增加 卡X R"]')
+    await pf.type('input[type=search]', '卡Y')
+    await sleep(300)
+    await pf.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('只看已選'))?.click())
+    await sleep(300)
+    const picked = await text(pf)
+    await shot(pf, '1-only-picked')
+    check('卡表篩選', '只看已選時忽略關鍵字，列出已選的 X', picked.includes('卡X') && !picked.includes('卡Y'))
+    await pf.close()
     await sleep(Math.max(0, closeAt.getTime() - Date.now()) + 6000)
     await pa.waitForNetworkIdle({ idleTime: 800, timeout: 30000 }).catch(() => {})
     const after = await text(pa)
@@ -210,8 +249,37 @@ try {
     check('提前定版提示', '公布前定版：不叫群友現在結帳', !early.includes('請確認下方金額並結帳'))
     await must('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: false })
 
-    // ---------- 未定價品項：未定價品項數 ----------
+    // ---------- 深色模式：深灰當文字色時要變淺、orange-900 有覆寫、indigo 小標不是亮白 ----------
+    const colors = await pa.evaluate(() => {
+        document.documentElement.classList.add('player-dark')
+        const get = (cls, prop) => {
+            const el = document.createElement('span')
+            el.className = cls
+            document.body.appendChild(el)
+            const v = getComputedStyle(el)[prop]
+            el.remove()
+            return v
+        }
+        const r = { slate: get('text-slate-700', 'color'), orange: get('text-orange-900', 'color'), indigo: get('bg-indigo-50', 'backgroundColor') }
+        document.documentElement.classList.remove('player-dark')
+        return r
+    })
+    check('深色模式', 'text-slate-700 變成淺色字', colors.slate === 'rgb(232, 234, 237)', colors.slate)
+    check('深色模式', 'text-orange-900 變成亮橘', colors.orange === 'rgb(253, 186, 116)', colors.orange)
+    check('深色模式', 'bg-indigo-50 變成深色', colors.indigo === 'rgb(37, 36, 74)', colors.indigo)
+
+    // ---------- 切回分頁自動更新：A 停在舊畫面（還寫著提前定版），店長公布後切回來 ----------
     await must('admin', 'POST', `/api/admin/boxes/${CODE}/allocation`, {})
+    const stale = (await text(pa)).includes('店長公布配卡後就能結帳')
+    await awayAndBack(pa, 10_000)
+    const shortAway = (await text(pa)).includes('店長公布配卡後就能結帳')
+    await awayAndBack(pa)
+    const back = await text(pa)
+    await shot(pa, '3-back-refreshed')
+    check('切回分頁', '離開不到 30 秒不重抓', stale && shortAway)
+    check('切回分頁', '離開超過 30 秒回來自動更新成公布後的畫面', !back.includes('店長公布配卡後就能結帳'))
+
+    // ---------- 未定價品項：未定價品項數 ----------
     const a1 = await tickets(jars.A.id, saleId)
     const b1 = await tickets(jars.B.id, saleId)
     const c1 = await tickets(jars.C.id, saleId)

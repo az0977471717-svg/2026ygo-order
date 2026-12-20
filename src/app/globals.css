@@ -48,7 +48,14 @@ body {
 /* 手機打字中（鍵盤跳出來）：<html data-typing>，由 _components/typing-watcher 設定
    固定的頁首加 typing-static / typing-absolute（改成跟著內容捲走）、固定的底部按鈕列加 typing-hidden（暫時隱藏），
    避免輸入框被鍵盤和上下兩條夾住。寫在 Tailwind 的 layer 外面，蓋過 sticky / fixed 等 class */
-[data-typing] .typing-static {
+/* 搜尋框自己畫 ✕ 清除鈕（各平台一致），隱藏瀏覽器原生的 */
+.no-search-cancel::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* 焦點就在頁首裡（例如卡表搜尋框）時維持固定：改成 static 會讓頁首連同輸入框跳回文件最上方 */
+[data-typing] .typing-static:not(:focus-within) {
   position: static;
 }
 [data-typing] .typing-absolute {
@@ -172,7 +179,12 @@ html.player-dark .text-white\/80 { color: rgb(255 255 255 / 0.8); }
 html.player-dark :is(.text-emerald-600, .text-emerald-700, .text-emerald-800) { color: #6ee7b7; }
 html.player-dark :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: #fcd34d; }
 html.player-dark :is(.text-yellow-700, .text-yellow-800) { color: #fde68a; }
-html.player-dark :is(.text-orange-700, .text-orange-800) { color: #fdba74; }
+html.player-dark :is(.text-orange-700, .text-orange-800, .text-orange-900) { color: #fdba74; }
 html.player-dark :is(.text-red-600, .text-red-700) { color: #fca5a5; }
 html.player-dark :is(.text-blue-600, .text-blue-700, .text-blue-800) { color: #93c5fd; }
 html.player-dark :is(.text-sky-700, .text-sky-800) { color: #7dd3fc; }
+/* slate-700/800/900 在深色裡改成深灰給背景用（頁首等）；當文字色時要反過來變淺，不然深灰字配深色卡片看不見 */
+html.player-dark .text-slate-600 { color: #aeb5be; }
+html.player-dark :is(.text-slate-700, .text-slate-800, .text-slate-900) { color: #e8eaed; }
+html.player-dark .bg-indigo-50 { background-color: #25244a; }
+html.player-dark :is(.text-indigo-600, .text-indigo-700) { color: #a5b4fc; }

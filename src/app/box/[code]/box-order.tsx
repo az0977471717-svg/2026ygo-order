@@ -8,6 +8,7 @@ import { loadMeResult, type Me } from '@/lib/core/me'
 import type { BoxCatalog } from '@/lib/box/catalog'
 import { rarityRank } from '@/lib/box/rarity'
 import { cardName, cardNameMatches } from '@/lib/box/display-name'
+import { filterCards } from '@/lib/box/card-filter'
 import { formatPrice } from '@/lib/order/bill'
 import MemberNotice from '../../member-notice'
 import { ask, notify } from '../../_components/dialog'
@@ -15,6 +16,7 @@ import { ChevronLeftIcon, ExternalLinkIcon, ImageIcon, UserIcon } from '../../_c
 import { newSubmissionKey, parsePendingSubmission, pendingStorageKey, type PendingSubmission } from '@/lib/order/submission'
 import { buildDraft, draftStorageKey, restoreDraft } from '@/lib/order/order-draft'
 import { MAX_QTY_PER_SKU } from '@/lib/order/order-items'
+import { useRefreshOnReturn } from '@/app/_components/use-refresh-on-return'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前店長配卡中，只能檢視
 // 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
@@ -311,6 +313,14 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         return () => clearTimeout(timer)
     }, [liveBox, code, applyLive])
 
+    // 切到背景一陣子再回來（例如在 LINE 看到公布配卡、剩卡公告）：重抓即時資料
+    // 回來那一下網路不穩就保留原本畫面，不換成錯誤；已選的卡在 qtyMap 與草稿裡，不受影響
+    useRefreshOnReturn(() => {
+        loadLive(code).then((result) => {
+            if (result.live) applyLive(result)
+        })
+    })
+
     // 狀態以即時資料為準（頁面快取中的狀態可能較舊）；即時資料載入前不判斷
     const box = live ? { ...catalog, ...live.box } : null
     const tickets = live?.tickets ?? []
@@ -364,15 +374,18 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const activeFilter = rarityFilter.filter((r) => rarityTags.some((t) => t.rarity === r))
     const kw = cardQuery.trim().toLowerCase()
     const pickingOnly = onlyPicked && totalQty > 0
-    const filteredCards = visibleCards
-        .filter((card) => !kw || card.cardNumber.toLowerCase().includes(kw) || cardNameMatches({ name: cardName(card), nameJp: card.name }, kw))
-        .map((card) => ({
-            ...card,
-            skus: card.skus.filter(
-                (sku) => (activeFilter.length === 0 || activeFilter.includes(sku.rarity)) && (!pickingOnly || (qtyMap[sku.id] ?? 0) > 0)
-            ),
-        }))
-        .filter((card) => card.skus.length > 0)
+    // 只看已選：列出所有已選的卡，暫時不套用關鍵字與稀有度（設定保留，關掉後恢復），不然會以為選的卡不見了
+    const filteredCards = filterCards(visibleCards, {
+        kw: pickingOnly ? '' : kw,
+        rarities: pickingOnly ? [] : activeFilter,
+        pickedOnly: pickingOnly ? qtyMap : null,
+        matchesName: (card, k) => cardNameMatches({ name: cardName(card), nameJp: card.name }, k),
+    })
+    const hasFilter = !!kw || activeFilter.length > 0
+    const clearFilters = () => {
+        setCardQuery('')
+        setRarityFilter([])
+    }
     const toggleRarity = (rarity: string) =>
         setRarityFilter((prev) => (prev.includes(rarity) ? prev.filter((r) => r !== rarity) : [...prev, rarity]))
     // 卡盒在可下單期間，且玩家是管理員核准過的會員，才能填張數與送出
@@ -539,14 +552,27 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 {/* 搜尋卡名／卡號 ＋ 只看已選切換 */}
                 {!notYet && visibleCards.length > 0 && (
                     <div className="max-w-md mx-auto flex items-center gap-1.5 px-4 pb-2">
-                        <input
-                            type="search"
-                            value={cardQuery}
-                            onChange={(e) => setCardQuery(e.target.value)}
-                            placeholder="🔍 搜卡號或卡名…"
-                            aria-label="搜尋卡號或卡名"
-                            className="flex-1 min-w-0 text-sm border border-gray-300 rounded-lg px-2.5 py-1.5 bg-gray-50"
-                        />
+                        <div className="relative flex-1 min-w-0">
+                            <input
+                                type="search"
+                                value={cardQuery}
+                                onChange={(e) => setCardQuery(e.target.value)}
+                                placeholder="🔍 搜卡號或卡名…"
+                                aria-label="搜尋卡號或卡名"
+                                className="no-search-cancel w-full text-sm border border-gray-300 rounded-lg pl-2.5 pr-8 py-1.5 bg-gray-50"
+                            />
+                            {/* 自己的清除鈕：iOS Safari 不一定有原生的 ✕ */}
+                            {cardQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => setCardQuery('')}
+                                    aria-label="清除搜尋"
+                                    className="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-gray-400 font-bold"
+                                >
+                                    ✕
+                                </button>
+                            )}
+                        </div>
                         {canOrder && totalQty > 0 && (
                             <button
                                 type="button"
@@ -600,7 +626,21 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         </span>
                     </div>
                 ) : (
-                    <p className="text-xs text-gray-400">{liveError || '載入卡盒狀態中...'}</p>
+                    <p className="text-xs text-gray-400">
+                        {liveError || '載入卡盒狀態中...'}
+                        {liveError && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setLiveError('')
+                                    void loadLive(code).then(applyLive)
+                                }}
+                                className="ml-2 underline font-bold text-gray-600"
+                            >
+                                重新載入
+                            </button>
+                        )}
+                    </p>
                 )}
                 {/* 官方商品頁：預購時新卡在官方資料庫還查不到，官方商品頁會陸續公開卡圖 */}
                 {catalog.officialUrl && (
@@ -687,10 +727,21 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                             </span>
                         )}
                     </h3>
-                    {filteredCards.length === 0 ? (
+                    {filteredCards.length === 0 && hasFilter && !pickingOnly ? (
+                        <div className="text-center py-6 space-y-2">
+                            <p className="text-xs text-gray-400">沒有符合篩選條件的卡片。</p>
+                            <button
+                                type="button"
+                                onClick={clearFilters}
+                                className="text-xs bg-white border border-gray-300 px-3 py-1.5 rounded-lg font-bold text-gray-700"
+                            >
+                                清除篩選
+                            </button>
+                        </div>
+                    ) : filteredCards.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">
-                            {kw || pickingOnly
-                                ? '沒有符合篩選條件的卡片。'
+                            {pickingOnly
+                                ? '沒有已選的卡片。'
                                 : isLeftover
                                   ? box?.leftoverClosedAt
                                       ? '剩卡已停止群內加購。'

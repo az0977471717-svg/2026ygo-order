@@ -532,7 +532,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     Object.entries(qtyMap).some(
                         ([k, q]) => q > 0 && !(refreshed.live?.unpricedLeftovers ?? []).includes(Number(k)) && (refreshed.live?.leftovers?.[Number(k)] ?? 0) > 0
                     )
-                const extra = !isLeftover
+                // 重新載入也失敗（網路斷了）時不知道現在狀況，不亂報已停售或已售完
+                const extra = !isLeftover || !refreshed.live
                     ? ''
                     : stillPicked
                       ? '\n已更新為最新剩卡張數並自動調整已選數量，確認後可直接再送出。'

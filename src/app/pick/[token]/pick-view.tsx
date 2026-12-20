@@ -70,7 +70,9 @@ export default function PickView() {
     }, [token, reloadKey])
 
     // 剛勾完成的那一位：底部浮出 4 秒「復原」（誤觸時一鍵改回；開著隱藏已完成時那一列會馬上消失）
-    const [undo, setUndo] = useState<{ no: number; name: string } | null>(null)
+    // 記下是哪一組（token）的：4 秒內換到別組連結時不顯示、也不會復原到別組
+    const [undoState, setUndo] = useState<{ token: string; no: number; name: string } | null>(null)
+    const undo = undoState?.token === token ? undoState : null
     const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     useEffect(() => () => {
         if (undoTimer.current) clearTimeout(undoTimer.current)
@@ -86,7 +88,7 @@ export default function PickView() {
         setDone(m.no, nowDone)
         if (undoTimer.current) clearTimeout(undoTimer.current)
         if (nowDone) {
-            setUndo({ no: m.no, name: m.name })
+            setUndo({ token, no: m.no, name: m.name })
             undoTimer.current = setTimeout(() => setUndo(null), 4000)
         } else setUndo(null)
     }
@@ -227,7 +229,7 @@ export default function PickView() {
             {undo && (
                 <div
                     role="status"
-                    className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 max-w-md mx-auto bg-gray-800 text-white rounded-xl shadow-lg pl-4 pr-2 py-2 flex items-center justify-between gap-2 text-sm"
+                    className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 max-w-md mx-auto bg-slate-800 text-white rounded-xl shadow-lg pl-4 pr-2 py-2 flex items-center justify-between gap-2 text-sm"
                 >
                     <span className="min-w-0 truncate">
                         ✓ #{undo.no} {undo.name} 已完成

@@ -335,7 +335,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             return NextResponse.json({ success: false, error: deleted.blocked }, { status: 409 })
         }
 
-        deleteImagesAfterResponse(deleted.imageUrls)
+        deleteImagesAfterResponse(deleted.imageUrls, found.id)
         // 立即過期：不能讓大廳在背景重新產生前繼續顯示已刪除的卡盒（點進去會 404）
         revalidateBox(code, true)
         return NextResponse.json({

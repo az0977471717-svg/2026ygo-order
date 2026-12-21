@@ -116,7 +116,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             }
             return { renamed: plan.rename.length, merged: merge.length, skipped, images }
         })
-        deleteImagesAfterResponse(result.images)
+        deleteImagesAfterResponse(result.images, box.id)
         if (result.renamed > 0 || result.merged > 0) revalidateBox(code)
 
         const lines = [`已把 ${result.renamed} 張卡的「${from}」改成「${to.rarity}」。`]

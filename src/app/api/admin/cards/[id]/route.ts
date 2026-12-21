@@ -235,7 +235,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         })
 
         // 移除的稀有度的露天照片、換掉的卡圖（交易成功後才清）
-        deleteImagesAfterResponse(removedImages)
+        deleteImagesAfterResponse(removedImages, card.boxId)
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true })
     } catch (error) {
@@ -274,7 +274,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
             })
             return result.imageUrls
         })
-        deleteImagesAfterResponse(imageUrls)
+        deleteImagesAfterResponse(imageUrls, card.boxId)
 
         revalidateBox(card.box.code)
         return NextResponse.json({ success: true, message: `已刪除 ${card.cardNumber} ${card.name}` })

@@ -60,7 +60,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 imageUrls: result.imageUrls,
             }
         })
-        deleteImagesAfterResponse(result.imageUrls)
+        deleteImagesAfterResponse(result.imageUrls, box.id)
 
         if (result.deleted > 0) revalidateBox(code)
         const skippedText =

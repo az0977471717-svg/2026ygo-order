@@ -99,7 +99,7 @@ async function replaceImage(card: Card, next: string | null, actorUserId: string
         return true
     })
     if (changed) {
-        deleteImagesAfterResponse([card.imageUrl])
+        deleteImagesAfterResponse([card.imageUrl], card.boxId)
         revalidateBox(card.box.code)
     }
     return changed
@@ -162,7 +162,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         // 補參考卡圖：只補空的，期間有人上傳了就不蓋過去
         if (body?.reference === 'yugipedia') {
             if (card.imageUrl || !(await replaceImage(card, imageUrl, auth.user.id, auth.user.shopId, 'Yugipedia'))) {
-                deleteImagesAfterResponse([imageUrl])
+                deleteImagesAfterResponse([imageUrl], card.boxId)
                 return NextResponse.json({ success: true, skipped: true })
             }
             return NextResponse.json({ success: true, imageUrl })
@@ -170,7 +170,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
         if (imageUrl !== card.imageUrl && !(await replaceImage(card, imageUrl, auth.user.id, auth.user.shopId))) {
             // 沒存進去：剛上傳的這張沒人用，一併清掉
-            deleteImagesAfterResponse([imageUrl])
+            deleteImagesAfterResponse([imageUrl], card.boxId)
             return changedElsewhere()
         }
 

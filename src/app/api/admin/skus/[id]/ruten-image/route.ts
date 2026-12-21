@@ -84,7 +84,7 @@ async function replaceImage(sku: Sku, next: string | null, actorUserId: string, 
         return true
     })
     if (changed) {
-        deleteImagesAfterResponse([sku.rutenImageUrl])
+        deleteImagesAfterResponse([sku.rutenImageUrl], sku.card.boxId)
         revalidateBox(sku.card.box.code)
     }
     return changed
@@ -147,7 +147,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
         if (imageUrl !== sku.rutenImageUrl && !(await replaceImage(sku, imageUrl, auth.user.id, auth.user.shopId))) {
             // 沒存進去：剛上傳的這張沒人用，一併清掉
-            deleteImagesAfterResponse([imageUrl])
+            deleteImagesAfterResponse([imageUrl], sku.card.boxId)
             return changedElsewhere()
         }
 

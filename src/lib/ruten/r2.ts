@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { AwsClient } from 'aws4fetch'
 import { after } from 'next/server'
 import { runPool } from '@/lib/core/pool'
+import { prisma } from '@/lib/core/prisma'
 
 // Cloudflare R2 圖片儲存（只在伺服器端使用，金鑰不可傳到瀏覽器）
 // 環境變數：R2_ENDPOINT、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、R2_BUCKET、R2_PUBLIC_URL
@@ -107,17 +108,47 @@ export async function deleteObject(key: string) {
 // - 必須在資料庫交易成功「之後」才呼叫（after 在回應失敗時也會執行）
 // - 在回應送出後才刪，整盒上百張也不用等；失敗只記 log，不影響刪除結果
 // - 不是本 bucket 的網址（例如外部圖床）略過；沒有照片時不需要 R2 設定
-export function deleteImagesAfterResponse(urls: (string | null | undefined)[]) {
-    const list = urls.filter((u): u is string => !!u)
+// - 只刪這盒資料夾（boxes/{boxId}/）底下的檔案：卡圖網址可以手填或 JSON 匯入，可能指到別盒的照片
+// - 刪之前再查一次：還有任何卡圖或露天照片在用這個網址（同盒共用、別盒引用）就不刪
+export function deleteImagesAfterResponse(urls: (string | null | undefined)[], boxId: number) {
+    const list = [...new Set(urls.filter((u): u is string => !!u))]
     if (list.length === 0) return
     after(async () => {
-        let keys: string[]
+        let owned: { url: string; key: string }[]
         try {
-            keys = list.map(keyFromPublicUrl).filter((k): k is string => !!k)
+            owned = list.flatMap((url) => {
+                const key = keyFromPublicUrl(url)
+                return key && isBoxImageKey(key, boxId) ? [{ url, key }] : []
+            })
         } catch (e) {
             console.error('清除照片失敗（R2 未設定）', list.length, '張', e)
             return
         }
+        if (owned.length === 0) return
+        let inUse: Set<string>
+        try {
+            inUse = await imageUrlsInUse(owned.map((o) => o.url))
+        } catch (e) {
+            // 查不到有沒有人在用就先不刪，寧可留下沒人用的檔案
+            console.error('清除照片前檢查引用失敗', owned.length, '張', e)
+            return
+        }
+        const keys = owned.filter((o) => !inUse.has(o.url)).map((o) => o.key)
         await runPool(keys, 5, (key) => deleteObject(key).catch((e) => console.error('清除照片失敗', key, e)))
     })
+}
+
+// 是不是這盒資料夾裡、本系統產生的照片 key（卡圖 c… 或露天照片 s…）
+export function isBoxImageKey(key: string, boxId: number) {
+    const m = key.match(/^boxes\/(\d+)\/[cs]\d+-[0-9a-f-]{36}\.jpg$/)
+    return !!m && Number(m[1]) === boxId
+}
+
+// 這些網址裡，還被卡圖或露天照片用到的
+async function imageUrlsInUse(urls: string[]) {
+    const [cards, items] = await Promise.all([
+        prisma.card.findMany({ where: { imageUrl: { in: urls } }, select: { imageUrl: true } }),
+        prisma.saleItem.findMany({ where: { rutenImageUrl: { in: urls } }, select: { rutenImageUrl: true } }),
+    ])
+    return new Set([...cards.map((c) => c.imageUrl), ...items.map((i) => i.rutenImageUrl)].filter((u): u is string => !!u))
 }

@@ -185,7 +185,34 @@ export async function fetchYugipediaImage(url: string): Promise<{ body: ArrayBuf
     const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
     if (!res.ok || !/^image\/(png|jpeg)$/.test(contentType)) throw new UserFacingError(`圖片讀取失敗（HTTP ${res.status}）`)
     if (Number(res.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) throw new UserFacingError('圖片太大')
-    const body = await res.arrayBuffer()
-    if (body.byteLength === 0 || body.byteLength > MAX_IMAGE_BYTES) throw new UserFacingError('圖片大小不正確')
+    const body = await readLimited(res, MAX_IMAGE_BYTES)
+    if (!body) throw new UserFacingError('圖片太大')
+    if (body.byteLength === 0) throw new UserFacingError('圖片大小不正確')
     return { body, contentType }
+}
+
+// 邊下載邊數大小：對方沒給 Content-Length（分段傳送）時，超過上限就中止，不會整個讀進記憶體才發現太大
+// 超過上限回傳 null
+async function readLimited(res: Response, max: number): Promise<ArrayBuffer | null> {
+    if (!res.body) return new ArrayBuffer(0)
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let size = 0
+    for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        size += value.byteLength
+        if (size > max) {
+            await reader.cancel()
+            return null
+        }
+        chunks.push(value)
+    }
+    const out = new Uint8Array(size)
+    let offset = 0
+    for (const c of chunks) {
+        out.set(c, offset)
+        offset += c.byteLength
+    }
+    return out.buffer
 }

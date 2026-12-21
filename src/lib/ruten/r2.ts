@@ -89,10 +89,21 @@ export async function presignPut(key: string, contentType: string, contentLength
     return signed.url
 }
 
+// 伺服器直接呼叫 R2（查詢、刪除）：10 秒沒回應就放棄，不要一直等到函式逾時
+const R2_TIMEOUT_MS = 10_000
+async function r2Fetch(c: ReturnType<typeof config>, key: string, method: 'HEAD' | 'DELETE', what: string) {
+    try {
+        return await c.client.fetch(objectUrl(c, key), { method, signal: AbortSignal.timeout(R2_TIMEOUT_MS) })
+    } catch (e) {
+        console.error(e)
+        throw new UserFacingError(`${what}失敗：連不上 R2，請稍後再試`)
+    }
+}
+
 // 物件是否存在；存在時回傳大小與格式
 export async function headObject(key: string) {
     const c = config()
-    const res = await c.client.fetch(objectUrl(c, key), { method: 'HEAD' })
+    const res = await r2Fetch(c, key, 'HEAD', '讀取圖片資訊')
     if (res.status === 404) return null
     if (!res.ok) throw new UserFacingError(`讀取圖片資訊失敗（R2 HTTP ${res.status}）`)
     return { size: Number(res.headers.get('content-length') ?? 0), contentType: res.headers.get('content-type') ?? '' }
@@ -101,7 +112,7 @@ export async function headObject(key: string) {
 // 刪除物件；不存在也算成功
 export async function deleteObject(key: string) {
     const c = config()
-    const res = await c.client.fetch(objectUrl(c, key), { method: 'DELETE' })
+    const res = await r2Fetch(c, key, 'DELETE', '刪除舊圖片')
     if (!res.ok && res.status !== 404) throw new UserFacingError(`刪除舊圖片失敗（R2 HTTP ${res.status}）`)
 }
 

@@ -11,9 +11,23 @@ import LoginButton from '@/app/login-button'
 export default function MaintenancePage() {
     // 一開始就顯示維護畫面（不等狀態載入，避免閃一下「載入中」）；載入後再補上說明與開始時間
     const [status, setStatus] = useState<MaintenanceStatus | null>(null)
+    // LINE 登入失敗會導回 /?loginError=...，維護期間那頁換成這頁，所以在這裡也要顯示（讀完清掉網址參數）
+    const [loginError, setLoginError] = useState<string | null>(null)
 
     useEffect(() => {
         loadMaintenance().then(setStatus)
+        const url = new URL(window.location.href)
+        const err = url.searchParams.get('loginError')
+        if (!err) return
+        url.searchParams.delete('loginError')
+        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+        let ignore = false
+        Promise.resolve().then(() => {
+            if (!ignore) setLoginError(err)
+        })
+        return () => {
+            ignore = true
+        }
     }, [])
 
     if (status && (!status.maintenance || status.canBypass)) {
@@ -45,6 +59,7 @@ export default function MaintenancePage() {
                 {status?.since && <p className="text-[11px] text-gray-400">開始於 {new Date(status.since).toLocaleString()}</p>}
                 <div className="pt-2 border-t text-[11px] text-gray-400 space-y-2">
                     <p>店長請登入後繼續使用</p>
+                    {loginError && <p className="text-xs text-red-600">{loginError}</p>}
                     <LoginButton className="inline-block bg-slate-200 text-gray-800 px-3 py-1.5 rounded-lg font-bold" />
                 </div>
             </div>

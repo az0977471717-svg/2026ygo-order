@@ -51,11 +51,12 @@ export async function GET() {
             success: true,
             cleanupDays: CLEANUP_PENDING_DAYS,
             cleanupCount,
-            users: users.map((u) => ({
+            // LINE 帳號 id 只在伺服器判斷用，不回傳（畫面用不到，助手也看得到這支 API）
+            users: users.map(({ lineUserId, ...u }) => ({
                 ...u,
-                anonymized: isAnonymized(u),
+                anonymized: isAnonymized({ lineUserId }),
                 hasStaffRecords: staff.has(u.id),
-                configuredAdmin: isConfiguredAdmin(u.lineUserId),
+                configuredAdmin: isConfiguredAdmin(lineUserId),
             })),
         })
     } catch (error) {

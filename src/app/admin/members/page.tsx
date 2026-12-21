@@ -59,7 +59,6 @@ const TABS = ['PENDING', 'APPROVED', 'DISABLED'] as const
 // GET /api/admin/users 回傳的成員（日期經 JSON 變成字串）
 type Member = {
     id: string
-    lineUserId: string
     lineDisplayName: string
     groupNickname: string | null
     role: string

@@ -108,6 +108,9 @@ export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogR
         if (l.targetUserId) userIds.add(l.targetUserId)
         const after = l.afterVal as Record<string, unknown> | null
         if (typeof after?.promotedUserId === 'string') userIds.add(after.promotedUserId)
+        // 刪除卡盒（連同訂單）：下過單的群友 id
+        const deletedOrders = (l.beforeVal as { orders?: { playerIds?: unknown } } | null)?.orders
+        if (l.actionType === 'BOX_DELETE' && Array.isArray(deletedOrders?.playerIds)) for (const id of deletedOrders.playerIds) if (typeof id === 'string') userIds.add(id)
         if (l.skuId !== null) skuIds.add(l.skuId)
         // 單一品項的定價，摘要會顯示品項名稱
         if (l.actionType === 'SKU_PRICE_UPDATE' && after && Object.keys(after).length === 1) {

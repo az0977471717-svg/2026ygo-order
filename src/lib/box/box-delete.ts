@@ -10,7 +10,8 @@ import type { Prisma } from '@/generated/prisma/client'
 type Tx = Prisma.TransactionClient
 
 export type BoxOrderSummary = {
-    players: string[] // 下過單的群友（店內暱稱，沒有用 LINE 名稱）
+    players: string[] // 下過單的群友（店內暱稱，沒有用 LINE 名稱）：只給刪除前的確認畫面看
+    playerIds: string[] // 同上的會員 id：操作紀錄只存 id（清除個資後就查不到名字）
     orders: number // 訂單數（一位群友一筆）
     tickets: number // 號碼牌（含已取消）
     activeTickets: number
@@ -34,7 +35,7 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
         tx.order.findMany({
             where: { sale: { boxId } },
             orderBy: { id: 'asc' },
-            select: { user: { select: { lineDisplayName: true, memberships: { where: { shopId }, select: { groupNickname: true } } } } },
+            select: { user: { select: { id: true, lineDisplayName: true, memberships: { where: { shopId }, select: { groupNickname: true } } } } },
         }),
         tx.orderCardTicket.count({ where: { order: { sale: { boxId } } } }),
         tx.orderCardTicket.count({ where: { order: { sale: { boxId } }, status: 'ACTIVE' } }),
@@ -44,6 +45,7 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
     ])
     return {
         players: orders.map((o) => nameOf(o.user)),
+        playerIds: orders.map((o) => o.user.id),
         orders: orders.length,
         tickets,
         activeTickets,

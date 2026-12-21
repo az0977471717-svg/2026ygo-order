@@ -5,6 +5,8 @@ import { LINE_STATE_COOKIE, SESSION_COOKIE, createSessionValue, sessionCookieOpt
 import { LINE_NEXT_COOKIE, safeReturnPath, TEST_LOGIN_ENABLED } from '@/lib/core/login-mode'
 
 // 第 2 步：LINE 授權完成後導回這裡，用 code 換取玩家的 LINE 資料
+const LINE_TIMEOUT_MS = 10_000
+
 export async function GET(request: Request) {
     // 測試模式停用 LINE 登入
     if (TEST_LOGIN_ENABLED) {
@@ -34,6 +36,8 @@ export async function GET(request: Request) {
                 client_id: process.env.LINE_CHANNEL_ID ?? '',
                 client_secret: process.env.LINE_CHANNEL_SECRET ?? '',
             }),
+            // LINE 卡住時不要一直等到函式逾時：10 秒沒回應就算失敗（進 catch，請玩家稍後再試）
+            signal: AbortSignal.timeout(LINE_TIMEOUT_MS),
         })
         if (!tokenRes.ok) {
             console.error('LINE token error', await tokenRes.text())
@@ -44,6 +48,7 @@ export async function GET(request: Request) {
         // 2. 用 access token 取得玩家的 LINE userId 與顯示名稱
         const profileRes = await fetch('https://api.line.me/v2/profile', {
             headers: { Authorization: `Bearer ${access_token}` },
+            signal: AbortSignal.timeout(LINE_TIMEOUT_MS),
         })
         if (!profileRes.ok) {
             console.error('LINE profile error', await profileRes.text())

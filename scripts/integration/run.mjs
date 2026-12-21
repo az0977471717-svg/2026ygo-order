@@ -15,6 +15,7 @@ import { BASE_URL, checkSafety } from '../cdp/safety.mjs'
 import { runRules } from './rules.mjs'
 import { runDisable } from './disable.mjs'
 import { runConcurrency } from './concurrency.mjs'
+import { runPrivacy } from './privacy.mjs'
 
 checkSafety()
 // 測試登入密碼可用環境變數蓋過 .env（對 next start 的正式建置跑時用，正式模式一定要密碼）
@@ -32,6 +33,7 @@ const results = []
 let RULES = null
 let DISABLE = null
 let CONCURRENCY = null
+let PRIVACY = null
 const check = (step, name, ok, note = '') => {
     results.push({ step, name, ok: !!ok, note })
     console.log(`${ok ? 'PASS' : 'FAIL'} [${step}] ${name}${note ? '：' + note : ''}`)
@@ -530,10 +532,13 @@ try {
 
     // ---------- 多人同時編輯、我的訂單範圍（純 API，另一盒 ZCONxxxx，見 concurrency.mjs） ----------
     CONCURRENCY = await runConcurrency({ api, must, q, check, login, jars, key, sleep, stamp })
+
+    // ---------- 個資最小揭露與每日清除（純 API，另一盒 ZPRVxxxx，見 privacy.mjs） ----------
+    PRIVACY = await runPrivacy({ api, must, q, check, login, jars, key, stamp })
 } catch (e) {
     check('!', '腳本中斷', false, e.message)
 } finally {
-    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, results }, null, 2))
+    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, results }, null, 2))
     const fail = results.filter((r) => !r.ok).length
     console.log(`\n共 ${results.length} 項，失敗 ${fail} 項；截圖在 ${outDir}`)
     await browser.close()

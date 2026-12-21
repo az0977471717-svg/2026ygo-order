@@ -319,12 +319,13 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                     actorUserId: auth.user.id,
                     actionType: 'BOX_DELETE',
                     // 連同訂單刪除時留下摘要（誰、幾張號碼牌），操作紀錄不跟著刪，事後查得到
+                    // 群友只存 id 不存名稱：顯示時再查，清除個資後就只看得到「已刪除會員 #xxxx」
                     beforeVal: {
                         ...box,
                         cards: result.cards,
                         skus: result.skus,
                         ...(summary.orders > 0
-                            ? { orders: { players: summary.players, count: summary.orders, tickets: summary.tickets, activeTickets: summary.activeTickets, pendingReturns: summary.pendingReturns, adjustments: summary.adjustments } }
+                            ? { orders: { playerIds: summary.playerIds, count: summary.orders, tickets: summary.tickets, activeTickets: summary.activeTickets, pendingReturns: summary.pendingReturns, adjustments: summary.adjustments } }
                             : {}),
                     },
                 },

@@ -159,7 +159,12 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
                 : `單卡預購：${num(after.skuCount) ?? 0} 個品項${num(after.skippedSkuCount) ? `（不賣 ${num(after.skippedSkuCount)} 個）` : ''}`
         case 'BOX_DELETE': {
             const o = obj(before.orders)
-            const players = Array.isArray(o.players) ? o.players.map(String) : []
+            // 新紀錄存 playerIds（顯示時查名字、查不到顯示已刪除會員）；舊紀錄的 players（名稱）已由 scripts/migrate-box-delete-players.mjs 換掉，這裡仍相容
+            const players = Array.isArray(o.playerIds)
+                ? o.playerIds.map((id) => ctx.user(String(id)) ?? '已刪除會員')
+                : Array.isArray(o.players)
+                  ? o.players.map(String)
+                  : []
             const base = `${str(before.code) ?? ''} ${str(before.name) ?? ''}`.trim()
             return players.length > 0
                 ? `${base}（連同 ${players.length} 位群友的訂單、${num(o.tickets) ?? 0} 張號碼牌：${players.slice(0, 10).join('、')}${players.length > 10 ? '…' : ''}）`

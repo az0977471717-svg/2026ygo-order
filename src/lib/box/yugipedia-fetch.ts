@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { YUGIPEDIA_API, YUGIPEDIA_BATCH, chunk, isSetCardNumber, isYugipediaImageUrl, jaNameOf, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
+import { UserFacingError } from '@/lib/core/user-facing-error'
 
 // 「補參考卡圖」的 Yugipedia 連線（只在伺服器端使用，規則見 yugipedia）
 // 對對方網站的節制：
@@ -14,7 +15,7 @@ const MAX_CONTINUE = 20 // 卡圖頁的圖檔清單分頁上限（舊卡圖檔�
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024
 export const UA = 'card-preorder-import/1.0 (group buying reference card image)'
 
-export class YugipediaBlocked extends Error {}
+export class YugipediaBlocked extends UserFacingError {}
 
 const isBlocked = (status: number) => status === 429 || status === 403 || status >= 500
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -173,7 +174,7 @@ export async function planReferenceImages(cards: { cardNumber: string; name: str
 
 // 代抓圖片（瀏覽器不能直接讀對方的圖做縮圖，由伺服器轉交）；只接受 Yugipedia 的原圖網址
 export async function fetchYugipediaImage(url: string): Promise<{ body: ArrayBuffer; contentType: string }> {
-    if (!isYugipediaImageUrl(url)) throw new Error('圖片網址不正確')
+    if (!isYugipediaImageUrl(url)) throw new UserFacingError('圖片網址不正確')
     let res: Response
     try {
         res = await fetch(url, { headers: { 'User-Agent': UA }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' })
@@ -182,9 +183,9 @@ export async function fetchYugipediaImage(url: string): Promise<{ body: ArrayBuf
     }
     if (isBlocked(res.status)) throw new YugipediaBlocked(`Yugipedia 暫時拒絕（HTTP ${res.status}）`)
     const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
-    if (!res.ok || !/^image\/(png|jpeg)$/.test(contentType)) throw new Error(`圖片讀取失敗（HTTP ${res.status}）`)
-    if (Number(res.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) throw new Error('圖片太大')
+    if (!res.ok || !/^image\/(png|jpeg)$/.test(contentType)) throw new UserFacingError(`圖片讀取失敗（HTTP ${res.status}）`)
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) throw new UserFacingError('圖片太大')
     const body = await res.arrayBuffer()
-    if (body.byteLength === 0 || body.byteLength > MAX_IMAGE_BYTES) throw new Error('圖片大小不正確')
+    if (body.byteLength === 0 || body.byteLength > MAX_IMAGE_BYTES) throw new UserFacingError('圖片大小不正確')
     return { body, contentType }
 }

@@ -3,11 +3,12 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { UserFacingError } from '@/lib/core/user-facing-error'
 
 // 管理員一次結清同一位玩家、同一盒的多筆調整  body: { ids: number[], note }
 // - 只限同一筆訂單（同一盒 × 同一位玩家），而且全部是退款或全部是補收，避免混在一起算錯
 // - 全部一起結清：其中有一筆已經被結清（例如玩家剛好自己按了已收到）就整批不動，請重新整理
-class CloseConflict extends Error {}
+class CloseConflict extends UserFacingError {}
 
 export async function POST(request: Request) {
     try {

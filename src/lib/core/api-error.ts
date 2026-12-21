@@ -2,11 +2,13 @@ import 'server-only'
 
 import { Prisma } from '@/generated/prisma/client'
 import { unstable_rethrow } from 'next/navigation'
+import { UserFacingError } from '@/lib/core/user-facing-error'
 
 // API 發生非預期錯誤時給使用者看的訊息（只在伺服器端使用）
 // - 資料庫逾時、連不上、同時操作衝突：換成看得懂的說明，並附上代碼方便查 Vercel log
 // - 其他資料庫錯誤：不直接顯示 Prisma 的原始訊息（又長又看不懂），只顯示代碼
-// - 一般錯誤：照原本的訊息
+// - 寫給使用者看的錯誤（UserFacingError，商業規則錯誤都是）：照原本的訊息
+// - 其他錯誤：正式環境只回通用提示，本機開發照原本的訊息
 // 原始錯誤一律印到伺服器 log（Vercel → Logs）
 const RETRY = '請重新整理確認結果後再試一次'
 
@@ -44,5 +46,8 @@ export function serverErrorMessage(error: unknown): string {
     if (error instanceof Prisma.PrismaClientValidationError) {
         return '送出的資料格式有誤，請重新整理後再試，若持續發生請截圖給店長'
     }
+    // 寫給使用者看的錯誤照原文；其他非預期錯誤在正式環境不回原文（可能含內部設定或主機資訊），本機開發照原文方便除錯
+    if (error instanceof UserFacingError) return error.message
+    if (process.env.NODE_ENV === 'production') return `系統發生錯誤，這次操作沒有完成。${RETRY}，若持續發生請截圖給店長`
     return error instanceof Error ? error.message : String(error)
 }

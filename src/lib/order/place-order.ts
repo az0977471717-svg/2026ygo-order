@@ -8,6 +8,7 @@ import { getLeftovers } from '@/lib/order/leftover'
 import { lockBox } from '@/lib/core/box-lock'
 import { submissionItemsKey } from '@/lib/order/submission'
 import type { OrderItem } from '@/lib/order/order-items'
+import { UserFacingError } from '@/lib/core/user-facing-error'
 
 // 下單共用（只在伺服器端使用）：群友自己下單（/api/order）與管理員代加剩卡（/api/admin/boxes/[code]/proxy-order）
 // 兩邊規則完全相同：鎖玩家 → 鎖卡盒 → 確認階段與品項 → 剩卡檢查張數與定價 → 建立號碼牌
@@ -23,7 +24,7 @@ export { MAX_QTY_PER_SKU, parseOrderItems, type OrderItem } from './order-items'
 export type PlaceOrderResult = { phase: BoxPhase; ticketNo: number; createdCount: number; afterCheckout: boolean; replayed: boolean }
 
 // 交易中的商業規則錯誤：訊息直接給使用者看
-export class OrderConflict extends Error {
+export class OrderConflict extends UserFacingError {
     constructor(
         message: string,
         public status: 400 | 403 | 404 | 409 = 409

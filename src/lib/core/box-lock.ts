@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { Prisma } from '@/generated/prisma/client'
+import { UserFacingError } from '@/lib/core/user-facing-error'
 
 // 同一次販售一次只做一件事：在交易一開始鎖住該販售的資料列（sales，SELECT ... FOR UPDATE）
 // 會動到價格、結帳、配卡的操作都先呼叫這個函式，同一次販售的這些操作會依序執行，
@@ -45,7 +46,7 @@ export async function lockBoxCatalog(tx: Prisma.TransactionClient, boxId: number
 }
 
 // 交易中的商業規則錯誤：拋出後交易回滾，訊息直接回給使用者（預設 409，輸入有誤時用 400）
-export class BoxConflict extends Error {
+export class BoxConflict extends UserFacingError {
     constructor(
         message: string,
         public status: 400 | 409 = 409

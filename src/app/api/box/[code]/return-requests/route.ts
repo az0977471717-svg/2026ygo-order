@@ -5,6 +5,7 @@ import { getCurrentUser } from '@/lib/core/current-user'
 import { lockBox } from '@/lib/core/box-lock'
 import { returnRequestBlocker } from '@/lib/returns/return-request'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { UserFacingError } from '@/lib/core/user-facing-error'
 
 // 玩家一次申請 / 撤回多張退卡（可以跨品項）  body: { ticketIds: number[] }
 // - POST：送出申請，條件與單張申請相同（lib/returns/return-request）
@@ -14,7 +15,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 
 const MAX_BATCH = 200
 
-class RequestConflict extends Error {}
+class RequestConflict extends UserFacingError {}
 
 async function prepare(request: Request, params: Promise<{ code: string }>) {
     const user = await getCurrentUser()

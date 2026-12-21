@@ -4,6 +4,7 @@ import { getCurrentShopId } from '@/lib/core/shop'
 import type { Prisma } from '@/generated/prisma/client'
 import { backfillCandidates, returnedUsersBySku } from '@/lib/order/leftover'
 import { isOverAllocated } from '@/lib/order/leftover-math'
+import { UserFacingError } from '@/lib/core/user-facing-error'
 
 // 管理員審核退卡申請（只在伺服器端、交易內使用）：退卡申請頁依玩家 / 品項批次審核（/api/admin/boxes/[code]/returns）
 // - 核准：該卡改為 CANCELLED；若這張卡已配到，遞補給同品項下一位還能遞補的號碼牌（規則見 lib/order/leftover），
@@ -12,7 +13,7 @@ import { isOverAllocated } from '@/lib/order/leftover-math'
 // 核准前呼叫端要先鎖住卡盒（lockBox），與結帳、重新公布配卡依序執行
 
 // 申請剛好已被處理（玩家撤回、另一位管理員先按了），或玩家已結帳
-export class ReturnConflict extends Error {}
+export class ReturnConflict extends UserFacingError {}
 
 export type ReturnTicket = {
     id: number

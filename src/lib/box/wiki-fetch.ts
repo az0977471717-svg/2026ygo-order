@@ -2,6 +2,7 @@ import 'server-only'
 
 import iconv from 'iconv-lite'
 import { WIKI_ORIGIN, parseWikiPackInfo, parseWikiSearchResults, pickWikiPacks, wikiSearchWords, type WikiPack, type WikiPackInfo } from './wiki-search'
+import { UserFacingError } from '@/lib/core/user-facing-error'
 
 // 讀取遊戯王カードWiki（yugioh-wiki.net）的卡盒頁面轉成純文字、用站內搜尋找卡盒頁面（只在伺服器端使用）
 // - 只允許 https://yugioh-wiki.net/ 的網址，避免被拿來讓伺服器去讀任意網址
@@ -12,7 +13,7 @@ const ALLOWED_HOST = 'yugioh-wiki.net'
 const MAX_BYTES = 3 * 1024 * 1024
 const TIMEOUT_MS = 15_000
 
-export class WikiFetchError extends Error {}
+export class WikiFetchError extends UserFacingError {}
 
 export function checkWikiUrl(input: string): URL {
     let url: URL

@@ -29,6 +29,12 @@ export async function runConcurrency({ api, must, q, check, login, key, sleep, s
     const neg = await api('E', 'PATCH', ruten, { setQty: [{ skuId: skuB, from: 1, qty: 0 }, { skuId: skuA, from: 1, qty: 2 }], soldOnRuten: false })
     const [b, a2] = [await stockQty(skuB), await stockQty(skuA)]
     check(`${T}：露天張數`, '套用後變負數：整批不存（409）', neg.status === 409 && b === 0 && a2 === 1, `${neg.status} ${neg.data?.error ?? ''}；B ${b}、A ${a2}`)
+    // 露天改價：兩人都看到未指定，助手先存 500，店長後存 600 → 409 帶最新露天價，不覆寫
+    const rutenPrice = async (skuId) => (await q(`SELECT ruten_price FROM sale_items WHERE sale_id = $1 AND sku_id = $2`, [stockId, skuId]))[0].ruten_price
+    await must('E', 'PUT', ruten, { items: [{ skuId: skuA, rutenPrice: 500, expected: null }] })
+    const lateRuten = await api('admin', 'PUT', ruten, { items: [{ skuId: skuA, rutenPrice: 600, expected: null }, { skuId: skuB, rutenPrice: 700, expected: null }] })
+    const [ra, rb] = [await rutenPrice(skuA), await rutenPrice(skuB)]
+    check(`${T}：露天改價`, '對方先存了，後存的回 409 並帶最新露天價、整批不存', lateRuten.status === 409 && lateRuten.data?.conflicts?.[0]?.value === 500 && ra === 500 && rb === null, `${lateRuten.status} ${lateRuten.data?.error ?? ''}；A ${ra}、B ${rb}`)
     await must('admin', 'POST', `/api/admin/boxes/${X}/archive?sale=${stockId}`, { archive: true })
 
     // ---------- 2 開盒配卡：先存的生效，後存的回 409 ----------
@@ -56,6 +62,13 @@ export async function runConcurrency({ api, must, q, check, login, key, sleep, s
     check(`${T}：開盒`, '整批不存：對方的 2 張沒被洗掉，B 也沒存', pa === 2 && pb === null, `A ${pa}、B ${pb}`)
     const ok = await api('admin', 'PUT', `/api/admin/boxes/${X}/allocation`, { items: [{ skuId: skuB, pulledQty: 1, expected: null }] })
     check(`${T}：開盒`, '換成最新值後再存成功', ok.data?.success && (await pulled(skuB)) === 1, ok.data?.error ?? '')
+
+    // ---------- 定價：同一個品項兩邊都從未定價開始改，後存的回 409 ----------
+    const refPrice = async (skuId) => (await q(`SELECT reference_price FROM sale_items WHERE sale_id = $1 AND sku_id = $2`, [saleId, skuId]))[0].reference_price
+    await must('admin', 'PUT', `/api/admin/boxes/${X}/prices`, { items: [{ skuId: skuA, price: 80, expected: null }] })
+    const latePrice = await api('admin', 'PUT', `/api/admin/boxes/${X}/prices`, { items: [{ skuId: skuA, price: 90, expected: null }, { skuId: skuB, price: 90, expected: null }] })
+    const [pra, prb] = [await refPrice(skuA), await refPrice(skuB)]
+    check(`${T}：定價`, '另一台裝置先存了，後存的回 409 並帶最新價格、整批不存', latePrice.status === 409 && latePrice.data?.conflicts?.[0]?.value === 80 && pra === 80 && prb === null, `${latePrice.status} ${latePrice.data?.error ?? ''}；A ${pra}、B ${prb}`)
 
     // ---------- 3 我的訂單：結束且結清的盒子移到 ?history=1 ----------
     await must('admin', 'PUT', `/api/admin/boxes/${X}/prices`, { items: [{ skuId: skuA, price: 100 }, { skuId: skuB, price: 100 }] })

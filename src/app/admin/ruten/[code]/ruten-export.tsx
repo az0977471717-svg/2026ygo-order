@@ -220,9 +220,12 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
 
     // 儲存個別露天價；成功回傳 true
     const saveOverrides = async () => {
+        // expected：載入時看到的露天價；有人剛改過時伺服器整批不存、回傳那幾項的最新露天價
+        const loaded = new Map((preview?.items ?? []).map((i) => [i.skuId, i.rutenPrice]))
         const changed = Object.entries(drafts).map(([skuId, v]) => ({
             skuId: Number(skuId),
             rutenPrice: v === '' ? null : Number(v),
+            ...(loaded.has(Number(skuId)) ? { expected: loaded.get(Number(skuId)) ?? null } : {}),
         }))
         if (changed.length === 0) return true
         const res = await fetch(api, {
@@ -231,6 +234,14 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
             body: JSON.stringify({ items: changed }),
         })
         const data = await res.json()
+        if (res.status === 409 && Array.isArray(data.conflicts)) {
+            // 只把那幾列換成最新露天價、清掉自己在那幾列的輸入，其他輸入保留
+            const latest = new Map<number, number | null>(data.conflicts.map((c: { skuId: number; value: number | null }) => [c.skuId, c.value]))
+            setPreview((prev) => (prev ? { ...prev, items: prev.items.map((i) => (latest.has(i.skuId) ? { ...i, rutenPrice: latest.get(i.skuId) ?? null } : i)) } : prev))
+            setDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !latest.has(Number(id)))))
+            await notify(`${data.error}\n\n其他品項的輸入還在，確認後再存一次。`, { title: '有人剛改過露天價' })
+            return false
+        }
         if (!data.success) {
             await notify('露天價儲存失敗: ' + data.error)
             return false

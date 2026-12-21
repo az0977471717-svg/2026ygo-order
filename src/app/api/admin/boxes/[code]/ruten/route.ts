@@ -13,6 +13,8 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 import { keyFromPublicUrl } from '@/lib/ruten/r2'
 import { MAX_STOCK_QTY } from '@/lib/sale/sale-input'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { parseExpected, staleItems } from '@/lib/core/stale-values'
+import { StaleValueConflict, skuLabels, staleConflict } from '@/lib/core/stale-conflict'
 import { planStockQty, type StockQtyInput } from '@/lib/ruten/stock-qty'
 import type { Prisma } from '@/generated/prisma/client'
 
@@ -32,7 +34,7 @@ import type { Prisma } from '@/generated/prisma/client'
 //   body: { ...上架設定, skuIds: [要導出的品項], photoSkuIds: [ZIP 裡有照片的品項] }
 //   圖片 ZIP 由瀏覽器從 R2 抓圖打包；「圖片1」只替 photoSkuIds 填檔名，CSV 才不會寫到 ZIP 裡沒有的圖檔
 //   沒有實卡照的品項，導出時可選「用參考卡圖補上」（卡片管理的卡圖），瀏覽器把參考卡圖打包進 ZIP、列在 photoSkuIds
-// - PUT：儲存個別指定的露天價  body: { items: [{ skuId, rutenPrice: number | null }] }
+// - PUT：儲存個別指定的露天價  body: { items: [{ skuId, rutenPrice: number | null, expected? }] }（expected：載入時看到的露天價，被別人改過整批不存、回 409）
 // - PATCH：清除導出標記  body: { clearExported: [skuId] }
 //   或記下已在露天把數量改成目前剩卡張數  body: { qtyAdjusted: [skuId] }
 //   或改上架露天的手上張數  body: { setQty: [{ skuId, qty }], soldOnRuten?: boolean }（只有上架露天可以）
@@ -278,12 +280,15 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         if (!Array.isArray(body?.items) || body.items.length === 0) {
             return NextResponse.json({ success: false, error: '缺少 items' }, { status: 400 })
         }
-        const items: { skuId: number; rutenPrice: number | null }[] = []
+        // expected：載入時看到的露天價；有人剛改過時整批不存、回 409 帶最新露天價（見 lib/core/stale-values）
+        const items: { skuId: number; rutenPrice: number | null; expected?: number | null }[] = []
         for (const item of body.items) {
             const skuId = Number(item?.skuId)
             const rutenPrice = item?.rutenPrice === null ? null : Number(item?.rutenPrice)
+            const expected = parseExpected(item?.expected)
             if (
                 !Number.isInteger(skuId) ||
+                expected === 'invalid' ||
                 (rutenPrice !== null && (!Number.isInteger(rutenPrice) || rutenPrice < 0 || rutenPrice > MAX_RUTEN_PRICE))
             ) {
                 return NextResponse.json(
@@ -291,7 +296,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                     { status: 400 }
                 )
             }
-            items.push({ skuId, rutenPrice })
+            items.push({ skuId, rutenPrice, ...(expected !== undefined ? { expected } : {}) })
         }
 
         const found = await findBox((await params).code, saleIdParam(request))
@@ -304,31 +309,40 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         const skuIds = [...new Set(items.map((i) => i.skuId))]
         // 同一個品項出現兩次（兩個露天價）會不知道以哪個為準：直接擋下
         if (skuIds.length !== items.length) return NextResponse.json({ success: false, error: '同一個品項重複出現，請重新整理後再試' }, { status: 400 })
-        const valid = await prisma.saleItem.count({ where: { saleId: box.id, skuId: { in: skuIds } } })
-        if (valid !== skuIds.length) {
-            return NextResponse.json({ success: false, error: '包含不屬於此卡盒的品項' }, { status: 400 })
-        }
-
+        const shopId = await getCurrentShopId()
         // 同價格的合併成一次 updateMany
         const byPrice = groupIdsBy(items, (i) => i.rutenPrice, (i) => i.skuId)
-        await prisma.$transaction([
-            ...[...byPrice].map(([rutenPrice, ids]) =>
-                prisma.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenPrice } })
-            ),
-            prisma.auditLog.create({
+        await prisma.$transaction(async (tx) => {
+            // 鎖住這次販售，比對與寫入之間不會有人插進來改
+            await lockBox(tx, box.id)
+            const current = await tx.saleItem.findMany({ where: { saleId: box.id, skuId: { in: skuIds } }, select: { skuId: true, rutenPrice: true } })
+            if (current.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項', 400)
+            const currentPrice = new Map(current.map((c) => [c.skuId, c.rutenPrice]))
+            const stale = staleItems(items, currentPrice)
+            if (stale.length > 0) throw staleConflict(stale, currentPrice, await skuLabels(tx, stale.map((s) => s.skuId)), (v) => (v === null ? '未指定' : `$${v}`))
+            for (const [rutenPrice, ids] of byPrice) {
+                await tx.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenPrice } })
+            }
+            await tx.auditLog.create({
                 data: {
-                    shopId: await getCurrentShopId(),
+                    shopId,
                     boxId: box.boxId,
                     saleId: box.id,
                     actorUserId: auth.user.id,
                     actionType: 'RUTEN_PRICE_UPDATE',
-                    afterVal: { items },
+                    afterVal: { items: items.map(({ skuId, rutenPrice }) => ({ skuId, rutenPrice })) },
                 },
-            }),
-        ])
+            })
+        })
 
         return NextResponse.json({ success: true })
     } catch (error) {
+        if (error instanceof StaleValueConflict) {
+            return NextResponse.json({ success: false, error: error.message, conflicts: error.conflicts }, { status: 409 })
+        }
+        if (error instanceof BoxConflict) {
+            return NextResponse.json({ success: false, error: error.message }, { status: error.status })
+        }
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

@@ -5,7 +5,7 @@
 // 4 每日清除（有 CRON_SECRET 環境變數才測）：清掉過期分卡連結與 30 天前的下單送出紀錄，沒帶密碼回 401
 import { BASE_URL } from '../cdp/safety.mjs'
 
-export async function runPrivacy({ api, must, q, check, login, jars, key, stamp }) {
+export async function runPrivacy({ must, q, check, login, jars, key, stamp }) {
     const X = `ZPRV${stamp}`
     const T = '個資與清除'
     const nick = `測隱P${stamp}`

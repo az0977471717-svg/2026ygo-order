@@ -99,7 +99,8 @@ async function roleChangesOf(shopId: string, userIds: string[]): Promise<Map<str
 }
 
 // 把資料庫的紀錄轉成畫面要的格式：一次查齊這批紀錄用到的會員、卡盒、品項
-export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogRow[]> {
+// roleCache：分批處理時（CSV 匯出）帶同一個 Map，查過的操作人角色變更記住，不用每批重查
+export async function describeLogs(shopId: string, logs: RawLog[], roleCache?: Map<string, RoleChange[]>): Promise<LogRow[]> {
     const userIds = new Set<string>()
     const skuIds = new Set<number>()
     const boxIds = new Set<number>()
@@ -120,7 +121,7 @@ export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogR
         if (l.boxId !== null) boxIds.add(l.boxId)
     }
 
-    const actorIds = [...new Set(logs.map((l) => l.actorUserId))].filter((id) => id !== SYSTEM_ACTOR)
+    const actorIds = [...new Set(logs.map((l) => l.actorUserId))].filter((id) => id !== SYSTEM_ACTOR && !roleCache?.has(id))
     const [users, skus, boxes, roleChanges] = await Promise.all([
         prisma.user.findMany({
             where: { id: { in: [...userIds] } },
@@ -130,6 +131,11 @@ export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogR
         prisma.box.findMany({ where: { id: { in: [...boxIds] }, shopId }, select: { id: true, code: true, name: true } }),
         roleChangesOf(shopId, actorIds),
     ])
+    if (roleCache) {
+        // 這批新查的人（沒有角色變更的也記成空的，下一批就不會再查）
+        for (const id of actorIds) roleCache.set(id, roleChanges.get(id) ?? [])
+    }
+    const rolesOf = (id: string) => (roleCache ? roleCache.get(id) : roleChanges.get(id)) ?? []
     const userById = new Map(users.map((u) => [u.id, u]))
     const skuById = new Map(skus.map((s) => [s.id, `${s.card.cardNumber} ${s.rarity}`]))
     const boxById = new Map(boxes.map((b) => [b.id, { code: b.code, name: b.name }]))
@@ -151,7 +157,7 @@ export async function describeLogs(shopId: string, logs: RawLog[]): Promise<LogR
         actorRole:
             l.actorUserId === SYSTEM_ACTOR
                 ? null
-                : roleAt(roleChanges.get(l.actorUserId) ?? [], l.createdAt, userById.get(l.actorUserId)?.memberships[0]?.role ?? null),
+                : roleAt(rolesOf(l.actorUserId), l.createdAt, userById.get(l.actorUserId)?.memberships[0]?.role ?? null),
         targetName: l.targetUserId && l.targetUserId !== l.actorUserId ? (nameOf(l.targetUserId) ?? '已刪除會員') : null,
         box: l.boxId !== null ? (boxById.get(l.boxId) ?? null) : null,
         summary: summarize(l, ctx),

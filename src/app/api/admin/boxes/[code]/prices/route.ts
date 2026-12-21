@@ -4,6 +4,8 @@ import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { MAX_PRICE } from '@/lib/order/bill'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { parseExpected, staleItems } from '@/lib/core/stale-values'
+import { StaleValueConflict, skuLabels, staleConflict } from '@/lib/core/stale-conflict'
 import { groupIdsBy } from '@/lib/core/group-ids'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
@@ -24,12 +26,15 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: false, error: '缺少 items' }, { status: 400 })
         }
 
-        const items: { skuId: number; price: number | null }[] = []
+        // expected：載入時看到的價格；有人剛改過時整批不存、回 409 帶最新價格（見 lib/core/stale-values）
+        const items: { skuId: number; price: number | null; expected?: number | null }[] = []
         for (const item of body.items) {
             const skuId = Number(item?.skuId)
             const price = item?.price === null ? null : Number(item?.price)
+            const expected = parseExpected(item?.expected)
             if (
                 !Number.isInteger(skuId) ||
+                expected === 'invalid' ||
                 (price !== null && (!Number.isInteger(price) || price < 0 || price > MAX_PRICE))
             ) {
                 return NextResponse.json(
@@ -37,7 +42,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                     { status: 400 }
                 )
             }
-            items.push({ skuId, price })
+            items.push({ skuId, price, ...(expected !== undefined ? { expected } : {}) })
         }
 
         const box = await prisma.sale.findFirst({ where: await shopSaleWhere(code), select: { id: true, boxId: true } })
@@ -63,6 +68,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                 })
             ).map((i) => ({ id: i.skuId, referencePrice: i.referencePrice }))
             if (skus.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項', 400)
+            const currentPrice = new Map(skus.map((s) => [s.id, s.referencePrice]))
+            const stale = staleItems(items, currentPrice)
+            if (stale.length > 0) throw staleConflict(stale, currentPrice, await skuLabels(tx, stale.map((s) => s.skuId)), (v) => (v === null ? '未定價' : `$${v}`))
 
             if (current.pricesLockedAt) {
                 // 定版後：只能幫還沒定價的品項定價，不能清除或修改已有的價格
@@ -96,6 +104,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         revalidateLobbyLeftovers()
         return NextResponse.json({ success: true, message: `已更新 ${items.length} 個品項的價格` })
     } catch (error) {
+        if (error instanceof StaleValueConflict) {
+            return NextResponse.json({ success: false, error: error.message, conflicts: error.conflicts }, { status: 409 })
+        }
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }

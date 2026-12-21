@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeBill, type BillTicket } from './bill'
+import { billTotals, computeBill, type BillTicket } from './bill'
 
 const sku = (id: number, cardNumber: string, referencePrice: number | null, rarity = 'SR', nameZh: string | null = null) => ({
     id,
@@ -56,5 +56,18 @@ describe('computeBill', () => {
 
     it('沒有明細時全部為 0', () => {
         expect(computeBill([], true)).toEqual({ lines: [], totalQty: 0, total: 0, unpricedQty: 0 })
+    })
+})
+
+describe('billTotals', () => {
+    it('總額與未定價張數跟 computeBill 一致（含鎖定單價、未配到、未定價）', () => {
+        const a = sku(1, 'JP001', 300)
+        const b = sku(2, 'JP002', null)
+        const tickets = [ticket(a), ticket(a, true, 250), ticket(a, false), ticket(b), ticket(b, false)]
+        const flat = tickets.map((t) => ({ isAllocated: t.isAllocated, unitPriceSnapshot: t.unitPriceSnapshot, referencePrice: t.sku.referencePrice }))
+        for (const published of [true, false]) {
+            const full = computeBill(tickets, published)
+            expect(billTotals(flat, published)).toEqual({ total: full.total, unpricedQty: full.unpricedQty })
+        }
     })
 })

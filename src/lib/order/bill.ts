@@ -79,6 +79,22 @@ export function computeBill(tickets: BillTicket[], published: boolean): Bill {
     return { lines, totalQty, total, unpricedQty }
 }
 
+// 只要總額、不要明細時（我的訂單列表）：不需要卡號、卡名，查詢可以不連帶查卡片；結果與 computeBill 的 total / unpricedQty 相同
+export function billTotals(
+    tickets: { isAllocated: boolean; unitPriceSnapshot?: number | null; referencePrice: number | null }[],
+    published: boolean
+): { total: number; unpricedQty: number } {
+    let total = 0
+    let unpricedQty = 0
+    for (const t of tickets) {
+        if (published && !t.isAllocated) continue
+        const unitPrice = t.unitPriceSnapshot ?? t.referencePrice
+        if (unitPrice === null) unpricedQty++
+        else total += unitPrice
+    }
+    return { total, unpricedQty }
+}
+
 export function formatPrice(n: number) {
     return `$${n.toLocaleString('zh-TW')}`
 }

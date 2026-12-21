@@ -3,6 +3,7 @@ import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { describeLogs, logWhere, parseLogFilters } from '@/lib/audit/query'
 import { toCsv } from '@/lib/audit/csv'
+import type { RoleChange } from '@/lib/audit/role-history'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 下載操作紀錄 CSV（只有管理員）：篩選條件同列表（/api/admin/logs），最新的在前
@@ -31,7 +32,8 @@ export async function GET(request: Request) {
         }
 
         const rows: unknown[][] = [['時間', '操作人', '角色（當時）', '分類', '動作', '卡盒', '對象', '摘要', '動作代碼', '變更前', '變更後']]
-        // 分批讀取，一次查詢的名稱對照不會太大
+        // 分批讀取，一次查詢的名稱對照不會太大；操作人的角色變更查過就記住（同一批人反覆出現），不用每批重查
+        const roleCache = new Map<string, RoleChange[]>()
         let cursor: number | null = null
         while (true) {
             const batch: Awaited<ReturnType<typeof prisma.auditLog.findMany>> = await prisma.auditLog.findMany({
@@ -40,7 +42,7 @@ export async function GET(request: Request) {
                 take: BATCH,
             })
             if (batch.length === 0) break
-            for (const l of await describeLogs(shopId, batch)) {
+            for (const l of await describeLogs(shopId, batch, roleCache)) {
                 rows.push([
                     taipei(l.createdAt),
                     l.actorName,

@@ -215,10 +215,22 @@ export default function Bills() {
         if (ok) setRepricing(null)
     }
 
+    // 儲存時發現有人剛改過價格：只把那幾列換成最新價格、清掉自己在那幾列的輸入，其他輸入保留
+    const applyPriceConflicts = (conflicts: { skuId: number; value: number | null }[]) => {
+        const latest = new Map(conflicts.map((c) => [c.skuId, c.value]))
+        const patch = (rows: SkuRow[]) => rows.map((r) => (latest.has(r.skuId) ? { ...r, price: latest.get(r.skuId) ?? null } : r))
+        setResult((prev) => (prev ? { ...prev, rows: patch(prev.rows) } : prev))
+        setEmptyRows((prev) => (prev ? patch(prev) : prev))
+        setDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !latest.has(Number(id)))))
+    }
+
     const handleSave = async () => {
+        // expected：載入時看到的價格；有人剛改過時伺服器整批不存、回傳那幾項的最新價格
+        const loaded = new Map([...(result?.rows ?? []), ...(emptyRows ?? [])].map((r) => [r.skuId, r.price]))
         const items = Object.entries(drafts).map(([skuId, v]) => ({
             skuId: Number(skuId),
             price: v === '' ? null : Number(v),
+            ...(loaded.has(Number(skuId)) ? { expected: loaded.get(Number(skuId)) ?? null } : {}),
         }))
         setSaving(true)
         try {
@@ -228,6 +240,11 @@ export default function Bills() {
                 body: JSON.stringify({ items }),
             })
             const data = await res.json()
+            if (res.status === 409 && Array.isArray(data.conflicts)) {
+                applyPriceConflicts(data.conflicts)
+                await notify(`${data.error}\n\n其他品項的輸入還在，確認後再按一次儲存。`, { title: '有人剛改過價格' })
+                return
+            }
             if (!data.success) {
                 await notify('儲存失敗: ' + data.error, { title: '操作失敗' })
                 return

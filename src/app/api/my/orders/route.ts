@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { getCurrentUser } from '@/lib/core/current-user'
-import { computeBill } from '@/lib/order/bill'
+import { billTotals } from '@/lib/order/bill'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { loadPrices } from '@/lib/sale/sale'
 import type { Prisma } from '@/generated/prisma/client'
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
 
         const orders = await prisma.order.findMany({
             where: { userId: user.id, sale: { box: { shopId: user.shopId } }, AND: [scope] },
-            // 只取畫面與算總額（computeBill）用到的欄位
+            // 只取畫面與算總額（billTotals）用到的欄位
             select: {
                 saleId: true,
                 checkedOutAt: true,
@@ -62,7 +62,6 @@ export async function GET(request: Request) {
                         isAllocated: true,
                         unitPriceSnapshot: true,
                         returnRequestedAt: true,
-                        sku: { select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true } } } },
                     },
                     orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
                 },
@@ -79,8 +78,11 @@ export async function GET(request: Request) {
             success: true,
             orders: orders.map((o) => {
                 const published = !!o.sale.allocatedAt
-                const tickets = o.tickets.map((t) => ({ ...t, sku: { ...t.sku, referencePrice: priceOf(o.saleId, t.skuId) } }))
-                const bill = computeBill(tickets, published)
+                // 列表只要總額：不查卡號、卡名（明細在 /api/my/orders/[code]）
+                const bill = billTotals(
+                    o.tickets.map((t) => ({ ...t, referencePrice: priceOf(o.saleId, t.skuId) })),
+                    published
+                )
                 // 結帳後又買的剩卡（配到、還沒鎖定單價），要另外補結帳
                 const supplementQty = o.checkedOutAt
                     ? o.tickets.filter((t) => t.isAllocated && t.unitPriceSnapshot === null).length

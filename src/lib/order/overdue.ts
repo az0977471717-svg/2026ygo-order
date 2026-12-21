@@ -47,9 +47,10 @@ export async function countStale(shopId: string, now: Date = new Date()) {
     const [unpaidUsers, adjustments, unconfirmed] = await Promise.all([
         prisma.order.findMany({ where: staleOrderWhere(shopId, cutoff), distinct: ['userId'], select: { userId: true } }),
         prisma.orderAdjustment.count({ where: staleAdjustmentWhere(shopId, cutoff) }),
-        prisma.order.count({ where: unconfirmedWhere(shopId, cutoff) }),
+        // 跟未結帳一樣以「人數」計算（同一位群友兩盒都沒確認收款算 1 位）
+        prisma.order.findMany({ where: unconfirmedWhere(shopId, cutoff), distinct: ['userId'], select: { userId: true } }),
     ])
-    return { unpaid: unpaidUsers.length, adjustments, unconfirmed }
+    return { unpaid: unpaidUsers.length, adjustments, unconfirmed: unconfirmed.length }
 }
 
 // 財務頁的名單

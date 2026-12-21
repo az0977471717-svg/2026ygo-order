@@ -123,18 +123,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                       return old !== null && (pulledQty === null || pulledQty < old)
                   })
                 : []
-            if (decreased.length > 0) {
-                const ticketCounts = await tx.orderCardTicket.groupBy({
-                    by: ['skuId', 'isAllocated'],
-                    where: { status: 'ACTIVE', skuId: { in: decreased.map((d) => d.skuId) }, order: { saleId: found.id } },
-                    _count: { _all: true },
+            // 影響到排隊的群友（這些品項還有沒配到的有效號碼牌）才要填原因
+            if (decreased.length > 0 && !reason) {
+                const waiting = await tx.orderCardTicket.findFirst({
+                    where: { status: 'ACTIVE', isAllocated: false, skuId: { in: decreased.map((d) => d.skuId) }, order: { saleId: found.id } },
+                    select: { id: true },
                 })
-                const countOf = (skuId: number, allocated: boolean) =>
-                    ticketCounts.find((c) => c.skuId === skuId && c.isAllocated === allocated)?._count._all ?? 0
-                // 影響到排隊的群友才要填原因
-                if (!reason && decreased.some((d) => countOf(d.skuId, false) > 0)) {
-                    throw new BoxConflict('調低的品項有群友在排隊，必須填寫原因（他們看得到）')
-                }
+                if (waiting) throw new BoxConflict('調低的品項有群友在排隊，必須填寫原因（他們看得到）')
             }
 
             // 同一個張數的品項合併成一次 updateMany，品項很多時也只需要少數幾次查詢

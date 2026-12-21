@@ -79,7 +79,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             const result = await prisma.$transaction(async (tx) => {
                 const r = await checkoutInTx(tx, sale, userId, auth.user.id, expectedTotal, true)
                 if ('error' in r) return r
-                // 代結帳只用在第一次結帳（補結帳的剩卡記成補收，到財務頁確認）
+                // 已結帳過的在 checkoutInTx 就擋下（byAdmin）；這裡是保險
                 if (r.supplement) throw new BoxConflict('這位群友已經結帳過了；結帳後買的剩卡請到財務頁確認補收')
                 await tx.order.update({ where: { id: r.orderId }, data: { paidConfirmedAt: new Date(), paidConfirmedBy: auth.user.id } })
                 await log(tx, userId, 'PAYMENT_CONFIRM', { total: r.total, withCheckout: true })
@@ -97,7 +97,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                     select: { id: true, paidConfirmedAt: true, paidConfirmedBy: true, checkoutTotal: true },
                 })
                 if (!o?.paidConfirmedAt) return false
-                await tx.order.update({ where: { id: o.id }, data: { paidConfirmedAt: null, paidConfirmedBy: null } })
+                // 條件更新：兩人同時取消（或連點）只會記一次
+                const r = await tx.order.updateMany({
+                    where: { id: o.id, paidConfirmedAt: { not: null } },
+                    data: { paidConfirmedAt: null, paidConfirmedBy: null },
+                })
+                if (r.count === 0) return false
                 await log(tx, userId, 'PAYMENT_CANCEL', { total: o.checkoutTotal ?? 0, confirmedAt: o.paidConfirmedAt, confirmedBy: o.paidConfirmedBy })
                 return true
             })

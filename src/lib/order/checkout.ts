@@ -44,6 +44,8 @@ export async function checkoutInTx(
         const order = found && { ...found, tickets: withPrices(await loadSalePrices(tx, sale.id), found.tickets) }
         if (!order || order.tickets.length === 0) return { error: '沒有配到的卡，不需要結帳', status: 409 }
         const supplement = !!order.checkedOutAt
+        // 代結帳只用在第一次結帳：已結帳過（之後買的剩卡）記成補收，到財務頁確認；不拿店長看到的金額去比剩卡金額
+        if (byAdmin && supplement) return { error: '這位群友已經結帳過了；結帳後買的剩卡請到財務頁確認補收', status: 409 }
         // 這次要結帳的卡：還沒鎖定單價的（第一次結帳是全部；補結帳是結帳後買的剩卡）
         const toLock = order.tickets.filter((t) => t.unitPriceSnapshot === null)
         if (toLock.length === 0) return { error: '已經結帳過了', status: 409 }

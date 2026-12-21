@@ -4,6 +4,7 @@ import { reminderMessage } from '@/lib/order/unpaid-reminder'
 import { copyText } from '@/lib/core/clipboard'
 import { ask, notify } from '@/app/_components/dialog'
 import { useIsAdmin } from '@/app/admin/_components/use-role'
+import { confirmTotalOf, leftoverNote } from '@/lib/order/payment-split'
 
 // 定價頁「依玩家」分頁：每位玩家一行摘要（切到這個分頁才載入），點開才載入該玩家的單卡明細
 // 已結帳的玩家收在下方折疊區，展開後一樣點玩家才看明細
@@ -153,9 +154,13 @@ export default function PlayerBillsTab({
     }
     const confirmPayment = async (list: Player[]) => {
         if (list.length === 0) return
-        const sum = list.reduce((n, p) => n + (p.checkoutTotal ?? 0), 0)
+        const sum = confirmTotalOf(list)
+        // 有人結帳後又買了剩卡：說明這次只確認首次結帳的金額，剩卡在財務頁確認補收
+        const notes = list.map((p) => leftoverNote(p, formatPrice)).filter((n): n is string => !!n)
+        const leftoverText =
+            notes.length === 0 ? '' : list.length === 1 ? `\n\n${notes[0]}。` : `\n\n其中 ${notes.length} 位結帳後買了剩卡：確認收款只含首次結帳的金額，剩卡為補收，在財務頁確認。`
         const who = list.length === 1 ? list[0].name : `${list.length} 位（${list.slice(0, 5).map((p) => p.name).join('、')}${list.length > 5 ? '…' : ''}）`
-        if (!(await ask(`確認已收到 ${who} ${formatPrice(sum)}？\n\n系統只記錄你確認收到，不經手金流。`, { title: '確認收款', confirmText: '確認收款' }))) return
+        if (!(await ask(`確認已收到 ${who} ${formatPrice(sum)}？${leftoverText}\n\n系統只記錄你確認收到，不經手金流。`, { title: '確認收款', confirmText: '確認收款' }))) return
         await postPayment({ action: 'confirm', userIds: list.map((p) => p.userId) }, '確認收款')
     }
     const proxyCheckout = async (p: Player) => {
@@ -174,8 +179,9 @@ export default function PlayerBillsTab({
     const paidDone = fullyCheckedOut.filter((p) => p.paidConfirmedAt)
     const checkedOutCount = players.filter((p) => p.checkedOutAt).length
     const paidCount = players.filter((p) => p.paidConfirmedAt).length
-    const awaitingPayTotal = awaitingPay.reduce((sum, p) => sum + (p.checkoutTotal ?? 0), 0)
-    const paidDoneTotal = paidDone.reduce((sum, p) => sum + p.total, 0)
+    // 兩區的合計都只算首次結帳金額（確認收款涵蓋的部分），與展開後的「已收款 $X」一致
+    const awaitingPayTotal = confirmTotalOf(awaitingPay)
+    const paidDoneTotal = confirmTotalOf(paidDone)
     const allPayPicked = awaitingPay.length > 0 && awaitingPay.every((p) => payPicked.has(p.userId))
     const togglePay = (userId: string) =>
         setPayPicked((prev) => {
@@ -278,6 +284,9 @@ export default function PlayerBillsTab({
                             <span className="ml-2 text-xs bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">剩卡待補結帳 {p.supplementQty} 張</span>
                         )}
                         {p.unpricedQty > 0 && <span className="ml-2 text-[10px] text-amber-700">{p.unpricedQty} 張未定價</span>}
+                        {p.checkedOutAt && p.supplementQty === 0 && leftoverNote(p, formatPrice) && (
+                            <span className="block text-[11px] text-gray-500">{leftoverNote(p, formatPrice)}</span>
+                        )}
                     </span>
                     <span className="text-right shrink-0">
                         <span className="block text-base font-black text-emerald-700">{formatPrice(p.total)}</span>

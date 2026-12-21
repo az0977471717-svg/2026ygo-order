@@ -46,7 +46,7 @@ function UnconfirmedList({ rows }: { rows: UnconfirmedRow[] }) {
     if (rows.length === 0) return null
     return (
         <section className="mt-3 bg-white rounded-xl shadow-sm border border-sky-200">
-            <h2 className="px-4 pt-3 pb-1 font-bold text-sm text-sky-900">⏰ 結帳超過 7 天，還沒確認收款（{rows.length} 位）</h2>
+            <h2 className="px-4 pt-3 pb-1 font-bold text-sm text-sky-900">⏰ 結帳超過 7 天，還沒確認收款（{countPeople(rows)} 位）</h2>
             <p className="px-4 pb-2 text-[11px] text-gray-500">群友按了結帳，但還沒有人確認收到款項。收到了請到該盒帳單頁「依玩家」按確認收款。</p>
             <ul className="mx-4 mb-3 bg-white rounded-lg border border-slate-200 divide-y divide-slate-100 text-xs">
                 {rows.map((r) => (

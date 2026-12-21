@@ -69,6 +69,12 @@ export async function runPayment({ api, must, q, check, login, jars, key, sleep,
     await must('admin', 'POST', `/api/admin/boxes/${X}/payments`, { action: 'cancel', userId: jars.A.id })
     const [aOrd2] = await q(`SELECT paid_confirmed_at FROM orders WHERE sale_id = $1 AND user_id = $2`, [saleId, jars.A.id])
     const logs = await q(`SELECT action_type FROM audit_logs WHERE sale_id = $1 AND action_type IN ('PAYMENT_CONFIRM', 'PAYMENT_CANCEL') ORDER BY id`, [saleId])
+    // 再確認一次，然後同時送兩次取消（模擬兩人同時按或連點）
+    await must('admin', 'POST', `/api/admin/boxes/${X}/payments`, { action: 'confirm', userIds: [jars.A.id] })
+    const cancelOnce = () => api('admin', 'POST', `/api/admin/boxes/${X}/payments`, { action: 'cancel', userId: jars.A.id })
+    const [c1, c2] = await Promise.all([cancelOnce(), cancelOnce()])
+    const cancels = await q(`SELECT count(*)::int n FROM audit_logs WHERE sale_id = $1 AND action_type = 'PAYMENT_CANCEL'`, [saleId])
+    check(`${T}：取消`, '同時按兩次取消只記一筆、另一次回「還沒有確認收款」', [c1, c2].filter((r) => r.data?.success).length === 1 && cancels[0].n === 2 && [c1, c2].some((r) => r.status === 409), `${c1.status}/${c2.status} 取消紀錄 ${cancels[0].n}`)
     check(`${T}：取消`, '管理員取消後回到待確認，紀錄有確認與取消', aOrd2.paid_confirmed_at === null && logs.map((l) => l.action_type).join() === 'PAYMENT_CONFIRM,PAYMENT_CANCEL', logs.map((l) => l.action_type).join())
 
     // ---------- 3 代結帳並收款（B：S 30 元） ----------
@@ -84,6 +90,16 @@ export async function runPayment({ api, must, q, check, login, jars, key, sleep,
         proxy.data?.error
     )
     const twice = await api('admin', 'POST', `/api/admin/boxes/${X}/payments`, { action: 'checkout', userId: jars.A.id, expectedTotal: 150 })
-    check(`${T}：代結帳`, '已結帳的人不能再代結帳', !twice.data?.success, twice.data?.error)
+    check(`${T}：代結帳`, '已結帳的人不能再代結帳，提示剩卡到財務頁補收', twice.status === 409 && /財務頁確認補收/.test(twice.data?.error ?? ''), twice.data?.error)
+
+    // ---------- 4 結帳超過 7 天沒確認收款的提醒：以人數計（同一位群友多盒只算 1 位） ----------
+    await q(`UPDATE orders SET checked_out_at = now() - interval '8 days' WHERE sale_id = $1 AND user_id = $2`, [saleId, jars.A.id])
+    const nav = await must('admin', 'GET', '/api/admin/nav-counts')
+    const [{ people, orders }] = await q(
+        `SELECT count(DISTINCT o.user_id)::int people, count(*)::int orders FROM orders o JOIN sales s ON s.id = o.sale_id JOIN boxes b ON b.id = s.box_id
+         WHERE b.shop_id = (SELECT b2.shop_id FROM boxes b2 WHERE b2.code = $1) AND o.checked_out_at <= now() - interval '7 days' AND o.paid_confirmed_at IS NULL`,
+        [X]
+    )
+    check(`${T}：提醒`, '頁首未確認收款以去重後的人數計', people >= 1 && nav.stale?.unconfirmed === people, `提醒 ${nav.stale?.unconfirmed}，人數 ${people}，筆數 ${orders}`)
     return { box: X }
 }

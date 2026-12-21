@@ -144,6 +144,11 @@ export default function CardManager({
             .join('\n')
         const withQty = picked.filter((c) => activeQtyOf(c) > 0).length
         const usedCount = picked.filter(isUsed).length
+        // 勾的全是有訂購紀錄的卡：不跳確認也不送出
+        if (usedCount === picked.length) {
+            await notify(`勾選的${itemMode ? '商品' : '卡'}都有訂購紀錄，不能刪除。`, { title: '無法刪除' })
+            return
+        }
         const qtyNote =
             (withQty > 0 ? `\n\n其中 ${withQty} 項在這次露天上架已填了數量，刪除後數量會一起清掉。` : '') +
             (usedCount > 0 ? `\n\n其中 ${usedCount} 張有訂購紀錄，不會刪除（略過）。` : '')

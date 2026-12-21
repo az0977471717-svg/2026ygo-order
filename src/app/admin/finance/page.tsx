@@ -256,7 +256,8 @@ export default function FinancePage() {
     const currentTab: Tab =
         tab ??
         (hash === '#stale' ? 'remind' : hash === '#open' ? 'adjust' : unpaid.length > 0 || unconfirmed.length > 0 ? 'remind' : open.length > 0 ? 'adjust' : 'boxes')
-    const unpaidPeople = countPeople(unpaid)
+    // 催結帳分頁的人數：還沒結帳＋結帳後還沒確認收款，同一位群友只算一次
+    const remindPeople = countPeople([...unpaid, ...unconfirmed])
     const totalRefund = open.filter((a) => a.amount < 0).reduce((s, a) => s - a.amount, 0)
     const totalCharge = open.filter((a) => a.amount > 0).reduce((s, a) => s + a.amount, 0)
     // 待結帳：只算已定版的卡盒（未定版的價格還會變，另外列盒數）
@@ -323,7 +324,7 @@ export default function FinancePage() {
                 <div role="tablist" className="grid grid-cols-4 bg-white rounded-xl shadow-sm border border-slate-200 p-1 text-sm">
                     {(
                         [
-                            ['remind', '催結帳', unpaidPeople > 0 ? `${unpaidPeople} 位` : ''],
+                            ['remind', '催結帳', remindPeople > 0 ? `${remindPeople} 位` : ''],
                             ['adjust', '退款・補收', open.length > 0 ? `${open.length} 筆` : ''],
                             ['boxes', '各卡盒', ''],
                             ['closed', '已結清', ''],

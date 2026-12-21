@@ -39,6 +39,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     CARD_DELETE: { label: '刪除卡片', category: 'CARDS' },
     CARD_BATCH_DELETE: { label: '批次刪除卡片', category: 'CARDS' },
     RARITY_RENAME: { label: '批次改稀有度名稱', category: 'CARDS' },
+    RARITY_DELETE: { label: '批次刪除稀有度', category: 'CARDS' },
     CARD_NAME_FROM_YUGIPEDIA: { label: '套用 Yugipedia 卡名', category: 'CARDS' },
 
     PULLED_QTY_ADD: { label: '追加開盒', category: 'OPENING' },
@@ -185,6 +186,11 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             const n = (v: unknown) => (Array.isArray(v) ? v.length : 0)
             const extra = [n(after.merged) > 0 && `刪除重複 ${n(after.merged)} 張`, n(after.skipped) > 0 && `略過 ${n(after.skipped)} 張`].filter(Boolean)
             return `${str(before.rarity) ?? ''} → ${str(after.rarity) ?? ''}：改名 ${n(after.renamed)} 張${extra.length ? `（${extra.join('、')}）` : ''}`
+        }
+        case 'RARITY_DELETE': {
+            const n = (v: unknown) => (Array.isArray(v) ? v.length : 0)
+            const extra = [n(after.deletedCards) > 0 && `整張刪除 ${n(after.deletedCards)} 張`, n(after.skipped) > 0 && `略過 ${n(after.skipped)} 張`].filter(Boolean)
+            return `${str(before.rarity) ?? ''}：刪除 ${n(after.removed)} 張卡的這個稀有度${extra.length ? `（${extra.join('、')}）` : ''}`
         }
         case 'CARD_CREATE':
         case 'CARD_DELETE': {

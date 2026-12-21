@@ -8,7 +8,8 @@ import { cardName, cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
 import { CardImageBar, CardImageSlot, uploadCardImage, useCardImages } from './card-image'
 import ReferenceFill from './reference-fill'
-import RarityRename from './rarity-rename'
+import RarityBatch from './rarity-batch'
+import { inCardRange, parseCardRange } from '@/lib/box/card-range'
 import CardListCheck from './card-list-check'
 import type { RenamedCard } from './yugipedia-names'
 import { sortRarities } from '@/lib/box/rarity'
@@ -21,10 +22,11 @@ import { isSingleVariant, nextAutoItemCode, normalizeItemVariants } from '@/lib/
 // - 補參考卡圖：沒有卡圖的卡一鍵從 Yugipedia 補日版卡圖（見 reference-fill），有進度條；
 //   卡號與卡名不符而沒補的卡，在那一列標出原因（只在這次開著頁面時顯示，改了卡名就不再標）
 // - 用 Yugipedia 檢查卡表：少收錄、多出來的卡號、卡號與卡名不符（見 card-list-check），不符的卡一樣在那一列標出
-// - 批次改稀有度名稱：整盒一起改（見 rarity-rename）
+// - 稀有度篩選、卡號範圍勾選（例 18～30）；已選的卡可批次改稀有度名稱或刪除某個稀有度（見 rarity-batch）
 // - 每一列：卡名一行、稀有度另起一行，稀有度再多卡名也不會被擠掉；手機上卡號放在卡名上面
 // - 批次刪除（例如匯錯卡表）：勾選卡片，或搜尋後「全選目前列表」，再按「刪除已選」
-// - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除（也不能勾選），伺服器也會再檢查
+// - 有人訂過（含已取消）的稀有度不能移除、卡不能刪除（伺服器也會再檢查）；有訂購紀錄的卡仍可勾選來處理其他稀有度，刪卡時略過
+//   周邊在進行中上架已導出的不能勾選
 
 type Sku = {
     id: number
@@ -80,6 +82,8 @@ export default function CardManager({
     const [cards, setCards] = useState<Card[] | null | undefined>(undefined) // undefined = 還沒載入
     const [keyword, setKeyword] = useState('')
     const [filter, setFilter] = useState<Filter>('all')
+    const [rarityFilter, setRarityFilter] = useState('') // '' = 全部稀有度
+    const [range, setRange] = useState({ from: '', to: '' }) // 卡號範圍勾選
     const [adding, setAdding] = useState<Form | null>(null)
     // 每次開新表單或「儲存並繼續新增」遞增，確保 VariantPicker 重置回預設的「只有一種」
     const [addSeq, setAddSeq] = useState(0)
@@ -139,7 +143,10 @@ export default function CardManager({
             .map((c) => `${c.cardNumber} ${cardName(c)}`)
             .join('\n')
         const withQty = picked.filter((c) => activeQtyOf(c) > 0).length
-        const qtyNote = withQty > 0 ? `\n\n其中 ${withQty} 項在這次露天上架已填了數量，刪除後數量會一起清掉。` : ''
+        const usedCount = picked.filter(isUsed).length
+        const qtyNote =
+            (withQty > 0 ? `\n\n其中 ${withQty} 項在這次露天上架已填了數量，刪除後數量會一起清掉。` : '') +
+            (usedCount > 0 ? `\n\n其中 ${usedCount} 張有訂購紀錄，不會刪除（略過）。` : '')
         if (
             !(await ask(`確定刪除已選的 ${picked.length} ${itemMode ? '項商品' : '張卡'}？\n\n${preview}${picked.length > 10 ? `\n…等 ${picked.length} ${itemMode ? '項' : '張'}` : ''}${qtyNote}\n\n刪除後無法復原。`, {
                 danger: true,
@@ -287,8 +294,13 @@ export default function CardManager({
 
     const kw = keyword.trim().toLowerCase()
     const matchesFilter = (c: Card) => (filter === 'noZh' ? !c.nameZh : filter === 'noImg' ? !c.imageUrl : true)
+    // 篩選的稀有度已不存在（例如剛批次刪除）時視同全部
+    const activeRarity = (cards ?? []).some((c) => c.skus.some((s) => s.rarity === rarityFilter)) ? rarityFilter : ''
     const list = (cards ?? []).filter(
-        (c) => matchesFilter(c) && (!kw || c.cardNumber.toLowerCase().includes(kw) || cardNameMatches(c, kw))
+        (c) =>
+            matchesFilter(c) &&
+            (!activeRarity || c.skus.some((s) => s.rarity === activeRarity)) &&
+            (!kw || c.cardNumber.toLowerCase().includes(kw) || cardNameMatches(c, kw))
     )
     const filterCounts: Record<Filter, number> = {
         all: cards?.length ?? 0,
@@ -301,8 +313,17 @@ export default function CardManager({
     const isUsed = (c: Card) => c.skus.some((s) => s.ticketCount > 0 || (itemMode && !!s.activeExported))
     const activeQtyOf = (c: Card) => (itemMode ? c.skus.reduce((sum, s) => sum + (s.activeQty ?? 0), 0) : 0)
     const usedTitle = itemMode ? '這次露天上架已導出，不能刪除' : '已有訂購紀錄，不能刪除'
-    // 目前列表中可以刪除的卡（沒有訂購紀錄）
-    const selectableInList = list.filter((c) => !isUsed(c))
+    // 能不能勾選：周邊在進行中上架已導出的不能勾；卡盒的卡都能勾（有訂購紀錄的仍可批次處理其他稀有度，刪卡時略過）
+    const canSelect = (c: Card) => !itemMode || !isUsed(c)
+    const selectableInList = list.filter(canSelect)
+    const cardRange = parseCardRange(range.from, range.to)
+    const inRangeList = cardRange ? selectableInList.filter((c) => inCardRange(c.cardNumber, cardRange)) : []
+    const selectRange = () =>
+        setSelected((prev) => {
+            const next = new Set(prev)
+            inRangeList.forEach((c) => next.add(c.id))
+            return next
+        })
     const allListSelected = selectableInList.length > 0 && selectableInList.every((c) => selected.has(c.id))
     const toggleSelectList = () =>
         setSelected((prev) => {
@@ -316,6 +337,7 @@ export default function CardManager({
         boxRarities.map((rarity) => ({ rarity, count: (cards ?? []).filter((c) => c.skus.some((s) => s.rarity === rarity)).length })),
         (r) => r.rarity
     )
+
     const mismatchOf = (c: Card) => {
         const m = mismatch.get(c.cardNumber)
         return m && m.name === c.name ? m.reason : null
@@ -598,6 +620,21 @@ export default function CardManager({
                                         {f === 'noImg' && itemMode ? '無商品圖' : FILTER_LABELS[f]} {filterCounts[f]}
                                     </button>
                                 ))}
+                                {!itemMode && rarityCounts.length > 1 && (
+                                    <select
+                                        value={activeRarity}
+                                        onChange={(e) => setRarityFilter(e.target.value)}
+                                        aria-label="依稀有度篩選"
+                                        className={`border rounded-full px-2 py-0.5 ${activeRarity ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`}
+                                    >
+                                        <option value="">稀有度：全部</option>
+                                        {rarityCounts.map((r) => (
+                                            <option key={r.rarity} value={r.rarity}>
+                                                {r.rarity}（{r.count} 張）
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
                             </div>
 
                             {wikiImport && <CardListCheck code={code} disabled={busy} onRenamed={applyRenamed} onMismatch={markMismatch} onBusyChange={setChecking} />}
@@ -618,23 +655,49 @@ export default function CardManager({
                             )}
 
                             <fieldset disabled={blocked} className="min-w-0 space-y-3">
-                            {!itemMode && <RarityRename code={code} rarities={rarityCounts} disabled={busy} onDone={async () => { await reload() }} />}
 
                             <p className="text-[10px] text-gray-400">
                                 {itemMode
-                                    ? `共 ${cards.length} 項商品${kw || filter !== 'all' ? `，符合 ${list.length} 項` : ''}。已經在露天上架或有設定上架數量的款式以 ★ 標示，不能移除或刪除（若導出後其實沒有上傳到露天，才可到露天導出頁清除導出標記）。`
-                                    : `共 ${cards.length} 張卡${kw || filter !== 'all' ? `，符合 ${list.length} 張` : ''}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。`}
+                                    ? `共 ${cards.length} 項商品${kw || filter !== 'all' || activeRarity ? `，符合 ${list.length} 項` : ''}。已經在露天上架或有設定上架數量的款式以 ★ 標示，不能移除或刪除（若導出後其實沒有上傳到露天，才可到露天導出頁清除導出標記）。`
+                                    : `共 ${cards.length} 張卡${kw || filter !== 'all' || activeRarity ? `，符合 ${list.length} 張` : ''}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。`}
                             </p>
 
-                            {/* 批次刪除 */}
+                            {/* 勾選、批次刪除、批次處理稀有度 */}
                             {cards.length > 0 && (
                                 <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    {!itemMode && (
+                                        <span className="w-full flex flex-wrap items-center gap-1.5">
+                                            <span className="text-gray-500">卡號範圍：從</span>
+                                            <input
+                                                value={range.from}
+                                                onChange={(e) => setRange({ ...range, from: e.target.value })}
+                                                placeholder="例 18"
+                                                aria-label="卡號範圍起點"
+                                                className="w-20 border rounded px-1.5 py-1 bg-white"
+                                            />
+                                            <span className="text-gray-500">到</span>
+                                            <input
+                                                value={range.to}
+                                                onChange={(e) => setRange({ ...range, to: e.target.value })}
+                                                placeholder="例 30"
+                                                aria-label="卡號範圍終點"
+                                                className="w-20 border rounded px-1.5 py-1 bg-white"
+                                            />
+                                            <button
+                                                onClick={selectRange}
+                                                disabled={busy || inRangeList.length === 0}
+                                                className="border border-slate-300 px-2 py-1 rounded disabled:opacity-40"
+                                            >
+                                                勾選這段{cardRange ? `（${inRangeList.length} 張）` : ''}
+                                            </button>
+                                        </span>
+                                    )}
                                     <button
                                         onClick={toggleSelectList}
                                         disabled={busy || selectableInList.length === 0}
                                         className="border border-slate-300 px-2 py-1 rounded disabled:opacity-40"
                                     >
-                                        {allListSelected ? '取消全選目前列表' : `全選目前列表（${selectableInList.length} ${itemMode ? '項' : '張'}可刪）`}
+                                        {allListSelected ? '取消全選目前列表' : `全選目前列表（${selectableInList.length} ${itemMode ? '項可刪' : '張'}）`}
                                     </button>
                                     {selected.size > 0 && (
                                         <>
@@ -648,6 +711,16 @@ export default function CardManager({
                                             >
                                                 🗑️ 刪除已選 {selected.size} {itemMode ? '項' : '張'}
                                             </button>
+                                            {!itemMode && (
+                                                <RarityBatch
+                                                    code={code}
+                                                    cards={cards.filter((c) => selected.has(c.id))}
+                                                    disabled={busy}
+                                                    onDone={async () => {
+                                                        await reload()
+                                                    }}
+                                                />
+                                            )}
                                         </>
                                     )}
                                 </div>
@@ -666,7 +739,7 @@ export default function CardManager({
                                                         type="checkbox"
                                                         checked={selected.has(c.id)}
                                                         onChange={() => toggleSelect(c.id)}
-                                                        disabled={busy || used}
+                                                        disabled={busy || !canSelect(c)}
                                                         title={used ? usedTitle : undefined}
                                                         aria-label={`選取 ${c.cardNumber}`}
                                                         className="w-5 h-5 disabled:opacity-30"

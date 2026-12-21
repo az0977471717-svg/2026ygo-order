@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
-import { matchExistingRarities, normalizeRarity } from '@/lib/box/card-import'
+import { normalizeRarity } from '@/lib/box/card-import'
 import { MAX_CARD_NUMBER, MAX_NAME, MAX_RARITIES, MAX_RARITY } from '@/lib/box/card-input'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { addSaleItemsForSkus } from '@/lib/sale/sale'
@@ -21,7 +21,8 @@ type ImportCard = { cardNumber: string; name: string; nameZh: string | null; ima
 // - zhMode = 'exact'（匯入預覽送出）：中文名照送來的值寫入，空白 = 清除中文名
 //   預覽已經帶出原本的中文名、讓管理員決定保留或覆蓋，所以送來的就是最後要的值
 // - 沒有 zhMode（直接呼叫 API）：中文名空白時保留原本的
-// - 稀有度：卡上已有同一種稀有度（寫法不同，例如 Secret 與 SER）時沿用既有品項，不另建
+// - 稀有度：只替這次新建的卡建立品項；卡盒裡已有的卡只更新卡名、中文名、卡圖，不新增稀有度
+//   （店長刪掉或改名過的錯誤稀有度，重新匯入補中文名時不會被加回來；要加稀有度到單張卡編輯）
 // - 寫入操作紀錄（CARD_IMPORT）：誰、何時匯入、影響哪些卡號、新增幾個品項，卡表被改時查得到來源
 export async function POST(request: Request) {
     try {
@@ -137,12 +138,13 @@ export async function POST(request: Request) {
 
         // 3. 批次寫入：卡片與品項各一次批次查詢，加上操作紀錄，避免逐筆查詢在遠端資料庫上逾時
         const shopId = await getCurrentShopId()
+        let existingCount = 0 // 卡盒裡原本就有的卡：只更新卡名、中文名、卡圖
         await prisma.$transaction(async (tx) => {
             // 改型錄前先鎖卡盒和它的販售（與開賣、下單同一套順序：先卡盒再販售），避免並發時新品項漏建販售品項
             await lockBoxCatalog(tx, box.id)
             // 一條 SQL 新增或更新所有卡片；卡圖沒提供時保留既有的
             // 中文名：exactZh 時照送來的值寫入（可清除），否則沒提供時保留既有的（例如之前手動補的中文名）
-            const upserted = await tx.$queryRaw<{ id: number; card_number: string }[]>`
+            const upserted = await tx.$queryRaw<{ id: number; card_number: string; inserted: boolean }[]>`
                 INSERT INTO cards (box_id, card_number, name, name_zh, image_url)
                 SELECT ${box.id}, t.card_number, t.name, t.name_zh, t.image_url
                 FROM unnest(
@@ -155,25 +157,16 @@ export async function POST(request: Request) {
                 SET name = EXCLUDED.name,
                     name_zh = CASE WHEN ${exactZh}::boolean THEN EXCLUDED.name_zh ELSE COALESCE(EXCLUDED.name_zh, cards.name_zh) END,
                     image_url = COALESCE(EXCLUDED.image_url, cards.image_url)
-                RETURNING id, card_number
+                RETURNING id, card_number, (xmax = 0) AS inserted
             `
 
-            // 既有品項：同一種稀有度換了寫法（例：之前匯入的 Secret，這次是 SER）時沿用既有的，不另建品項
-            const cardIdByNumber = new Map(upserted.map((r) => [r.card_number, r.id]))
-            const existingSkus = await tx.cardSku.findMany({
-                where: { cardId: { in: upserted.map((r) => r.id) } },
-                select: { cardId: true, rarity: true },
-            })
-            const raritiesByCard = new Map<number, string[]>()
-            for (const s of existingSkus) raritiesByCard.set(s.cardId, [...(raritiesByCard.get(s.cardId) ?? []), s.rarity])
-
-            // 依 (cardId, rarity) 唯一鍵略過已存在的 SKU（沒有稀有度的卡前面已經略過）
+            // 只替這次新建的卡（xmax = 0 = INSERT，不是 ON CONFLICT 更新）建立品項；已有的卡不動稀有度
+            const newCardIdByNumber = new Map(upserted.filter((r) => r.inserted).map((r) => [r.card_number, r.id]))
+            existingCount = upserted.length - newCardIdByNumber.size
+            // 同一張卡的稀有度換了寫法（例：Secret 與 SER）視為同一種，不重複建立
             const skuData = cards.flatMap((c) => {
-                const cardId = cardIdByNumber.get(c.cardNumber)!
-                const existing = raritiesByCard.get(cardId) ?? []
-                return matchExistingRarities([...c.rarities], existing)
-                    .filter((rarity) => !existing.includes(rarity))
-                    .map((rarity) => ({ cardId, rarity }))
+                const cardId = newCardIdByNumber.get(c.cardNumber)
+                return cardId === undefined ? [] : [...c.rarities].map((rarity) => ({ cardId, rarity }))
             })
             const created =
                 skuData.length > 0 ? await tx.cardSku.createManyAndReturn({ data: skuData, skipDuplicates: true, select: { id: true } }) : []
@@ -205,6 +198,7 @@ export async function POST(request: Request) {
             success: true,
             message:
                 `成功匯入/更新 ${cards.length} 筆卡片資料！` +
+                (existingCount ? `\n已存在的 ${existingCount} 張卡只更新卡名、中文名與卡圖，稀有度沒有變動。` : '') +
                 (skippedCount ? `\n略過 ${skippedCount} 筆缺少卡號或卡名的資料。` : '') +
                 (noRarityText ? `\n${noRarityText}` : ''),
             skippedNoRarity: noRarity.map((c) => c.cardNumber),

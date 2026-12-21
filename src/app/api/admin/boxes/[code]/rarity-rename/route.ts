@@ -7,46 +7,18 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { BoxConflict, lockBoxCatalog } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { deleteImagesAfterResponse } from '@/lib/ruten/r2'
-import { parseRarityName, planRarityRename, type RenameCard } from '@/lib/box/rarity-rename'
+import { parseRarityName, planRarityRename } from '@/lib/box/rarity-rename'
+import { loadRarityCards as loadCards, parseCardIds } from '@/lib/box/rarity-cards'
 import { isItemMode } from '@/lib/box/category'
 
-// 批次改稀有度名稱（例：整盒的 SE 改成 SER），規則在 lib/box/rarity-rename
-// body: { from, to, confirm?: false } → 預覽：{ plan: { rename, merge, blocked } }，不寫入
-// body: { from, to, confirm: true, mergeSkuIds } → 執行：
+// 批次改稀有度名稱（例：勾選的卡的 SE 改成 SER），規則在 lib/box/rarity-rename
+// 只處理 cardIds 列出的卡（卡片管理勾選的卡；要整盒一起改就全選）
+// body: { from, to, cardIds, confirm?: false } → 預覽：{ plan: { rename, merge, blocked } }，不寫入
+// body: { from, to, cardIds, confirm: true, mergeSkuIds } → 執行：
 //   - 改名的品項照改（有人訂的也改，訂單跟著顯示新名稱）
 //   - 只刪除預覽時列出、管理員確認過的重複品項（mergeSkuIds），而且交易中仍沒人訂；其餘的重複略過
 //   - 一筆操作紀錄（RARITY_RENAME），刪掉的品項的露天照片在交易成功後清掉
 // 只有管理員能用
-
-// 價格、開出張數、露天資料在販售品項上（目前一盒一次販售）：取有值的那一筆，給確認視窗列出會一起刪掉的設定
-async function loadCards(tx: Pick<typeof prisma, 'card'>, boxId: number): Promise<RenameCard[]> {
-    const cards = await tx.card.findMany({
-        where: { boxId },
-        orderBy: { cardNumber: 'asc' },
-        select: {
-            cardNumber: true,
-            skus: {
-                select: {
-                    id: true,
-                    rarity: true,
-                    saleItems: { select: { referencePrice: true, rutenPrice: true, rutenImageUrl: true, pulledQty: true } },
-                    _count: { select: { tickets: true } },
-                },
-            },
-        },
-    })
-    return cards.map((c) => ({
-        cardNumber: c.cardNumber,
-        skus: c.skus.map(({ _count, saleItems, ...s }) => ({
-            ...s,
-            referencePrice: saleItems.find((i) => i.referencePrice !== null)?.referencePrice ?? null,
-            rutenPrice: saleItems.find((i) => i.rutenPrice !== null)?.rutenPrice ?? null,
-            rutenImageUrl: saleItems.find((i) => i.rutenImageUrl)?.rutenImageUrl ?? null,
-            pulledQty: saleItems.find((i) => i.pulledQty !== null)?.pulledQty ?? null,
-            tickets: _count.tickets,
-        })),
-    }))
-}
 
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
@@ -59,6 +31,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const to = parseRarityName(body?.to)
         if ('error' in to) return NextResponse.json({ success: false, error: to.error }, { status: 400 })
         if (to.rarity === from) return NextResponse.json({ success: false, error: '新名稱和原本的一樣' }, { status: 400 })
+        const cardIds = parseCardIds(body?.cardIds)
+        if ('error' in cardIds) return NextResponse.json({ success: false, error: cardIds.error }, { status: 400 })
 
         const { code } = await params
         const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, mode: true } })
@@ -68,14 +42,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (blocked) return blocked
 
         if (body?.confirm !== true) {
-            return NextResponse.json({ success: true, plan: planRarityRename(await loadCards(prisma, box.id), from, to.rarity) })
+            return NextResponse.json({ success: true, plan: planRarityRename(await loadCards(prisma, box.id, cardIds.ids), from, to.rarity) })
         }
 
         const approved = new Set<number>(Array.isArray(body?.mergeSkuIds) ? body.mergeSkuIds.map(Number) : [])
         const result = await prisma.$transaction(async (tx) => {
             // 型錄操作：鎖住卡盒和它所有的販售
             if (!(await lockBoxCatalog(tx, box.id))) throw new BoxConflict('找不到此卡盒')
-            const plan = planRarityRename(await loadCards(tx, box.id), from, to.rarity)
+            const plan = planRarityRename(await loadCards(tx, box.id, cardIds.ids), from, to.rarity)
             // 預覽後才出現的重複（或預覽時沒確認的）不刪，當成略過
             const merge = plan.merge.filter((m) => approved.has(m.skuId))
             const skipped = [

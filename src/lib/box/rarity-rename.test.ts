@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { losesOf, parseRarityName, planRarityRename, type RenameSku } from './rarity-rename'
+import { losesOf, parseRarityName, planRarityDelete, planRarityRename, type RenameSku } from './rarity-rename'
 
 const sku = (id: number, rarity: string, extra: Partial<RenameSku> = {}): RenameSku => ({
     id,
@@ -53,5 +53,30 @@ describe('parseRarityName', () => {
         expect(parseRarityName('   ')).toEqual({ error: '請填寫稀有度' })
         expect(parseRarityName(123)).toEqual({ error: '請填寫稀有度' })
         expect('error' in parseRarityName('X'.repeat(21))).toBe(true)
+    })
+})
+
+describe('planRarityDelete', () => {
+    const cards = [
+        { id: 11, cardNumber: 'A-JP001', skus: [sku(1, 'N', { pulledQty: 3 }), sku(2, 'UR')] }, // 還有 UR → 只刪 N
+        { id: 12, cardNumber: 'A-JP002', skus: [sku(3, 'N')] }, // 只有 N → 整張刪
+        { id: 13, cardNumber: 'A-JP003', skus: [sku(4, 'N', { tickets: 1 }), sku(5, 'UR')] }, // N 有人訂 → 略過
+        { id: 14, cardNumber: 'A-JP004', skus: [sku(6, 'N', { tickets: 2 })] }, // 只有 N 但有人訂 → 略過，不刪卡
+        { id: 15, cardNumber: 'A-JP005', skus: [sku(7, 'UR')] }, // 沒有 N，不動
+    ]
+
+    it('只刪稀有度、整張刪卡、有人訂略過分開列', () => {
+        expect(planRarityDelete(cards, 'N')).toEqual({
+            removeSku: [{ skuId: 1, cardNumber: 'A-JP001', loses: ['開出張數'] }],
+            deleteCard: [{ cardId: 12, cardNumber: 'A-JP002', loses: [] }],
+            blocked: [
+                { cardNumber: 'A-JP003', tickets: 1 },
+                { cardNumber: 'A-JP004', tickets: 2 },
+            ],
+        })
+    })
+
+    it('大小寫不同視為不同稀有度', () => {
+        expect(planRarityDelete(cards, 'n')).toEqual({ removeSku: [], deleteCard: [], blocked: [] })
     })
 })

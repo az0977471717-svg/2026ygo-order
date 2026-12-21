@@ -1,0 +1,63 @@
+# 推送到 main / test 與 PR 時自動檢查：lint、型別檢查、單元測試
+# - 不跑 next build：預先渲染要連資料庫（假網址會失敗），build 留給本機推送前的 npm run build 與 Vercel 部署把關
+# - 不跑整合測試：要真實測試庫，維持在本機發版前跑
+# - 不需要任何 secret：朋友的公開 repo（git push friend main）也會跑，一樣安全
+# - 改到資料庫結構或新增搬移腳本時，在摘要提醒：正式站、朋友站要先 db:diff / db:push、跑搬移腳本
+name: CI
+
+on:
+    push:
+        branches: [main, test]
+    pull_request:
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        env:
+            # prisma generate 讀 prisma.config.ts 需要有值；不會真的連線
+            DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 20
+                  cache: npm
+
+            - run: npm ci
+            - run: npx prisma generate
+            # LayoutProps、PageProps 等路由型別平常在 dev / build 時才產生，型別檢查前先產生
+            - run: npx next typegen
+            - run: npm run lint -- --max-warnings=0
+            - run: npx tsc --noEmit
+            - run: npm test
+
+            - name: 資料庫結構與搬移腳本提醒
+              if: always()
+              env:
+                  BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+              run: |
+                  if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                    echo "找不到比較基準，略過提醒" >> "$GITHUB_STEP_SUMMARY"
+                    exit 0
+                  fi
+                  changed=$(git diff --name-only --diff-filter=AM "$BEFORE" "$GITHUB_SHA" -- prisma/schema.prisma 'scripts/migrate-*')
+                  if [ -n "$changed" ]; then
+                    {
+                      echo "### ⚠️ 這次改到資料庫結構或搬移腳本"
+                      echo ""
+                      echo "$changed" | sed 's/^/- /'
+                      echo ""
+                      echo "上線前：正式站 npm run db:diff:prod → db:push:prod；朋友站 db:diff:friend → db:push:friend；有搬移腳本的話每個資料庫都要跑（先試跑再 --apply）。"
+                    } >> "$GITHUB_STEP_SUMMARY"
+                    echo "::warning title=資料庫結構提醒::這次改到 prisma/schema.prisma 或 scripts/migrate-*，上線前記得 db:diff / db:push 與搬移腳本"
+                  else
+                    echo "沒有改到資料庫結構或搬移腳本" >> "$GITHUB_STEP_SUMMARY"
+                  fi

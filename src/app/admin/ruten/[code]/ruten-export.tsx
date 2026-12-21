@@ -591,6 +591,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     settings={settings}
                     update={update}
                     itemMode={itemMode}
+                    rarityItems={allItems}
                     defaultCategory={defaultRutenCategory(preview.box)}
                 />
 
@@ -705,7 +706,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                                 <ItemRow
                                     key={i.skuId}
                                     item={i}
-                                    title={buildTitle(settings.titleTemplate, i)}
+                                    title={buildTitle(settings.titleTemplate, i, settings)}
                                     formula={formulaOf(i)}
                                     value={overrideValue(i)}
                                     changed={drafts[i.skuId] !== undefined}

@@ -14,6 +14,7 @@ import {
     sharedRefCards,
     finalRutenPrice,
     formulaPrice,
+    rarityText,
     rutenImageFileName,
     validateRutenSettings,
     type RutenItem,
@@ -207,5 +208,33 @@ describe('exportImage：導出時用哪張圖（跟畫面顯示的一樣）', ()
             item({ cardNumber: 'RV02-JP003', refImageUrl: 'c', rutenImageUrl: 'r' }),
         ]
         expect(sharedRefCards(list)).toEqual(['RV02-JP002'])
+    })
+})
+
+describe('稀有度寫法', () => {
+    const item = { cardNumber: 'MVB1-JP001', name: '測試卡', nameJp: 'テスト', rarity: 'UR', boxName: '盒' }
+    const t = '遊戲王 {卡號} {卡名} {稀有度}'
+    it('預設簡寫＋中文；只用中文；只用簡寫', () => {
+        expect(buildTitle(t, item, { rarityStyle: 'both', rarityNames: '' })).toBe('遊戲王 MVB1-JP001 測試卡 UR 金亮')
+        expect(buildTitle(t, item, { rarityStyle: 'zh', rarityNames: '' })).toBe('遊戲王 MVB1-JP001 測試卡 金亮')
+        expect(buildTitle(t, item, { rarityStyle: 'code', rarityNames: '' })).toBe('遊戲王 MVB1-JP001 測試卡 UR')
+    })
+    it('店長改過的對照優先；改成空白或沒有對照就維持簡寫', () => {
+        expect(rarityText('UR', { rarityStyle: 'both', rarityNames: '{"UR":"金字亮面"}' })).toBe('UR 金字亮面')
+        expect(rarityText('UR', { rarityStyle: 'zh', rarityNames: '{"UR":""}' })).toBe('UR')
+        expect(rarityText('XYZ', { rarityStyle: 'zh', rarityNames: '' })).toBe('XYZ')
+        expect(rarityText('OF', { rarityStyle: 'both', rarityNames: '壞掉' })).toBe('OF 超框')
+    })
+    it('料號維持簡寫；CSV 的物品名稱套用寫法', () => {
+        const full = { ...item, skuId: 1, groupPrice: 100, rutenPrice: null, qty: 1, rutenImageUrl: null, refImageUrl: null, exportedAt: null, exportedQty: null }
+        const csv = buildRutenCsv([full], { ...DEFAULT_RUTEN_SETTINGS, rarityStyle: 'zh' })
+        expect(csv).toContain('遊戲王 MVB1-JP001 測試卡 金亮')
+        expect(csv).toContain('MVB1-JP001-UR')
+    })
+    it('驗證寫法與對照格式', () => {
+        expect(validateRutenSettings({ ...DEFAULT_RUTEN_SETTINGS, rarityStyle: 'x' as never })).toBe('稀有度寫法錯誤')
+        expect(validateRutenSettings({ ...DEFAULT_RUTEN_SETTINGS, rarityNames: '[1]' })).toBe('稀有度中文對照格式錯誤')
+        expect(validateRutenSettings({ ...DEFAULT_RUTEN_SETTINGS, rarityNames: JSON.stringify({ UR: '一'.repeat(21) }) })).toMatch(/最多 20 個字/)
+        expect(validateRutenSettings({ ...DEFAULT_RUTEN_SETTINGS, rarityNames: '{"UR":"金亮"}' })).toBe('')
     })
 })

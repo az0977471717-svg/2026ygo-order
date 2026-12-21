@@ -63,6 +63,52 @@ export type RutenSettings = {
     priceAdd: string // 加價（元，可為負數）
     roundTo: string // 取整單位：1 / 10 / 100，無條件進位
     minPrice: string // 最低價
+    // 稀有度寫法（只影響物品名稱與說明的 {稀有度}；料號維持簡寫，已上架的商品才對得上）
+    rarityStyle: RarityStyle
+    rarityNames: string // 稀有度中文對照，JSON 物件字串（例 {"UR":"金亮"}）；空字串或沒列到的稀有度維持簡寫
+}
+
+// code：只用簡寫（UR）；both：簡寫＋中文（UR 金亮）；zh：只用中文（金亮）
+export type RarityStyle = 'code' | 'both' | 'zh'
+export const RARITY_STYLES: { value: RarityStyle; label: string }[] = [
+    { value: 'code', label: '只用簡寫' },
+    { value: 'both', label: '簡寫＋中文' },
+    { value: 'zh', label: '只用中文' },
+]
+// 台灣賣場常見叫法，店長可以在導出頁改；不確定的不預填（空白＝維持簡寫）
+// OF＝Overframe（超框）：卡面設計（插畫衝出框外），常和 UR、PSER 搭配
+export const DEFAULT_RARITY_NAMES: Record<string, string> = {
+    R: '銀字',
+    SR: '亮面',
+    UR: '金亮',
+    SE: '半鑽',
+    SER: '半鑽',
+    PSER: '白鑽',
+    UL: '浮雕',
+    HR: '雷射',
+    QCSER: '25th金鑽',
+    OF: '超框',
+}
+export const RARITY_NAME_MAX = 20
+
+// 讀出對照表：設定沒有的稀有度用預設；格式壞掉時整個用預設
+export function parseRarityNames(raw: string): Record<string, string> {
+    try {
+        const parsed: unknown = raw ? JSON.parse(raw) : {}
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...DEFAULT_RARITY_NAMES }
+        const out: Record<string, string> = { ...DEFAULT_RARITY_NAMES }
+        for (const [k, v] of Object.entries(parsed)) if (typeof v === 'string') out[k] = v.trim()
+        return out
+    } catch {
+        return { ...DEFAULT_RARITY_NAMES }
+    }
+}
+
+// 物品名稱與說明裡的稀有度文字；沒有中文對照時維持簡寫
+export function rarityText(rarity: string, s: Pick<RutenSettings, 'rarityStyle' | 'rarityNames'>) {
+    const zh = s.rarityStyle === 'code' ? '' : (parseRarityNames(s.rarityNames)[rarity] ?? '')
+    if (!zh) return rarity
+    return s.rarityStyle === 'zh' ? zh : `${rarity} ${zh}`
 }
 
 export const DEFAULT_RUTEN_SETTINGS: RutenSettings = {
@@ -79,6 +125,8 @@ export const DEFAULT_RUTEN_SETTINGS: RutenSettings = {
     priceAdd: '0',
     roundTo: '1',
     minPrice: '0',
+    rarityStyle: 'both',
+    rarityNames: '',
 }
 
 // 周邊商品的預設露天設定（類別：紙牌週邊 000500140020；標題不含「遊戲王」與卡號）
@@ -86,6 +134,7 @@ export const DEFAULT_ITEM_RUTEN_SETTINGS: RutenSettings = {
     ...DEFAULT_RUTEN_SETTINGS,
     rutenCategory: RUTEN_CATEGORY_ACCESSORY,
     titleTemplate: '{商品名稱} {款式}',
+    rarityStyle: 'code', // 周邊的款式（例：黑、白）不是稀有度，不轉換
 }
 
 export type RutenItem = {
@@ -128,16 +177,19 @@ export const TITLE_VARS = ['{卡號}', '{卡名}', '{日文名}', '{稀有度}',
 export const ITEM_TITLE_VARS = ['{編號}', '{商品名稱}', '{款式}', '{周邊名稱}']
 
 type TemplateItem = Pick<RutenItem, 'cardNumber' | 'name' | 'nameJp' | 'rarity' | 'boxName'>
+type RarityOpts = Pick<RutenSettings, 'rarityStyle' | 'rarityNames'>
 
-function fill(template: string, item: TemplateItem) {
+// rarity：給了就依稀有度寫法轉換 {稀有度}（{款式}、{規格} 是周邊用的，不轉換）
+function fill(template: string, item: TemplateItem, rarity?: RarityOpts) {
     const variant = isSingleVariant(item.rarity) ? '' : item.rarity
+    const rarityVar = variant && rarity ? rarityText(variant, rarity) : variant
     return template
         .replaceAll('{卡號}', item.cardNumber)
         .replaceAll('{編號}', item.cardNumber)
         .replaceAll('{卡名}', item.name)
         .replaceAll('{商品名稱}', item.name)
         .replaceAll('{日文名}', item.nameJp)
-        .replaceAll('{稀有度}', variant)
+        .replaceAll('{稀有度}', rarityVar)
         .replaceAll('{款式}', variant)
         .replaceAll('{規格}', variant)
         .replaceAll('{盒名}', item.boxName)
@@ -148,14 +200,14 @@ function fill(template: string, item: TemplateItem) {
 // 依字元（不是 byte）截斷，避免切壞中文
 const truncate = (s: string, max: number) => [...s].slice(0, max).join('')
 
-export function buildTitle(template: string, item: TemplateItem) {
-    return truncate(fill(template, item).replace(/\s+/g, ' ').trim(), TITLE_MAX)
+export function buildTitle(template: string, item: TemplateItem, rarity?: RarityOpts) {
+    return truncate(fill(template, item, rarity).replace(/\s+/g, ' ').trim(), TITLE_MAX)
 }
 
 // 物品說明：每項帶入自己的卡號、卡名等，避免每項說明完全相同（露天禁止大量相同圖文刊登不同商品）
 // 說明可用 HTML、可換行，保留原本的空白與換行
-export function buildDescription(template: string, item: TemplateItem) {
-    return fill(template, item)
+export function buildDescription(template: string, item: TemplateItem, rarity?: RarityOpts) {
+    return fill(template, item, rarity)
 }
 
 // 回傳設定錯誤訊息；沒有錯誤回傳空字串
@@ -174,6 +226,17 @@ export function validateRutenSettings(s: RutenSettings) {
     if (!ROUND_UNITS.includes(s.roundTo)) return '取整單位錯誤'
     const min = Number(s.minPrice)
     if (!Number.isInteger(min) || min < 0 || min > MAX_RUTEN_PRICE) return '最低價需為 0 以上的整數'
+    if (!RARITY_STYLES.some((r) => r.value === s.rarityStyle)) return '稀有度寫法錯誤'
+    if (s.rarityNames) {
+        try {
+            const parsed: unknown = JSON.parse(s.rarityNames)
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '稀有度中文對照格式錯誤'
+            if (Object.values(parsed).some((v) => typeof v !== 'string' || [...v].length > RARITY_NAME_MAX))
+                return `稀有度中文最多 ${RARITY_NAME_MAX} 個字`
+        } catch {
+            return '稀有度中文對照格式錯誤'
+        }
+    }
     return ''
 }
 
@@ -201,11 +264,11 @@ export function buildRutenCsv(items: RutenItem[], s: RutenSettings, opts?: { box
         if (price === null) continue
         const row: (string | number)[] = new Array(RUTEN_HEADERS.length).fill('')
         row[0] = s.rutenCategory || RUTEN_CATEGORY
-        row[1] = buildTitle(s.titleTemplate, item)
+        row[1] = buildTitle(s.titleTemplate, item, s)
         row[2] = price
         row[3] = Math.min(item.qty, 9999)
         row[4] = s.storeCategory
-        row[5] = buildDescription(s.description, item)
+        row[5] = buildDescription(s.description, item, s)
         row[6] = s.condition
         // 露天主圖必須是圖片檔：填 images.zip 內的檔名；沒有照片留空，上架後到露天後台補
         row[7] = item.rutenImageUrl ? rutenImageFileName(item.skuId) : ''

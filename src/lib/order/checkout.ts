@@ -45,7 +45,7 @@ export async function checkoutInTx(
         if (!order || order.tickets.length === 0) return { error: '沒有配到的卡，不需要結帳', status: 409 }
         const supplement = !!order.checkedOutAt
         // 代結帳只用在第一次結帳：已結帳過（之後買的剩卡）記成補收，到財務頁確認；不拿店長看到的金額去比剩卡金額
-        if (byAdmin && supplement) return { error: '這位群友已經結帳過了；結帳後買的剩卡請到財務頁確認補收', status: 409 }
+        if (byAdmin && supplement) return { error: '這位群友已經結帳過了；結帳後買的現貨請到財務頁確認補收', status: 409 }
         // 這次要結帳的卡：還沒鎖定單價的（第一次結帳是全部；補結帳是結帳後買的剩卡）
         const toLock = order.tickets.filter((t) => t.unitPriceSnapshot === null)
         if (toLock.length === 0) return { error: '已經結帳過了', status: 409 }
@@ -106,7 +106,7 @@ export async function checkoutInTx(
                 data: {
                     orderId: order.id,
                     amount: charge,
-                    reason: `剩卡加購補結帳（${toLock.length} 張）`,
+                    reason: `現貨加購補結帳（${toLock.length} 張）`,
                     source: 'LEFTOVER_CHECKOUT',
                     createdBy: actorId,
                 },

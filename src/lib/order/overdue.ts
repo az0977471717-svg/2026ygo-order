@@ -116,7 +116,7 @@ export async function findStale(shopId: string, now: Date = new Date()) {
                 amount: o.tickets.reduce((sum, t) => sum + (price(t) ?? 0), 0),
                 // 還沒定價的卡（例如定版後買、之後才定價的剩卡）不算進金額，畫面另外標示
                 unpricedQty: o.tickets.filter((t) => price(t) === null).length,
-                supplement: !!o.checkedOutAt, // 已結帳過，這些是之後買的剩卡（補結帳）
+                supplement: !!o.checkedOutAt, // 已結帳過，這些是之後買的現貨（補結帳）
                 pendingReturn: o.tickets.some((t) => t.returnRequestedAt), // 有退卡申請審核中，審完才能結帳
                 since,
                 days: since ? daysSince(since, now) : 0,

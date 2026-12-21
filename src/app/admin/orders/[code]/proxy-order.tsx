@@ -21,7 +21,7 @@ export default function ProxyOrder({
 }: {
     code: string
     pricesLocked: boolean
-    leftoverClosed: boolean // 群內剩卡加購已關閉（剩卡可能已轉上露天）
+    leftoverClosed: boolean // 群內現貨加購已關閉（庫存可能已轉上露天）
     preset: { id: string; name: string; seq: number } | null // 從會員旁的「＋ 代加」帶入
     onDone: () => void
 }) {
@@ -46,7 +46,7 @@ export default function ProxyOrder({
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}/leftovers`).then((r) => r.json()),
             ])
             if (!u.success || !l.success) {
-                setLoadError(!l.success ? l.error || '載入剩卡清單失敗' : u.error || '載入群友名單失敗')
+                setLoadError(!l.success ? l.error || '載入庫存清單失敗' : u.error || '載入群友名單失敗')
             }
             setUsers(
                 u.success
@@ -110,9 +110,9 @@ export default function ProxyOrder({
                 return i ? `${i.cardNumber} ${i.name}（${i.rarity}）× ${qty}` : ''
             })
             .join('\n')
-        const closedWarn = leftoverClosed ? '\n\n⚠️ 群內剩卡加購已關閉，剩卡可能已經上露天，請確認這些卡還在手上。' : ''
-        const ok = await ask(`確定替「${user.name}」加入這些剩卡？\n\n${lines}\n\n會寫入操作紀錄，群友在「我的訂單」看得到。${closedWarn}`, {
-            title: '代加剩卡',
+        const closedWarn = leftoverClosed ? '\n\n⚠️ 群內現貨加購已關閉，庫存可能已經上露天，請確認這些卡還在手上。' : ''
+        const ok = await ask(`確定替「${user.name}」加入這些庫存？\n\n${lines}\n\n會寫入操作紀錄，群友在「我的訂單」看得到。${closedWarn}`, {
+            title: '代加現貨',
             confirmText: '加入',
             danger: true,
         })
@@ -162,17 +162,17 @@ export default function ProxyOrder({
     return (
         <section id="proxy-order" className="bg-white rounded-xl shadow-sm border border-slate-200 scroll-mt-28">
             <button onClick={toggle} aria-expanded={open} className="w-full flex justify-between px-4 py-3 text-sm font-bold text-slate-700">
-                <span>🛍️ 代加剩卡</span>
+                <span>🛍️ 代加現貨</span>
                 <span className="text-xs font-normal text-gray-400">{open ? '收合 ▲' : '展開 ▼'}</span>
             </button>
             {open && (
                 <div className="px-4 pb-4 space-y-3 border-t pt-3">
                     <p className="text-[11px] text-gray-500">
-                        現場有人要多買剩卡時，替他加入；規則和群友自己買剩卡一樣。加入的卡列在「後來加的」，最後再拿。
+                        現場有人要多買現貨時，替他加入；規則和群友自己買現貨一樣。加入的卡列在「後來加的」，最後再拿。
                     </p>
                     {leftoverClosed && (
                         <p className="text-[11px] text-amber-800 bg-amber-50 rounded px-2 py-1.5">
-                            ⚠️ 群內剩卡加購已關閉（剩卡可能已轉上露天），代加前請確認卡還在手上。
+                            ⚠️ 群內現貨加購已關閉（庫存可能已轉上露天），代加前請確認卡還在手上。
                         </p>
                     )}
 
@@ -220,8 +220,8 @@ export default function ProxyOrder({
                     <input
                         value={cardQuery}
                         onChange={(e) => setCardQuery(e.target.value)}
-                        placeholder="搜尋剩卡（卡號後幾碼或卡名）"
-                        aria-label="搜尋剩卡"
+                        placeholder="搜尋庫存（卡號後幾碼或卡名）"
+                        aria-label="搜尋庫存"
                         className="w-full text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
                     />
                     <div className="max-h-96 overflow-y-auto border rounded-lg divide-y text-xs">
@@ -233,9 +233,9 @@ export default function ProxyOrder({
                                 </button>
                             </div>
                         ) : leftovers === null ? (
-                            <p className="px-3 py-2 text-gray-400">載入剩卡中...</p>
+                            <p className="px-3 py-2 text-gray-400">載入庫存中...</p>
                         ) : shown.length === 0 ? (
-                            <p className="px-3 py-2 text-gray-400">{leftovers.length === 0 ? '目前沒有剩卡。' : '找不到符合的剩卡'}</p>
+                            <p className="px-3 py-2 text-gray-400">{leftovers.length === 0 ? '目前沒有庫存。' : '找不到符合的庫存'}</p>
                         ) : (
                             shown.map((i) => {
                                 const q = cart[i.skuId] ?? 0
@@ -284,7 +284,7 @@ export default function ProxyOrder({
                         disabled={busy || !user || cartQty === 0}
                         className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-40"
                     >
-                        {busy ? '處理中...' : !user ? '請先選群友' : cartQty === 0 ? '請選剩卡' : `替 ${user.name} 加入 ${cartQty} 張`}
+                        {busy ? '處理中...' : !user ? '請先選群友' : cartQty === 0 ? '請選庫存' : `替 ${user.name} 加入 ${cartQty} 張`}
                     </button>
                 </div>
             )}

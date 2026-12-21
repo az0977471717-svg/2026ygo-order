@@ -166,7 +166,7 @@ export function returnReason(mode: 'cancel' | 'return', { isPreorder, isPublishe
         return isPreorder ? '截單前還在收單，退卡不影響其他人，立即生效。' : '已截單，不能自己取消。'
     }
     return isPublished
-        ? '這張卡已經配給你，退回會遞補給排在後面的群友或變成剩卡，需要店長處理。'
+        ? '這張卡已經配給你，退回會遞補給排在後面的群友或變成現貨，需要店長處理。'
         : '店長正在開盒配卡，公布配卡後才能申請退卡。'
 }
 

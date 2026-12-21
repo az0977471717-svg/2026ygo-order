@@ -70,7 +70,7 @@ async function findBox(code: string, saleId: number | null) {
                 error: NextResponse.json(
                     {
                         success: false,
-                        error: `剩卡轉露天要等「${steps}」做完（剩卡 = 配完群友、價格定好後剩下的卡）。手上有現貨要先上露天，請在後台首頁「賣這盒 → 上架露天」`,
+                        error: `庫存轉露天要等「${steps}」做完（庫存 = 配完群友、價格定好後剩下的卡）。手上有現貨要先上露天，請在後台首頁「賣這盒 → 上架露天」`,
                     },
                     { status: 409 }
                 ),
@@ -211,7 +211,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             const items = loaded.map((i) =>
                 inZip.has(i.skuId) ? { ...i, rutenImageUrl: i.rutenImageUrl ?? i.refImageUrl ?? 'zip' } : { ...i, rutenImageUrl: null }
             )
-            if (items.length === 0) throw new BoxConflict('勾選的品項都沒有剩卡或還沒有價格，沒有可以上架的品項')
+            if (items.length === 0) throw new BoxConflict('勾選的品項都沒有庫存或還沒有價格，沒有可以上架的品項')
 
             // 下載當下就記為已導出（下次預設不勾，避免重複刊登）；沒有真的上傳到露天可在前台清除標記
             const exportedAt = new Date()

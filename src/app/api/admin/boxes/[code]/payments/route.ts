@@ -80,7 +80,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 const r = await checkoutInTx(tx, sale, userId, auth.user.id, expectedTotal, true)
                 if ('error' in r) return r
                 // 已結帳過的在 checkoutInTx 就擋下（byAdmin）；這裡是保險
-                if (r.supplement) throw new BoxConflict('這位群友已經結帳過了；結帳後買的剩卡請到財務頁確認補收')
+                if (r.supplement) throw new BoxConflict('這位群友已經結帳過了；結帳後買的現貨請到財務頁確認補收')
                 await tx.order.update({ where: { id: r.orderId }, data: { paidConfirmedAt: new Date(), paidConfirmedBy: auth.user.id } })
                 await log(tx, userId, 'PAYMENT_CONFIRM', { total: r.total, withCheckout: true })
                 return r

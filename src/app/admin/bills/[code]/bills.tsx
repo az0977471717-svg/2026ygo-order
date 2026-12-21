@@ -201,7 +201,7 @@ export default function Bills() {
         // 還有剩卡沒定價：不擋定版，但群友在剩卡加購買不到，講清楚
         const leftoverNote =
             lock && box && box.unpricedLeftoverCount > 0
-                ? `\n\n⚠️ 還有 ${box.unpricedLeftoverCount} 項剩卡沒定價，群友在剩卡加購會買不到；定版後可以直接補價格。`
+                ? `\n\n⚠️ 還有 ${box.unpricedLeftoverCount} 項庫存沒定價，群友在現貨加購會買不到；定版後可以直接補價格。`
                 : ''
         const ok = await ask(msg + leftoverNote, {
             title: lock ? '定版價格' : '解除定版',

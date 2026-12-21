@@ -16,5 +16,5 @@ export const confirmTotalOf = (list: PaymentAmounts[]) => list.reduce((sum, p) =
 // 有剩卡走補收時的說明（列上小字、確認視窗共用）；沒有剩卡回傳 null
 export function leftoverNote(p: PaymentAmounts, format: (n: number) => string) {
     const { confirm, leftover } = paymentSplit(p)
-    return leftover > 0 ? `確認收款只含首次結帳 ${format(confirm)}；剩卡 ${format(leftover)} 為補收，在財務頁確認` : null
+    return leftover > 0 ? `確認收款只含首次結帳 ${format(confirm)}；庫存 ${format(leftover)} 為補收，在財務頁確認` : null
 }

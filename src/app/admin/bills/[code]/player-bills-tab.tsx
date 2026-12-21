@@ -158,7 +158,7 @@ export default function PlayerBillsTab({
         // 有人結帳後又買了剩卡：說明這次只確認首次結帳的金額，剩卡在財務頁確認補收
         const notes = list.map((p) => leftoverNote(p, formatPrice)).filter((n): n is string => !!n)
         const leftoverText =
-            notes.length === 0 ? '' : list.length === 1 ? `\n\n${notes[0]}。` : `\n\n其中 ${notes.length} 位結帳後買了剩卡：確認收款只含首次結帳的金額，剩卡為補收，在財務頁確認。`
+            notes.length === 0 ? '' : list.length === 1 ? `\n\n${notes[0]}。` : `\n\n其中 ${notes.length} 位結帳後買了現貨：確認收款只含首次結帳的金額，庫存為補收，在財務頁確認。`
         const who = list.length === 1 ? list[0].name : `${list.length} 位（${list.slice(0, 5).map((p) => p.name).join('、')}${list.length > 5 ? '…' : ''}）`
         if (!(await ask(`確認已收到 ${who} ${formatPrice(sum)}？${leftoverText}\n\n系統只記錄你確認收到，不經手金流。`, { title: '確認收款', confirmText: '確認收款' }))) return
         await postPayment({ action: 'confirm', userIds: list.map((p) => p.userId) }, '確認收款')
@@ -281,7 +281,7 @@ export default function PlayerBillsTab({
                                 <span className="ml-1 inline-block whitespace-nowrap text-xs bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded">待店長確認</span>
                             ))}
                         {p.supplementQty > 0 && (
-                            <span className="ml-2 text-xs bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">剩卡待補結帳 {p.supplementQty} 張</span>
+                            <span className="ml-2 text-xs bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">現貨待補結帳 {p.supplementQty} 張</span>
                         )}
                         {p.unpricedQty > 0 && <span className="ml-2 text-[10px] text-amber-700">{p.unpricedQty} 張未定價</span>}
                         {p.checkedOutAt && p.supplementQty === 0 && leftoverNote(p, formatPrice) && (
@@ -370,7 +370,7 @@ export default function PlayerBillsTab({
                     <div className="flex items-center gap-2">
                         <span className="flex-1 min-w-0 text-xs text-amber-900">
                             <strong>📣 提醒結帳</strong>：還沒按結帳 {reminding.filter((p) => !p.checkedOutAt).length} 位
-                            {reminding.some((p) => p.checkedOutAt) && `、剩卡待補結帳 ${reminding.filter((p) => p.checkedOutAt).length} 位`}
+                            {reminding.some((p) => p.checkedOutAt) && `、現貨待補結帳 ${reminding.filter((p) => p.checkedOutAt).length} 位`}
                         </span>
                         <button
                             onClick={copyReminder}
@@ -402,7 +402,7 @@ export default function PlayerBillsTab({
                     {needsSupplement.length > 0 && (
                         <div className="bg-white rounded-xl shadow-sm border border-amber-200 divide-y">
                             <div className="px-4 py-2 text-xs font-bold text-amber-800 bg-amber-50 rounded-t-xl">
-                                🛍️ 剩卡待補結帳（{needsSupplement.length} 位・待補 {formatPrice(supplementGrandTotal)}）
+                                🛍️ 現貨待補結帳（{needsSupplement.length} 位・待補 {formatPrice(supplementGrandTotal)}）
                             </div>
                             {needsSupplement.map((p) => playerRow(p))}
                         </div>

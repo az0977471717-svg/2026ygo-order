@@ -22,7 +22,7 @@ export default function AppendPanel({
             <p className="font-bold text-sky-900">📦 追加開盒中</p>
             <p className="text-[11px] text-sky-900">
                 在每一行填<strong>這次新開出幾張</strong>（+N），存檔時加到原本的張數上，原本的紀錄不會被改動。有填的列會標藍色。
-                {isPublished && ' 已經公布配卡了：新開出的卡會先依號碼牌補給還在排隊、沒配到的群友，補完剩下的才變剩卡。'}
+                {isPublished && ' 已經公布配卡了：新開出的卡會先依號碼牌補給還在排隊、沒配到的群友，補完剩下的才變庫存。'}
             </p>
             <div className="text-xs font-bold text-slate-700">⚡ 依稀有度批次追加</div>
             <div className="flex flex-wrap gap-1.5">

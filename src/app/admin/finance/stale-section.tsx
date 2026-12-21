@@ -209,7 +209,7 @@ function StaleList({ unpaid }: { unpaid: UnpaidRow[] }) {
                                             {' '}
                                             {u.qty} 張・{formatPrice(u.amount)}
                                             {u.unpricedQty > 0 && <span className="text-amber-700">（{u.unpricedQty} 張未定價）</span>}
-                                            {u.supplement ? '（剩卡待補結帳）' : ''}
+                                            {u.supplement ? '（現貨待補結帳）' : ''}
                                         </span>
                                     </span>
                                     {u.pendingReturn && <span className="shrink-0 bg-amber-100 text-amber-800 px-1.5 rounded">退卡審核中</span>}

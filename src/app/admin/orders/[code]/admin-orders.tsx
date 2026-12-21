@@ -187,7 +187,7 @@ export default function AdminOrders() {
             <div className="max-w-2xl mx-auto p-4 space-y-3">
                 {isArchived && (
                     <div className="bg-slate-100 border border-slate-300 text-slate-700 text-xs p-3 rounded-lg">
-                        📦 這次單卡預購已結束，目前僅供查看，不能再代加剩卡或取消號碼牌。
+                        📦 這次單卡預購已結束，目前僅供查看，不能再代加現貨或取消號碼牌。
                     </div>
                 )}
                 {/* 開盒當天：切成幾組免登入的分卡連結給幫忙的人 */}
@@ -221,7 +221,7 @@ export default function AdminOrders() {
                     )}
                 </div>
                 <p className="text-[10px] text-gray-400 px-1">
-                    <span className="bg-yellow-100 text-yellow-800 px-1 rounded">剩卡</span> 公布配卡後買的・
+                    <span className="bg-yellow-100 text-yellow-800 px-1 rounded">庫存</span> 公布配卡後買的・
                     <span className="text-amber-700">↩</span> 退卡審核中
                     {!published && !isArchived && '・× 取消一張（會寫入操作紀錄）'}
                 </p>
@@ -278,7 +278,7 @@ export default function AdminOrders() {
                                     <div className="shrink-0 w-14 text-center pt-0.5">
                                         <div className="font-black text-xs text-blue-700">牌 #{g.ticketNo}</div>
                                         {g.isAddon && (
-                                            <div className="text-[10px] bg-yellow-100 text-yellow-800 rounded mt-0.5">剩卡</div>
+                                            <div className="text-[10px] bg-yellow-100 text-yellow-800 rounded mt-0.5">庫存</div>
                                         )}
                                     </div>
                                     <div className="flex-1 min-w-0 divide-y divide-gray-50">

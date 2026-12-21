@@ -53,7 +53,7 @@ export function reminderMessage(
 ): string {
     const lines = [`【${box.boxCode} ${box.boxName}】配卡已定版，麻煩到系統確認並結帳 🙏`]
     if (names.pending.length > 0) lines.push(`還沒按結帳：${names.pending.join('、')}`)
-    if (names.supplement.length > 0) lines.push(`剩卡待補結帳：${names.supplement.join('、')}`)
+    if (names.supplement.length > 0) lines.push(`現貨待補結帳：${names.supplement.join('、')}`)
     lines.push(`👉 ${ordersUrl}`)
     return lines.join('\n')
 }

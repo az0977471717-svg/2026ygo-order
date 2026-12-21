@@ -30,7 +30,7 @@ export default function BottomBar({
     isPublished: boolean
     isArchived: boolean
     checkedOutCount: number
-    canPublish: boolean // 已截單（沒人訂購也能公布：開出的卡全部算剩卡）
+    canPublish: boolean // 已截單（沒人訂購也能公布：開出的卡全部算庫存）
     onSave: () => void
     onPublish: () => void
 }) {

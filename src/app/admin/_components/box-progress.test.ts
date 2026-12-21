@@ -43,7 +43,7 @@ describe('buildProgress', () => {
         expect(next(b, stats()).text).toContain('11/12')
     })
 
-    it('主線 5 步：最後是剩卡轉露天；分卡、結束不在主線', () => {
+    it('主線 5 步：最後是庫存轉露天；分卡、結束不在主線', () => {
         expect(Object.keys(states(box(), stats()))).toEqual(['publish', 'close', 'allocate', 'price', 'ruten'])
     })
 
@@ -66,14 +66,14 @@ describe('buildProgress', () => {
         expect(next(b, s).tone).toBe('warn')
     })
 
-    it('定價定版後：下一步剩卡轉露天', () => {
+    it('定價定版後：下一步庫存轉露天', () => {
         const b = box({ status: 'ALLOCATING', closeAt: past, allocatedAt: past })
         const s = stats({ pricesLockedAt: past })
         expect(states(b, s)).toMatchObject({ price: 'done', ruten: 'current' })
         expect(next(b, s).href).toBe('/admin/ruten/IMPH')
     })
 
-    it('剩卡導出過露天：主線全部打勾，提示結束', () => {
+    it('庫存導出過露天：主線全部打勾，提示結束', () => {
         const b = box({ status: 'ALLOCATING', closeAt: past, allocatedAt: past })
         const s = stats({ pricesLockedAt: past, rutenExportedCount: 3 })
         expect(Object.values(states(b, s)).every((x) => x === 'done')).toBe(true)

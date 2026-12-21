@@ -190,7 +190,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             success: true,
             decreased,
             promoted: promotedCount,
-            message: promotedCount > 0 ? `已儲存。調高的張數先補給排隊的群友 ${promotedCount} 張，剩下的變成剩卡。` : '已儲存',
+            message: promotedCount > 0 ? `已儲存。調高的張數先補給排隊的群友 ${promotedCount} 張，剩下的變成庫存。` : '已儲存',
         })
     } catch (error) {
         if (error instanceof PulledConflict) {

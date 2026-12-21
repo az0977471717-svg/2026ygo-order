@@ -386,8 +386,8 @@ export default function AdminPage() {
                                                             {s.kind === 'STOCK'
                                                                 ? exportSummary(s, isItemMode(box) ? '件' : '張')
                                                                 : s.exportedItems > 0
-                                                                  ? `剩卡${exportSummary(s)}`
-                                                                  : '剩卡沒導出'}
+                                                                  ? `庫存${exportSummary(s)}`
+                                                                  : '庫存沒導出'}
                                                         </span>
                                                         <span className="text-xs text-gray-400">查看 →</span>
                                                     </Link>
@@ -421,13 +421,13 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
         const mark = (done: boolean) => (done ? '✅' : '⬜')
         const stockHint = admin ? '\n\n手上有現貨想先上露天、不等預購流程？用這盒下方的「＋ 賣這盒 → 上架露天」。' : ''
         const ok = await ask(
-            '剩卡是「配完群友、價格定好」之後剩下的卡，所以要照順序：\n' +
+            '庫存是「配完群友、價格定好」之後剩下的卡，所以要照順序：\n' +
                 `${mark(sale.status !== 'DRAFT')} 1 公開預購\n` +
                 `${mark(!!sale.closeAt && new Date(sale.closeAt) <= new Date())} 2 截單\n` +
                 `${mark(!missing.includes('allocate'))} 3 開盒配卡、公布配卡\n` +
                 `${mark(!missing.includes('lock'))} 4 定價、定版價格\n` +
-                `🔒 5 剩卡轉露天${stockHint}`,
-            { title: '剩卡轉露天要等前面做完', confirmText: target.label, cancelText: '知道了' }
+                `🔒 5 庫存轉露天${stockHint}`,
+            { title: '庫存轉露天要等前面做完', confirmText: target.label, cancelText: '知道了' }
         )
         if (ok) router.push(target.href)
     }
@@ -445,8 +445,8 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
         {
             href: `/admin/ruten/${enc}`,
             icon: '🛒',
-            label: '剩卡轉露天',
-            hint: missing.length === 0 ? '導出剩卡 CSV' : '第 5 步：配卡、定版後',
+            label: '庫存轉露天',
+            hint: missing.length === 0 ? '導出庫存 CSV' : '第 5 步：配卡、定版後',
             locked: missing.length > 0,
         },
         {

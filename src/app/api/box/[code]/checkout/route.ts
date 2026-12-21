@@ -50,8 +50,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             success: true,
             message: result.supplement
                 ? result.total === 0
-                    ? `補結帳完成：${result.qty} 張剩卡，金額 $0，不用另外付款。`
-                    : `補結帳完成：${result.qty} 張剩卡，金額 $${result.total.toLocaleString('zh-TW')}，付款後由店長確認。`
+                    ? `補結帳完成：${result.qty} 張現貨，金額 $0，不用另外付款。`
+                    : `補結帳完成：${result.qty} 張現貨，金額 $${result.total.toLocaleString('zh-TW')}，付款後由店長確認。`
                 : `結帳完成，金額 $${result.total.toLocaleString('zh-TW')}，付款後由店長確認收款。`,
         })
     } catch (error) {

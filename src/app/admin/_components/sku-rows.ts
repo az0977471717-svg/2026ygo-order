@@ -22,7 +22,7 @@ export type SkuBox = {
     emptyCount: number
     prefilledEmptyCount: number // 無人訂購、開出張數還是預填沒確認的品項數
     checkedOutCount: number
-    unpricedLeftoverCount: number // 有剩卡但還沒定價的品項數（群友買不到）；公布配卡前是 0
+    unpricedLeftoverCount: number // 有庫存但還沒定價的品項數（群友買不到）；公布配卡前是 0
     rarities: string[] // 這盒有的稀有度（依匯入順序）
     rarityCounts: Record<string, number> // 每個稀有度的品項數
     pricesLockedAt: string | null // 價格定版時間；null = 尚未定版

@@ -248,7 +248,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                 {step === 'times' && (
                     <div className="space-y-3">
                         <p className="text-xs text-gray-600">
-                            群友訂單卡拿號碼牌，開盒後依號碼牌配卡；剩卡可群內加購、再轉露天。一盒只開一次，通常在卡盒發售前開。
+                            群友訂單卡拿號碼牌，開盒後依號碼牌配卡；庫存可群內加購、再轉露天。一盒只開一次，通常在卡盒發售前開。
                         </p>
                         <div className="bg-white rounded-xl p-4 shadow-sm grid sm:grid-cols-2 gap-3 text-xs text-gray-600">
                             <label className="space-y-1">
@@ -316,7 +316,7 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                             <ol className="list-decimal pl-4 space-y-0.5">
                                 <li>公開後，到開放時間卡盒出現在群友大廳</li>
                                 <li>截單後到「開盒配卡」填開出張數、公布配卡</li>
-                                <li>群友價在截單後定價、定版；剩卡再轉露天</li>
+                                <li>群友價在截單後定價、定版；庫存再轉露天</li>
                             </ol>
                         </div>
                         <button

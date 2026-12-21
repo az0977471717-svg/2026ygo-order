@@ -68,7 +68,7 @@ export default function OrderLine({
                 <span
                     key={t.ticketNo}
                     className={`px-1 rounded ${addon ? 'bg-yellow-100 text-yellow-800' : 'bg-blue-50 text-blue-700'}`}
-                    title={addon ? '剩卡加購（截單後買的）' : '預購'}
+                    title={addon ? '現貨加購（截單後買的）' : '預購'}
                 >
                     #{t.ticketNo}
                     {count > 1 && `×${count}`}

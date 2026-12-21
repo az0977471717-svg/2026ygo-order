@@ -369,7 +369,7 @@ export default function FinancePage() {
                         <div className="mx-4 mb-3 p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-3">
                             <p className="text-[11px] text-gray-600 leading-relaxed">
                                 針對<strong>個別玩家</strong>記一筆退款或補收，例如卡況折價、已付款的卡無法交付、運費、多收或少收。
-                                「修正價格」的退款與剩卡補結帳由系統自動記錄，不用在這裡新增。原因會顯示在玩家的「我的訂單」。
+                                「修正價格」的退款與庫存補結帳由系統自動記錄，不用在這裡新增。原因會顯示在玩家的「我的訂單」。
                             </p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
                                 <label className="space-y-1">

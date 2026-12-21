@@ -151,7 +151,7 @@ export default function MyOrder() {
     const checkedOutOnly = !!checkout && !supplement
 
     // 下單入口：預購或開放中的剩卡加購期間才顯示（群內停售後不顯示）
-    const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' && !box.leftoverClosedAt ? '剩卡加購' : null
+    const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' && !box.leftoverClosedAt ? '現貨加購' : null
 
     const handleConfirmRefund = async (a: Adjustment) => {
         if (busy) return
@@ -301,7 +301,7 @@ export default function MyOrder() {
 
     const handleCheckout = async () => {
         const message = supplement
-            ? `確定補結帳剩卡？\n${payBill.totalQty} 張剩卡，共 ${formatPrice(payBill.total)}\n原本的結帳金額不變，這筆會另外記成一筆補繳，付款後由店長確認。`
+            ? `確定補結帳現貨？\n${payBill.totalQty} 張現貨，共 ${formatPrice(payBill.total)}\n原本的結帳金額不變，這筆會另外記成一筆補繳，付款後由店長確認。`
             : `確定結帳？\n${payBill.totalQty} 張卡，共 ${formatPrice(payBill.total)}\n結帳後金額不再變動，也不能再申請退卡。`
         // 結帳後金額不再變動、不能再退卡：用紅色確定按鈕
         const ok = await ask(message, {
@@ -436,8 +436,8 @@ export default function MyOrder() {
                             : notice === 'closed'
                               ? `價格已於 ${new Date(box.pricesLockedAt!).toLocaleDateString()} 定版，請盡快結帳。已過退卡申請期限（${formatReturnDeadline(returnDeadline)}），如需退卡請聯絡店長。`
                               : notice === 'returnable'
-                                ? `價格已定版。覺得價格太高要退卡，請在 ${formatReturnDeadline(returnDeadline)} 前申請，過了期限就不能自己申請。${hasPostLockLeftover ? '（定版後購買的剩卡不開放線上申請退卡）' : ''}`
-                                : '價格已定版，請確認下方金額並結帳；定版後購買的剩卡不開放線上申請退卡，如有問題請聯絡店長。'}
+                                ? `價格已定版。覺得價格太高要退卡，請在 ${formatReturnDeadline(returnDeadline)} 前申請，過了期限就不能自己申請。${hasPostLockLeftover ? '（定版後購買的現貨不開放線上申請退卡）' : ''}`
+                                : '價格已定版，請確認下方金額並結帳；定版後購買的現貨不開放線上申請退卡，如有問題請聯絡店長。'}
                     </div>
                 )}
 
@@ -455,7 +455,7 @@ export default function MyOrder() {
                         </h3>
                         <span className="text-[10px] text-gray-400">
                             <span className="bg-blue-50 text-blue-700 px-1 rounded">#預購</span>{' '}
-                            <span className="bg-yellow-100 text-yellow-800 px-1 rounded">#剩卡</span>
+                            <span className="bg-yellow-100 text-yellow-800 px-1 rounded">#現貨</span>
                         </span>
                     </div>
                     {/* 多項一次申請退卡、全部撤回 */}
@@ -534,7 +534,7 @@ export default function MyOrder() {
                             <p className="text-[10px] text-gray-400">
                                 {checkout
                                     ? `已於 ${new Date(checkout.checkedOutAt).toLocaleString()} 結帳，金額已確定；之後若降價會另外退款。` +
-                                      (supplement ? `其中 ${payBill.totalQty} 張是結帳後買的剩卡，請按下方「確認補結帳」。` : '')
+                                      (supplement ? `其中 ${payBill.totalQty} 張是結帳後買的現貨，請按下方「確認補結帳」。` : '')
                                     : !isLocked
                                       ? `預估金額：價格尚未定版，可能還會調整${isPublished ? '' : '，實際以配到的卡為準'}。`
                                       : isPublished
@@ -557,7 +557,7 @@ export default function MyOrder() {
                           ? '截單前退卡立即生效；截單後預購的卡退卡需店長審核。'
                           : isAllocating
                             ? '已截單：店長配卡中，公布配卡後配到的卡才能申請退卡（需店長審核）。'
-                            : '退卡需店長審核，核准後生效；退卡申請期限為價格定版當天 23:59（定版後買的剩卡不開放線上退卡），結帳後無法再退卡。'}{' '}
+                            : '退卡需店長審核，核准後生效；退卡申請期限為價格定版當天 23:59（定版後買的現貨不開放線上退卡），結帳後無法再退卡。'}{' '}
                     同一張卡有多個號碼牌時，會先處理排在最後面的號碼牌。
                 </p>
             </div>

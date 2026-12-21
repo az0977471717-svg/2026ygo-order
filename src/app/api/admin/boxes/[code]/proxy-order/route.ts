@@ -54,7 +54,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         return NextResponse.json({
             success: true,
             message:
-                `已替「${displayName(target)}」加入 ${createdCount} 張剩卡（號碼牌 #${ticketNo}）。` +
+                `已替「${displayName(target)}」加入 ${createdCount} 張庫存（號碼牌 #${ticketNo}）。` +
                 (afterCheckout ? '\n這位群友先前已結帳，新加的卡要到「我的訂單」補結帳。' : ''),
         })
     } catch (error) {

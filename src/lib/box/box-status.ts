@@ -16,7 +16,7 @@ type BoxTiming = {
     openAt: string | Date | null
     closeAt: string | Date | null
     allocatedAt?: string | Date | null
-    leftoverClosedAt?: string | Date | null // 群內剩卡加購關閉的時間
+    leftoverClosedAt?: string | Date | null // 群內現貨加購關閉的時間
 }
 
 export type BoxPhase = 'NOT_YET' | 'OPEN' | 'CLOSED' | 'LEFTOVER' | 'OTHER'
@@ -82,8 +82,8 @@ export function getBoxStatusBadge(box: BoxTiming, now: Date = new Date(), { forA
                 : { label: '配卡中', className: 'bg-gray-100 text-gray-700', stripe: 'bg-slate-500' }
         case 'LEFTOVER':
             return box.leftoverClosedAt
-                ? { label: forAdmin ? '剩卡停售' : '已配卡', className: 'bg-gray-100 text-gray-700', stripe: 'bg-gray-400' }
-                : { label: '剩卡加購', className: 'bg-orange-100 text-orange-800', stripe: 'bg-orange-500' }
+                ? { label: forAdmin ? '現貨停售' : '已配卡', className: 'bg-gray-100 text-gray-700', stripe: 'bg-gray-400' }
+                : { label: '現貨加購', className: 'bg-orange-100 text-orange-800', stripe: 'bg-orange-500' }
         case 'NOT_YET':
             return { label: '尚未開放', className: 'bg-sky-100 text-sky-700', stripe: 'bg-sky-500' }
         default:
@@ -116,15 +116,15 @@ export function getPlayerAccess(box: BoxTiming, now: Date = new Date()): PlayerA
         case 'OPEN':
             return { visible: true, orderable: true, icon: '🟢', text: `群友可以預購，${fmtTime(box.closeAt)} 截單` }
         case 'CLOSED':
-            return { visible: true, orderable: false, icon: '🟣', text: '已截單：群友看得到，但不能下單、取消或申請退卡；公布配卡後開放剩卡加購' }
+            return { visible: true, orderable: false, icon: '🟣', text: '已截單：群友看得到，但不能下單、取消或申請退卡；公布配卡後開放現貨加購' }
         case 'LEFTOVER':
             return box.leftoverClosedAt
-                ? { visible: false, orderable: false, icon: '⚪', text: '群內剩卡已停售，大廳不顯示（群友仍可看訂單、結帳）' }
-                : { visible: true, orderable: true, icon: '🟠', text: '群友可以買剩卡（先搶先得）' }
+                ? { visible: false, orderable: false, icon: '⚪', text: '群內現貨已停售，大廳不顯示（群友仍可看訂單、結帳）' }
+                : { visible: true, orderable: true, icon: '🟠', text: '群友可以買現貨（先搶先得）' }
     }
     if (box.status === 'DRAFT') return { visible: false, orderable: false, icon: '⚪', text: '群友看不到：還沒公開' }
     if (box.status === 'ALLOCATING')
-        return { visible: true, orderable: false, icon: '🟣', text: '群友看得到但不能下單，公布配卡後開放剩卡加購' }
+        return { visible: true, orderable: false, icon: '🟣', text: '群友看得到但不能下單，公布配卡後開放現貨加購' }
     if (box.status === 'ARCHIVED') return { visible: false, orderable: false, icon: '⚪', text: '預購已結束，大廳不顯示（群友仍可看訂單、結帳）' }
     return { visible: false, orderable: false, icon: '⚪', text: '群友看不到、不能下單' }
 }

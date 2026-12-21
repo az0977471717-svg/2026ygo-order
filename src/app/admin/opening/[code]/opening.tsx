@@ -278,14 +278,14 @@ export default function Opening() {
                   (pendingPrefill.length > 10 ? '\n…' : '') +
                   '\n確定實際開出這麼多？\n\n'
                 : '') +
-            (pendingEmptyCount > 0 ? `⚠️ 無人訂購的還有 ${pendingEmptyCount} 項是預填的，剩卡張數可能不對。\n\n` : '')
+            (pendingEmptyCount > 0 ? `⚠️ 無人訂購的還有 ${pendingEmptyCount} 項是預填的，庫存張數可能不對。\n\n` : '')
         const msg =
             prefillWarn +
             (isPublished
                 ? '已經公布過配卡結果，確定要依目前的開出張數重新計算並公布？玩家看到的結果會跟著改變。\n\n分卡分組連結會失效，需要重新產生。'
                 : demandRows.length === 0
-                  ? // 截單後沒人訂：公布後開出的卡全部算剩卡，群內可剩卡加購、也能導出露天；不公布的話卡盒會一直停在配卡中
-                    '這盒目前沒有人訂購。確定公布？\n\n公布後開出的卡全部算剩卡，群友可以剩卡加購，也能導出露天（沒填開出張數的品項不算剩卡）。'
+                  ? // 截單後沒人訂：公布後開出的卡全部算庫存，群內可現貨加購、也能導出露天；不公布的話卡盒會一直停在配卡中
+                    '這盒目前沒有人訂購。確定公布？\n\n公布後開出的卡全部算庫存，群友可以現貨加購，也能導出露天（沒填開出張數的品項不算庫存）。'
                   : '確定公布配卡結果？公布後玩家就能在卡盒頁看到自己配到哪些卡。')
         if (!(await ask(msg))) return
         setSaving(true)
@@ -564,7 +564,7 @@ export default function Opening() {
                                 <p className="px-3 py-2 text-[11px] text-gray-400">
                                     {isDraft
                                         ? '有開出的話填上張數，儲存後可到露天批量上架導出（數量 = 開出張數）。'
-                                        : '有開出的話填上張數，公布配卡後全部算剩卡，可剩卡加購、導出露天。'}
+                                        : '有開出的話填上張數，公布配卡後全部算庫存，可現貨加購、導出露天。'}
                                 </p>
                                 {!isArchived && !append.active && emptyRows !== null && (
                                     <EmptyBatchFill
@@ -636,7 +636,7 @@ export default function Opening() {
                                 // Enter 送出（輸入法選字中的 Enter 不算）
                                 if (e.key === 'Enter' && !e.nativeEvent.isComposing && reason.trim()) confirmReasonDialog()
                             }}
-                            placeholder="例：剩卡已於面交售出、張數填錯更正"
+                            placeholder="例：庫存已於面交售出、張數填錯更正"
                             className="w-full text-sm border rounded-lg px-3 py-2 bg-gray-50"
                         />
                         <div className="flex justify-end gap-2 pt-1">

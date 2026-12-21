@@ -100,7 +100,7 @@ describe('取消與申請退卡', () => {
         expect(rules(published(), [got], new Date('2026-12-31T12:00:00+08:00')).canReturn(got)).toBe(true)
     })
 
-    it('定版後購買的剩卡不給反悔期（即使還在定版當天 23:59 前且未結帳）', () => {
+    it('定版後購買的現貨不給反悔期（即使還在定版當天 23:59 前且未結帳）', () => {
         const lockAt = '2026-11-16T14:00:00+08:00'
         const preLock = ticket({ isAllocated: true, createdAt: '2026-11-16T13:59:59+08:00' })
         const postLock = ticket({ isAllocated: true, createdAt: '2026-11-16T14:00:00+08:00' })
@@ -141,7 +141,7 @@ describe('結帳', () => {
         expect(r.bill.totalQty).toBe(2)
     })
 
-    it('結帳後又買剩卡：補結帳只算還沒鎖定單價的卡', () => {
+    it('結帳後又買現貨：補結帳只算還沒鎖定單價的卡', () => {
         const locked = published({ pricesLockedAt: afterClose.toISOString() })
         const paid = ticket({ isAllocated: true, unitPriceSnapshot: 90 })
         const leftover = ticket({ isAllocated: true }, { id: 2, referencePrice: 50 })
@@ -152,7 +152,7 @@ describe('結帳', () => {
         expect(r.bill.total).toBe(140)
     })
 
-    it('結帳後沒有新的剩卡：不再顯示結帳', () => {
+    it('結帳後沒有新的現貨：不再顯示結帳', () => {
         const locked = published({ pricesLockedAt: afterClose.toISOString() })
         const r = rules(locked, [ticket({ isAllocated: true, unitPriceSnapshot: 90 })], afterClose, { checkedOut: true })
         expect(r.supplement).toBe(false)

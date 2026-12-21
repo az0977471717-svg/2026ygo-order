@@ -6,7 +6,7 @@ describe('parseOrderItems', () => {
         expect(parseOrderItems([{ skuId: 1, qty: 2 }, { skuId: 2, qty: 0 }])).toEqual({ items: [{ skuId: 1, qty: 2 }] })
     })
 
-    it('同一品項拆成多筆時合併張數（防止拆開送出繞過剩卡張數檢查）', () => {
+    it('同一品項拆成多筆時合併張數（防止拆開送出繞過庫存張數檢查）', () => {
         expect(
             parseOrderItems([
                 { skuId: 1, qty: 1 },

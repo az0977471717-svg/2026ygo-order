@@ -80,8 +80,8 @@ export function orderProgress(o: MyOrder, now: Date = new Date()): { text: strin
     }
     if (o.checkedOutAt && o.supplementQty > 0) {
         return o.box.pricesLockedAt && (o.unpricedQty ?? 0) === 0
-            ? { text: '剩卡待補結帳', tone: 'action' }
-            : { text: '剩卡等待定價', tone: 'wait' }
+            ? { text: '現貨待補結帳', tone: 'action' }
+            : { text: '現貨等待定價', tone: 'wait' }
     }
     if (o.checkedOutAt) return { text: '已結帳', tone: 'done' }
     if (o.box.allocatedAt) {
@@ -107,8 +107,8 @@ export function canEditOrder(o: MyOrder, now: Date = new Date()) {
 export function lobbyStatus(o: MyOrderRow, now: Date = new Date()): { text: string; tone: ProgressTone; link: string } {
     if (o.checkedOutAt && o.supplementQty > 0) {
         return o.box.pricesLockedAt && o.unpricedQty === 0
-            ? { text: '剩卡待補結帳', tone: 'action', link: '去補結帳 →' }
-            : { text: '剩卡等店長定價', tone: 'wait', link: '查看 →' }
+            ? { text: '現貨待補結帳', tone: 'action', link: '去補結帳 →' }
+            : { text: '現貨等店長定價', tone: 'wait', link: '查看 →' }
     }
     if (o.checkedOutAt) {
         if (o.openCharge > 0) {

@@ -116,7 +116,7 @@ export async function returnUnpaidCards(shopId: string, userId: string, actorUse
 export function disableResultMessage({ tally, failures }: DisableReturnResult) {
     let message = '已停用'
     if (tally.count > 0) {
-        message += `，退回 ${tally.count} 張還沒結帳的配卡（遞補給其他號碼牌 ${tally.promoted} 張、成為剩卡 ${tally.leftover} 張`
+        message += `，退回 ${tally.count} 張還沒結帳的配卡（遞補給其他號碼牌 ${tally.promoted} 張、成為庫存 ${tally.leftover} 張`
         if (tally.overfilled > 0) message += `、填補超配缺口 ${tally.overfilled} 張`
         message += '）'
     }

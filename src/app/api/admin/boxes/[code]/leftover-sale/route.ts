@@ -26,17 +26,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         })
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         if (box.status === 'ARCHIVED') {
-            return NextResponse.json({ success: false, error: '這盒的單卡預購已結束，無法更改剩卡加購狀態' }, { status: 409 })
+            return NextResponse.json({ success: false, error: '這盒的單卡預購已結束，無法更改現貨加購狀態' }, { status: 409 })
         }
         if (box.status !== 'ALLOCATING' || !box.allocatedAt) {
-            return NextResponse.json({ success: false, error: '公布配卡後才有群內剩卡加購' }, { status: 409 })
+            return NextResponse.json({ success: false, error: '公布配卡後才有群內現貨加購' }, { status: 409 })
         }
 
         const open: boolean = body.open
         // 鎖住這次販售後再確認狀態（避免同時被結束），條件更新：同時按兩次時只有一次會生效
         const changed = await prisma.$transaction(async (tx) => {
             const cur = await lockBox(tx, box.id)
-            if (!cur || cur.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，無法更改剩卡加購狀態')
+            if (!cur || cur.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，無法更改現貨加購狀態')
             const updated = await tx.sale.updateMany({
                 where: { id: box.id, leftoverClosedAt: open ? { not: null } : null },
                 data: { leftoverClosedAt: open ? null : new Date() },
@@ -57,7 +57,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (changed) revalidateBox(code)
         return NextResponse.json({
             success: true,
-            message: open ? '已重新開放群內剩卡加購' : '已關閉群內剩卡加購（管理員仍可代加）',
+            message: open ? '已重新開放群內現貨加購' : '已關閉群內現貨加購（管理員仍可代加）',
         })
     } catch (error) {
         if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })

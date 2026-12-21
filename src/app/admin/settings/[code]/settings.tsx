@@ -312,7 +312,7 @@ export default function Settings() {
         }
         if (
             closeNow &&
-            !(await ask(`確定現在就截止預購？\n儲存後立即截單，群友就不能再下單或取消，等你公布配卡後才能買剩卡。`, {
+            !(await ask(`確定現在就截止預購？\n儲存後立即截單，群友就不能再下單或取消，等你公布配卡後才能買現貨。`, {
                 danger: true,
                 confirmText: '立即截單',
             }))
@@ -478,7 +478,7 @@ export default function Settings() {
             ? '—'
             : new Date(v).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
     const advancedSummary = [
-        box.status === 'ALLOCATING' && box.allocatedAt && `剩卡加購：${box.leftoverClosedAt ? '已停售' : '開放中'}`,
+        box.status === 'ALLOCATING' && box.allocatedAt && `現貨加購：${box.leftoverClosedAt ? '已停售' : '開放中'}`,
         isArchived ? '單卡預購已結束' : '結束這次預購',
     ]
         .filter(Boolean)
@@ -725,9 +725,9 @@ export default function Settings() {
                 {/* 公布配卡後：群內剩卡加購開關（剩卡轉露天時關閉） */}
                 {box.status === 'ALLOCATING' && box.allocatedAt && (
                     <div id="leftover" className="scroll-mt-32 space-y-2">
-                        <h2 className="font-bold text-sm text-slate-700">🛍️ 群內剩卡加購</h2>
+                        <h2 className="font-bold text-sm text-slate-700">🛍️ 群內現貨加購</h2>
                         <p className="text-xs text-gray-500">
-                            剩卡要轉上露天時可以先關閉，避免群內和露天重複賣出同一張卡；之後可以重新開放。管理員代加不受影響。
+                            庫存要轉上露天時可以先關閉，避免群內和露天重複賣出同一張卡；之後可以重新開放。管理員代加不受影響。
                         </p>
                         <LeftoverSaleToggle
                             code={code}
@@ -748,7 +748,7 @@ export default function Settings() {
                     ) : (
                         <>
                             <p className="text-xs text-gray-500">
-                                群友都結帳、剩卡也轉露天後再結束。結束後群友只能結帳，不能再下單、取消或退卡，大廳也不再顯示；資料全部保留。
+                                群友都結帳、庫存也轉露天後再結束。結束後群友只能結帳，不能再下單、取消或退卡，大廳也不再顯示；資料全部保留。
                                 單卡預購一盒一次，結束後不能再開。
                             </p>
                             {box.pendingReturns > 0 && (

@@ -468,7 +468,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         <main className={`min-h-screen bg-gray-100 text-gray-800 ${hideBottomBar ? 'pb-6' : lastCsv || lastZip ? 'pb-36' : 'pb-28'}`}>
             <AdminHeader
                 title="🛒 導出露天批量上架工具"
-                subtitle={`${preview.box.stock ? '露天上架' : preview.box.direct ? '不開團' : '單卡預購剩卡'} ${items.filter((i) => i.qty > 0).length} 項`}
+                subtitle={`${preview.box.stock ? '露天上架' : preview.box.direct ? '不開團' : '單卡預購庫存'} ${items.filter((i) => i.qty > 0).length} 項`}
                 backHref={adminHome(code)}
             />
 
@@ -559,7 +559,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                 {qtyChanged.length > 0 && !preview.box.ended && (
                     <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs p-3 rounded-lg space-y-1">
                         <p>
-                            ⚠️ 有 <strong>{qtyChanged.length}</strong> 項導出後{itemMode ? '數量' : '剩卡張數'}變了，請到露天後台調整數量（不要重新導出，會重複刊登）：
+                            ⚠️ 有 <strong>{qtyChanged.length}</strong> 項導出後{itemMode ? '數量' : '庫存張數'}變了，請到露天後台調整數量（不要重新導出，會重複刊登）：
                         </p>
                         <ul className="space-y-0.5">
                             {qtyChanged.map((i) => (
@@ -620,7 +620,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                             </>
                         ) : (
                             <>
-                                露天價欄位留空 = 依公式計算（灰字為公式價）；填入數字 = 個別指定，會存起來下次沿用。沒有價格的剩卡會變淡、不會匯出。
+                                露天價欄位留空 = 依公式計算（灰字為公式價）；填入數字 = 個別指定，會存起來下次沿用。沒有價格的庫存會變淡、不會匯出。
                                 <br />
                                 📷 左側是露天主圖：沒拍實卡照的先用參考圖（標「參考圖」），點縮圖可拍照或換圖；有實卡照時點縮圖可換圖或移除回參考圖。導出過的品項預設不勾選，避免在露天重複刊登。
                             </>
@@ -698,7 +698,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                                 ? `目前手上${qtyWord}都是 0，請在上方「📦 手上${qtyWord} → 調整${qtyWord}」填入${qtyWord}。`
                                 : preview.box.direct
                                   ? '還沒有填開出張數的品項，請先到開盒配卡填寫。'
-                                  : '目前沒有剩卡。'}
+                                  : '目前沒有庫存。'}
                         </p>
                     ) : (
                         <div className="divide-y divide-gray-100 text-xs">
@@ -802,7 +802,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                             {`${
                                 itemMode
                                     ? `這 ${noPrice.length} 項有填數量、但沒有露天價，不會導出：`
-                                    : `這 ${noPrice.length} 項有剩卡、但沒有露天價（也算不出公式價），不會導出：`
+                                    : `這 ${noPrice.length} 項有庫存、但沒有露天價（也算不出公式價），不會導出：`
                             }\n${noPrice
                                 .slice(0, 8)
                                 .map((i) => `${i.cardNumber}${itemMode && isSingleVariant(i.rarity) ? '' : ` ${i.rarity}`} ${i.name}`)

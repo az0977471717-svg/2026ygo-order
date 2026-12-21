@@ -176,7 +176,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         let message = approve ? `已核准 ${result.count} 張退卡` : `已駁回 ${result.count} 張退卡申請`
         if (approve && result.promoted + result.leftover > 0) {
-            message += `：遞補給其他號碼牌 ${result.promoted} 張、成為剩卡 ${result.leftover} 張`
+            message += `：遞補給其他號碼牌 ${result.promoted} 張、成為庫存 ${result.leftover} 張`
         }
         // 公布後調低過開出張數、配到的人比開出張數多：退掉的卡只補回缺口
         if (result.overfilled > 0) message += `${result.promoted + result.leftover > 0 ? '；' : '：'}填補超配缺口 ${result.overfilled} 張（開出張數比配到的人少，不遞補）`

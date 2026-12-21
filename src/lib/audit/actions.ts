@@ -28,8 +28,8 @@ export const ACTIONS: Record<string, ActionInfo> = {
     BOX_UNPUBLISH: { label: '取消公開', category: 'BOX' },
     BOX_ARCHIVE: { label: '結束販售', category: 'BOX' },
     BOX_UNARCHIVE: { label: '取消結束', category: 'BOX' },
-    LEFTOVER_SALE_CLOSE: { label: '剩卡群內停售', category: 'BOX' },
-    LEFTOVER_SALE_OPEN: { label: '剩卡群內重新開放', category: 'BOX' },
+    LEFTOVER_SALE_CLOSE: { label: '現貨加購停售', category: 'BOX' },
+    LEFTOVER_SALE_OPEN: { label: '現貨加購重新開放', category: 'BOX' },
 
     CARD_IMPORT: { label: '匯入卡表', category: 'CARDS' },
     CARD_CREATE: { label: '新增卡片', category: 'CARDS' },
@@ -57,7 +57,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
 
     ORDER_PLACE: { label: '下單', category: 'ORDERS', player: true },
     ORDER_RESUBMIT: { label: '重送下單（未重複建立）', category: 'ORDERS', player: true },
-    LEFTOVER_PURCHASE: { label: '買剩卡', category: 'ORDERS', player: true },
+    LEFTOVER_PURCHASE: { label: '買現貨', category: 'ORDERS', player: true },
     TICKET_CANCEL: { label: '取消明細', category: 'ORDERS', player: true },
     TICKET_RETURN_REQUEST: { label: '申請退卡', category: 'ORDERS', player: true },
     TICKET_RETURN_WITHDRAW: { label: '撤回退卡申請', category: 'ORDERS', player: true },
@@ -66,7 +66,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     TICKET_RETURN_BY_ADMIN: { label: '代為退卡', category: 'ORDERS' },
 
     ORDER_CHECKOUT: { label: '結帳', category: 'FINANCE', player: true },
-    ORDER_SUPPLEMENT_CHECKOUT: { label: '補結帳（剩卡）', category: 'FINANCE', player: true },
+    ORDER_SUPPLEMENT_CHECKOUT: { label: '補結帳（現貨）', category: 'FINANCE', player: true },
     PAYMENT_CONFIRM: { label: '確認收款', category: 'FINANCE' },
     PAYMENT_CANCEL: { label: '取消收款', category: 'FINANCE' },
     ADJUSTMENT_CREATE: { label: '開立退款 / 補收', category: 'FINANCE' },
@@ -136,7 +136,7 @@ const count = (v: unknown) => (v && typeof v === 'object' ? Object.keys(v as obj
 const sumValues = (v: unknown) => Object.values(obj(v)).reduce<number>((s, x) => s + (num(x) ?? 0), 0)
 
 const ROLE_NAMES: Record<string, string> = { PLAYER: '一般會員', ASSISTANT: '助手', ADMIN: '管理員' }
-const PHASE_NAMES: Record<string, string> = { OPEN: '預購', ADDON: '加購', LEFTOVER: '剩卡加購' }
+const PHASE_NAMES: Record<string, string> = { OPEN: '預購', ADDON: '加購', LEFTOVER: '現貨加購' }
 
 // 下單的品項 [{ skuId, qty }]：「2 個品項 3 張」
 function orderItemsText(items: unknown): string {
@@ -244,7 +244,7 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             const fill = promoted
                 ? `遞補給 ${ctx.user(promoted) ?? '已刪除會員'}`
                 : after.backfill === false
-                  ? '轉成剩卡'
+                  ? '轉成庫存'
                   : before.isAllocated
                     ? '沒有人可遞補'
                     : ''

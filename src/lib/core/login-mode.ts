@@ -23,9 +23,5 @@ export const LOGIN_TARGET = TEST_LOGIN_ENABLED ? '/test-login' : '/api/auth/line
 // 登入前暫存「要導回的站內頁面」cookie 名稱
 export const LINE_NEXT_COOKIE = 'line_oauth_next'
 
-// 驗證登入後導回的站內相對路徑（防 Open Redirect：只允許單一 / 開頭且排除 API 與登入／維護頁）
-export function safeReturnPath(raw: string | null): string | null {
-    if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return null
-    if (raw.startsWith('/api/') || raw.startsWith('/test-login') || raw.startsWith('/maintenance')) return null
-    return raw
-}
+// 驗證登入後導回的站內相對路徑：前後端共用 lib/core/return-path
+export { safeReturnPath } from '@/lib/core/return-path'

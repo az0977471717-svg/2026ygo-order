@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { safeReturnPath } from '@/lib/core/return-path'
 
 // 測試登入表單：選身分（群友 / 管理員）並輸入暱稱，同暱稱 + 身分就是同一個帳號
 // 最近用過的帳號記在這台裝置的瀏覽器，下次一鍵登入
@@ -65,9 +66,7 @@ export default function TestLoginForm({ passcodeRequired }: { passcodeRequired: 
             }
             saveRecent({ nickname: item.nickname, role: item.role })
             // 整頁導向，讓各頁重新讀取登入狀態；若有站內 ?next= 優先導回原頁
-            const rawNext = new URLSearchParams(window.location.search).get('next')
-            const safeNext =
-                rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/api/') ? rawNext : null
+            const safeNext = safeReturnPath(new URLSearchParams(window.location.search).get('next'))
             window.location.assign(safeNext ?? (item.role === 'PLAYER' ? '/' : '/admin'))
         } catch (e) {
             console.error(e)

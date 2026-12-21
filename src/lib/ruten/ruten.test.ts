@@ -223,6 +223,7 @@ describe('稀有度寫法', () => {
         expect(rarityText('UR', { rarityStyle: 'both', rarityNames: '{"UR":"金字亮面"}' })).toBe('UR 金字亮面')
         expect(rarityText('UR', { rarityStyle: 'zh', rarityNames: '{"UR":""}' })).toBe('UR')
         expect(rarityText('XYZ', { rarityStyle: 'zh', rarityNames: '' })).toBe('XYZ')
+        expect(rarityText('N', { rarityStyle: 'both', rarityNames: '' })).toBe('N 普卡')
         expect(rarityText('OF', { rarityStyle: 'both', rarityNames: '壞掉' })).toBe('OF 超框')
     })
     it('料號維持簡寫；CSV 的物品名稱套用寫法', () => {

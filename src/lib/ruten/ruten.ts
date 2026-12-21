@@ -78,6 +78,7 @@ export const RARITY_STYLES: { value: RarityStyle; label: string }[] = [
 // 台灣賣場常見叫法，店長可以在導出頁改；不確定的不預填（空白＝維持簡寫）
 // OF＝Overframe（超框）：卡面設計（插畫衝出框外），常和 UR、PSER 搭配
 export const DEFAULT_RARITY_NAMES: Record<string, string> = {
+    N: '普卡',
     R: '銀字',
     SR: '亮面',
     UR: '金亮',

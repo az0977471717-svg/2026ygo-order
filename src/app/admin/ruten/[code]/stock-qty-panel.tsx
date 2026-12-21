@@ -95,11 +95,14 @@ export default function StockQtyPanel({
             const data = await fetch(api, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ setQty: changed.map((i) => ({ skuId: i.skuId, qty: Number(drafts[i.skuId]) })), soldOnRuten }),
+                // from：載入時的張數；伺服器把差額套在目前張數上，兩人同時調整不會互相蓋掉
+                body: JSON.stringify({ setQty: changed.map((i) => ({ skuId: i.skuId, from: i.qty, qty: Number(drafts[i.skuId]) })), soldOnRuten }),
             }).then((r) => r.json())
             if (!data.success) throw new Error(data.error)
             setDrafts({})
             await onSaved()
+            // 有其他人剛調過：告訴店長最後的張數
+            if (data.message) await notify(data.message, { title: `已儲存${qtyLabel}` })
         } catch (e) {
             console.error(e)
             await notify(`${qtyLabel}儲存失敗：${e instanceof Error ? e.message : '請確認網路狀態'}`)

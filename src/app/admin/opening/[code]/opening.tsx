@@ -64,6 +64,19 @@ export default function Opening() {
         setEmptyRows(null)
     }
     const reload = async () => apply(await loadSkus(code))
+    // 儲存時發現有人剛改過：只把那幾列換成最新張數、清掉自己在那幾列的輸入，其他輸入保留
+    const applyConflicts = (conflicts: { skuId: number; pulledQty: number | null; prefilled: boolean }[]) => {
+        const latest = new Map(conflicts.map((c) => [c.skuId, c]))
+        const update = (r: SkuRow) => {
+            const c = latest.get(r.skuId)
+            return c ? { ...r, pulledQty: c.pulledQty, prefilled: c.prefilled } : r
+        }
+        setResult((prev) => (prev ? { ...prev, rows: prev.rows.map(update) } : prev))
+        setEmptyRows((prev) => (prev ? prev.map(update) : prev))
+        const drop = <T,>(prev: Record<number, T>) => Object.fromEntries(Object.entries(prev).filter(([id]) => !latest.has(Number(id)))) as Record<number, T>
+        setDrafts(drop)
+        setPrefillDrafts(drop)
+    }
 
     const box = result?.box ?? null
     const isPublished = !!box?.allocatedAt
@@ -179,11 +192,17 @@ export default function Opening() {
     const needReason = decreased.length > 0
 
     const save = async (reasonText?: string) => {
-        const items = Object.entries(drafts).map(([skuId, v]) => ({
-            skuId: Number(skuId),
-            pulledQty: v === '' ? null : Number(v),
-            prefilled: prefillDrafts[Number(skuId)] ?? false,
-        }))
+        // expected：載入時看到的張數；有人剛改過時伺服器整批不存、回傳那幾項的最新張數（不會無聲蓋掉對方）
+        const loaded = new Map([...demandRows, ...(emptyRows ?? [])].map((r) => [r.skuId, r]))
+        const items = Object.entries(drafts).map(([skuId, v]) => {
+            const row = loaded.get(Number(skuId))
+            return {
+                skuId: Number(skuId),
+                pulledQty: v === '' ? null : Number(v),
+                prefilled: prefillDrafts[Number(skuId)] ?? false,
+                ...(row ? { expected: row.pulledQty } : {}),
+            }
+        })
         if (items.length === 0) return true
         const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/allocation`, {
             method: 'PUT',
@@ -192,6 +211,13 @@ export default function Opening() {
         })
         const data = await res.json()
         if (!data.success) {
+            if (Array.isArray(data.conflicts) && data.conflicts.length > 0) {
+                applyConflicts(data.conflicts)
+                await notify(`${data.error}\n\n這幾列已換成最新的張數，你在這幾列的輸入已清掉；其他沒衝突的輸入還在，確認後再按一次「儲存張數」。`, {
+                    title: '有人剛改過張數',
+                })
+                return false
+            }
             await notify('儲存失敗: ' + data.error)
             return false
         }

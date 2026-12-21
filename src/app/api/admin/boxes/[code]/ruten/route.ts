@@ -13,6 +13,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 import { keyFromPublicUrl } from '@/lib/ruten/r2'
 import { MAX_STOCK_QTY } from '@/lib/sale/sale-input'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { planStockQty, type StockQtyInput } from '@/lib/ruten/stock-qty'
 import type { Prisma } from '@/generated/prisma/client'
 
 // 導出露天批量上架（管理員與助手都可以；群內剩卡停售開關另外只有管理員能用）
@@ -398,16 +399,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
 }
 
 // 上架露天：改手上張數（露天賣掉了扣掉、補貨加上）；單卡預購的開出張數要到開盒配卡改（會影響配卡）
+// body.setQty：[{ skuId, from, qty }]，from = 載入時的張數；伺服器把差額套在目前張數上（lib/ruten/stock-qty），
+// 兩人同時調整不會互相蓋掉；沒帶 from（舊版頁面）時直接設成 qty
 async function setStockQty(request: Request, params: Promise<{ code: string }>, raw: unknown, soldOnRuten: boolean, actorUserId: string) {
     if (!Array.isArray(raw) || raw.length === 0) return NextResponse.json({ success: false, error: '缺少品項' }, { status: 400 })
-    const items: { skuId: number; qty: number }[] = []
+    const inputs: StockQtyInput[] = []
     for (const r of raw) {
         const skuId = Number(r?.skuId)
         const qty = Number(r?.qty)
-        if (!Number.isInteger(skuId) || !Number.isInteger(qty) || qty < 0 || qty > MAX_STOCK_QTY) {
+        const from = r?.from === undefined || r?.from === null ? null : Number(r.from)
+        if (!Number.isInteger(skuId) || !Number.isInteger(qty) || qty < 0 || qty > MAX_STOCK_QTY || (from !== null && (!Number.isInteger(from) || from < 0))) {
             return NextResponse.json({ success: false, error: `張數需為 0 ~ ${MAX_STOCK_QTY} 的整數` }, { status: 400 })
         }
-        items.push({ skuId, qty })
+        inputs.push({ skuId, from, to: qty })
     }
     const sale = await prisma.sale.findFirst({
         where: await shopSaleWhere((await params).code, saleIdParam(request)),
@@ -418,9 +422,10 @@ async function setStockQty(request: Request, params: Promise<{ code: string }>, 
         return NextResponse.json({ success: false, error: '單卡預購的張數請到「開盒配卡」修改（會影響配卡）' }, { status: 400 })
     }
     if (sale.status === 'ARCHIVED') return NextResponse.json({ success: false, error: '這次露天上架已經結束' }, { status: 409 })
-    const skuIds = [...new Set(items.map((i) => i.skuId))]
-    if (skuIds.length !== items.length) return NextResponse.json({ success: false, error: '同一個品項重複了' }, { status: 400 })
+    const skuIds = [...new Set(inputs.map((i) => i.skuId))]
+    if (skuIds.length !== inputs.length) return NextResponse.json({ success: false, error: '同一個品項重複了' }, { status: 400 })
     // 鎖住這次販售後再讀目前張數、寫回：與導出露天、另一台同時調張數依序執行，導出張數不會互相蓋掉
+    let concurrentNote = ''
     try {
         await prisma.$transaction(async (tx) => {
             const current = await lockBox(tx, sale.id)
@@ -428,16 +433,35 @@ async function setStockQty(request: Request, params: Promise<{ code: string }>, 
             if (current.status === 'ARCHIVED') throw new BoxConflict('這次露天上架已經結束')
             const before = await tx.saleItem.findMany({
                 where: { saleId: sale.id, skuId: { in: skuIds } },
-                select: { skuId: true, pulledQty: true, rutenExportedAt: true, rutenExportedQty: true },
+                select: {
+                    skuId: true,
+                    pulledQty: true,
+                    rutenExportedAt: true,
+                    rutenExportedQty: true,
+                    sku: { select: { rarity: true, card: { select: { cardNumber: true } } } },
+                },
             })
             if (before.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項', 400)
+            const label = (skuId: number) => {
+                const b = before.find((x) => x.skuId === skuId)!
+                return `${b.sku.card.cardNumber} ${b.sku.rarity}`
+            }
+
+            const plan = planStockQty(inputs, before.map((b) => ({ skuId: b.skuId, qty: b.pulledQty ?? 0 })), MAX_STOCK_QTY)
+            if (!plan.ok) {
+                throw new BoxConflict(`張數剛被其他人改過，照你的加減會變成負數或超過上限：${plan.skuIds.map(label).join('、')}，請重新整理後再調整`)
+            }
+            const items = plan.next.map(({ skuId, qty }) => ({ skuId, qty }))
+            if (plan.concurrent.length > 0) {
+                concurrentNote = `有其他人剛調過這幾項，已在對方的結果上加減：${plan.concurrent.map((c) => `${label(c.skuId)} 現在 ${c.qty} 張`).join('、')}`
+            }
 
             const byQty = groupIdsBy(items, (i) => i.qty, (i) => i.skuId)
-            // 露天賣掉的：導出紀錄的張數扣掉同樣的數量（露天那邊已經自動扣了）
+            // 露天賣掉的：導出紀錄的張數扣掉同樣的數量（露天那邊已經自動扣了）；賣掉幾張以這次的差額計算
             const exportedSync = soldOnRuten
-                ? items.flatMap((i) => {
+                ? plan.next.flatMap((i) => {
                       const b = before.find((x) => x.skuId === i.skuId)!
-                      const sold = (b.pulledQty ?? 0) - i.qty
+                      const sold = -i.delta
                       return b.rutenExportedAt && b.rutenExportedQty !== null && sold > 0
                           ? [{ skuId: i.skuId, exportedQty: Math.max(0, b.rutenExportedQty - sold) }]
                           : []
@@ -465,5 +489,5 @@ async function setStockQty(request: Request, params: Promise<{ code: string }>, 
         if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         throw error
     }
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ success: true, ...(concurrentNote ? { message: concurrentNote } : {}) })
 }

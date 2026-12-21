@@ -12,11 +12,23 @@ import { activeBuyerInSaleWhere } from '@/lib/members/disabled-where'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 const MAX_PULLED = 999
+
+// 開出張數被其他人搶先改過：conflicts 是那幾項目前的張數（畫面用來更新那幾列）
+class PulledConflict extends BoxConflict {
+    constructor(
+        message: string,
+        public conflicts: { skuId: number; pulledQty: number | null; prefilled: boolean }[]
+    ) {
+        super(message)
+    }
+}
 const MAX_REASON = 200
 
 // 儲存開盒實際開出張數（可多次儲存）
 // body: { items: [{ skuId: number, pulledQty: number | null, prefilled?: boolean }], reason?: string }
 // prefilled：這個張數是一鍵預填的、還沒確認（開盒配卡頁標黃色，露天導出前提醒）；手動填或確認後送 false
+// expected：載入時看到的開出張數（null = 未填；沒帶 = 舊版頁面，不比對）。和目前的不同代表有人剛改過：
+// 整批不存、回 409，conflicts 帶那幾項目前的張數，畫面只更新那幾列（兩人同時填不會無聲蓋掉對方）
 // 公布配卡後調低開出張數（例如剩卡從其他管道賣出、或發現張數填錯）時必須填寫原因，
 // 每個調低的品項記一筆 PULLED_QTY_DECREASE 紀錄，受影響的群友（這張卡有沒配到的）在「我的訂單」看得到原因
 // 公布配卡後調高開出張數：增加的卡先依號碼牌補給還在排隊的群友（與追加開盒相同，lib/order/leftover fillAfterIncrease），
@@ -32,7 +44,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: false, error: '缺少 items' }, { status: 400 })
         }
 
-        const items: { skuId: number; pulledQty: number | null; prefilled: boolean }[] = []
+        const items: { skuId: number; pulledQty: number | null; prefilled: boolean; expected?: number | null }[] = []
         for (const item of body.items) {
             const skuId = Number(item?.skuId)
             const pulledQty = item?.pulledQty === null ? null : Number(item?.pulledQty)
@@ -45,8 +57,12 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                     { status: 400 }
                 )
             }
+            const expected = item?.expected === undefined ? undefined : item.expected === null ? null : Number(item.expected)
+            if (expected !== undefined && expected !== null && !Number.isInteger(expected)) {
+                return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
+            }
             // 沒填張數就沒有「預填」可言
-            items.push({ skuId, pulledQty, prefilled: pulledQty !== null && item?.prefilled === true })
+            items.push({ skuId, pulledQty, prefilled: pulledQty !== null && item?.prefilled === true, expected })
         }
 
         const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
@@ -70,10 +86,33 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             if (skuIds.length !== items.length) throw new BoxConflict('同一個品項重複出現，請重新整理後再試', 400)
             const skus = await tx.saleItem.findMany({
                 where: { saleId: found.id, skuId: { in: skuIds } },
-                select: { skuId: true, pulledQty: true },
+                select: { skuId: true, pulledQty: true, pulledQtyPrefilled: true },
             })
             if (skus.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項')
             const before = new Map(skus.map((s) => [s.skuId, s.pulledQty]))
+            // 有人剛改過（目前張數和載入時看到的不同）：整批不存，回傳最新張數讓畫面更新那幾列
+            const changed = items.filter((i) => i.expected !== undefined && (before.get(i.skuId) ?? null) !== i.expected)
+            if (changed.length > 0) {
+                const names = await tx.cardSku.findMany({
+                    where: { id: { in: changed.map((c) => c.skuId) } },
+                    select: { id: true, rarity: true, card: { select: { cardNumber: true } } },
+                })
+                const label = (skuId: number) => {
+                    const n = names.find((x) => x.id === skuId)
+                    return n ? `${n.card.cardNumber} ${n.rarity}` : `#${skuId}`
+                }
+                const show = (q: number | null | undefined) => (q === null || q === undefined ? '未填' : `${q} 張`)
+                throw new PulledConflict(
+                    `以下品項剛被其他人改過，這次沒有儲存：${changed
+                        .map((c) => `${label(c.skuId)}（你看到：${show(c.expected)}，現在：${show(before.get(c.skuId))}）`)
+                        .join('、')}`,
+                    changed.map((c) => ({
+                        skuId: c.skuId,
+                        pulledQty: before.get(c.skuId) ?? null,
+                        prefilled: skus.find((s) => s.skuId === c.skuId)?.pulledQtyPrefilled ?? false,
+                    }))
+                )
+            }
 
             // 公布後調低（含清空）開出張數：必須填寫原因
             const decreased = current.allocatedAt
@@ -147,6 +186,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             message: promotedCount > 0 ? `已儲存。調高的張數先補給排隊的群友 ${promotedCount} 張，剩下的變成剩卡。` : '已儲存',
         })
     } catch (error) {
+        if (error instanceof PulledConflict) {
+            return NextResponse.json({ success: false, error: error.message, conflicts: error.conflicts }, { status: 409 })
+        }
         if (error instanceof BoxConflict) {
             return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         }

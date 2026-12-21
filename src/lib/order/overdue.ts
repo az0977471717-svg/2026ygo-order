@@ -6,6 +6,7 @@ import { memberDisplayName } from '@/lib/box/display-name'
 import { daysSince, earliestPayable, staleCutoff } from '@/lib/order/overdue-rules'
 import type { Prisma } from '@/generated/prisma/client'
 import { loadPrices } from '@/lib/sale/sale'
+import { activeBuyerWhere, disabledBuyerWhere } from '@/lib/members/disabled-where'
 
 // 放太久沒處理的提醒（規則見 lib/order/overdue-rules）：後台首頁顯示筆數（countStale），財務頁列出名單（findStale）
 // 「放太久」直接在資料庫篩選（staleCutoff 之前開始的），首頁只數筆數、不撈名單，資料再多也只查符合的那幾筆
@@ -16,8 +17,10 @@ const UNPAID_TICKET = { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: 
 // 還沒結帳超過 7 天的訂單（一位群友在一盒）：
 // 從「定版」與「配到」較晚的時間起算（overdue-rules 的 payableSince）；兩個都要在分界時間之前，
 // 所以是「這盒定版在分界之前」而且「有一張待結帳的卡在分界之前配到」（舊資料沒有配到時間時用下單時間）
+// 停用的會員不算（不能結帳，催了也沒用），另外列在財務頁「停用會員未結帳」（findDisabledUnpaid）
 function staleOrderWhere(shopId: string, cutoff: Date): Prisma.OrderWhereInput {
     return {
+        ...activeBuyerWhere(shopId),
         sale: { box: { shopId }, pricesLockedAt: { not: null, lte: cutoff } },
         tickets: {
             some: {
@@ -116,4 +119,33 @@ export async function findStale(shopId: string, now: Date = new Date()) {
     }))
 
     return { unpaid, adjustments: staleAdjustments }
+}
+
+// 財務頁「停用會員未結帳」：停用的會員配到、還沒結帳的卡（不分天數）
+// 還沒結束的盒子可以到退卡頁代為退卡；已結束的盒子卡無法重新分配，只是讓店長知道有這筆帳
+export async function findDisabledUnpaid(shopId: string) {
+    const orders = await prisma.order.findMany({
+        where: { ...disabledBuyerWhere(shopId), sale: { box: { shopId } }, tickets: { some: UNPAID_TICKET } },
+        orderBy: { saleId: 'asc' },
+        select: {
+            userId: true,
+            saleId: true,
+            user: { select: userNameSelect(shopId) },
+            sale: { select: { status: true, box: { select: { code: true, name: true } } } },
+            tickets: { where: UNPAID_TICKET, select: { skuId: true } },
+        },
+    })
+    const priceOf = await loadPrices(
+        prisma,
+        orders.flatMap((o) => o.tickets.map((t) => ({ saleId: o.saleId, skuId: t.skuId })))
+    )
+    return orders.map((o) => ({
+        userId: o.userId,
+        userName: memberDisplayName(o.user),
+        boxCode: o.sale.box.code,
+        boxName: o.sale.box.name,
+        archived: o.sale.status === 'ARCHIVED',
+        qty: o.tickets.length,
+        amount: o.tickets.reduce((sum, t) => sum + (priceOf(o.saleId, t.skuId) ?? 0), 0),
+    }))
 }

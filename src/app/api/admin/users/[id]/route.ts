@@ -4,6 +4,7 @@ import { isConfiguredAdmin, requireAdmin, requireStaff } from '@/lib/core/curren
 import { isStaffRole, memberUpdateDenial, type MemberUpdate } from '@/lib/core/roles'
 import { isAnonymized, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { disableResultMessage, returnUnpaidCards } from '@/lib/members/disable-member'
 
 // 群組暱稱上限（後台會員頁的輸入框同樣限制）
 const MAX_GROUP_NICKNAME = 30
@@ -84,8 +85,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             return updated
         })
 
+        // 停用：一起退回還沒封存的盒子裡配到、還沒結帳的卡（停用的人不能拿到卡，lib/members/disable-member）
+        const justDisabled = target.status !== 'DISABLED' && member.status === 'DISABLED'
+        const returned = justDisabled ? await returnUnpaidCards(shopId, id, auth.user.id) : null
+
         return NextResponse.json({
             success: true,
+            // 有退卡（或沒退完）才回訊息，畫面另外跳提示
+            ...(returned && (returned.tally.count > 0 || returned.failures.length > 0)
+                ? { message: disableResultMessage(returned), returnFailures: returned.failures }
+                : {}),
             user: {
                 ...member.user,
                 groupNickname: member.groupNickname,

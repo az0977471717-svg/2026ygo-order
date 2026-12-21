@@ -32,10 +32,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         // 只能替這家店的成員下單
         const member = await prisma.shopMember.findUnique({
             where: { shopId_userId: { shopId: auth.user.shopId, userId } },
-            select: { groupNickname: true, user: { select: { lineDisplayName: true } } },
+            select: { groupNickname: true, status: true, user: { select: { lineDisplayName: true } } },
         })
         const target = member && { groupNickname: member.groupNickname, lineDisplayName: member.user.lineDisplayName }
         if (!target) return NextResponse.json({ success: false, error: '找不到此會員' }, { status: 404 })
+        // 停用的會員不能拿到卡（lib/members/disabled-where）
+        if (member.status === 'DISABLED') return NextResponse.json({ success: false, error: '這位會員已停用，不能代為下單' }, { status: 409 })
 
         const { ticketNo, createdCount, afterCheckout } = await placeOrder({
             userId,

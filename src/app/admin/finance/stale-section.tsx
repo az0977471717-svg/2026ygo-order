@@ -18,7 +18,55 @@ import { copyText } from '@/lib/core/clipboard'
 
 const keyOf = (r: UnpaidRow) => `${r.boxCode}|${r.userId}`
 
-export default function StaleSection({ unpaid }: { unpaid: UnpaidRow[] }) {
+// 停用會員配到、還沒結帳的卡（/api/admin/overdue 的 disabledUnpaid，lib/order/overdue findDisabledUnpaid）
+export type DisabledUnpaidRow = { userId: string; userName: string; boxCode: string; boxName: string; archived: boolean; qty: number; amount: number }
+
+export default function StaleSection({ unpaid, disabledUnpaid }: { unpaid: UnpaidRow[]; disabledUnpaid: DisabledUnpaidRow[] }) {
+    return (
+        <>
+            <StaleList unpaid={unpaid} />
+            <DisabledUnpaidList rows={disabledUnpaid} />
+        </>
+    )
+}
+
+// 停用的會員不能結帳、催結帳不算他們：還沒結束的盒子到退卡頁代為退卡；已結束的盒子卡無法重新分配，只讓店長知道有這筆帳
+function DisabledUnpaidList({ rows }: { rows: DisabledUnpaidRow[] }) {
+    if (rows.length === 0) return null
+    return (
+        <section className="mt-3 bg-white rounded-xl shadow-sm border border-slate-200">
+            <h2 className="px-4 pt-3 pb-1 font-bold text-sm text-gray-800">停用會員未結帳（{new Set(rows.map((r) => r.userId)).size} 位）</h2>
+            <p className="px-4 pb-2 text-[11px] text-gray-500">
+                停用的會員不能結帳，也不算在上面的催結帳裡。還沒結束的盒子可以到退卡頁代為退卡；已結束的盒子卡無法重新分配，只是讓你知道有這筆帳。
+            </p>
+            <ul className="mx-4 mb-3 bg-white rounded-lg border border-slate-200 divide-y divide-slate-100 text-xs">
+                {rows.map((r) => (
+                    <li key={`${r.boxCode}|${r.userId}`} className="flex items-center gap-2 px-3 py-1.5">
+                        <span className="flex-1 min-w-0 truncate">
+                            <strong>{r.userName}</strong>
+                            <span className="text-gray-500">
+                                {' '}
+                                {r.boxCode} {r.boxName}・{r.qty} 張・{formatPrice(r.amount)}
+                            </span>
+                        </span>
+                        {r.archived ? (
+                            <span className="shrink-0 bg-slate-100 text-slate-600 px-1.5 rounded">已結束</span>
+                        ) : (
+                            <Link
+                                href={`/admin/returns/${encodeURIComponent(r.boxCode)}`}
+                                className="shrink-0 text-emerald-700 font-bold underline underline-offset-2"
+                            >
+                                代為退卡
+                            </Link>
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </section>
+    )
+}
+
+function StaleList({ unpaid }: { unpaid: UnpaidRow[] }) {
     const [keyword, setKeyword] = useState('')
     // 取消勾選（不放進提醒訊息）的人
     const [excluded, setExcluded] = useState<Set<string>>(() => new Set())

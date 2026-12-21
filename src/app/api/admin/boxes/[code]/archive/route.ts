@@ -1,4 +1,5 @@
-import { getCurrentShopId, saleIdParam, shopSaleWhere } from '@/lib/core/shop'
+import { getCurrentShopId, saleIdParam, shopSaleWhere, userNameSelect } from '@/lib/core/shop'
+import { memberDisplayName } from '@/lib/box/display-name'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireAdmin } from '@/lib/core/current-user'
@@ -6,6 +7,7 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { disabledBuyerWhere, UNPAID_ALLOCATED } from '@/lib/members/disabled-where'
 
 // 結束販售 / 取消結束  body: { archive: boolean }；網址帶 ?sale= 是指定那一次（上架露天），沒帶是這盒的單卡預購
 // - 結束：狀態改為 ARCHIVED，記住原本的狀態，列入這盒的販售紀錄
@@ -41,7 +43,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 if (latest.status === 'ARCHIVED') throw new BoxConflict('這次販售已經結束了')
                 const pending = await tx.orderCardTicket.count({ where: pendingReturnWhere(box.id) })
                 if (pending > 0) throw new BoxConflict(`還有 ${pending} 筆退卡申請待審核，請先審核完再結束`)
-                after = { status: 'ARCHIVED', statusBeforeArchive: latest.status }
+                // 停用的會員不能拿到卡：結束後卡無法重新分配，要先代為退卡（正常停用流程已一起退回，這裡是最後防線）
+                const shopId = await getCurrentShopId()
+                const disabledUnpaid = await tx.orderCardTicket.findMany({
+                    where: { ...UNPAID_ALLOCATED, order: { saleId: box.id, ...disabledBuyerWhere(shopId) } },
+                    distinct: ['orderId'],
+                    select: { order: { select: { user: { select: userNameSelect(shopId) } } } },
+                })
+                if (disabledUnpaid.length > 0) {
+                    const names = disabledUnpaid.map((t) => memberDisplayName(t.order.user)).join('、')
+                    throw new BoxConflict(`停用的會員「${names}」還有配到、沒結帳的卡，請先到退卡頁代為退卡再結束`)
+                }                after = { status: 'ARCHIVED', statusBeforeArchive: latest.status }
             } else {
                 if (latest.status !== 'ARCHIVED') throw new BoxConflict('這次販售沒有結束')
                 // 露天上架同時只能有一次進行中：恢復前確認這盒沒有另一次露天上架正在進行

@@ -7,6 +7,34 @@ import AdminHeader from '@/app/admin/_components/admin-header'
 import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 import { ask, notify } from '@/app/_components/dialog'
 
+// 停用前列出的未結案項目（/api/admin/users/[id]/open-items）
+type OpenSale = { saleId: number; boxCode: string; boxName: string; archived: boolean; waiting: number; unpaid: number; openAdjustments: number }
+
+function disableConfirmText(name: string, sales: OpenSale[]) {
+    const lines = [`確定要停用「${name}」？停用後對方不能下單、結帳，也不會再配到或遞補到卡。`]
+    const toReturn = sales.filter((s) => !s.archived && s.unpaid > 0)
+    const archivedUnpaid = sales.filter((s) => s.archived && s.unpaid > 0)
+    const waiting = sales.filter((s) => !s.archived && s.waiting > 0)
+    const adjustments = sales.filter((s) => s.openAdjustments > 0)
+    if (toReturn.length > 0) {
+        lines.push('', '⚠️ 以下配到、還沒結帳的卡會退回，遞補給排隊的人或成為剩卡（退回後無法復原）：')
+        lines.push(...toReturn.map((s) => `・${s.boxCode} ${s.boxName}：${s.unpaid} 張`))
+    }
+    if (waiting.length > 0) {
+        lines.push('', '排隊中的號碼牌不會配到卡（重新核准後恢復排隊）：')
+        lines.push(...waiting.map((s) => `・${s.boxCode} ${s.boxName}：${s.waiting} 張`))
+    }
+    if (archivedUnpaid.length > 0) {
+        lines.push('', '已結束的盒子還有沒結帳的卡，無法重新分配，會列在財務頁「停用會員未結帳」：')
+        lines.push(...archivedUnpaid.map((s) => `・${s.boxCode} ${s.boxName}：${s.unpaid} 張`))
+    }
+    if (adjustments.length > 0) {
+        lines.push('', '還沒結清的退款 / 補繳，請到財務頁處理：')
+        lines.push(...adjustments.map((s) => `・${s.boxCode} ${s.boxName}：${s.openAdjustments} 筆`))
+    }
+    lines.push('', '已結帳的卡不受影響。之後可在「已停用」分頁重新核准恢復。')
+    return lines.join('\n')
+}
 // 會員審核：玩家用 LINE 登入後出現在這裡，確認是群組成員再核准；只有已核准的會員能下單
 // 預設只顯示待審核，其他狀態用分頁切換
 // 刪除與清除個資：
@@ -175,6 +203,10 @@ export default function MembersPage() {
                 // 狀態變更會影響頁首待審核數與超過 62 天批次清除人數，重載最新清單並刷新導覽紅點
                 applyUsers(await loadUsers())
                 notifyAdminNavChanged()
+                // 停用時一起退回配卡：告訴店長退了幾張、哪幾盒沒退完
+                if (data.message) {
+                    await notify(data.message, { title: data.returnFailures?.length ? '已停用，但有卡片沒退完' : '已停用' })
+                }
             } else {
                 // 保留清單才有的欄位（下單數、是否已清除個資、加入日期）
                 setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, ...data.user, createdAt: u.createdAt } : u)))
@@ -192,11 +224,26 @@ export default function MembersPage() {
         }
     }
 
+    // 停用前先列出還沒結案的東西：停用的人不能拿到卡，還沒封存的盒子裡配到、還沒結帳的卡會一起退回（lib/members/disable-member）
+    // 已結帳的卡不動；已封存的盒子卡無法重新分配，留在財務頁「停用會員未結帳」
     const disableMember = async (u: { id: string; lineDisplayName: string; groupNickname: string | null }) => {
-        const ok = await ask(
-            `確定要停用「${u.groupNickname || u.lineDisplayName}」？\n停用後對方將無法下單或結帳，之後可在「已停用」分頁重新核准恢復。`,
-            { title: '停用會員', confirmText: '確定停用', danger: true }
-        )
+        if (busy) return
+        const name = u.groupNickname || u.lineDisplayName
+        let sales: OpenSale[]
+        try {
+            const data = await fetch(`/api/admin/users/${u.id}/open-items`).then((r) => r.json())
+            if (!data.success) throw new Error(data.error)
+            sales = data.sales
+        } catch (e: unknown) {
+            await notify(`讀取這位會員的訂單失敗：${e instanceof Error ? e.message : '請確認網路狀態'}`, { title: '操作失敗' })
+            return
+        }
+        const ok = await ask(disableConfirmText(name, sales), {
+            title: '停用會員',
+            confirmText: sales.some((s) => !s.archived && s.unpaid > 0) ? '退回配卡並停用' : '確定停用',
+            cancelText: '先不停用',
+            danger: true,
+        })
         if (!ok) return
         await updateMember(u.id, { status: 'DISABLED' })
     }

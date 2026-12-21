@@ -5,6 +5,7 @@ import { prisma } from '@/lib/core/prisma'
 import { getSessionUserId } from '@/lib/core/session'
 import { getCurrentShopId } from '@/lib/core/shop'
 import { isAdmin, isStaff } from '@/lib/core/roles'
+import { isAnonymized } from '@/lib/members/member-cleanup'
 
 // 目前登入者 = 使用者（LINE 帳號）+ 在目前這家店的成員身分（暱稱、角色、狀態）
 export type CurrentUser = {
@@ -18,7 +19,7 @@ export type CurrentUser = {
     status: string
 }
 
-// 從登入 cookie 取得目前玩家；未登入、cookie 無效，或還不是這家店的成員時回傳 null
+// 從登入 cookie 取得目前玩家；未登入、cookie 無效、還不是這家店的成員，或已清除個資時回傳 null
 export async function getCurrentUser(): Promise<CurrentUser | null> {
     const userId = await getSessionUserId()
     if (!userId) return null
@@ -28,6 +29,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
         include: { user: true },
     })
     if (!member) return null
+    // 已清除個資的帳號：舊的登入 cookie（最長 30 天）立刻失效，不能再看訂單
+    if (isAnonymized(member.user)) return null
     return {
         id: member.user.id,
         lineUserId: member.user.lineUserId,

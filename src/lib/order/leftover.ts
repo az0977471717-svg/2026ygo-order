@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { Prisma, PrismaClient } from '@/generated/prisma/client'
+import { activeBuyerInSaleWhere } from '@/lib/members/disabled-where'
 import { leftoverQty, pickBackfill, queueRoom, remainingReleased, type ReleaseEvent } from '@/lib/order/leftover-math'
 
 // 剩卡：公布配卡後，開出張數比「已配到 + 還有機會遞補的排隊」多出來的張數
@@ -89,13 +90,18 @@ export async function releasedBySku(db: Db, saleId: number): Promise<Map<number,
     return remainingReleased(events.map((e) => e.event))
 }
 
-// 還在排隊的明細：沒配到、還有效、玩家還沒結帳（「退過這張卡」另外依品項排除）
+// 還在排隊的明細：沒配到、還有效、玩家還沒結帳、沒被停用（「退過這張卡」另外依品項排除）
 function waitingWhere(saleId: number, skuId: number | { in: number[] }, excludedUserIds: string[] = []): Prisma.OrderCardTicketWhereInput {
     return {
         skuId,
         status: 'ACTIVE',
         isAllocated: false,
-        order: { saleId, checkedOutAt: null, ...(excludedUserIds.length > 0 ? { userId: { notIn: excludedUserIds } } : {}) },
+        order: {
+            saleId,
+            checkedOutAt: null,
+            ...activeBuyerInSaleWhere(saleId),
+            ...(excludedUserIds.length > 0 ? { userId: { notIn: excludedUserIds } } : {}),
+        },
     }
 }
 

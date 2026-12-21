@@ -8,6 +8,7 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { groupIdsBy } from '@/lib/core/group-ids'
 import { fillAfterIncrease } from '@/lib/order/leftover'
+import { activeBuyerInSaleWhere } from '@/lib/members/disabled-where'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 const MAX_PULLED = 999
@@ -202,7 +203,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                             include: {
                                 saleItems: { where: { saleId: found.id }, select: { pulledQty: true } },
                                 tickets: {
-                                    where: { status: 'ACTIVE', order: { saleId: found.id } },
+                                    // 停用的會員不配卡（號碼牌保留、維持未配到，重新核准後可遞補）
+                                    where: { status: 'ACTIVE', order: { saleId: found.id, ...activeBuyerInSaleWhere(found.id) } },
                                     orderBy: [{ ticketNo: 'asc' }, { id: 'asc' }],
                                     select: { id: true },
                                 },

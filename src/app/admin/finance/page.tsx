@@ -8,7 +8,7 @@ import AdminHeader from '@/app/admin/_components/admin-header'
 import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 import { ask, notify } from '@/app/_components/dialog'
 import ClosedRecords from './closed-records'
-import StaleSection from './stale-section'
+import StaleSection, { type DisabledUnpaidRow } from './stale-section'
 import { countPeople, type UnpaidRow } from '@/lib/order/unpaid-reminder'
 
 // 財務（記帳本：系統只知道群友有沒有按「結帳」，實際收付款在系統外處理）
@@ -72,6 +72,8 @@ export default function FinancePage() {
     const [open, setOpen] = useState<Adjustment[] | null>(null)
     // 定版超過 7 天還沒結帳（催結帳分頁）；載入失敗當作沒有，不擋其他分頁
     const [unpaid, setUnpaid] = useState<UnpaidRow[] | null>(null)
+    // 停用會員配到、還沒結帳的卡（催結帳不算他們，另外列出）
+    const [disabledUnpaid, setDisabledUnpaid] = useState<DisabledUnpaidRow[]>([])
     // 未結清有變動（結清、新增）時遞增，讓已結清紀錄重新載入
     const [refreshKey, setRefreshKey] = useState(0)
     const [error, setError] = useState('')
@@ -109,6 +111,7 @@ export default function FinancePage() {
             setBoxes(f?.boxes ?? [])
             setOpen(a?.adjustments ?? [])
             setUnpaid(o?.unpaid ?? [])
+            setDisabledUnpaid(o?.disabledUnpaid ?? [])
         })
         return () => {
             ignore = true
@@ -338,7 +341,7 @@ export default function FinancePage() {
                     ))}
                 </div>
 
-                {currentTab === 'remind' && <StaleSection unpaid={unpaid} />}
+                {currentTab === 'remind' && <StaleSection unpaid={unpaid} disabledUnpaid={disabledUnpaid} />}
 
                 {/* 退款・補收（還沒交付的）：依玩家 */}
                 {currentTab === 'adjust' && (

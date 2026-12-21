@@ -7,7 +7,6 @@ const BASE = 'https://placeholder.local'
 const BLOCKED_PREFIXES = ['/api/', '/test-login', '/maintenance']
 
 export function safeReturnPath(raw: string | null | undefined): string | null {
-    // eslint-disable-next-line no-control-regex -- 刻意檢查控制字元
     if (!raw || /[\x00-\x1f\x7f\\]/.test(raw)) return null
     if (!raw.startsWith('/') || raw.startsWith('//')) return null
     let url: URL

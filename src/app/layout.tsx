@@ -10,6 +10,7 @@ import { Suspense } from "react";
 import { LINE_REDIRECT_SCRIPT } from "@/lib/core/line-browser";
 import { PLAYER_THEME_SCRIPT } from "@/lib/core/player-theme";
 import { PlayerThemeSync } from "./_components/player-theme";
+import { DEFAULT_OG_IMAGE, SITE_DESCRIPTION, SITE_TITLE } from "@/lib/box/box-share";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -21,9 +22,24 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// 分享預覽的網址基準（LINE 預覽圖要完整網址）：可用 SITE_URL 指定；沒設時用 Vercel 的正式網域，本機用 localhost
+function siteUrl() {
+  const raw =
+    process.env.SITE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3100");
+  try {
+    return new URL(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+// 全站通用的分享預覽；卡盒頁另外帶盒名、代號與卡圖（app/box/[code]/page.tsx、lib/box/box-share）
 export const metadata: Metadata = {
-  title: "遊戲王群組預購",
-  description: "遊戲王卡片群組預購與號碼牌系統",
+  metadataBase: siteUrl(),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  openGraph: { title: SITE_TITLE, description: SITE_DESCRIPTION, images: [DEFAULT_OG_IMAGE], locale: "zh_TW", type: "website" },
 };
 
 export const viewport: Viewport = {

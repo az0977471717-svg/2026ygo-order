@@ -1,4 +1,6 @@
 import { Suspense } from 'react'
+import type { Metadata } from 'next'
+import { boxShareInfo } from '@/lib/box/box-share'
 import { notFound } from 'next/navigation'
 import { getActiveBoxCodes, getBoxCatalog, isValidBoxCode } from '@/lib/box/catalog'
 import { getCurrentShopId } from '@/lib/core/shop'
@@ -19,6 +21,21 @@ export async function generateStaticParams() {
     } catch (e) {
         console.error('generateStaticParams: 讀取卡盒失敗，改為第一次造訪時產生', e)
         return [{ code: PLACEHOLDER }]
+    }
+}
+
+// 貼到 LINE 群組時的預覽：盒名、代號、狀態說明與卡圖（lib/box/box-share）；直接用已快取的卡表，不多查資料庫
+// 找不到或還沒開放的卡盒維持全站通用預覽（layout.tsx），不洩漏盒名
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
+    const { code } = await params
+    if (!isValidBoxCode(code)) return {}
+    const catalog = await getBoxCatalog(await getCurrentShopId(), code)
+    const info = catalog && boxShareInfo(catalog, process.env.R2_PUBLIC_URL)
+    if (!info) return {}
+    return {
+        title: info.title,
+        description: info.description,
+        openGraph: { title: info.title, description: info.description, images: [info.image], locale: 'zh_TW', type: 'website' },
     }
 }
 

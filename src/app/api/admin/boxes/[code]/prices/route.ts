@@ -6,6 +6,7 @@ import { MAX_PRICE } from '@/lib/order/bill'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { groupIdsBy } from '@/lib/core/group-ids'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 
 // 設定品項（卡 × 稀有度）單價；price 為 null 代表清除定價
 // body: { items: [{ skuId: number, price: number | null }] }
@@ -91,6 +92,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             })
         })
 
+        // 定版後才定價的剩卡變成買得到：大廳的剩卡數立刻更新
+        revalidateLobbyLeftovers()
         return NextResponse.json({ success: true, message: `已更新 ${items.length} 個品項的價格` })
     } catch (error) {
         if (error instanceof BoxConflict) {

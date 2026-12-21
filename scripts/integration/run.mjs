@@ -17,7 +17,8 @@ import { runDisable } from './disable.mjs'
 import { runConcurrency } from './concurrency.mjs'
 
 checkSafety()
-const env = parseEnv(readFileSync('.env', 'utf8'))
+// 測試登入密碼可用環境變數蓋過 .env（對 next start 的正式建置跑時用，正式模式一定要密碼）
+const env = { ...parseEnv(readFileSync('.env', 'utf8')), ...(process.env.TEST_LOGIN_PASSCODE ? { TEST_LOGIN_PASSCODE: process.env.TEST_LOGIN_PASSCODE } : {}) }
 const db = new pg.Client({ connectionString: env.DATABASE_URL })
 await db.connect()
 const q = async (sql, args = []) => (await db.query(sql, args)).rows

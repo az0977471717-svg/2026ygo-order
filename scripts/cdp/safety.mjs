@@ -48,7 +48,7 @@ export function checkSafety() {
             } catch {}
         }
     }
-    return { passcode: readEnvVar('.env', 'TEST_LOGIN_PASSCODE') ?? '', r2Hosts }
+    return { passcode: process.env.TEST_LOGIN_PASSCODE || (readEnvVar('.env', 'TEST_LOGIN_PASSCODE') ?? ''), r2Hosts }
 }
 
 // R2：.env 設的網域，加上 R2 的通用網域（預簽網址會帶 bucket 前綴）

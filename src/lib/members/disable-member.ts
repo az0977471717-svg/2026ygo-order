@@ -6,6 +6,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 import { adminReturn, ReturnConflict, returnTicketSelect, reviewReturn } from '@/lib/returns/return-review'
 import { addTally, emptyTally, runReturnChunks, type ReturnTally } from '@/lib/returns/return-batch'
 import { UNPAID_ALLOCATED } from '@/lib/members/disabled-where'
+import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 
 // 停用會員時的未結案項目與退回配卡（規則見 lib/members/disabled-where）
 // - 排隊中、還沒配到的號碼牌：不動（配卡與遞補會跳過停用者，重新核准後恢復）
@@ -106,6 +107,8 @@ export async function returnUnpaidCards(shopId: string, userId: string, actorUse
             failures.push(`${code}：還有 ${ids.length - part.count} 張沒退（${reason}）`)
         }
     }
+    // 退掉的卡遞補或變成剩卡：大廳的剩卡數立刻更新
+    if (tally.count > 0) revalidateLobbyLeftovers()
     return { tally, failures }
 }
 

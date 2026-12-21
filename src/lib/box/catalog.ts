@@ -4,6 +4,7 @@ import { cacheLife, cacheTag, revalidateTag } from 'next/cache'
 import { prisma } from '@/lib/core/prisma'
 import { isNotYetOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
 import { displayCardImage } from '@/lib/box/card-image'
+import { LOBBY_LEFTOVERS_TAG } from '@/lib/order/lobby-leftovers'
 
 // 公開、很少變動的資料：大廳的卡盒列表、卡盒頁的卡表
 // - 用 'use cache' 快取，並預先渲染進頁面（存在平台的 ISR 快取，serverless 也能跨請求共用）
@@ -190,4 +191,6 @@ export function revalidateBox(code: string, immediate = false) {
     const profile = immediate ? { expire: 0 } : 'max'
     revalidateTag(boxTag(code), profile)
     revalidateTag(BOXES_TAG, profile)
+    // 公布配卡、關閉剩卡加購、封存、追加開盒等也會改大廳的剩卡數
+    revalidateTag(LOBBY_LEFTOVERS_TAG, { expire: 0 })
 }

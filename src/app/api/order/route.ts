@@ -3,6 +3,7 @@ import { prisma } from '@/lib/core/prisma'
 import { getCurrentUser } from '@/lib/core/current-user'
 import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/order/place-order'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 import { parseSubmissionKey } from '@/lib/order/submission'
 
 // 群友下單：預購、加購、剩卡加購（規則在 lib/order/place-order，與管理員代加剩卡共用）
@@ -45,6 +46,8 @@ export async function POST(request: Request) {
             submissionKey,
         })
 
+        // 剩卡加購：大廳的剩卡數立刻更新
+        if (phase !== 'OPEN') revalidateLobbyLeftovers()
         const kind = phase === 'OPEN' ? '預購' : '剩卡加購'
         return NextResponse.json({
             success: true,

@@ -61,6 +61,14 @@ export async function runConcurrency({ api, must, q, check, login, key, sleep, s
     await must('admin', 'PUT', `/api/admin/boxes/${X}/prices`, { items: [{ skuId: skuA, price: 100 }, { skuId: skuB, price: 100 }] })
     await must('admin', 'POST', `/api/admin/boxes/${X}/allocation`, {})
     await must('admin', 'POST', `/api/admin/boxes/${X}/price-lock`, { lock: true })
+    // ---------- 大廳剩卡數（快取 3 秒）：買剩卡後立刻更新 ----------
+    const lobbyTotal = async () => (await must('J', 'GET', '/api/lobby/leftovers')).leftovers?.[X]?.total
+    const t1 = await lobbyTotal()
+    await login('K', `測同K${stamp}`, 'PLAYER')
+    await must('K', 'POST', '/api/order', { boxId, items: [{ skuId: skuB, qty: 1 }], submissionKey: key() })
+    const t2 = await lobbyTotal()
+    check(`${T}：大廳剩卡`, '買剩卡後大廳剩卡數立刻減少（不用等快取過期）', t1 === 2 && t2 === 1, `買前 ${t1}、買後 ${t2}`)
+
     const has = (r) => (r.orders ?? []).some((o) => o.box.code === X)
     const before = await must('J', 'GET', '/api/my/orders')
     check(`${T}：我的訂單`, '進行中的盒子在預設清單', has(before))

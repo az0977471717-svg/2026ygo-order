@@ -6,6 +6,7 @@ import { lockBox } from '@/lib/core/box-lock'
 import { adminReturn, ReturnConflict, returnTicketSelect } from '@/lib/returns/return-review'
 import { cardName } from '@/lib/box/display-name'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 import { partialReturnMessage, runReturnChunks } from '@/lib/returns/return-batch'
 
 // 管理員代為退卡（退卡申請頁）：群友沒有自己申請（例如過了退卡申請期限，在 LINE 上告知、管理員同意）
@@ -133,6 +134,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             },
             { timeout: 20000 }
         ))
+        // 退掉的卡遞補或變成剩卡：大廳的剩卡數立刻更新（部分成功也要）
+        if (result.count > 0) revalidateLobbyLeftovers()
         if (batchError) {
             if (result.count === 0) throw batchError
             const reason = batchError instanceof ReturnConflict ? batchError.message : serverErrorMessage(batchError)

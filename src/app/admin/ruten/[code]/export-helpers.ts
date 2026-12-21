@@ -111,14 +111,21 @@ export function downloadBlob(blob: Blob, filename: string) {
 // 每個品項一張：實卡照，沒有的用參考卡圖（lib/ruten/ruten exportImage）
 export type ZipImage = { item: RutenItem; url: string; isRef: boolean }
 
-export async function buildImagesZip(images: ZipImage[]): Promise<Blob> {
+// onProgress：下載完幾張（畫面顯示「下載照片 37 / 300」），全部下載完後以 done = null 表示開始打包
+export async function buildImagesZip(images: ZipImage[], onProgress?: (done: number | null, total: number) => void): Promise<Blob> {
     const files: Record<string, Uint8Array> = {}
+    let done = 0
+    onProgress?.(0, images.length)
     await runPool(images, 4, async ({ item, url, isRef }) => {
         // no-store：避免拿到縮圖顯示時快取、沒有 CORS 標頭的回應
         const res = await fetch(url, { cache: 'no-store' })
         if (!res.ok) throw new Error(`${item.cardNumber} ${item.rarity} 的${isRef ? '參考卡圖' : '照片'}下載失敗（HTTP ${res.status}）`)
         files[rutenImageFileName(item.skuId)] = new Uint8Array(await res.arrayBuffer())
+        onProgress?.(++done, images.length)
     })
+    onProgress?.(null, images.length)
+    // 讓畫面先顯示「打包中」再開始（打包是同步的，會佔住畫面一下）
+    await new Promise((r) => setTimeout(r, 0))
     const zipped = zipSync(files, { level: 0 })
     return new Blob([zipped.buffer as ArrayBuffer], { type: 'application/zip' })
 }

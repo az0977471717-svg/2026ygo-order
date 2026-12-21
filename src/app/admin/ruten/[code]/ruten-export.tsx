@@ -128,6 +128,8 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     // 導出中（打包照片、產生 CSV）：換到後台其他頁會在背景做完並自動下載，不用問；
     // 關分頁 / 重新整理才會中斷；若有未儲存的露天價或手上張數修改，離開前先確認
     const [exporting, setExporting] = useState(false)
+    // 導出按鈕上的進度（下載照片 37 / 300、打包中）；null = 顯示「處理中...」
+    const [exportProgress, setExportProgress] = useState<string | null>(null)
     const itemModeFlag = isItemMode(preview?.box)
     const qtyWord = itemModeFlag ? '數量' : '張數'
     // 已結束（唯讀）又沒有剛導出的檔案要補下載：底部導出列只會是灰掉的按鈕，不佔手機畫面
@@ -363,7 +365,10 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
             let zip: Blob | null = null
             if (images.length > 0) {
                 try {
-                    zip = await buildImagesZip(images)
+                    zip = await buildImagesZip(images, (done, total) =>
+                        setExportProgress(done === null ? '打包照片中...' : `下載照片 ${done} / ${total}`)
+                    )
+                    setExportProgress(null)
                 } catch (e) {
                     console.error(e)
                     await notify(`照片打包失敗，這次沒有導出：${e instanceof Error ? e.message : '請確認網路狀態'}\n\n可重新上傳該張照片或移除後再導出。`)
@@ -421,6 +426,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
             )
         } finally {
             setExporting(false)
+            setExportProgress(null)
             setBusy(false)
         }
     }
@@ -765,7 +771,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                             disabled={busy || photo.anyUploading || (selected.length === 0 && noPrice.length === 0) || !!invalid || draftError || preview.box.ended}
                             className="shrink-0 bg-orange-600 text-white px-4 py-2.5 rounded-lg font-bold text-sm hover:bg-orange-700 disabled:opacity-40"
                         >
-                            {busy ? '處理中...' : '⬇️ 導出露天'}
+                            {busy ? (exportProgress ?? '處理中...') : '⬇️ 導出露天'}
                         </button>
                     )}
                 </div>

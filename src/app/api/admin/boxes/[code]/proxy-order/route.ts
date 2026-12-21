@@ -5,6 +5,7 @@ import { requireStaff } from '@/lib/core/current-user'
 import { displayName } from '@/lib/box/display-name'
 import { OrderConflict, parseOrderItems, placeOrder } from '@/lib/order/place-order'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 import { parseSubmissionKey } from '@/lib/order/submission'
 
 // 管理員代加剩卡（開盒現場有人要多買剩卡，不用請他自己打開系統）
@@ -49,6 +50,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             submissionKey,
         })
 
+        revalidateLobbyLeftovers()
         return NextResponse.json({
             success: true,
             message:

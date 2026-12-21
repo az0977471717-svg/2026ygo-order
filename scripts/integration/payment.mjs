@@ -1,13 +1,14 @@
 // 整合測試：確認收款、代結帳並收款、調低開出張數要不要填原因（純 API），用獨立的測試盒 ZPAYxxxx
 // 1 調低張數：沒人排隊不用填原因、群友也看不到；有人排隊沒填原因被擋；超配（低於已配張數）仍允許
 // 2 群友自己結帳 → 待店長確認；助手確認收款；助手不能取消、管理員可以
+// 另：有剩卡沒定價：定版不擋，後台回傳數量給確認視窗與橫幅提醒
 // 3 代結帳並收款：金額不符被擋、成功後已結帳＋已收款、操作紀錄記 byAdmin；已結帳的人不能再代結帳
 export async function runPayment({ api, must, q, check, login, jars, key, sleep, stamp }) {
     const X = `ZPAY${stamp}`
     const T = '收款'
     await login('E', '測助手', 'ASSISTANT')
     await must('admin', 'POST', '/api/admin/boxes', { code: X, name: `整合測試收款 ${X}`, releaseDate: new Date().toISOString() })
-    const names = ['P', 'Q', 'S']
+    const names = ['P', 'Q', 'S', 'L'] // L：沒人訂、不定價，公布後是沒定價的剩卡
     for (const [i, k] of names.entries()) {
         await must('admin', 'POST', `/api/admin/boxes/${X}/cards`, { cardNumber: `${X}-00${i + 1}`, name: `收款${k}`, rarities: ['R'] })
     }
@@ -26,7 +27,7 @@ export async function runPayment({ api, must, q, check, login, jars, key, sleep,
     await must('B', 'POST', '/api/order', { boxId, items: [{ skuId: sku.S, qty: 1 }, { skuId: sku.P, qty: 1 }], submissionKey: key() })
     await must('admin', 'PATCH', `/api/admin/boxes/${X}`, { closeNow: true })
     await sleep(1200)
-    await must('admin', 'PUT', `/api/admin/boxes/${X}/allocation`, { items: [{ skuId: sku.P, pulledQty: 1 }, { skuId: sku.Q, pulledQty: 3 }, { skuId: sku.S, pulledQty: 1 }] })
+    await must('admin', 'PUT', `/api/admin/boxes/${X}/allocation`, { items: [{ skuId: sku.P, pulledQty: 1 }, { skuId: sku.Q, pulledQty: 3 }, { skuId: sku.S, pulledQty: 1 }, { skuId: sku.L, pulledQty: 2 }] })
     await must('admin', 'PUT', `/api/admin/boxes/${X}/prices`, { items: [{ skuId: sku.P, price: 100 }, { skuId: sku.Q, price: 50 }, { skuId: sku.S, price: 30 }] })
     await must('admin', 'POST', `/api/admin/boxes/${X}/allocation`, {})
 
@@ -49,6 +50,15 @@ export async function runPayment({ api, must, q, check, login, jars, key, sleep,
         JSON.stringify(bView.qtyChanges)
     )
     await must('admin', 'POST', `/api/admin/boxes/${X}/price-lock`, { lock: true })
+    // 定版後群友卡盒頁才把沒定價的剩卡列為不能買
+    const skus = await must('admin', 'GET', `/api/admin/boxes/${X}/skus`)
+    const boxView = await must('A', 'GET', `/api/box/${X}`)
+    check(
+        `${T}：剩卡沒定價`,
+        '定版不擋；後台回傳沒定價的剩卡 1 項（L），群友卡盒頁同一項不能買',
+        skus.box?.unpricedLeftoverCount === 1 && JSON.stringify(boxView.unpricedLeftovers) === JSON.stringify([sku.L]),
+        `${skus.box?.unpricedLeftoverCount} / ${JSON.stringify(boxView.unpricedLeftovers)}`
+    )
 
     // ---------- 2 群友結帳 → 助手確認收款 → 取消 ----------
     await must('A', 'POST', `/api/box/${X}/checkout`, { expectedTotal: 150 })

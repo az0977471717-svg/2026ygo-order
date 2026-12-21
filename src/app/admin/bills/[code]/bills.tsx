@@ -198,7 +198,12 @@ export default function Bills() {
             : early
               ? `還沒公布配卡，確定現在定版？\n退卡申請期限是定版當天，也就是 ${deadline}。群友可能還沒看到配卡結果就過了期限，建議公布配卡後再定版。`
               : `確定定版價格？\n定版後玩家才能結帳，退卡申請期限是 ${deadline}。之後改價需要填原因，已結帳的玩家若多付會記一筆退款。`
-        const ok = await ask(msg, {
+        // 還有剩卡沒定價：不擋定版，但群友在剩卡加購買不到，講清楚
+        const leftoverNote =
+            lock && box && box.unpricedLeftoverCount > 0
+                ? `\n\n⚠️ 還有 ${box.unpricedLeftoverCount} 項剩卡沒定價，群友在剩卡加購會買不到；定版後可以直接補價格。`
+                : ''
+        const ok = await ask(msg + leftoverNote, {
             title: lock ? '定版價格' : '解除定版',
             confirmText: early ? '仍要定版' : lock ? '定版' : '解除定版',
             danger: early,
@@ -335,6 +340,7 @@ export default function Bills() {
                             checkedOutCount={box.checkedOutCount}
                             dirty={dirty}
                             unpricedDemandRows={unpricedDemandRows}
+                            unpricedLeftovers={box.unpricedLeftoverCount}
                             lockDenial={priceLockDenial(box, phaseNow)}
                             unlockDenial={priceUnlockDenial(box)}
                             busy={busy || saving}

@@ -19,7 +19,7 @@ export type NavData = {
     pendingMembers: number
     openAdjustments: number
     pendingReturns: number
-    stale: { unpaid: number; adjustments: number } | null // 放太久沒處理（超過 7 天沒結帳 / 退款補收沒結清）；卡盒功能頁為 null
+    stale: { unpaid: number; adjustments: number; unconfirmed: number } | null // 放太久沒處理（超過 7 天沒結帳 / 退款補收沒結清）；卡盒功能頁為 null
     box: BoxInfo | null
 }
 
@@ -166,11 +166,12 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
 
     // 財務分頁滑過顯示的說明：未結清的退款 / 補收（紅色數字）、放太久沒處理（⏰）
     const stale = counts?.stale
-    const staleCount = (stale?.unpaid ?? 0) + (stale?.adjustments ?? 0)
+    const staleCount = (stale?.unpaid ?? 0) + (stale?.adjustments ?? 0) + (stale?.unconfirmed ?? 0)
     const financeTitle = [
         counts?.openAdjustments ? `${counts.openAdjustments} 筆退款 / 補收未結清` : '',
         stale?.unpaid ? `⏰ ${stale.unpaid} 位群友定版後超過 7 天還沒結帳` : '',
         stale?.adjustments ? `⏰ ${stale.adjustments} 筆退款 / 補收超過 7 天沒結清` : '',
+        stale?.unconfirmed ? `⏰ ${stale.unconfirmed} 位群友結帳超過 7 天，還沒確認收款` : '',
     ]
         .filter(Boolean)
         .join('\n')
@@ -198,7 +199,7 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
         {
             key: 'finance',
             // 有放太久沒處理的（⏰）時直接跳到那一區：手機看不到滑過的說明，點進去就看到名單
-            href: stale?.unpaid ? '/admin/finance#stale' : '/admin/finance',
+            href: stale?.unpaid || stale?.unconfirmed ? '/admin/finance#stale' : '/admin/finance',
             icon: '💵',
             label: '財務',
             full: '財務',

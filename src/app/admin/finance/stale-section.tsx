@@ -21,12 +21,53 @@ const keyOf = (r: UnpaidRow) => `${r.boxCode}|${r.userId}`
 // 停用會員配到、還沒結帳的卡（/api/admin/overdue 的 disabledUnpaid，lib/order/overdue findDisabledUnpaid）
 export type DisabledUnpaidRow = { userId: string; userName: string; boxCode: string; boxName: string; archived: boolean; qty: number; amount: number }
 
-export default function StaleSection({ unpaid, disabledUnpaid }: { unpaid: UnpaidRow[]; disabledUnpaid: DisabledUnpaidRow[] }) {
+export type UnconfirmedRow = { userId: string; userName: string; boxCode: string; boxName: string; amount: number; days: number }
+
+export default function StaleSection({
+    unpaid,
+    disabledUnpaid,
+    unconfirmed,
+}: {
+    unpaid: UnpaidRow[]
+    disabledUnpaid: DisabledUnpaidRow[]
+    unconfirmed: UnconfirmedRow[]
+}) {
     return (
         <>
             <StaleList unpaid={unpaid} />
+            <UnconfirmedList rows={unconfirmed} />
             <DisabledUnpaidList rows={disabledUnpaid} />
         </>
+    )
+}
+
+// 結帳超過 7 天、店長／助手還沒確認收款：到該盒帳單頁「依玩家」確認（系統不經手金流，只提醒去對帳）
+function UnconfirmedList({ rows }: { rows: UnconfirmedRow[] }) {
+    if (rows.length === 0) return null
+    return (
+        <section className="mt-3 bg-white rounded-xl shadow-sm border border-sky-200">
+            <h2 className="px-4 pt-3 pb-1 font-bold text-sm text-sky-900">⏰ 結帳超過 7 天，還沒確認收款（{rows.length} 位）</h2>
+            <p className="px-4 pb-2 text-[11px] text-gray-500">群友按了結帳，但還沒有人確認收到款項。收到了請到該盒帳單頁「依玩家」按確認收款。</p>
+            <ul className="mx-4 mb-3 bg-white rounded-lg border border-slate-200 divide-y divide-slate-100 text-xs">
+                {rows.map((r) => (
+                    <li key={`${r.boxCode}|${r.userId}`} className="flex items-center gap-2 px-3 py-1.5">
+                        <span className="flex-1 min-w-0 truncate">
+                            <strong>{r.userName}</strong>
+                            <span className="text-gray-500">
+                                {' '}
+                                {r.boxCode} {r.boxName}・{formatPrice(r.amount)}・結帳 {r.days} 天
+                            </span>
+                        </span>
+                        <Link
+                            href={`/admin/bills/${encodeURIComponent(r.boxCode)}#players`}
+                            className="shrink-0 text-emerald-700 font-bold underline underline-offset-2"
+                        >
+                            去確認
+                        </Link>
+                    </li>
+                ))}
+            </ul>
+        </section>
     )
 }
 

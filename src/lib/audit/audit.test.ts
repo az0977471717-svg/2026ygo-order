@@ -39,7 +39,7 @@ describe('動作類型', () => {
     })
 
     it('依分類與是否包含群友操作篩選', () => {
-        expect(actionTypesFor('FINANCE', false)).toEqual(['ADJUSTMENT_CREATE', 'ADJUSTMENT_CLOSE'])
+        expect(actionTypesFor('FINANCE', false)).toEqual(['PAYMENT_CONFIRM', 'PAYMENT_CANCEL', 'ADJUSTMENT_CREATE', 'ADJUSTMENT_CLOSE'])
         expect(actionTypesFor('FINANCE', true)).toContain('ORDER_CHECKOUT')
         expect(actionTypesFor(null, false)).not.toContain('TICKET_RETURN_REQUEST')
     })

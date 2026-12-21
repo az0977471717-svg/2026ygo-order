@@ -42,7 +42,7 @@ export default function BottomBar({
         <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3 typing-hidden">
             {decreasedCount > 0 && !append.active && (
                 <p className="max-w-md mx-auto mb-2 text-xs font-bold text-amber-800 text-center">
-                    ⚠️ 已調低 {decreasedCount} 項開出張數，按儲存後會請你填寫原因
+                    ⚠️ 調低的品項中有 {decreasedCount} 項有群友在排隊，按儲存後會請你填寫原因
                 </p>
             )}
             {append.active ? (

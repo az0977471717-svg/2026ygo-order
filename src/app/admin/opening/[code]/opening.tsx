@@ -7,7 +7,7 @@ import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
-import { decreasedRows, isPrefilled, pendingPrefilled, pulledOf, pulledValue, type PrefillDrafts, type PulledDrafts, hasInvalidPulled } from './opening-rules'
+import { decreasedRows, reasonRows, isPrefilled, pendingPrefilled, pulledOf, pulledValue, type PrefillDrafts, type PulledDrafts, hasInvalidPulled } from './opening-rules'
 import { useAppendMode } from './use-append-mode'
 import AppendPanel from './append-panel'
 import StatusNotices from './status-notices'
@@ -187,8 +187,8 @@ export default function Opening() {
     const pendingEmptyCount = emptyRows !== null ? pendingEmptyPrefill.length : (box?.prefilledEmptyCount ?? 0)
     const pendingAll = pendingPrefill.length + pendingEmptyCount
     const filledCount = demandRows.filter((r) => pulledOf(r, drafts) !== null).length
-    // 公布後調低（含清空）開出張數的品項：必須填寫原因，受影響的群友在「我的訂單」看得到
-    const decreased = decreasedRows([...demandRows, ...(emptyRows ?? [])], drafts, isPublished)
+    // 公布後調低（含清空）開出張數、而且有群友在排隊的品項：必須填寫原因，他們在「我的訂單」看得到（沒人排隊的不用填）
+    const decreased = reasonRows(decreasedRows([...demandRows, ...(emptyRows ?? [])], drafts, isPublished))
     const needReason = decreased.length > 0
 
     const save = async (reasonText?: string) => {
@@ -617,7 +617,7 @@ export default function Opening() {
                     <div className="w-full max-w-md rounded-xl bg-white p-4 shadow-xl space-y-3">
                         <h2 className="font-bold text-base text-slate-900">填寫調低開出張數的原因</h2>
                         <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed">
-                            這張卡有沒配到的群友會在「我的訂單」看到原因。
+                            這些卡還有群友在排隊（沒配到），他們會在「我的訂單」看到原因。
                             <br />
                             調低項目：
                             {decreased

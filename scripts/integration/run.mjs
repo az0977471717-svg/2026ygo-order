@@ -1,7 +1,7 @@
 // 整合回歸測試：本機 dev 站 + 測試庫，一條龍跑完一盒單卡預購（下單 → 截單 → 開盒配卡 → 定價定版 → 退卡 → 代退 → 追加開盒 → 結帳 → 剩卡 → 封存）
 // 用法：先 npx next dev -p 3100，再 npm run integration
 // 安全閥沿用 CDP 巡檢（scripts/cdp/safety.mjs）：只打 localhost:3100、.env 資料庫不能是正式站／朋友站；只建 Z 開頭的測試卡盒
-// 會留下的資料（測試庫）：卡盒 ZINTxxxx（封存）與 ZDRFxxxx（準備中）、ZRULxxxx（規則測試，留在剩卡加購）、ZRARxxxx（稀有度批次處理）、測試帳號 測店長 / 測助手 / 測A～D / 測待審xxxx 的訂單與調整帳
+// 會留下的資料（測試庫）：卡盒 ZINTxxxx（封存）與 ZDRFxxxx（準備中）、ZRULxxxx（規則測試，留在剩卡加購）、ZRARxxxx（稀有度批次處理）、ZPAYxxxx（收款）、測試帳號 測店長 / 測助手 / 測A～D / 測待審xxxx 的訂單與調整帳
 // 截圖與結果在 artifacts/integration/<卡盒代號>/（不進 repo）
 // 中間會等截單時間到（約 2 分鐘），測截單時頁面自動重新載入
 // 新增情境：照下面的格式加一段，check('功能', '說明', 條件, 備註)
@@ -17,6 +17,7 @@ import { runDisable } from './disable.mjs'
 import { runConcurrency } from './concurrency.mjs'
 import { runPrivacy } from './privacy.mjs'
 import { runRarity } from './rarity.mjs'
+import { runPayment } from './payment.mjs'
 
 checkSafety()
 // 測試登入密碼可用環境變數蓋過 .env（對 next start 的正式建置跑時用，正式模式一定要密碼）
@@ -36,6 +37,7 @@ let DISABLE = null
 let CONCURRENCY = null
 let PRIVACY = null
 let RARITY = null
+let PAYMENT = null
 const check = (step, name, ok, note = '') => {
     results.push({ step, name, ok: !!ok, note })
     console.log(`${ok ? 'PASS' : 'FAIL'} [${step}] ${name}${note ? '：' + note : ''}`)
@@ -540,10 +542,13 @@ try {
 
     // ---------- 重新匯入不加回稀有度、勾選範圍批次改名／刪除稀有度（純 API，另一盒 ZRARxxxx，見 rarity.mjs） ----------
     RARITY = await runRarity({ api, must, q, check, key, stamp })
+
+    // ---------- 確認收款、代結帳、調低張數要不要填原因（純 API，另一盒 ZPAYxxxx，見 payment.mjs） ----------
+    PAYMENT = await runPayment({ api, must, q, check, login, jars, key, sleep, stamp })
 } catch (e) {
     check('!', '腳本中斷', false, e.message)
 } finally {
-    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, results }, null, 2))
+    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, PAYMENT, results }, null, 2))
     const fail = results.filter((r) => !r.ok).length
     console.log(`\n共 ${results.length} 項，失敗 ${fail} 項；截圖在 ${outDir}`)
     await browser.close()

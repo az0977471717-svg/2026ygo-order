@@ -35,7 +35,9 @@ import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 export default function Bills() {
     const { code } = useParams<{ code: string }>()
     const [result, setResult] = useState<SkuResult | null>(null)
-    const [tab, setTab] = useState<'price' | 'player'>('price')
+    // null = 還沒切過：網址帶 #players（財務頁「去確認」收款）時開「依玩家」，否則開定價
+    const [pickedTab, setTab] = useState<'price' | 'player' | null>(null)
+    const tab = pickedTab ?? (typeof window !== 'undefined' && window.location.hash === '#players' ? 'player' : 'price')
     const [drafts, setDrafts] = useState<Record<number, string>>({})
     const [saving, setSaving] = useState(false)
     const [emptyRows, setEmptyRows] = useState<SkuRow[] | null>(null)
@@ -434,6 +436,7 @@ export default function Bills() {
                     code={code}
                     active={tab === 'player'}
                     reminderBox={isLocked ? { boxCode: box.code, boxName: box.name } : null}
+                    pricesLocked={isLocked}
                 />
             </div>
 

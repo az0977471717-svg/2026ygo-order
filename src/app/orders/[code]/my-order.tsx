@@ -446,7 +446,12 @@ export default function MyOrder() {
                     <div className="flex items-baseline justify-between px-4 pt-4 pb-2">
                         <h3 className="font-bold text-gray-700">
                             🧾 {isPublished ? '配到的卡' : '訂購明細'}
-                            {checkout && <span className="ml-2 text-xs font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">✅ 已結帳</span>}
+                            {checkout &&
+                                (checkout.paidConfirmedAt ? (
+                                    <span className="ml-2 text-xs font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">✅ 店長已確認收款</span>
+                                ) : (
+                                    <span className="ml-2 text-xs font-bold bg-sky-100 text-sky-800 px-2 py-0.5 rounded">已結帳・待店長確認</span>
+                                ))}
                         </h3>
                         <span className="text-[10px] text-gray-400">
                             <span className="bg-blue-50 text-blue-700 px-1 rounded">#預購</span>{' '}
@@ -541,7 +546,7 @@ export default function MyOrder() {
                     )}
                 </section>
 
-                {checkedOutOnly && <CheckedOutSummary checkoutTotal={checkout?.checkoutTotal ?? bill.total} adjustments={adjustments} />}
+                {checkedOutOnly && <CheckedOutSummary checkoutTotal={checkout?.checkoutTotal ?? bill.total} paidConfirmedAt={checkout?.paidConfirmedAt ?? null} adjustments={adjustments} />}
                 <AdjustmentsSection adjustments={adjustments} checkout={checkout} busy={busy} onConfirmRefund={handleConfirmRefund} />
                 <MissedSection groups={missedGroups} qtyChanges={qtyChanges} />
 

@@ -8,7 +8,7 @@ import AdminHeader from '@/app/admin/_components/admin-header'
 import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 import { ask, notify } from '@/app/_components/dialog'
 import ClosedRecords from './closed-records'
-import StaleSection, { type DisabledUnpaidRow } from './stale-section'
+import StaleSection, { type DisabledUnpaidRow, type UnconfirmedRow } from './stale-section'
 import { countPeople, type UnpaidRow } from '@/lib/order/unpaid-reminder'
 
 // 財務（記帳本：系統只知道群友有沒有按「結帳」，實際收付款在系統外處理）
@@ -74,6 +74,8 @@ export default function FinancePage() {
     const [unpaid, setUnpaid] = useState<UnpaidRow[] | null>(null)
     // 停用會員配到、還沒結帳的卡（催結帳不算他們，另外列出）
     const [disabledUnpaid, setDisabledUnpaid] = useState<DisabledUnpaidRow[]>([])
+    // 結帳超過 7 天還沒確認收款（催結帳分頁一起列）
+    const [unconfirmed, setUnconfirmed] = useState<UnconfirmedRow[]>([])
     // 未結清有變動（結清、新增）時遞增，讓已結清紀錄重新載入
     const [refreshKey, setRefreshKey] = useState(0)
     const [error, setError] = useState('')
@@ -112,6 +114,7 @@ export default function FinancePage() {
             setOpen(a?.adjustments ?? [])
             setUnpaid(o?.unpaid ?? [])
             setDisabledUnpaid(o?.disabledUnpaid ?? [])
+            setUnconfirmed(o?.unconfirmed ?? [])
         })
         return () => {
             ignore = true
@@ -252,7 +255,7 @@ export default function FinancePage() {
     const hash = typeof window === 'undefined' ? '' : window.location.hash
     const currentTab: Tab =
         tab ??
-        (hash === '#stale' ? 'remind' : hash === '#open' ? 'adjust' : unpaid.length > 0 ? 'remind' : open.length > 0 ? 'adjust' : 'boxes')
+        (hash === '#stale' ? 'remind' : hash === '#open' ? 'adjust' : unpaid.length > 0 || unconfirmed.length > 0 ? 'remind' : open.length > 0 ? 'adjust' : 'boxes')
     const unpaidPeople = countPeople(unpaid)
     const totalRefund = open.filter((a) => a.amount < 0).reduce((s, a) => s - a.amount, 0)
     const totalCharge = open.filter((a) => a.amount > 0).reduce((s, a) => s + a.amount, 0)
@@ -341,7 +344,7 @@ export default function FinancePage() {
                     ))}
                 </div>
 
-                {currentTab === 'remind' && <StaleSection unpaid={unpaid} disabledUnpaid={disabledUnpaid} />}
+                {currentTab === 'remind' && <StaleSection unpaid={unpaid} disabledUnpaid={disabledUnpaid} unconfirmed={unconfirmed} />}
 
                 {/* 退款・補收（還沒交付的）：依玩家 */}
                 {currentTab === 'adjust' && (

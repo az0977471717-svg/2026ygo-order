@@ -48,6 +48,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             select: {
                 checkedOutAt: true,
                 checkoutTotal: true,
+                paidConfirmedAt: true,
                 // 結帳後的退款 / 補收
                 adjustments: {
                     orderBy: { createdAt: 'asc' },
@@ -101,7 +102,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                       select: { skuId: true, beforeVal: true, afterVal: true, createdAt: true },
                   })
                 : []
-        const qtyChanges = qtyLogs.map((l) => {
+        // 沒填原因的調低（當時沒人排隊、只是剩卡變少）不通知
+        const qtyChanges = qtyLogs.filter((l) => !!(l.afterVal as { reason?: string } | null)?.reason).map((l) => {
             const before = (l.beforeVal ?? {}) as { pulledQty?: number | null }
             const after = (l.afterVal ?? {}) as { pulledQty?: number | null; reason?: string }
             return {
@@ -142,7 +144,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             tickets,
             adjustments: order?.adjustments ?? [],
             checkout: order?.checkedOutAt
-                ? { checkedOutAt: order.checkedOutAt, checkoutTotal: order.checkoutTotal }
+                ? { checkedOutAt: order.checkedOutAt, checkoutTotal: order.checkoutTotal, paidConfirmedAt: order.paidConfirmedAt }
                 : null,
         })
     } catch (error) {

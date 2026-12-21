@@ -4,7 +4,8 @@ import { formatPrice } from '@/lib/order/bill'
 // 退款：等管理員退款，收到後玩家按「已收到」；補繳：付款後由管理員確認
 
 export type Adjustment = { id: number; amount: number; reason: string; status: string; createdAt: string; closeNote: string | null }
-export type Checkout = { checkedOutAt: string; checkoutTotal: number | null } | null
+// paidConfirmedAt：店長確認收到結帳金額的時間（null = 待店長確認）
+export type Checkout = { checkedOutAt: string; checkoutTotal: number | null; paidConfirmedAt: string | null } | null
 
 export default function AdjustmentsSection({
     adjustments,

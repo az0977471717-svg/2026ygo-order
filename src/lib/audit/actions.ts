@@ -67,6 +67,8 @@ export const ACTIONS: Record<string, ActionInfo> = {
 
     ORDER_CHECKOUT: { label: '結帳', category: 'FINANCE', player: true },
     ORDER_SUPPLEMENT_CHECKOUT: { label: '補結帳（剩卡）', category: 'FINANCE', player: true },
+    PAYMENT_CONFIRM: { label: '確認收款', category: 'FINANCE' },
+    PAYMENT_CANCEL: { label: '取消收款', category: 'FINANCE' },
     ADJUSTMENT_CREATE: { label: '開立退款 / 補收', category: 'FINANCE' },
     ADJUSTMENT_CLOSE: { label: '結清退款 / 補收', category: 'FINANCE' },
     ADJUSTMENT_CONFIRM: { label: '確認已收到退款', category: 'FINANCE', player: true },
@@ -250,7 +252,11 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
         }
         case 'ORDER_CHECKOUT':
         case 'ORDER_SUPPLEMENT_CHECKOUT':
-            return `${log.ticketIds.length} 張・${money(after.total)}`
+            return `${log.ticketIds.length} 張・${money(after.total)}${after.byAdmin === true ? '（代結帳）' : ''}`
+        case 'PAYMENT_CONFIRM':
+            return `${money(after.total)}${after.withCheckout === true ? '（代結帳並收款）' : ''}`
+        case 'PAYMENT_CANCEL':
+            return money(after.total)
         case 'ADJUSTMENT_CREATE': {
             const amount = num(after.amount) ?? 0
             return `${amount < 0 ? '退款' : '補收'} $${Math.abs(amount)}${str(after.reason) ? `（${str(after.reason)}）` : ''}`

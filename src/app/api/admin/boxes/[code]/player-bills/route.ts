@@ -27,6 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         const onlyUser = sp.get('user')
         const includeEmpty = sp.get('includeEmpty') === '1'
 
+        const shopId = await getCurrentShopId()
         const rawOrders = await prisma.order.findMany({
             where: {
                 saleId: box.id,
@@ -36,7 +37,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             select: {
                 userId: true,
                 checkedOutAt: true,
-                user: { select: userNameSelect(await getCurrentShopId()) },
+                checkoutTotal: true,
+                paidConfirmedAt: true,
+                paidConfirmedBy: true,
+                user: { select: userNameSelect(shopId) },
                 tickets: {
                     where: { status: 'ACTIVE' },
                     select: {
@@ -63,6 +67,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             return NextResponse.json({ success: true, lines: bill?.lines ?? [] })
         }
 
+        // 確認收款的人（店長／助手）顯示名稱
+        const confirmerIds = [...new Set(orders.map((o) => o.paidConfirmedBy).filter((id): id is string => !!id))]
+        const confirmers = confirmerIds.length
+            ? await prisma.user.findMany({ where: { id: { in: confirmerIds } }, select: { id: true, ...userNameSelect(shopId) } })
+            : []
+        const confirmerName = new Map(confirmers.map((u) => [u.id, memberDisplayName(u)]))
+
         // 未結帳的排最前面，其次是剩卡待補結帳，最後是完全結清；同狀態依金額大到小
         const players = orders
             .map((o) => {
@@ -73,6 +84,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                     userId: o.userId,
                     name: memberDisplayName(o.user),
                     checkedOutAt: o.checkedOutAt,
+                    // 收款確認（只涵蓋第一次結帳的金額；補結帳記成補收，在財務頁確認）
+                    checkoutTotal: o.checkoutTotal,
+                    paidConfirmedAt: o.paidConfirmedAt,
+                    paidConfirmedByName: o.paidConfirmedBy ? (confirmerName.get(o.paidConfirmedBy) ?? '已移除的成員') : null,
                     // 結帳後又買、還沒補結帳的剩卡張數與拆帳金額
                     supplementQty: supplementTickets.length,
                     lockedTotal: o.checkedOutAt ? computeBill(lockedTickets, published).total : 0,

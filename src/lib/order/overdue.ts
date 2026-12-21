@@ -36,20 +36,26 @@ function staleAdjustmentWhere(shopId: string, cutoff: Date): Prisma.OrderAdjustm
     return { status: 'OPEN', createdAt: { lte: cutoff }, order: { sale: { box: { shopId } } } }
 }
 
+// 結帳超過 7 天，店長／助手還沒確認收款（系統不經手金流，只提醒去對帳）
+function unconfirmedWhere(shopId: string, cutoff: Date): Prisma.OrderWhereInput {
+    return { sale: { box: { shopId } }, checkedOutAt: { not: null, lte: cutoff }, paidConfirmedAt: null }
+}
+
 // 後台首頁的提醒：未結帳以去重後的「人數」計算（對齊財務頁），退款／補收以筆數計算
 export async function countStale(shopId: string, now: Date = new Date()) {
     const cutoff = staleCutoff(now)
-    const [unpaidUsers, adjustments] = await Promise.all([
+    const [unpaidUsers, adjustments, unconfirmed] = await Promise.all([
         prisma.order.findMany({ where: staleOrderWhere(shopId, cutoff), distinct: ['userId'], select: { userId: true } }),
         prisma.orderAdjustment.count({ where: staleAdjustmentWhere(shopId, cutoff) }),
+        prisma.order.count({ where: unconfirmedWhere(shopId, cutoff) }),
     ])
-    return { unpaid: unpaidUsers.length, adjustments }
+    return { unpaid: unpaidUsers.length, adjustments, unconfirmed }
 }
 
 // 財務頁的名單
 export async function findStale(shopId: string, now: Date = new Date()) {
     const cutoff = staleCutoff(now)
-    const [orders, adjustments] = await Promise.all([
+    const [orders, adjustments, unconfirmedOrders] = await Promise.all([
         prisma.order.findMany({
             where: staleOrderWhere(shopId, cutoff),
             select: {
@@ -76,6 +82,16 @@ export async function findStale(shopId: string, now: Date = new Date()) {
                 order: {
                     select: { userId: true, user: { select: userNameSelect(shopId) }, sale: { select: { box: { select: { code: true, name: true } } } } },
                 },
+            },
+        }),
+        prisma.order.findMany({
+            where: unconfirmedWhere(shopId, cutoff),
+            select: {
+                userId: true,
+                checkedOutAt: true,
+                checkoutTotal: true,
+                user: { select: userNameSelect(shopId) },
+                sale: { select: { box: { select: { code: true, name: true } } } },
             },
         }),
     ])
@@ -118,7 +134,18 @@ export async function findStale(shopId: string, now: Date = new Date()) {
         days: daysSince(a.createdAt, now),
     }))
 
-    return { unpaid, adjustments: staleAdjustments }
+    const unconfirmed = unconfirmedOrders
+        .map((o) => ({
+            userId: o.userId,
+            userName: memberDisplayName(o.user),
+            boxCode: o.sale.box.code,
+            boxName: o.sale.box.name,
+            amount: o.checkoutTotal ?? 0,
+            days: daysSince(o.checkedOutAt!, now),
+        }))
+        .sort((a, b) => b.days - a.days)
+
+    return { unpaid, adjustments: staleAdjustments, unconfirmed }
 }
 
 // 財務頁「停用會員未結帳」：停用的會員配到、還沒結帳的卡（不分天數）

@@ -1,0 +1,76 @@
+// 整合測試：多人同時編輯與我的訂單範圍（純 API），用獨立的測試盒 ZCONxxxx
+// 1 露天手上張數：兩人同時從 3 按 − 存成 2 → 結果 1；套用後變負數整批不存
+// 2 開盒配卡：兩人都看到未填，先存的生效，後存的回 409 並帶最新張數
+// 3 我的訂單：結束且結清的盒子不在預設清單，在 ?history=1
+export async function runConcurrency({ api, must, q, check, login, key, sleep, stamp }) {
+    const X = `ZCON${stamp}`
+    const T = '同時編輯'
+    await login('J', `測同J${stamp}`, 'PLAYER')
+    await must('admin', 'POST', '/api/admin/boxes', { code: X, name: `整合測試同時編輯 ${X}`, releaseDate: new Date().toISOString() })
+    await must('admin', 'POST', `/api/admin/boxes/${X}/cards`, { cardNumber: `${X}-001`, name: '同時A', rarities: ['R'] })
+    await must('admin', 'POST', `/api/admin/boxes/${X}/cards`, { cardNumber: `${X}-002`, name: '同時B', rarities: ['R'] })
+    const rows = await q(`SELECT s.id, c.card_number AS num FROM card_skus s JOIN cards c ON c.id = s.card_id JOIN boxes b ON b.id = c.box_id WHERE b.code = $1`, [X])
+    const skuA = rows.find((r) => r.num === `${X}-001`).id
+    const skuB = rows.find((r) => r.num === `${X}-002`).id
+
+    // ---------- 1 露天手上張數 ----------
+    await must('admin', 'POST', `/api/admin/boxes/${X}/sales`, { kind: 'STOCK', items: [{ skuId: skuA, qty: 3 }, { skuId: skuB, qty: 1 }] })
+    const [{ id: stockId }] = await q(`SELECT s.id FROM sales s JOIN boxes b ON b.id = s.box_id WHERE b.code = $1 AND s.kind = 'STOCK'`, [X])
+    const stockQty = async (skuId) => (await q(`SELECT pulled_qty FROM sale_items WHERE sale_id = $1 AND sku_id = $2`, [stockId, skuId]))[0].pulled_qty
+    const ruten = `/api/admin/boxes/${X}/ruten?sale=${stockId}`
+    const both = await Promise.all([
+        api('admin', 'PATCH', ruten, { setQty: [{ skuId: skuA, from: 3, qty: 2 }], soldOnRuten: false }),
+        api('E', 'PATCH', ruten, { setQty: [{ skuId: skuA, from: 3, qty: 2 }], soldOnRuten: false }),
+    ])
+    const a = await stockQty(skuA)
+    check(`${T}：露天張數`, '兩人同時從 3 按 − 存成 2，結果是 1', both.every((r) => r.data?.success) && a === 1, `張數 ${a}；${both.map((r) => r.data?.message ?? r.data?.error ?? '成功').join('／')}`)
+    check(`${T}：露天張數`, '後存的人收到「其他人剛調過」提示', both.some((r) => /其他人剛調過/.test(r.data?.message ?? '')))
+    await must('admin', 'PATCH', ruten, { setQty: [{ skuId: skuB, from: 1, qty: 0 }], soldOnRuten: false })
+    const neg = await api('E', 'PATCH', ruten, { setQty: [{ skuId: skuB, from: 1, qty: 0 }, { skuId: skuA, from: 1, qty: 2 }], soldOnRuten: false })
+    const [b, a2] = [await stockQty(skuB), await stockQty(skuA)]
+    check(`${T}：露天張數`, '套用後變負數：整批不存（409）', neg.status === 409 && b === 0 && a2 === 1, `${neg.status} ${neg.data?.error ?? ''}；B ${b}、A ${a2}`)
+    await must('admin', 'POST', `/api/admin/boxes/${X}/archive?sale=${stockId}`, { archive: true })
+
+    // ---------- 2 開盒配卡：先存的生效，後存的回 409 ----------
+    await must('admin', 'POST', `/api/admin/boxes/${X}/sales`, {
+        kind: 'PREORDER',
+        openAt: new Date(Date.now() - 60_000).toISOString(),
+        closeAt: new Date(Date.now() + 3_600_000).toISOString(),
+        skuIds: [skuA, skuB],
+        publish: true,
+    })
+    const [{ id: saleId, box_id: boxId }] = await q(`SELECT s.id, s.box_id FROM sales s JOIN boxes b ON b.id = s.box_id WHERE b.code = $1 AND s.kind = 'PREORDER'`, [X])
+    await must('J', 'POST', '/api/order', { boxId, items: [{ skuId: skuA, qty: 1 }], submissionKey: key() })
+    await must('admin', 'PATCH', `/api/admin/boxes/${X}`, { closeNow: true })
+    await sleep(1200)
+    const pulled = async (skuId) => (await q(`SELECT pulled_qty FROM sale_items WHERE sale_id = $1 AND sku_id = $2`, [saleId, skuId]))[0].pulled_qty
+    await must('E', 'PUT', `/api/admin/boxes/${X}/allocation`, { items: [{ skuId: skuA, pulledQty: 2, expected: null }] })
+    const late = await api('admin', 'PUT', `/api/admin/boxes/${X}/allocation`, {
+        items: [
+            { skuId: skuA, pulledQty: 1, prefilled: true, expected: null },
+            { skuId: skuB, pulledQty: 1, expected: null },
+        ],
+    })
+    const [pa, pb] = [await pulled(skuA), await pulled(skuB)]
+    check(`${T}：開盒`, '對方先存了，後存的回 409 並帶最新張數', late.status === 409 && late.data?.conflicts?.[0]?.skuId === skuA && late.data.conflicts[0].pulledQty === 2, `${late.status} ${late.data?.error ?? ''}`)
+    check(`${T}：開盒`, '整批不存：對方的 2 張沒被洗掉，B 也沒存', pa === 2 && pb === null, `A ${pa}、B ${pb}`)
+    const ok = await api('admin', 'PUT', `/api/admin/boxes/${X}/allocation`, { items: [{ skuId: skuB, pulledQty: 1, expected: null }] })
+    check(`${T}：開盒`, '換成最新值後再存成功', ok.data?.success && (await pulled(skuB)) === 1, ok.data?.error ?? '')
+
+    // ---------- 3 我的訂單：結束且結清的盒子移到 ?history=1 ----------
+    await must('admin', 'PUT', `/api/admin/boxes/${X}/prices`, { items: [{ skuId: skuA, price: 100 }, { skuId: skuB, price: 100 }] })
+    await must('admin', 'POST', `/api/admin/boxes/${X}/allocation`, {})
+    await must('admin', 'POST', `/api/admin/boxes/${X}/price-lock`, { lock: true })
+    const has = (r) => (r.orders ?? []).some((o) => o.box.code === X)
+    const before = await must('J', 'GET', '/api/my/orders')
+    check(`${T}：我的訂單`, '進行中的盒子在預設清單', has(before))
+    await must('admin', 'POST', `/api/admin/boxes/${X}/archive`, { archive: true })
+    const unpaid = await must('J', 'GET', '/api/my/orders')
+    check(`${T}：我的訂單`, '已結束但還沒結帳：仍在預設清單（要結帳）', has(unpaid))
+    await must('J', 'POST', `/api/box/${X}/checkout`, { expectedTotal: 100 })
+    const [after, hist] = [await must('J', 'GET', '/api/my/orders'), await must('J', 'GET', '/api/my/orders?history=1')]
+    check(`${T}：我的訂單`, '結束且結清：不在預設清單、在已結束的卡盒', !has(after) && has(hist), `預設 ${has(after)}、歷史 ${has(hist)}`)
+
+    console.log(`同時編輯測試盒 ${X}`)
+    return X
+}

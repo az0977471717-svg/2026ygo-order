@@ -14,6 +14,7 @@ import puppeteer from 'puppeteer-core'
 import { BASE_URL, checkSafety } from '../cdp/safety.mjs'
 import { runRules } from './rules.mjs'
 import { runDisable } from './disable.mjs'
+import { runConcurrency } from './concurrency.mjs'
 
 checkSafety()
 const env = parseEnv(readFileSync('.env', 'utf8'))
@@ -29,6 +30,7 @@ fs.mkdirSync(outDir, { recursive: true })
 const results = []
 let RULES = null
 let DISABLE = null
+let CONCURRENCY = null
 const check = (step, name, ok, note = '') => {
     results.push({ step, name, ok: !!ok, note })
     console.log(`${ok ? 'PASS' : 'FAIL'} [${step}] ${name}${note ? '：' + note : ''}`)
@@ -524,10 +526,13 @@ try {
 
     // ---------- 停用會員（純 API，另一盒 ZDISxxxx，見 disable.mjs） ----------
     DISABLE = await runDisable({ api, must, q, check, login, jars, key, sleep, stamp })
+
+    // ---------- 多人同時編輯、我的訂單範圍（純 API，另一盒 ZCONxxxx，見 concurrency.mjs） ----------
+    CONCURRENCY = await runConcurrency({ api, must, q, check, login, jars, key, sleep, stamp })
 } catch (e) {
     check('!', '腳本中斷', false, e.message)
 } finally {
-    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, results }, null, 2))
+    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, results }, null, 2))
     const fail = results.filter((r) => !r.ok).length
     console.log(`\n共 ${results.length} 項，失敗 ${fail} 項；截圖在 ${outDir}`)
     await browser.close()

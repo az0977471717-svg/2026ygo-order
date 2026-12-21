@@ -32,6 +32,8 @@ export function serverErrorMessage(error: unknown): string {
     unstable_rethrow(error)
     console.error(error)
 
+    // 應用端查詢逾時（lib/core/prisma query_timeout）：node-pg 的訊息是 Query read timeout，可能被 Prisma 包一層
+    if (error instanceof Error && /Query read timeout/i.test(error.message)) return PRISMA_MESSAGES.P1008
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
         if (PRISMA_MESSAGES[error.code]) return `${PRISMA_MESSAGES[error.code]}（代碼 ${error.code}）`
         if (CONNECT_CODES.has(error.code)) return `${CONNECT_MESSAGE}（代碼 ${error.code}）`

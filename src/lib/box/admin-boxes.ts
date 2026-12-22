@@ -2,7 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/core/prisma'
 import { pendingReturnWhere } from '@/lib/returns/returns'
-import type { SaleSummary } from './box-sales'
+import { EMPTY_STOCK, type BoxStock, type SaleSummary } from './box-sales'
 
 // 後台卡盒清單（後台首頁、卡盒功能頁頁首的切換卡盒共用；格式見 admin/_components/box-list 的 BoxSummary）
 // 每盒帶上所有販售（單卡預購、每一次露天上架，見 lib/box/box-sales）與待審核退卡數
@@ -48,7 +48,7 @@ const iso = (d: Date | null) => d?.toISOString() ?? null
 async function summarize(rows: Row[], shopId: string) {
     const saleIds = rows.flatMap((b) => b.sales.filter((s) => s.kind === 'STOCK').map((s) => s.id))
     const allSaleIds = rows.flatMap((b) => b.sales.map((s) => s.id))
-    const [qtyRows, stockRows, exportRows, returnTickets] = await Promise.all([
+    const [qtyRows, stockRows, exportRows, returnTickets, skuRows] = await Promise.all([
         saleIds.length > 0
             ? prisma.saleItem.groupBy({ by: ['saleId'], where: { saleId: { in: saleIds } }, _sum: { pulledQty: true } })
             : Promise.resolve([]),
@@ -68,7 +68,22 @@ async function summarize(rows: Row[], shopId: string) {
             where: { ...pendingReturnWhere(), order: { sale: { box: { shopId, id: { in: rows.map((b) => b.id) } } } } },
             select: { order: { select: { sale: { select: { boxId: true } } } } },
         }),
+        // 庫存：有手上現貨、在露天或露天已賣的品項
+        prisma.cardSku.findMany({
+            where: { card: { boxId: { in: rows.map((b) => b.id) } }, OR: [{ onHandQty: { gt: 0 } }, { rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] },
+            select: { onHandQty: true, rutenQty: true, rutenSoldQty: true, card: { select: { boxId: true } } },
+        }),
     ])
+    const stockByBox = new Map<number, BoxStock>()
+    for (const s of skuRows) {
+        const t = stockByBox.get(s.card.boxId) ?? { ...EMPTY_STOCK }
+        t.ruten += s.rutenQty
+        t.sold += s.rutenSoldQty
+        t.onHand += s.onHandQty
+        if (s.rutenQty > 0) t.listedItems += 1
+        t.handFree += Math.max(0, s.onHandQty - s.rutenQty - s.rutenSoldQty)
+        stockByBox.set(s.card.boxId, t)
+    }
     const qtyOf = new Map(qtyRows.map((r) => [r.saleId, r._sum.pulledQty ?? 0]))
     const stockItemsOf = new Map(stockRows.map((r) => [r.saleId, r._count._all]))
     const exportOf = new Map(exportRows.map((r) => [r.saleId, { items: r._count._all, qty: r._sum.rutenExportedQty ?? 0 }]))
@@ -104,6 +119,7 @@ async function summarize(rows: Row[], shopId: string) {
             allocatedAt: preorder?.allocatedAt ?? null,
             leftoverClosedAt: preorder?.leftoverClosedAt ?? null,
             pendingReturns: returnsByBox.get(id) ?? 0,
+            stock: stockByBox.get(id) ?? EMPTY_STOCK,
         }
     })
 }

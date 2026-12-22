@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import { loadEmptySkus, loadSkus, type SkuResult, type SkuRow } from '@/app/admin/_components/sku-rows'
@@ -37,6 +37,7 @@ import BottomBar from './bottom-bar'
 
 export default function Opening() {
     const { code } = useParams<{ code: string }>()
+    const router = useRouter()
     const [result, setResult] = useState<SkuResult | null>(null)
     const [drafts, setDrafts] = useState<PulledDrafts>({})
     const [saving, setSaving] = useState(false)
@@ -216,6 +217,16 @@ export default function Opening() {
                 await notify(`${data.error}\n\n這幾列已換成最新的張數，你在這幾列的輸入已清掉；其他沒衝突的輸入還在，確認後再按一次「儲存張數」。`, {
                     title: '有人剛改過張數',
                 })
+                return false
+            }
+            // 調低後還能賣會小於 0（卡撥給露天或已在露天賣出）：整批沒存，可以直接到露天・庫存撥回
+            if (typeof data.error === 'string' && data.error.startsWith('以下品項不能調低')) {
+                const go = await ask(`${data.error.replaceAll('。', '。\n')}\n\n這次的張數都沒有存，輸入還在。`, {
+                    title: '開出張數不能調低',
+                    confirmText: '到露天・庫存',
+                    cancelText: '先不用',
+                })
+                if (go) router.push(`/admin/ruten/${encodeURIComponent(code)}`)
                 return false
             }
             await notify('儲存失敗: ' + data.error)

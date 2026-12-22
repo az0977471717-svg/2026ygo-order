@@ -158,7 +158,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                         {
                             success: false,
                             error: hasExported
-                                ? `${names} 已經在露天上架，不能移除。如果導出後其實沒有上傳到露天，可以到露天導出頁清除導出標記。`
+                                ? `${names} 已經撥給過露天，不能移除。導出後其實沒有上傳到露天的話，到露天・庫存把那項全部撥回。`
                                 : `${names} 目前有設定上架數量，不能移除；若尚未上架，可先到露天導出頁將數量調為 0。`,
                         },
                         { status: 409 }
@@ -278,7 +278,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
             if (skipped) {
                 if (skipped.rutenLocked) {
                     throw new BoxConflict(
-                        '這個商品這次露天上架已經導出過，不能刪除。如果其實沒有上傳到露天，到露天導出頁清除導出標記；已經在露天上賣的，先到露天下架再清除。'
+                        '這個商品撥給過露天，不能刪除。如果其實沒有上傳到露天，到露天・庫存把那項全部撥回；露天已賣出的會保留紀錄。'
                     )
                 }
                 throw new BoxConflict(`這張卡已經有 ${skipped.orderedCount} 張訂購紀錄，不能刪除`)

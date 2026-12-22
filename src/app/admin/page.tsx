@@ -2,8 +2,6 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { ask, notify } from '@/app/_components/dialog'
 import { loadMe, logout, type Me } from '@/lib/core/me'
 import { isAdmin, isStaff } from '@/lib/core/roles'
 import LoginButton from '@/app/login-button'
@@ -12,7 +10,7 @@ import BoxList, { rememberBox, type BoxSummary } from '@/app/admin/_components/b
 import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress, { buildProgress } from '@/app/admin/_components/box-progress'
 import { getPlayerAccess } from '@/lib/box/box-status'
-import { activeStock, canStartPreorder, leftoverRutenMissing, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type SaleSummary } from '@/lib/box/box-sales'
+import { EMPTY_STOCK, canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type BoxStock } from '@/lib/box/box-sales'
 import { categoryLabel, isItemMode } from '@/lib/box/category'
 
 // 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與一次露天上架（規則見 lib/box/box-sales）
@@ -83,7 +81,6 @@ export default function AdminPage() {
     // 統計連同卡盒代號一起存，代號不同就代表還在載入新卡盒
     const [statsState, setStatsState] = useState<{ code: string; data: Stats | null } | null>(null)
     // 結束露天上架進行中的販售 id（避免連點送出兩次）
-    const [endingSaleId, setEndingSaleId] = useState<number | null>(null)
 
     // 先確認是管理員或助手，再載入總覽；網址帶 ?box= 時（從子頁面返回）選回原本的卡盒
     useEffect(() => {
@@ -166,31 +163,6 @@ export default function AdminPage() {
     const admin = isAdmin(me)
     const active = box ? sortedActive(box) : []
     const ended = box ? endedSales(box) : []
-
-    // 結束一次露天上架（單卡預購的結束在卡盒設定，要先確認群友都結帳）
-    const endStock = async (s: SaleSummary) => {
-        if (endingSaleId !== null) return
-        const qtyWord = isItemMode(box) ? '數量' : '張數'
-        if (!(await ask(`結束這次露天上架（${new Date(s.createdAt).toLocaleDateString()} 開始）？\n\n結束後只能查看，不能再導出或改${qtyWord}。露天上的商品請自己下架。`, { danger: true, confirmText: '結束' })))
-            return
-        setEndingSaleId(s.id)
-        try {
-            const data = await fetch(`/api/admin/boxes/${enc}/archive?sale=${s.id}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ archive: true }),
-            })
-                .then((r) => r.json())
-                .catch(() => ({ success: false, error: '請確認網路狀態' }))
-            if (!data.success) {
-                await notify(data.error, { title: '結束失敗' })
-                return
-            }
-            await reload()
-        } finally {
-            setEndingSaleId(null)
-        }
-    }
 
     const addCatalog = admin && (
         <div className="flex flex-wrap justify-center gap-2">
@@ -331,36 +303,18 @@ export default function AdminPage() {
                                     )}
                                 </section>
 
-                                {/* 進行中的販售 */}
-                                {active.map((s) =>
-                                    s.kind === 'PREORDER' ? (
+                                {/* 進行中的單卡預購（舊的上架露天搬移時都會結束，改在下面的露天・庫存） */}
+                                {active
+                                    .filter((s) => s.kind === 'PREORDER')
+                                    .map((s) => (
                                         <PreorderCard key={s.id} box={box} stats={stats} admin={admin} />
-                                    ) : (
-                                        <StockCard
-                                            key={s.id}
-                                            code={box.code}
-                                            sale={s}
-                                            itemMode={isItemMode(box)}
-                                            admin={admin}
-                                            ending={endingSaleId === s.id}
-                                            onEnd={() => endStock(s)}
-                                        />
-                                    )
-                                )}
+                                    ))}
 
-                                {/* 賣這盒 / 上架：沒在賣時大按鈕；有在賣時收成一列 */}
-                                {admin && (
-                                    <SellButtons
-                                        code={box.code}
-                                        itemMode={isItemMode(box)}
-                                        canPreorder={canStartPreorder(box)}
-                                        canStock={!activeStock(box)}
-                                        big={active.length === 0}
-                                    />
-                                )}
-                                {!admin && active.length === 0 && (
-                                    <p className="text-sm text-gray-500 text-center py-4">{isItemMode(box) ? '這個周邊目前沒在賣。' : '這盒目前沒在賣。'}</p>
-                                )}
+                                {/* 露天・庫存：一盒一份庫存，導出露天、追加撥出、記賣出、補手上現貨都在這頁 */}
+                                <InventoryCard code={box.code} stock={box.stock ?? EMPTY_STOCK} itemMode={isItemMode(box)} />
+
+                                {/* 賣這盒（單卡預購，一盒一次）：沒在賣時大按鈕；周邊商品沒有單卡預購，直接在露天・庫存補現貨 */}
+                                {admin && canStartPreorder(box) && <SellButtons code={box.code} big={!active.some((s) => s.kind === 'PREORDER')} />}
 
                                 {/* 已結束的販售 */}
                                 {ended.length > 0 && (
@@ -383,11 +337,7 @@ export default function AdminPage() {
                                                         </span>
                                                         {/* 導出露天的狀況：單卡預購是剩卡導出 */}
                                                         <span className={`ml-auto text-xs ${s.exportedItems > 0 ? 'text-slate-700 font-bold' : 'text-gray-400'}`}>
-                                                            {s.kind === 'STOCK'
-                                                                ? exportSummary(s, isItemMode(box) ? '件' : '張')
-                                                                : s.exportedItems > 0
-                                                                  ? `庫存${exportSummary(s)}`
-                                                                  : '庫存沒導出'}
+                                                            {s.kind === 'STOCK' ? exportSummary(s, isItemMode(box) ? '件' : '張') : ''}
                                                         </span>
                                                         <span className="text-xs text-gray-400">查看 →</span>
                                                     </Link>
@@ -406,31 +356,12 @@ export default function AdminPage() {
 }
 
 // 單卡預購的卡片：群友看到什麼、時間與訂購統計、流程進度、功能按鈕（依流程順序；退卡申請隨時處理，放最後）
-// 剩卡轉露天照流程上鎖：公布配卡、定版都做完才能按（lib/box/box-sales leftoverRutenMissing）；鎖住時點了說明還差哪幾步
+// 露天・庫存在卡片下面另一列（預購剩卡要公布配卡、定版後才能撥，露天頁會標出來）
 // 目前這一步（流程進度的「下一步」）的功能按鈕加藍框
 function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | null; admin: boolean }) {
-    const router = useRouter()
     const enc = encodeURIComponent(box.code)
     const access = getPlayerAccess(box)
-    const sale = preorderOf(box)!
-    const missing = leftoverRutenMissing(sale)
     const nextHref = stats ? buildProgress(box, stats).next.href.split('#')[0] : null
-    const explainLocked = async () => {
-        const first = missing[0]
-        const target = first === 'allocate' ? { href: `/admin/opening/${enc}`, label: '去開盒配卡' } : { href: `/admin/bills/${enc}`, label: '去定價定版' }
-        const mark = (done: boolean) => (done ? '✅' : '⬜')
-        const stockHint = admin ? '\n\n手上有現貨想先上露天、不等預購流程？用這盒下方的「＋ 賣這盒 → 上架露天」。' : ''
-        const ok = await ask(
-            '庫存是「配完群友、價格定好」之後剩下的卡，所以要照順序：\n' +
-                `${mark(sale.status !== 'DRAFT')} 1 公開預購\n` +
-                `${mark(!!sale.closeAt && new Date(sale.closeAt) <= new Date())} 2 截單\n` +
-                `${mark(!missing.includes('allocate'))} 3 開盒配卡、公布配卡\n` +
-                `${mark(!missing.includes('lock'))} 4 定價、定版價格\n` +
-                `🔒 5 庫存轉露天${stockHint}`,
-            { title: '庫存轉露天要等前面做完', confirmText: target.label, cancelText: '知道了' }
-        )
-        if (ok) router.push(target.href)
-    }
     const chip = saleChip(preorderOf(box)!)
     const actions = [
         {
@@ -442,13 +373,6 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
         },
         { href: `/admin/opening/${enc}`, icon: '🎴', label: '開盒配卡', hint: box.allocatedAt ? '已公布配卡' : '填開出張數・公布' },
         { href: `/admin/bills/${enc}`, icon: '💰', label: '定價與費用', hint: '單價・玩家費用' },
-        {
-            href: `/admin/ruten/${enc}`,
-            icon: '🛒',
-            label: '庫存轉露天',
-            hint: missing.length === 0 ? '導出庫存 CSV' : '第 5 步：配卡、定版後',
-            locked: missing.length > 0,
-        },
         {
             href: `/admin/returns/${enc}`,
             icon: '↩️',
@@ -483,19 +407,7 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
             </p>
             {stats && <BoxProgress box={box} stats={stats} admin={admin} />}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {actions.map((a) =>
-                    'locked' in a && a.locked ? (
-                        <button
-                            key={a.href}
-                            type="button"
-                            onClick={explainLocked}
-                            className="relative rounded-xl p-3 border border-gray-200 bg-gray-100 text-center space-y-0.5 text-gray-400"
-                        >
-                            <div className="text-2xl opacity-50">{a.icon}</div>
-                            <div className="text-sm font-bold">{a.label} 🔒</div>
-                            <div className="text-[10px]">{a.hint}</div>
-                        </button>
-                    ) : (
+                {actions.map((a) => (
                         <Link
                             key={a.href}
                             href={a.href}
@@ -508,139 +420,53 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
                             <div className="text-sm font-bold text-slate-800">{a.label}</div>
                             <div className={`text-[10px] ${'alert' in a && a.alert ? 'text-amber-700 font-bold' : 'text-gray-400'}`}>{a.hint}</div>
                         </Link>
-                    )
-                )}
+                ))}
             </div>
         </section>
     )
 }
 
-// 一次露天上架的卡片：手上張數、露天導出（改價格、張數）、結束
-function StockCard({
-    code,
-    sale,
-    itemMode,
-    admin,
-    ending,
-    onEnd,
-}: {
-    code: string
-    sale: SaleSummary
-    itemMode: boolean
-    admin: boolean
-    ending: boolean
-    onEnd: () => void
-}) {
-    const href = `/admin/ruten/${encodeURIComponent(code)}?sale=${sale.id}`
+// 露天・庫存的一列：在露天、露天已賣、手上現貨合計，點進露天・庫存頁（導出露天、追加撥出、記賣出、補手上現貨）
+function InventoryCard({ code, stock, itemMode }: { code: string; stock: BoxStock; itemMode: boolean }) {
     const unit = itemMode ? '件' : '張'
+    const empty = stock.ruten === 0 && stock.sold === 0 && stock.onHand === 0
     return (
-        <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 space-y-3">
-            <div className="flex items-center gap-2">
-                <h2 className="font-black text-slate-800">🛒 露天上架</h2>
-                <span className="bg-sky-100 text-sky-800 text-xs font-bold px-1.5 py-0.5 rounded">上架中</span>
-                <span className="ml-auto text-xs text-gray-500">{new Date(sale.createdAt).toLocaleDateString()} 開始</span>
-            </div>
-            <p className="text-sm">
-                手上 <strong>{sale.totalQty}</strong> {unit}
-                <span className="text-xs text-gray-500">（露天賣掉的到露天導出頁扣掉）</span>
-            </p>
-            <p className={`text-xs ${sale.exportedItems > 0 ? 'text-slate-700' : 'text-amber-700 font-bold'}`}>
-                {sale.exportedItems > 0 ? `已導出 ${sale.exportedItems} / ${sale.stockItems} 項・${sale.exportedQty} ${unit}` : '還沒導出'}
-            </p>
-            <div className="flex flex-wrap gap-2">
-                <Link href={href} className="flex-1 text-center bg-orange-600 text-white text-sm font-bold px-4 py-2.5 rounded-lg hover:bg-orange-700">
-                    {itemMode ? '露天導出・改數量' : '露天導出・改張數'}
-                </Link>
-                {admin && (
-                    <button
-                        type="button"
-                        onClick={onEnd}
-                        disabled={ending}
-                        className="text-sm border rounded-lg px-4 py-2.5 text-gray-600 hover:bg-slate-50 disabled:opacity-40"
-                    >
-                        {ending ? '結束中...' : '結束'}
-                    </button>
-                )}
-            </div>
-        </section>
+        <Link
+            href={`/admin/ruten/${encodeURIComponent(code)}`}
+            className="flex items-center gap-3 bg-white p-4 rounded-xl shadow-sm border border-slate-200 hover:shadow"
+        >
+            <span className="text-2xl" aria-hidden>
+                🛒
+            </span>
+            <span className="flex-1 min-w-0">
+                <span className="block font-black text-slate-800">露天・庫存</span>
+                <span className="block text-xs text-gray-600">
+                    {empty ? (
+                        itemMode ? '還沒有現貨。手上有貨的話，進來補手上現貨、導出露天。' : '還沒有現貨。預購配完的剩卡、手上的現貨都在這裡上露天。'
+                    ) : (
+                        <>
+                            在露天 <strong>{stock.ruten}</strong> {unit}・露天已賣 <strong>{stock.sold}</strong> {unit}・手上現貨 <strong>{stock.onHand}</strong> {unit}
+                            {stock.listedItems > 0 && <span className="text-gray-400">（{stock.listedItems} 項上架中）</span>}
+                        </>
+                    )}
+                </span>
+            </span>
+            <span className="text-xs text-gray-400 shrink-0">進入 →</span>
+        </Link>
     )
 }
 
-// ＋ 賣這盒：卡盒可開單卡預購（一盒一次）或上架露天；周邊商品只提供上架露天（同時只能一次，結束後可再開）
-function SellButtons({
-    code,
-    itemMode,
-    canPreorder,
-    canStock,
-    big,
-}: {
-    code: string
-    itemMode: boolean
-    canPreorder: boolean
-    canStock: boolean
-    big: boolean
-}) {
-    const enc = encodeURIComponent(code)
-    const stockOption = {
-        href: canStock ? `/admin/sell/${enc}?kind=stock` : null,
-        icon: '🛒',
-        label: '上架露天',
-        hint: canStock
-            ? itemMode
-                ? '填手上數量，導出露天批量上架（同時只能一次）'
-                : '填手上張數，導出露天批量上架（同時只能一次）'
-            : itemMode
-              ? '露天上架進行中（補貨在那次加數量）'
-              : '露天上架進行中（補貨在那次加張數）',
-        off: '露天上架進行中',
-    }
-    const options = itemMode
-        ? [stockOption]
-        : [
-              {
-                  href: canPreorder ? `/admin/sell/${enc}?kind=preorder` : null,
-                  icon: '📣',
-                  label: '單卡預購',
-                  hint: canPreorder ? '開給群友訂單卡，開盒後配卡（一盒一次，發售前開）' : '已開過單卡預購（一盒一次）',
-                  off: '已開過單卡預購',
-              },
-              stockOption,
-          ]
-    // 周邊進行中時只剩「上架露天進行中」，不需再多畫一塊停用卡片
-    if (itemMode && !big && !canStock) return null
+// ＋ 賣這盒：單卡預購（一盒一次，發售前開）；露天與手上現貨都在「露天・庫存」，不用另外開
+function SellButtons({ code, big }: { code: string; big: boolean }) {
+    const href = `/admin/sell/${encodeURIComponent(code)}?kind=preorder`
     return (
         <section className={big ? 'space-y-2' : 'bg-white/60 rounded-xl border border-dashed border-slate-300 p-3 space-y-2'}>
-            <h2 className="text-xs font-bold text-slate-500">
-                {big ? (itemMode ? '目前沒在賣，要上架露天嗎？' : '這盒目前沒在賣，要怎麼賣？') : itemMode ? '＋ 開始販售' : '＋ 賣這盒'}
-            </h2>
-            <div className={`grid gap-2 ${options.length === 1 ? 'grid-cols-1' : big ? 'sm:grid-cols-2' : 'grid-cols-2'}`}>
-                {options.map((o) =>
-                    o.href ? (
-                        <Link
-                            key={o.label}
-                            href={o.href}
-                            className={`block rounded-xl border bg-white hover:ring-2 hover:ring-emerald-500 ${big ? 'p-4 space-y-1' : 'p-2.5 text-center'}`}
-                        >
-                            <span className={`block font-bold ${big ? 'text-base' : 'text-sm'}`}>
-                                {o.icon} {o.label}
-                            </span>
-                            {big && <span className="block text-xs text-gray-500">{o.hint}</span>}
-                        </Link>
-                    ) : (
-                        <span
-                            key={o.label}
-                            title={o.hint}
-                            className={`block rounded-xl border bg-gray-50 text-gray-400 ${big ? 'p-4 space-y-1' : 'p-2.5 text-center'}`}
-                        >
-                            <span className={`block font-bold ${big ? 'text-base' : 'text-sm'}`}>
-                                {o.icon} {big ? o.label : o.off}
-                            </span>
-                            {big && <span className="block text-xs">{o.hint}</span>}
-                        </span>
-                    )
-                )}
-            </div>
-            {!itemMode && <p className="text-[11px] text-gray-400">整盒預購排在之後的版本。</p>}
+            <h2 className="text-xs font-bold text-slate-500">{big ? '要開給群友預購嗎？' : '＋ 賣這盒'}</h2>
+            <Link href={href} className={`block rounded-xl border bg-white hover:ring-2 hover:ring-emerald-500 ${big ? 'p-4 space-y-1' : 'p-2.5 text-center'}`}>
+                <span className={`block font-bold ${big ? 'text-base' : 'text-sm'}`}>📣 單卡預購</span>
+                {big && <span className="block text-xs text-gray-500">開給群友訂單卡，開盒後配卡（一盒一次，發售前開）</span>}
+            </Link>
+            <p className="text-[11px] text-gray-400">整盒預購排在之後的版本。</p>
         </section>
     )
 }

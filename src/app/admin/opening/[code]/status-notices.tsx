@@ -43,7 +43,7 @@ export default function StatusNotices({
                     </p>
                     {admin && (
                         <>
-                            <p className="text-xs">如果這盒不開團、只想直接上露天，請回後台點這盒的「＋ 賣這盒 → 上架露天」。</p>
+                            <p className="text-xs">如果這盒不開團、只想直接上露天，請回後台點這盒的「🛒 露天・庫存」補手上現貨、導出。</p>
                             <Link
                                 href={`/admin/settings/${encodeURIComponent(code)}`}
                                 className="block w-full text-center bg-sky-600 text-white py-2 rounded-lg font-bold"

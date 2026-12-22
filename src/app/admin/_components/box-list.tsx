@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { BOX_TABS, ITEM_GROUP_LABEL, boxChips, categoriesOf, groupByYear, inTab, matchBox, matchesCategory, pushRecent, type BoxTab, type SaleSummary } from '@/lib/box/box-sales'
+import { BOX_TABS, ITEM_GROUP_LABEL, boxChips, categoriesOf, groupByYear, inTab, matchBox, matchesCategory, pushRecent, type BoxStock, type BoxTab, type SaleSummary } from '@/lib/box/box-sales'
 import { categoryLabel, isItemMode } from '@/lib/box/category'
 
 // 卡盒清單（後台首頁的「切換」、卡盒功能頁頁首的切換卡盒共用），型錄多了也不用打字：
@@ -30,6 +30,7 @@ export type BoxSummary = {
     allocatedAt: string | null
     leftoverClosedAt: string | null
     pendingReturns: number
+    stock?: BoxStock // 庫存合計（在露天、已賣、手上現貨）
 }
 
 const PAGE = 30

@@ -410,7 +410,7 @@ export default function Settings() {
             }
         }
         const riskPrefix = risks.length > 0 ? `【高風險警告】\n${risks.join('\n')}\n\n` : ''
-        const msg = `${riskPrefix}確定結束 ${code} 的單卡預購？\n結束後群友只能結帳（已定版的情況），不能再下單、取消或退卡，大廳也不再顯示；資料全部保留在販售紀錄。\n結束後不能再開單卡預購（一盒一次），剩下的卡可以「上架露天」。`
+        const msg = `${riskPrefix}確定結束 ${code} 的單卡預購？\n結束後群友只能結帳（已定版的情況），不能再下單、取消或退卡，大廳也不再顯示；資料全部保留在販售紀錄。\n結束後不能再開單卡預購（一盒一次），剩下的卡可以在「露天・庫存」上露天。`
         if (!(await ask(msg, { title: risks.length > 0 ? '高風險操作確認' : undefined, danger: true, confirmText: '確定結束這次預購' }))) return
         const ok = await run(
             () =>
@@ -497,35 +497,24 @@ export default function Settings() {
             <div className="max-w-2xl mx-auto p-4 space-y-4">
                 {isArchived && (
                     <div className="bg-gray-200 border border-gray-300 text-gray-700 text-sm p-3 rounded-lg">
-                        這盒的單卡預購已結束：群友只能結帳，大廳不顯示。剩下的卡可以在後台首頁「上架露天」。
+                        這盒的單卡預購已結束：群友只能結帳，大廳不顯示。剩下的卡可以在「露天・庫存」上露天。
                     </div>
                 )}
                 {!pre &&
                     (itemMode ? (
                         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
                             <p className="text-xs text-gray-600">
-                                {box.activeStockSaleId
-                                    ? `目前有 ${box.cardCount} 項商品，露天上架進行中。新增商品後，到露天導出頁「調整數量」填入數量即可上架。`
-                                    : box.cardCount > 0
-                                      ? `已建立 ${box.cardCount} 項商品，還沒上架露天。`
-                                      : '先在下方新增商品與照片，建好後就能設定數量並導出露天。'}
+                                {box.cardCount > 0
+                                    ? `已建立 ${box.cardCount} 項商品。手上的數量在「露天・庫存」補上，再設定露天價、導出露天。`
+                                    : '先在下方新增商品與照片，建好後到「露天・庫存」補數量並導出露天。'}
                             </p>
-                            {box.activeStockSaleId ? (
+                            {box.cardCount > 0 && (
                                 <Link
-                                    href={`/admin/ruten/${encodeURIComponent(code)}?sale=${box.activeStockSaleId}`}
+                                    href={`/admin/ruten/${encodeURIComponent(code)}`}
                                     className="block w-full text-center bg-orange-600 hover:bg-orange-700 text-white text-sm font-bold py-2.5 px-4 rounded-xl"
                                 >
-                                    🛒 前往露天導出・改數量與定價 →
+                                    🛒 前往露天・庫存：補數量、定價、導出 →
                                 </Link>
-                            ) : (
-                                box.cardCount > 0 && (
-                                    <Link
-                                        href={`/admin/sell/${encodeURIComponent(code)}?kind=stock`}
-                                        className="block w-full text-center bg-orange-600 hover:bg-orange-700 text-white text-sm font-bold py-2.5 px-4 rounded-xl"
-                                    >
-                                        🛒 下一步：填數量並上架露天 →
-                                    </Link>
-                                )
                             )}
                         </div>
                     ) : (

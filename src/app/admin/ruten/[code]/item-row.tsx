@@ -23,7 +23,7 @@ export default function ItemRow({
     onPick,
     onOpenPhoto,
     onRemovePhoto,
-    onClearExported,
+    onOpenStock,
     onPriceChange,
     onPriceFocus,
 }: {
@@ -43,7 +43,7 @@ export default function ItemRow({
     onPick: (checked: boolean) => void
     onOpenPhoto: () => void
     onRemovePhoto: () => void
-    onClearExported: () => void
+    onOpenStock?: () => void // 已上架的品項：開庫存操作（追加撥出、撥回、記賣出）
     onPriceChange: (value: string) => void
     onPriceFocus: (el: HTMLElement) => void
 }) {
@@ -148,13 +148,13 @@ export default function ItemRow({
                     {i.exportedAt && (
                         <span className="inline-flex items-center gap-1 text-[10px] text-sky-700">
                             <span>
-                                已導出 {shortDate(i.exportedAt)}・{i.exportedQty ?? '?'}
+                                {readOnly ? '已導出' : '已上架'} {shortDate(i.exportedAt)}・{readOnly ? '' : '在露天 '}
+                                {i.exportedQty ?? '?'}
                                 {itemMode ? '件' : '張'}
-                                {i.exportedQty !== i.qty && <span className="text-amber-700">（現 {i.qty}）</span>}
                             </span>
-                            {!readOnly && (
-                                <button onClick={onClearExported} disabled={busy} className="underline text-gray-400 px-1 py-0.5 disabled:opacity-40">
-                                    清除
+                            {!readOnly && onOpenStock && (
+                                <button onClick={onOpenStock} disabled={busy} className="underline text-sky-700 px-1 py-0.5 disabled:opacity-40">
+                                    追加／撥回⋯
                                 </button>
                             )}
                         </span>
@@ -178,7 +178,8 @@ export default function ItemRow({
                             changed ? 'bg-amber-50 border-amber-300' : value !== '' ? 'bg-orange-50 border-orange-200' : 'bg-gray-50'
                         }`}
                     />
-                    <span className="w-10 text-right font-bold">× {i.qty}</span>
+                    {/* 已上架的品項不再導出（追加撥出在「追加／撥回⋯」）：不顯示可撥張數，避免看成要再上一次 */}
+                    <span className="w-10 text-right font-bold">{i.exportedAt && !readOnly ? '' : `× ${i.qty}`}</span>
                 </div>
             </div>
         </div>

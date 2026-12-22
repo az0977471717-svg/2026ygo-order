@@ -5,51 +5,41 @@ import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import type { BoxSummary } from '@/app/admin/_components/box-list'
-import { activeStock, canStartPreorder } from '@/lib/box/box-sales'
+import { canStartPreorder } from '@/lib/box/box-sales'
 import { isItemMode } from '@/lib/box/category'
 import { notify } from '@/app/_components/dialog'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import StepPick from './step-pick'
-import StepStock from './step-stock'
-import { allSkuIds, pickSummary, stockSummary, timeError, type WizardCard } from './sell-rules'
+import { allSkuIds, pickSummary, timeError, type WizardCard } from './sell-rules'
 
-// 賣這盒（後台首頁的「＋ 賣這盒」）：建立一次販售（POST /api/admin/boxes/[code]/sales）
-// - 單卡預購（?kind=preorder）：預購時間 → 勾要賣的卡與稀有度（預設全選，沒勾的群友看不到）→ 確認，建立並公開或先建立
+// 賣這盒（後台首頁的「＋ 賣這盒」）：建立單卡預購（POST /api/admin/boxes/[code]/sales）
+// - 預購時間 → 勾要賣的卡與稀有度（預設全選，沒勾的群友看不到）→ 確認，建立並公開或先建立
 //   一盒只開一次；開過的導回後台首頁
-// - 上架露天（?kind=stock）：填手上每個品項幾張 → 建立後直接到這次上架的露天導出（?sale=）設定價格；
-//   同時只能開一次，已經有開著的導去那次的露天導出（補貨在那裡加張數）
+// - 手上現貨、上露天不用另外開：在露天・庫存頁補手上現貨、導出
 // - 卡盒還沒有卡表：先到型錄與卡表匯入
 // 離開再回來時 Next 會保留頁面狀態（Activity）：建立成功後把表單清掉（reset），回來不會看到上一次填的
-type Step = 'times' | 'pick' | 'confirm' | 'stock'
+type Step = 'times' | 'pick' | 'confirm'
 
-export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
+export default function SellWizard() {
     const router = useRouter()
     const { code } = useParams<{ code: string }>()
     const enc = encodeURIComponent(code)
     const [box, setBox] = useState<BoxSummary | null>(null)
     const [cards, setCards] = useState<WizardCard[] | null>(null)
     const [error, setError] = useState('')
-    const [step, setStep] = useState<Step>(kind === 'STOCK' ? 'stock' : 'times')
+    const [step, setStep] = useState<Step>('times')
     const [openAt, setOpenAt] = useState('')
     const [closeAt, setCloseAt] = useState('')
     const [selected, setSelected] = useState<Set<number>>(new Set())
-    const [qty, setQty] = useState<Record<number, number>>({})
     const [busy, setBusy] = useState(false)
 
-    const hasUnsaved =
-        kind === 'STOCK'
-            ? Object.values(qty).some((v) => v > 0)
-            : openAt !== '' || closeAt !== '' || (cards !== null && selected.size !== allSkuIds(cards).length)
+    const hasUnsaved = openAt !== '' || closeAt !== '' || (cards !== null && selected.size !== allSkuIds(cards).length)
     const itemMode = isItemMode(box)
-    const qtyWord = itemMode ? '數量' : '張數'
     useLeaveGuard(
         hasUnsaved && !busy,
         () => ({
             title: '尚未完成設定',
-            message:
-                kind === 'STOCK'
-                    ? `已經填了手上${qtyWord}但還沒建立上架，現在離開會遺失填好的${qtyWord}。確定離開？`
-                    : '已經填了預購設定但還沒建立，現在離開會遺失修改。確定離開？',
+            message: '已經填了預購設定但還沒建立，現在離開會遺失修改。確定離開？',
             confirmText: '放棄並離開',
         })
     )
@@ -78,10 +68,9 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
     }, [enc])
 
     const reset = () => {
-        setStep(kind === 'STOCK' ? 'stock' : 'times')
+        setStep('times')
         setOpenAt('')
         setCloseAt('')
-        setQty({})
         if (cards) setSelected(new Set(allSkuIds(cards)))
     }
 
@@ -127,38 +116,9 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
         router.push(adminHome(code))
     }
 
-    const createStock = async () => {
-        if (!cards) return
-        const ok = await createSale({ kind: 'STOCK', items: allSkuIds(cards).map((skuId) => ({ skuId, qty: qty[skuId] ?? 0 })) })
-        if (!ok) return
-        reset()
-        router.push(`/admin/ruten/${enc}?sale=${ok.saleId}`)
-    }
+    const header = <AdminHeader title="📣 單卡預購" subtitle={box ? `${box.code} ${box.name}` : code} backHref={adminHome(code)} backLabel="總覽" />
 
-    const title = kind === 'STOCK' ? '🛒 上架露天' : '📣 單卡預購'
-    const header = <AdminHeader title={title} subtitle={box ? `${box.code} ${box.name}` : code} backHref={adminHome(code)} backLabel="總覽" />
-
-    // 已經有開著的露天上架：導去那次（補貨在那裡加數量 / 張數）
-    const openStock = box && kind === 'STOCK' ? activeStock(box) : null
-    if (openStock) {
-        return (
-            <main className="min-h-screen bg-gray-100 text-gray-800">
-                {header}
-                <div className="max-w-2xl mx-auto p-6 text-center space-y-3 text-sm text-gray-600">
-                    <p>
-                        {itemMode
-                            ? '這個周邊已經有一次露天上架開著（同時只能一次）。補貨請在那次的露天導出頁「調整數量」加上；要重開請先在後台首頁結束那次。'
-                            : '這盒已經有一次露天上架開著（同時只能一次）。補貨請在那次的露天導出頁「調整張數」加上；要重開請先在後台首頁結束那次。'}
-                    </p>
-                    <Link href={`/admin/ruten/${enc}?sale=${openStock.id}`} className="inline-block bg-slate-800 text-white px-4 py-2 rounded-lg font-bold">
-                        到這次的露天導出
-                    </Link>
-                </div>
-            </main>
-        )
-    }
-
-    if (error || (box && kind === 'PREORDER' && !canStartPreorder(box)) || (cards && cards.length === 0)) {
+    if (error || (box && !canStartPreorder(box)) || (cards && cards.length === 0)) {
         return (
             <main className="min-h-screen bg-gray-100 text-gray-800">
                 {header}
@@ -170,28 +130,14 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                                     ? '還沒有商品，先到「商品清單」新增商品。'
                                     : '這盒還沒有卡表，先到「型錄與卡表」匯入卡表。'
                                 : itemMode
-                                  ? '周邊目前僅支援上架露天，不開放單卡預購。'
-                                  : '這盒已經開過單卡預購了（一盒只開一次）；剩下的卡可以「上架露天」。')}
+                                  ? '周邊不開放單卡預購；手上的現貨在「露天・庫存」補上、導出露天。'
+                                  : '這盒已經開過單卡預購了（一盒只開一次）；剩下的卡和手上現貨在「露天・庫存」上露天。')}
                     </p>
                     <Link
-                        href={
-                            cards?.length === 0
-                                ? `/admin/settings/${enc}#${itemMode ? 'cards' : 'import'}`
-                                : itemMode && !activeStock(box!)
-                                  ? `/admin/sell/${enc}?kind=stock`
-                                  : adminHome(code)
-                        }
+                        href={cards?.length === 0 ? `/admin/settings/${enc}#${itemMode ? 'cards' : 'import'}` : `/admin/ruten/${enc}`}
                         className="inline-block bg-slate-800 text-white px-4 py-2 rounded-lg font-bold"
                     >
-                        {cards?.length === 0
-                            ? itemMode
-                                ? '到商品清單新增商品'
-                                : '到型錄與卡表匯入卡表'
-                            : itemMode && !activeStock(box!)
-                              ? '前往上架露天'
-                              : itemMode
-                                ? '回到這個周邊'
-                                : '回到這盒'}
+                        {cards?.length === 0 ? (itemMode ? '到商品清單新增商品' : '到型錄與卡表匯入卡表') : '到露天・庫存'}
                     </Link>
                 </div>
             </main>
@@ -207,13 +153,10 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
     }
 
     const pick = pickSummary(cards, selected)
-    const stock = stockSummary(qty)
     const timeProblem = timeError(openAt, closeAt, new Date())
     // 進度條：精簡字數，確保 375px 手機上 4 格完整顯示不截字
-    const labels = kind === 'STOCK' ? (itemMode ? ['商品清單', '填數量'] : ['型錄', '填張數']) : ['型錄', '時間', '選卡', '確認']
-    const at = { times: 1, pick: 2, confirm: 3, stock: 1 }[step]
-    // 換用途：另一種現在能開才給連結
-    const other = kind === 'STOCK' ? (canStartPreorder(box) ? 'preorder' : null) : activeStock(box) ? null : 'stock'
+    const labels = ['型錄', '時間', '選卡', '確認']
+    const at = { times: 1, pick: 2, confirm: 3 }[step]
 
     return (
         <main className="min-h-screen bg-gray-100 pb-28 text-gray-800">
@@ -237,11 +180,6 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                         <Link href="/admin" className="text-emerald-700 underline">
                             {itemMode ? '切換周邊 / 卡盒' : '換一盒'}
                         </Link>
-                        {other && (
-                            <Link href={`/admin/sell/${enc}?kind=${other}`} className="text-emerald-700 underline">
-                                {other === 'stock' ? '改用上架露天' : '改用單卡預購'}
-                            </Link>
-                        )}
                     </p>
                 </div>
 
@@ -282,16 +220,6 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                 )}
 
                 {step === 'pick' && <StepPick cards={cards} selected={selected} onChange={setSelected} />}
-                {step === 'stock' && (
-                    <>
-                        <p className="text-xs text-gray-600">
-                            {itemMode
-                                ? '填手上每個品項有幾件（沒填的算 0），建立後到露天導出設定價格。之後露天賣掉的可以在露天導出頁扣掉。'
-                                : '填手上每個品項有幾張（沒填的算 0），建立後到露天導出設定價格。群友看不到；之後露天賣掉的可以在露天導出頁扣掉。'}
-                        </p>
-                        <StepStock cards={cards} qty={qty} onChange={setQty} itemMode={itemMode} />
-                    </>
-                )}
 
                 {step === 'confirm' && (
                     <div className="space-y-3">
@@ -343,46 +271,24 @@ export default function SellWizard({ kind }: { kind: 'PREORDER' | 'STOCK' }) {
                 )}
             </div>
 
-            {/* 選卡 / 填張數：下方固定一列顯示目前選了多少，按下一步 */}
-            {(step === 'pick' || step === 'stock') && (
+            {/* 選卡：下方固定一列顯示目前選了多少，按下一步 */}
+            {step === 'pick' && (
                 <div className="fixed bottom-0 inset-x-0 bg-white border-t z-10">
                     <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
                         <p className="flex-1 text-sm leading-snug">
-                            {step === 'pick' ? (
-                                <>
-                                    <strong>已選 {pick.cardCount} 張卡</strong>
-                                    <br />
-                                    <span className="text-xs text-gray-500">
-                                        {pick.skuCount} 個品項{pick.skippedSkuCount > 0 && `（不賣 ${pick.skippedSkuCount} 個）`}
-                                    </span>
-                                </>
-                            ) : (
-                                <>
-                                    <strong>
-                                        上架 {stock.skuCount} 項・共 {stock.totalQty} {itemMode ? '件' : '張'}
-                                    </strong>
-                                    <br />
-                                    <span className="text-xs text-gray-500">建立後直接到露天導出設定價格</span>
-                                </>
-                            )}
+                            <strong>已選 {pick.cardCount} 張卡</strong>
+                            <br />
+                            <span className="text-xs text-gray-500">
+                                {pick.skuCount} 個品項{pick.skippedSkuCount > 0 && `（不賣 ${pick.skippedSkuCount} 個）`}
+                            </span>
                         </p>
-                        {step === 'pick' ? (
-                            <button
-                                onClick={() => goto('confirm')}
-                                disabled={pick.skuCount === 0}
-                                className="shrink-0 bg-slate-800 text-white px-5 py-3 rounded-xl font-bold text-sm disabled:opacity-40"
-                            >
-                                下一步
-                            </button>
-                        ) : (
-                            <button
-                                onClick={createStock}
-                                disabled={busy || stock.skuCount === 0}
-                                className="shrink-0 bg-slate-800 text-white px-4 py-3 rounded-xl font-bold text-sm disabled:opacity-40"
-                            >
-                                {busy ? '建立中...' : '建立，去設價格'}
-                            </button>
-                        )}
+                        <button
+                            onClick={() => goto('confirm')}
+                            disabled={pick.skuCount === 0}
+                            className="shrink-0 bg-slate-800 text-white px-5 py-3 rounded-xl font-bold text-sm disabled:opacity-40"
+                        >
+                            下一步
+                        </button>
                     </div>
                 </div>
             )}

@@ -7,27 +7,28 @@ import { useParams, useSearchParams } from 'next/navigation'
 import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildTitle, exportImage, formulaPrice, photoSummary, sharedRefCards, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
 import { defaultRutenCategory, isItemMode, isSingleVariant } from '@/lib/box/category'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
-import LeftoverSaleToggle, { setLeftoverSale } from '@/app/admin/_components/leftover-sale-toggle'
-import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, rutenApi, saveSettings, type Preview } from './export-helpers'
-import StockQtyPanel from './stock-qty-panel'
+import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
+import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, rutenApi, saveSettings, type Preview, type PreviewItem } from './export-helpers'
+import { ExportQtyDialog, InventoryDialog, InventoryPanel, type StockItem } from './inventory-ops'
 import { ListingSettingsSection, PriceFormulaSection } from './settings-sections'
 import BatchPricePanel from './batch-price-panel'
 import JumpBar from './jump-bar'
 import { useJumpToRow } from '@/app/admin/_components/use-jump-to-row'
 import ItemRow from './item-row'
-import ExportChoiceDialog from './export-choice-dialog'
 import { usePhotoUpload } from './use-photo-upload'
 import { useIsAdmin } from '@/app/admin/_components/use-role'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
+import type { InventoryOp } from '@/lib/inventory/inventory-math'
 
-// 導出露天批量上架：匯出成 ruten_auction_new.csv
-// - 單卡預購的剩卡（網址沒帶 ?sale=）：公布配卡後還有剩的卡，數量 = 剩餘張數
-// - 上架露天（網址帶 ?sale=販售 id）：數量 = 手上張數，在這頁「手上張數」區改（露天賣掉的扣掉、補貨加上）；沒有群友價，露天價要個別指定或批次設定
-//   已結束的上架只能看
+// 露天／庫存：一個卡盒一份庫存（每個品項：預購剩卡＋手上現貨−在露天−露天已賣＝還能賣），導出露天批量上架 ruten_auction_new.csv
+// - 庫存區（inventory-ops）：每個品項的張數，點 ⋯ 追加撥出、撥回、記露天賣出、更正已賣、補貨、扣減
+// - 導出就是撥出：勾選沒建過賣場的品項，導出前確認每項撥幾張，伺服器記成「在露天」並回傳 CSV；群內現貨加購能買的同步變少，兩邊不會重複賣
+//   已上架的品項不再導出（會重複刊登），要多放幾張用「追加撥出」；全部撥回會清掉導出標記
+// - 網址帶 ?sale=：已結束的舊「上架露天」，只能看當時的張數與露天價
 // - 批次設定露天價：依稀有度一次填入露天價（只填進輸入框，按「儲存露天價」才生效）
 // - 開出張數還有一鍵預填、沒確認的品項時提醒（張數可能比手上的卡多，上架後會超賣），導出前再確認一次
-// - 開團的卡盒：上方有「群內剩卡加購」開關；群內加購還開著時按導出，先選「關閉群內加購再導出」或「兩邊都賣」
-// - 露天價 = 個別指定的露天價（存在資料庫），否則用公式從群友價計算
+// - 開團的卡盒：上方有「群內現貨加購」開關（管理員）
+// - 露天價 = 個別指定的露天價（存在品項上），否則用公式從群友價計算
 // - 上架設定與公式記在這台裝置的瀏覽器，下次匯出不用重填
 // - 匯出預覽上方有固定的搜尋列：輸入卡號後幾碼或卡名，跳到該卡並選取露天價欄
 // - 手機輸入時：鍵盤打開期間隱藏底部的導出列；點價格欄後自動捲到不被搜尋列或鍵盤遮住的位置
@@ -35,13 +36,12 @@ import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 //   （瀏覽器縮圖成 JPEG 後直接傳到 R2），實卡照按 ✕ 拿掉就回到參考圖；參考卡圖不會被刪或改。兩種都沒有的「圖片1」留空
 // - 照畫面上看到的導出：導出前提醒這次實卡照、參考圖、沒有圖各幾項，確認後才導出；同一張卡不同稀有度都用參考圖時在清單上方提醒
 // - 導出 = 下載 ruten_auction_new.csv + images.zip（瀏覽器從 R2 抓本次有照片的品項打包，圖片放在 ZIP 最外層）
-// - 防止重複刊登：導出過的品項預設不勾選；導出後剩卡張數變了會提醒到露天調整；沒有真的上傳到露天可清除導出標記
 //
 // 這個檔案管資料、勾選、露天價草稿與導出流程；畫面區塊拆在同資料夾：
-// settings-sections（公式、上架設定）、batch-price-panel、jump-bar（搜尋列；捲動用 _components/use-jump-to-row）、item-row、export-choice-dialog、
+// inventory-ops（庫存區、庫存操作、導出張數）、settings-sections（公式、上架設定）、batch-price-panel、jump-bar（搜尋列；捲動用 _components/use-jump-to-row）、item-row、
 // use-photo-upload（拍照上傳）、export-helpers（載入、下載、打包 ZIP）
 
-export default function RutenExport({ switcher }: { switcher?: React.ReactNode }) {
+export default function RutenExport() {
     const { code } = useParams<{ code: string }>()
     const sale = useSearchParams().get('sale')
     const api = rutenApi(code, sale)
@@ -50,8 +50,9 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     // 個別露天價的草稿：'' = 清除（改回公式）
     const [drafts, setDrafts] = useState<Record<number, string>>({})
     const [busy, setBusy] = useState(false)
-    // 群內剩卡加購還開著時，導出前的選擇視窗
-    const [choiceOpen, setChoiceOpen] = useState(false)
+    // 庫存操作視窗（哪個品項、預設選哪個操作）與導出前的撥出張數視窗
+    const [stockOp, setStockOp] = useState<{ item: StockItem; op?: InventoryOp['kind'] } | null>(null)
+    const [qtyDialog, setQtyDialog] = useState(false)
     // 有剩卡但還沒設露天價時，導出前的三選一視窗（去填價格 / 略過照樣導出 / 取消）
     const [noPriceDialog, setNoPriceDialog] = useState(false)
     // 勾選要導出的品項：沒改過的依預設（沒導出過的勾選）
@@ -59,8 +60,6 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     // 上次導出的檔案：手機瀏覽器可能擋掉連續下載，保留讓管理員分別再下載一次
     const [lastCsv, setLastCsv] = useState<{ blob: Blob; rows: number } | null>(null)
     const [lastZip, setLastZip] = useState<{ blob: Blob; count: number } | null>(null)
-    // 手上張數區塊有尚未儲存的修改
-    const [stockDirty, setStockDirty] = useState(false)
     const settingsLoaded = useRef(false)
     // LINE 內建瀏覽器不支援下載網頁產生的檔案：可以拍照、設定價格，導出要改用手機瀏覽器或電腦
     // （頁面資料在瀏覽器載入後才顯示，伺服器端算出 false 不會造成畫面不一致）
@@ -103,9 +102,12 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         return () => window.clearTimeout(timer)
     }, [settings, invalid, preview?.box])
 
-    // 上架露天：伺服器回傳所有品項（手上張數區可以從 0 改上去）；預覽只列有張數或導出過的
-    const allItems = preview?.items ?? []
-    const items = preview?.box?.stock ? allItems.filter((i) => i.qty > 0 || i.exportedAt) : allItems
+    // 伺服器回傳整盒每個品項（庫存區可以補貨）；導出預覽只列能撥的或已上架的
+    const allItems: PreviewItem[] = preview?.items ?? []
+    const history = !!preview?.box?.history
+    const stockItems = allItems.filter((i): i is StockItem => !!i.stock)
+    const items = history ? allItems : allItems.filter((i) => i.qty > 0 || i.exportedAt)
+    const preorder = preview?.box?.preorder ?? null
     // 公式設定有誤時先不算公式價，避免顯示錯誤的數字
     const formulaOf = (i: RutenItem) => (invalid ? null : formulaPrice(i.groupPrice, settings))
     const overrideValue = (i: RutenItem) => drafts[i.skuId] ?? (i.rutenPrice === null ? '' : String(i.rutenPrice))
@@ -118,11 +120,11 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         const v = overrideValue(i)
         return v !== '' ? Number(v) : formulaOf(i)
     }
-    // 可以導出：還有剩卡、有價格（剩卡為 0 的是導出過、現在賣完的品項，只顯示提醒）
-    const canExport = (i: RutenItem) => i.qty > 0 && finalOf(i) !== null
+    // 可以導出：沒建過賣場、還能撥、有價格（已上架的要多放用「追加撥出」，再導出會重複刊登）
+    const canExport = (i: RutenItem) => !history && !i.exportedAt && i.qty > 0 && finalOf(i) !== null
     const exportable = items.filter(canExport)
-    // 有剩卡、但沒有露天價（也算不出公式價）的：不會導出，導出前提醒、可以一項一項跳過去填
-    const noPrice = preview?.box?.ended ? [] : items.filter((i) => i.qty > 0 && finalOf(i) === null)
+    // 能撥、但沒有露天價（也算不出公式價）的：不會導出，導出前提醒、可以一項一項跳過去填
+    const noPrice = history ? [] : items.filter((i) => !i.exportedAt && i.qty > 0 && finalOf(i) === null)
     const [fixingPrice, setFixingPrice] = useState(false)
     const dirty = Object.keys(drafts).length > 0
     // 導出中（打包照片、產生 CSV）：換到後台其他頁會在背景做完並自動下載，不用問；
@@ -133,14 +135,14 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     const itemModeFlag = isItemMode(preview?.box)
     const qtyWord = itemModeFlag ? '數量' : '張數'
     // 已結束（唯讀）又沒有剛導出的檔案要補下載：底部導出列只會是灰掉的按鈕，不佔手機畫面
-    const hideBottomBar = !!preview?.box?.ended && !lastCsv && !lastZip
+    const hideBottomBar = history && !lastCsv && !lastZip
     useLeaveGuard(
-        exporting || photo.anyUploading || dirty || stockDirty,
+        exporting || photo.anyUploading || dirty,
         exporting || photo.anyUploading
             ? null
             : () => ({
                   title: '尚未儲存變更',
-                  message: `還有沒儲存的露天價或手上${qtyWord}修改，現在離開會遺失這些修改。確定離開？`,
+                  message: '還有沒儲存的露天價修改，現在離開會遺失這些修改。確定離開？',
                   confirmText: '放棄並離開',
               })
     )
@@ -152,16 +154,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         setFixingPrice(true)
         jump.jump(target.skuId)
     }
-    const isPicked = (i: RutenItem) => canExport(i) && (picked[i.skuId] ?? !i.exportedAt)
+    const isPicked = (i: RutenItem) => canExport(i) && (picked[i.skuId] ?? true)
     const selected = exportable.filter(isPicked)
     const totalQty = selected.reduce((sum, i) => sum + i.qty, 0)
     // 圖片：沒有實卡照的用參考圖（photoSummary），兩種都沒有的才算沒照片
     const photos = photoSummary(selected)
     const missingPhotos = photos.none
     const sharedRef = sharedRefCards(items.filter((i) => i.qty > 0))
-    // 導出後剩卡張數變了（退卡、群內又買走等），要到露天手動調整數量
-    const qtyChanged = items.filter((i) => i.exportedAt && i.exportedQty !== null && i.exportedQty !== i.qty)
-    const exportedCount = items.filter((i) => i.exportedAt).length
 
     const setDraftPrice = (item: RutenItem, value: string) => {
         const orig = item.rutenPrice === null ? '' : String(item.rutenPrice)
@@ -176,43 +175,12 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         })
     }
 
-    // 導出紀錄的調整（PATCH）：清除導出標記，或記下已在露天調整數量
-    const patchExported = async (body: Record<string, number[]>, failLabel: string) => {
-        setBusy(true)
-        try {
-            const data = await fetch(api, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-            }).then((r) => r.json())
-            if (!data.success) throw new Error(data.error)
-            setPreview(await loadPreview(api))
-            return true
-        } catch (e) {
-            console.error(e)
-            await notify(`${failLabel}：${e instanceof Error ? e.message : '請確認網路狀態'}`)
-            return false
-        } finally {
-            setBusy(false)
-        }
+    // 庫存操作存好後：重新載入（能撥的張數、導出標記都可能變了），露天價草稿保留
+    const afterStockOp = async () => {
+        setStockOp(null)
+        setPicked({})
+        setPreview(await loadPreview(api))
     }
-
-    // 清除導出標記：下載後沒有真的上傳到露天時使用，品項會回到「未導出」
-    const clearExported = async (targets: RutenItem[]) => {
-        if (targets.length === 0) return
-        const label = targets.length === 1 ? `${targets[0].cardNumber} ${targets[0].rarity}` : `${targets.length} 個品項`
-        if (!(await ask(`清除 ${label} 的導出標記？\n\n只有在下載後「沒有」上傳到露天時才清除；已經上架的再導出一次會在露天重複刊登。`, { danger: true, confirmText: '清除' }))) return
-        if (await patchExported({ clearExported: targets.map((i) => i.skuId) }, '清除失敗')) {
-            setPicked((p) => {
-                const next = { ...p }
-                for (const i of targets) delete next[i.skuId]
-                return next
-            })
-        }
-    }
-
-    // 已在露天把數量改成目前剩卡張數：導出紀錄的張數更新為目前張數，提醒消失
-    const markQtyAdjusted = (targets: RutenItem[]) => patchExported({ qtyAdjusted: targets.map((i) => i.skuId) }, '更新失敗')
 
     // 批次設定露天價：只填進露天價欄的草稿
     const applyBatch = (skuIds: number[], value: string) =>
@@ -286,16 +254,6 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
             await notify('還有照片上傳中，請等上傳完成再導出')
             return
         }
-        if (
-            stockDirty &&
-            !(await ask(`「手上${qtyWord}」還有尚未儲存的修改，現在導出會使用舊的${qtyWord}。\n\n確定要照舊${qtyWord}導出？`, {
-                title: `手上${qtyWord}尚未儲存`,
-                confirmText: `照舊${qtyWord}導出`,
-                cancelText: `先回去存${qtyWord}`,
-            }))
-        ) {
-            return
-        }
         // 有剩卡但沒有露天價的：不會導出，先顯示三選一對話框（按取消或 Esc 不會繼續導出）
         if (!skipNoPriceCheck && noPrice.length > 0) {
             setNoPriceDialog(true)
@@ -339,24 +297,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         ) {
             return
         }
-        if (preview?.box && !preview.box.direct && !preview.box.leftoverClosedAt) {
-            setChoiceOpen(true)
-            return
-        }
-        handleExport()
+        // 最後確認每項撥幾張（預設 = 能撥的全部），按導出才送出
+        setQtyDialog(true)
     }
 
-    // 選擇視窗：關閉群內加購再導出（剩卡只在露天賣）
-    const closeAndExport = async () => {
-        setChoiceOpen(false)
-        setBusy(true)
-        const ok = await setLeftoverSale(code, false)
-        if (ok) setPreview(await loadPreview(api))
-        setBusy(false)
-        if (ok) await handleExport()
-    }
-
-    const handleExport = async () => {
+    // qty：每項撥給露天的張數（導出就是撥出）
+    const handleExport = async (qty: Map<number, number>) => {
+        setQtyDialog(false)
         saveSettings(settings, preview?.box)
         setBusy(true)
         setExporting(true)
@@ -365,7 +312,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
         try {
             // 有改過但還沒存的露天價先存，匯出才會用到
             if (!(await saveOverrides())) return
-            const skuIds = selected.map((i) => i.skuId)
+            const exportItems = selected.map((i) => ({ skuId: i.skuId, qty: qty.get(i.skuId) ?? i.qty }))
             // 先打包照片：有照片抓不到就停在這裡，還沒產生 CSV、也不會記為已導出
             // 實卡照優先；沒有實卡照的用參考卡圖（跟畫面上顯示的一樣）
             const images = selected.flatMap((item) => {
@@ -391,7 +338,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 // photoSkuIds：ZIP 裡有照片的品項，CSV「圖片1」只替這些品項填檔名（頁面資料較舊時，CSV 才不會寫到 ZIP 沒有的圖檔）
-                body: JSON.stringify({ ...settings, skuIds, photoSkuIds: images.map((i) => i.item.skuId) }),
+                body: JSON.stringify({ ...settings, items: exportItems, photoSkuIds: images.map((i) => i.item.skuId) }),
             })
             if (!res.ok) {
                 const data = await res.json().catch(() => ({ error: '匯出失敗' }))
@@ -415,7 +362,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     `到露天「批量新登商品」分別選擇 CSV${zip ? ' 和 ZIP' : ''} 上傳。` +
                     (zip ? '\n沒看到 ZIP 下載的話，按頁面下方的「再下載圖片 ZIP」。' : '') +
                     (replaced > 0
-                        ? `\n\n⚠️ 有 ${replaced} 列含有 Big5 無法表示的字（例如表情符號、部分日文），已變成「?」。可以改用 UTF-8 編碼，清除導出標記後再匯出一次，或調整範本。`
+                        ? `\n\n⚠️ 有 ${replaced} 列含有 Big5 無法表示的字（例如表情符號、部分日文），已變成「?」。可以改用 UTF-8 編碼，在庫存區把這些品項全部撥回後再導出一次，或調整範本。`
                         : '')
             )
 
@@ -432,7 +379,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
             console.error(e)
             await notify(
                 serverExported
-                    ? '品項已記為已導出，但下載檔案時發生錯誤。請重新整理頁面，若沒有拿到檔案，清除這些品項的導出標記後再導出。'
+                    ? '品項已記為已導出，但下載檔案時發生錯誤。請重新整理頁面，若沒有拿到檔案，在庫存區把這些品項全部撥回後再導出。'
                     : '匯出請求失敗，請確認網路狀態'
             )
         } finally {
@@ -447,8 +394,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
     if (preview.error || !preview.box) {
         return (
             <main className="min-h-screen bg-gray-100 text-gray-800">
-                <AdminHeader title="🛒 導出露天批量上架工具" backHref={adminHome(code)} />
-                <div className="max-w-2xl mx-auto p-4">{switcher}</div>
+                <AdminHeader title="🛒 露天・庫存" backHref={adminHome(code)} />
                 <p className="p-8 text-center text-gray-500">{preview.error || '找不到此卡盒'}</p>
             </main>
         )
@@ -463,17 +409,19 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
           : `勾選 ${selected.length} 項・${totalQty} ${unit}${missingPhotos > 0 ? `・${missingPhotos} 項沒照片` : ''}${
                 dirty ? `・${Object.keys(drafts).length} 項露天價未儲存` : ''
             }`
+    // 預購還沒公布配卡：預購裡的品項先不能撥；公布了但還沒定版：預購剩卡先不能撥（手上現貨可以）
+    const pendingCount = stockItems.filter((i) => i.stock.pending).length
+    const waitLock = !!preorder?.allocatedAt && !preorder.pricesLockedAt && preorder.status !== 'ARCHIVED'
 
     return (
         <main className={`min-h-screen bg-gray-100 text-gray-800 ${hideBottomBar ? 'pb-6' : lastCsv || lastZip ? 'pb-36' : 'pb-28'}`}>
             <AdminHeader
-                title="🛒 導出露天批量上架工具"
-                subtitle={`${preview.box.stock ? '露天上架' : preview.box.direct ? '不開團' : '單卡預購庫存'} ${items.filter((i) => i.qty > 0).length} 項`}
+                title="🛒 露天・庫存"
+                subtitle={history ? '已結束的露天上架' : `可導出 ${exportable.length} 項・在露天 ${stockItems.reduce((n, i) => n + i.stock.ruten, 0)} ${unit}`}
                 backHref={adminHome(code)}
             />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
-                {switcher}
                 {inLine && (
                     <div className="bg-rose-50 border border-rose-300 text-rose-900 text-xs p-3 rounded-lg space-y-2">
                         <p>
@@ -484,62 +432,35 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                             用手機瀏覽器開啟這頁
                         </button>
                         <p className="text-[11px] text-rose-700">
-                            手機瀏覽器的登入和 LINE 分開，第一次開啟要再用 LINE 登入一次，登入後回到首頁，再進入這個卡盒的露天導出。
+                            手機瀏覽器的登入和 LINE 分開，第一次開啟要再用 LINE 登入一次，登入後回到首頁，再進入這個卡盒的露天・庫存。
                         </p>
                     </div>
                 )}
-                {preview.box.stock ? (
-                    <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
+                {history ? (
+                    <div className="bg-slate-100 border border-slate-300 text-slate-700 text-xs p-3 rounded-lg space-y-1">
                         <p>
-                            <strong>露天上架</strong>（{new Date(preview.box.createdAt).toLocaleDateString()} 開始）：
-                            {itemMode ? '數量 = 手上數量。' : '群友看不到，數量 = 手上張數。'}
-                            {preview.box.ended && <strong> 這次上架已經結束，只能查看。</strong>}
+                            <strong>📦 已結束的露天上架</strong>
+                            {preview.box.createdAt && `（${new Date(preview.box.createdAt).toLocaleDateString()} 開始）`}：只能查看當時的{qtyWord}、露天價與導出紀錄。
                         </p>
-                        <p>
-                            {itemMode
-                                ? '露天價請在下方逐項填寫，或用「批次設定露天價」依款式一次填入。'
-                                : '沒有群友價，露天價請在下方逐張填寫，或用「批次設定露天價」依稀有度一次填入。'}
-                        </p>
-                    </div>
-                ) : preview.box.direct ? (
-                    <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
-                        <p>
-                            這盒<strong>沒有開團</strong>（準備中，群友看不到），數量 = 開盒配卡頁填的開出張數。
-                            {items.length === 0 && ' 目前還沒有填開出張數的品項。'}
-                        </p>
-                        <p>沒有群友價，露天價請在下方逐張填寫，或用「批次設定露天價」依稀有度一次填入。</p>
-                        <Link href={`/admin/opening/${encodeURIComponent(preview.box.code)}`} className="inline-block underline font-bold">
-                            🎴 到開盒配卡填開出張數 →
+                        <Link href={`/admin/ruten/${encodeURIComponent(preview.box.code)}`} className="inline-block underline font-bold">
+                            到現在的露天・庫存 →
                         </Link>
                     </div>
                 ) : (
-                    <div className="space-y-1 text-xs">
-                        {preview.box.ended && (
-                            <div className="bg-slate-100 border border-slate-300 text-slate-700 p-3 rounded-lg">
-                                <strong>📦 這次單卡預購已結束</strong>：目前為唯讀狀態，無法再修改露天價、變更實卡照或導出。
-                            </div>
-                        )}
-                        <p className="text-gray-500">
-                            匯出公布配卡後還有剩的卡，數量為剩餘張數。露天價和群友價分開：可在下方個別指定，沒指定的依「露天價公式」從群友價計算。
+                    <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
+                        <p>
+                            這盒的{itemMode ? '商品' : '卡'}一個品項一份庫存：{preorder ? '預購剩卡和' : ''}手上現貨一起算「還能賣」。
+                            導出就是撥給露天，群內現貨加購能買的會同步變少，兩邊不會重複賣出。
                         </p>
+                        {pendingCount > 0 && <p>・預購還沒公布配卡：預購裡的 {pendingCount} 個品項先不能撥給露天。</p>}
+                        {waitLock && <p>・價格還沒定版：預購剩卡要等定版才能撥，現在只能撥手上現貨。</p>}
+                        {!preorder && <p>・沒有群友價，露天價請在下方逐項填寫，或用「批次設定露天價」一次填入。</p>}
                     </div>
                 )}
-                {preview.box.stock && !preview.box.ended && (
-                    <StockQtyPanel
-                        items={allItems}
-                        api={api}
-                        itemMode={itemMode}
-                        onSaved={async () => setPreview(await loadPreview(api))}
-                        onDirtyChange={setStockDirty}
-                    />
-                )}
-                {/* 開團的卡盒：群內剩卡加購開關（剩卡轉露天時關閉，避免兩邊重複賣出） */}
-                {!preview.box.direct && !preview.box.stock && !preview.box.ended && admin && (
-                    <LeftoverSaleToggle
-                        code={preview.box.code}
-                        closedAt={preview.box.leftoverClosedAt}
-                        onChange={async () => setPreview(await loadPreview(api))}
-                    />
+                {!history && <InventoryPanel items={stockItems} itemMode={itemMode} readOnly={false} onOpen={(item, op) => setStockOp({ item, op })} />}
+                {/* 開團的卡盒：群內現貨加購開關（管理員） */}
+                {!history && admin && preorder?.allocatedAt && preorder.status !== 'ARCHIVED' && (
+                    <LeftoverSaleToggle code={preview.box.code} closedAt={preorder.leftoverClosedAt} onChange={async () => setPreview(await loadPreview(api))} />
                 )}
                 {preview.prefilledCount > 0 && (
                     <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs p-3 rounded-lg space-y-1">
@@ -556,37 +477,8 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     導出會下載 <code>ruten_auction_new.csv</code> 和 <code>{IMAGES_ZIP_NAME}</code>（有照片的品項），在露天「批量新登商品」分別選擇 CSV 和 ZIP 上傳。
                     第一次使用建議先勾 2～3 項試匯入，確認照片有帶進去。
                 </p>
-                {qtyChanged.length > 0 && !preview.box.ended && (
-                    <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs p-3 rounded-lg space-y-1">
-                        <p>
-                            ⚠️ 有 <strong>{qtyChanged.length}</strong> 項導出後{itemMode ? '數量' : '庫存張數'}變了，請到露天後台調整數量（不要重新導出，會重複刊登）：
-                        </p>
-                        <ul className="space-y-0.5">
-                            {qtyChanged.map((i) => (
-                                <li key={i.skuId} className="flex items-center gap-2">
-                                    <span className="flex-1">
-                                        {i.cardNumber}
-                                        {!(itemMode && isSingleVariant(i.rarity)) && ` ${i.rarity}`}：露天 {i.exportedQty} {unit} → 目前剩 <strong>{i.qty}</strong> {unit}
-                                    </span>
-                                    <button
-                                        onClick={() => markQtyAdjusted([i])}
-                                        disabled={busy}
-                                        className="shrink-0 underline font-bold disabled:opacity-40"
-                                    >
-                                        已在露天改好
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                        {qtyChanged.length > 1 && (
-                            <button onClick={() => markQtyAdjusted(qtyChanged)} disabled={busy} className="underline font-bold disabled:opacity-40">
-                                全部已在露天改好
-                            </button>
-                        )}
-                    </div>
-                )}
 
-                {!preview.box.stock && !preview.box.direct && <PriceFormulaSection settings={settings} update={update} />}
+                {preorder && <PriceFormulaSection settings={settings} update={update} />}
                 <ListingSettingsSection
                     settings={settings}
                     update={update}
@@ -601,7 +493,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                         <h2 className="font-bold text-sm text-slate-700">
                             👀 匯出預覽（勾選 {selected.length} / {exportable.length} 項）
                         </h2>
-                        {!preview.box.ended && dirty && (
+                        {!history && dirty && (
                             <button
                                 onClick={handleSaveOverrides}
                                 disabled={busy || draftError}
@@ -626,13 +518,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                             </>
                         )}
                     </p>
-                    {!preview.box.ended && exportable.length > 0 && (
+                    {!history && exportable.length > 0 && (
                         <div className="flex flex-wrap gap-x-3 gap-y-1 px-4 pb-2 text-[11px]">
                             <button
-                                onClick={() => setPicked(Object.fromEntries(exportable.map((i) => [i.skuId, !i.exportedAt])))}
+                                onClick={() => setPicked(Object.fromEntries(exportable.map((i) => [i.skuId, true])))}
                                 className="underline text-slate-600"
                             >
-                                只勾沒導出過的
+                                全部勾選
                             </button>
                             <button
                                 onClick={() => setPicked(Object.fromEntries(exportable.map((i) => [i.skuId, false])))}
@@ -640,15 +532,6 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                             >
                                 全部不勾
                             </button>
-                            {exportedCount > 0 && (
-                                <button
-                                    onClick={() => clearExported(items.filter((i) => i.exportedAt))}
-                                    disabled={busy}
-                                    className="underline text-gray-400 disabled:opacity-40"
-                                >
-                                    清除全部導出標記（{exportedCount}）
-                                </button>
-                            )}
                         </div>
                     )}
 
@@ -668,13 +551,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                             )}
                         </p>
                     )}
-                    {!preview.box.ended && items.length > 0 && (
+                    {!history && items.length > 0 && (
                         <BatchPricePanel
                             items={items}
                             overrideValue={overrideValue}
                             onApply={applyBatch}
                             itemMode={itemMode}
-                            defaultOpen={!itemMode && !!((preview.box.stock || preview.box.direct) && noPrice.length > 0)}
+                            defaultOpen={!itemMode && !preorder && noPrice.length > 0}
                         />
                     )}
                     {items.length > 0 && (
@@ -694,11 +577,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     )}
                     {items.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">
-                            {preview.box.stock
-                                ? `目前手上${qtyWord}都是 0，請在上方「📦 手上${qtyWord} → 調整${qtyWord}」填入${qtyWord}。`
-                                : preview.box.direct
-                                  ? '還沒有填開出張數的品項，請先到開盒配卡填寫。'
-                                  : '目前沒有庫存。'}
+                            {stockItems.length > 0 ? `目前沒有能導出的品項。手上有現貨的話，在上方庫存區補貨後再導出。` : '目前沒有庫存。'}
                         </p>
                     ) : (
                         <div className="divide-y divide-gray-100 text-xs">
@@ -715,13 +594,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                                     highlighted={jump.highlight === i.skuId}
                                     uploading={!!photo.uploading[i.skuId]}
                                     busy={busy}
-                                    readOnly={preview.box?.ended ?? false}
+                                    readOnly={history}
                                     itemMode={itemMode}
                                     boxCode={preview.box?.code}
                                     onPick={(checked) => setPicked((p) => ({ ...p, [i.skuId]: checked }))}
                                     onOpenPhoto={() => photo.openPicker(i)}
                                     onRemovePhoto={() => photo.remove(i, itemModeFlag)}
-                                    onClearExported={() => clearExported([i])}
+                                    onOpenStock={i.stock ? () => setStockOp({ item: i as StockItem, op: 'allot' }) : undefined}
                                     onPriceChange={(v) => setDraftPrice(i, v)}
                                     onPriceFocus={jump.keepInputVisible}
                                 />
@@ -762,7 +641,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                 )}
                 <div className="max-w-2xl mx-auto flex items-center gap-2">
                     <span className={`flex-1 min-w-0 text-xs ${invalid || draftError ? 'text-amber-700' : 'text-gray-500'}`}>{footerMessage}</span>
-                    {!preview.box.ended && dirty && (
+                    {!history && dirty && (
                         <button
                             type="button"
                             onClick={handleSaveOverrides}
@@ -780,7 +659,7 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                     ) : (
                         <button
                             onClick={() => void handleExportClick(false)}
-                            disabled={busy || photo.anyUploading || (selected.length === 0 && noPrice.length === 0) || !!invalid || draftError || preview.box.ended}
+                            disabled={busy || photo.anyUploading || (selected.length === 0 && noPrice.length === 0) || !!invalid || draftError || history}
                             className="shrink-0 bg-orange-600 text-white px-4 py-2.5 rounded-lg font-bold text-sm hover:bg-orange-700 disabled:opacity-40"
                         >
                             {busy ? (exportProgress ?? '處理中...') : '⬇️ 導出露天'}
@@ -836,16 +715,13 @@ export default function RutenExport({ switcher }: { switcher?: React.ReactNode }
                 </div>
             )}
 
-            {/* 群內剩卡加購還開著時，導出前先選擇 */}
-            {choiceOpen && (
-                <ExportChoiceDialog
-                    onCloseAndExport={admin ? closeAndExport : undefined}
-                    onExportBoth={() => {
-                        setChoiceOpen(false)
-                        handleExport()
-                    }}
-                    onCancel={() => setChoiceOpen(false)}
-                />
+            {/* 導出前確認每項撥幾張 */}
+            {qtyDialog && (
+                <ExportQtyDialog items={selected.filter((i): i is StockItem => !!(i as PreviewItem).stock)} itemMode={itemMode} onConfirm={(q) => void handleExport(q)} onCancel={() => setQtyDialog(false)} />
+            )}
+            {/* 庫存操作：追加撥出、撥回、記露天賣出、更正已賣、補貨、扣減 */}
+            {stockOp && (
+                <InventoryDialog item={stockOp.item} api={api} itemMode={itemMode} initialOp={stockOp.op} onDone={() => void afterStockOp()} onClose={() => setStockOp(null)} />
             )}
         </main>
     )

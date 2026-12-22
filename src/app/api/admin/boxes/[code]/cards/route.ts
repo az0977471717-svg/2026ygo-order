@@ -38,6 +38,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                         select: {
                             id: true,
                             rarity: true,
+                            // 撥給過露天（在露天或露天已賣）的品項不能刪；手上現貨顯示在周邊款式上
+                            onHandQty: true,
+                            rutenQty: true,
+                            rutenSoldQty: true,
+                            rutenExportedAt: true,
                             ...(itemMode
                                 ? {
                                       saleItems: {
@@ -68,14 +73,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                         itemMode && 'saleItems' in s && Array.isArray(s.saleItems)
                             ? summarizeRutenActivity(s.saleItems)
                             : { activeQty: 0, activeExported: false, locked: false }
+                    const stockLocked = s.rutenQty > 0 || s.rutenSoldQty > 0
                     return {
                         id: s.id,
                         rarity: s.rarity,
                         ticketCount,
-                        rutenLocked: act.locked,
-                        activeQty: act.activeQty,
-                        activeExported: act.activeExported,
-                        locked: ticketCount > 0 || act.locked,
+                        rutenLocked: act.locked || stockLocked,
+                        activeQty: act.activeQty + s.onHandQty,
+                        activeExported: act.activeExported || s.rutenExportedAt !== null,
+                        locked: ticketCount > 0 || act.locked || stockLocked,
                     }
                 }),
             })),

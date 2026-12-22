@@ -28,8 +28,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 // body 規則見 lib/sale/sale-input：
 // - 單卡預購 { kind: 'PREORDER', openAt, closeAt, skuIds, publish }：一盒只能一次（卡盒發售前開），已經有過就不能再建；
 //   只有勾選的品項建販售品項（群友只看得到、只能訂這些）；publish = true 時直接公開（OPEN），否則準備中，之後在卡盒設定頁公開
-// - 上架露天 { kind: 'STOCK', items: [{ skuId, qty }] }：同時只能開一次（補貨在那次加張數，結束後可以再開），可以跟單卡預購同時進行；準備中、沒有開放 / 截單時間，群友看不到；
-//   每個品項都建販售品項，張數 = 手上張數（沒填的算 0），接著到露天導出設定價格
+// - 上架露天（kind: 'STOCK'）不再建立：手上現貨記在品項上（露天・庫存頁補貨、導出）；下面 STOCK 的程式留給搬移前的舊資料，之後整理
 // 已經有的實卡照（露天照片）跟著品項帶到新的販售
 // 只有管理員能用
 export async function POST(request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -45,8 +44,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const box = await prisma.box.findUnique({ where: await shopBoxWhere(code), select: { id: true, mode: true } })
         if (!box) return NextResponse.json({ success: false, error: '找不到此項目' }, { status: 404 })
         const itemMode = isItemMode(box)
-        if (itemMode && input.kind === 'PREORDER') {
-            return NextResponse.json({ success: false, error: '周邊商品目前僅支援上架露天，不開放單卡預購' }, { status: 400 })
+        // 上架露天不再另開一次販售：一盒一份庫存，手上現貨在露天・庫存頁補上、導出（舊的上架露天搬移時都會結束）
+        if (input.kind === 'STOCK') {
+            return NextResponse.json({ success: false, error: '上架露天改到「露天・庫存」：補手上現貨後導出露天，不用另外開一次販售' }, { status: 400 })
+        }
+        if (itemMode) {
+            return NextResponse.json({ success: false, error: '周邊商品不開放單卡預購；手上的現貨在「露天・庫存」補上、導出露天' }, { status: 400 })
         }
 
         // 別台正在匯入或補圖時先不開賣：開賣要依卡表建販售品項，卡表還在變
@@ -57,52 +60,32 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const sale = await prisma.$transaction(async (tx) => {
             // 型錄操作與建立販售互斥：鎖住卡盒，確認期間沒有人同時建立販售或改卡表
             if (!(await lockBoxCatalog(tx, box.id))) throw new BoxConflict('找不到此項目')
-            if (input.kind === 'PREORDER' && (await tx.sale.count({ where: { boxId: box.id, kind: 'PREORDER' } })) > 0) {
-                throw new BoxConflict('這盒已經開過單卡預購了（一盒只開一次）；剩下的卡可以「上架露天」')
-            }
-            if (input.kind === 'STOCK' && (await tx.sale.count({ where: { boxId: box.id, kind: 'STOCK', status: { not: 'ARCHIVED' } } })) > 0) {
-                throw new BoxConflict('已經有一次露天上架開著（同時只能一次）；補貨請在那次的露天導出頁加數量，要重開請先結束')
+            if ((await tx.sale.count({ where: { boxId: box.id, kind: 'PREORDER' } })) > 0) {
+                throw new BoxConflict('這盒已經開過單卡預購了（一盒只開一次）；剩下的卡和手上現貨在「露天・庫存」上露天')
             }
             const skus = await tx.cardSku.findMany({ where: { card: { boxId: box.id } }, select: { id: true, rutenPrice: true, rutenImageUrl: true } })
-            if (skus.length === 0) throw new BoxConflict(itemMode ? '還沒有商品，請先到商品清單新增' : '卡盒還沒有卡片，請先匯入卡表')
+            if (skus.length === 0) throw new BoxConflict('卡盒還沒有卡片，請先匯入卡表')
             const boxSkuIds = new Set(skus.map((s) => s.id))
-            const requested = input.kind === 'PREORDER' ? input.skuIds : input.items.map((i) => i.skuId)
-            if (requested.some((id) => !boxSkuIds.has(id))) {
+            if (input.skuIds.some((id) => !boxSkuIds.has(id))) {
                 throw new BoxConflict('有品項已經不在這個卡盒（可能剛被移除），請重新整理後再選')
             }
 
             const created = await tx.sale.create({
-                data:
-                    input.kind === 'PREORDER'
-                        ? { boxId: box.id, kind: 'PREORDER', status: input.publish ? 'OPEN' : 'DRAFT', openAt: input.openAt, closeAt: input.closeAt }
-                        : { boxId: box.id, kind: 'STOCK', status: 'DRAFT' },
+                data: { boxId: box.id, kind: 'PREORDER', status: input.publish ? 'OPEN' : 'DRAFT', openAt: input.openAt, closeAt: input.closeAt },
                 select: { id: true },
             })
             // 露天價、實卡照存在品項上（card_skus）；新販售的品項帶一份副本（已結束的露天上架看副本，見 lib/ruten/sku-ruten）
             const rutenOf = new Map(skus.map((r) => [r.id, { rutenPrice: r.rutenPrice, rutenImageUrl: r.rutenImageUrl }]))
-            let afterVal: Prisma.InputJsonObject
-            if (input.kind === 'PREORDER') {
-                await tx.saleItem.createMany({
-                    data: input.skuIds.map((skuId) => ({ saleId: created.id, skuId, ...rutenOf.get(skuId) })),
-                })
-                afterVal = {
-                    kind: 'PREORDER',
-                    openAt: input.openAt,
-                    closeAt: input.closeAt,
-                    publish: input.publish,
-                    skuCount: input.skuIds.length,
-                    skippedSkuCount: skus.length - input.skuIds.length,
-                }
-            } else {
-                const qtyOf = new Map(input.items.map((i) => [i.skuId, i.qty]))
-                await tx.saleItem.createMany({
-                    data: skus.map((s) => ({ saleId: created.id, skuId: s.id, pulledQty: qtyOf.get(s.id) ?? 0, ...rutenOf.get(s.id) })),
-                })
-                afterVal = {
-                    kind: 'STOCK',
-                    skuCount: input.items.filter((i) => i.qty > 0).length,
-                    totalQty: input.items.reduce((sum, i) => sum + i.qty, 0),
-                }
+            await tx.saleItem.createMany({
+                data: input.skuIds.map((skuId) => ({ saleId: created.id, skuId, ...rutenOf.get(skuId) })),
+            })
+            const afterVal: Prisma.InputJsonObject = {
+                kind: 'PREORDER',
+                openAt: input.openAt,
+                closeAt: input.closeAt,
+                publish: input.publish,
+                skuCount: input.skuIds.length,
+                skippedSkuCount: skus.length - input.skuIds.length,
             }
             await tx.auditLog.create({
                 data: { shopId, boxId: box.id, saleId: created.id, actorUserId: auth.user.id, actionType: 'SALE_CREATE', afterVal },
@@ -111,7 +94,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         })
 
         // 公開的話大廳要馬上出現
-        revalidateBox(code, input.kind === 'PREORDER' && input.publish)
+        revalidateBox(code, input.publish)
         return NextResponse.json({ success: true, saleId: sale.id })
     } catch (error: unknown) {
         if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })

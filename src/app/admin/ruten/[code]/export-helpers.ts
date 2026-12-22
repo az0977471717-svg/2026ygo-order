@@ -4,6 +4,7 @@ import { zipSync } from 'fflate'
 import { DEFAULT_ITEM_RUTEN_SETTINGS, DEFAULT_RUTEN_SETTINGS, rutenImageFileName, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
 import { defaultRutenCategory, isItemMode } from '@/lib/box/category'
 import { runPool } from '@/lib/core/pool'
+import type { StockView } from './inventory-ops'
 
 // 露天導出頁用的非畫面工具：載入預覽、上架設定存在瀏覽器、下載檔案、打包照片 ZIP
 
@@ -11,22 +12,23 @@ const SETTINGS_KEY = 'ruten-export-settings'
 const ITEM_SETTINGS_KEY = 'ruten-export-settings-item'
 export const IMAGES_ZIP_NAME = 'images.zip'
 
-// direct：沒有群友訂單（上架露天、或還沒公開的單卡預購），數量 = 開出張數 / 手上張數
-// stock：上架露天（kind = STOCK），張數在這頁改；ended：這次上架已結束（只能看）
+// history：已結束的露天上架（舊的上架露天，只能看當時的張數與露天價）；其他是這盒現在的庫存（一個品項一份）
+// preorder：這盒的單卡預購（沒有就是 null）
+// 現在的庫存每項帶 stock；歷史頁沒有（只用 RutenItem 的欄位）
+export type PreviewItem = RutenItem & { stock?: StockView }
+export type PreviewBox = {
+    code: string
+    name: string
+    mode?: string
+    category?: string
+    history: boolean
+    saleId?: number
+    createdAt?: string
+    preorder?: { status: string; allocatedAt: string | null; pricesLockedAt: string | null; leftoverClosedAt: string | null } | null
+}
 export type Preview = {
-    box: {
-        code: string
-        name: string
-        mode?: string
-        category?: string
-        direct: boolean
-        stock: boolean
-        ended: boolean
-        saleId: number
-        createdAt: string
-        leftoverClosedAt: string | null
-    } | null
-    items: RutenItem[]
+    box: PreviewBox | null
+    items: PreviewItem[]
     prefilledCount: number // 開出張數還是預填、沒確認的品項數
     error: string
 }
@@ -40,7 +42,13 @@ export async function loadPreview(api: string): Promise<Preview> {
         const res = await fetch(api)
         const data = await res.json()
         return data.success
-            ? { box: data.box, items: data.items, prefilledCount: data.prefilledCount ?? 0, error: '' }
+            ? {
+                  box: data.box,
+                  // 已上架的品項：導出標記旁顯示現在在露天幾張
+                  items: (data.items as PreviewItem[]).map((i) => (i.stock ? { ...i, exportedQty: i.stock.ruten } : i)),
+                  prefilledCount: data.prefilledCount ?? 0,
+                  error: '',
+              }
             : { box: null, items: [], prefilledCount: 0, error: data.error }
     } catch (e) {
         console.error(e)

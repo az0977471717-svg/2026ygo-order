@@ -23,7 +23,12 @@ export type SaleSummary = {
     exportedQty: number // 這些品項最後一次導出的張數合計
 }
 
-export type BoxSales = { sales: SaleSummary[] }
+// 這盒的庫存合計（品項上的張數，lib/box/admin-boxes 算）：在露天、露天已賣、手上現貨、已上架的品項數，
+// handFree：手上現貨扣掉在露天與已賣後還剩的（每項不小於 0；不含預購剩卡，預購剩卡要讀訂單才算得出來）
+export type BoxStock = { ruten: number; sold: number; onHand: number; listedItems: number; handFree: number }
+export const EMPTY_STOCK: BoxStock = { ruten: 0, sold: 0, onHand: 0, listedItems: 0, handFree: 0 }
+
+export type BoxSales = { sales: SaleSummary[]; stock?: BoxStock }
 
 export const isEnded = (s: Pick<SaleSummary, 'status'>) => s.status === 'ARCHIVED'
 export const preorderOf = (box: BoxSales) => box.sales.find((s) => s.kind === 'PREORDER') ?? null
@@ -33,8 +38,10 @@ export const sortedActive = (box: BoxSales) =>
     activeSales(box).sort((a, b) => Number(a.kind !== 'PREORDER') - Number(b.kind !== 'PREORDER') || b.id - a.id)
 // 紀錄：結束的販售，新到舊
 export const endedSales = (box: BoxSales) => box.sales.filter(isEnded).sort((a, b) => b.id - a.id)
-// 販賣中：群友或露天現在買得到（露天上架中、單卡預購已公開）；還沒公開的單卡預購不算
-export const isSelling = (box: BoxSales) => activeSales(box).some((s) => s.kind === 'STOCK' || s.status !== 'DRAFT')
+// 販賣中：群友或露天現在買得到：單卡預購已公開（還沒結束）、有卡在露天、或手上現貨還有能賣的；還沒公開的單卡預購不算
+// （舊的上架露天進行中也算，搬移後都會結束）
+export const isSelling = (box: BoxSales) =>
+    activeSales(box).some((s) => s.kind === 'STOCK' || s.status !== 'DRAFT') || (box.stock?.ruten ?? 0) > 0 || (box.stock?.handFree ?? 0) > 0
 // 單卡預購一盒只開一次：周邊商品不開放單卡預購；開過（不論結束沒有）就不能再開
 export const canStartPreorder = (box: BoxSales & { mode?: string }) => !isItemMode(box) && preorderOf(box) === null
 // 進行中的露天上架（同時只能一次）；沒有回傳 null
@@ -57,7 +64,8 @@ export const saleTitle = (s: Pick<SaleSummary, 'kind'>) => (s.kind === 'STOCK' ?
 
 type Chip = { label: string; className: string; stripe: string }
 const STOCK_CHIP: Chip = { label: '露天上架中', className: 'bg-sky-100 text-sky-800', stripe: 'bg-sky-500' }
-const IDLE_CHIP: Chip = { label: '沒在賣', className: 'bg-gray-100 text-gray-700', stripe: 'bg-gray-300' }
+const HAND_CHIP: Chip = { label: '有現貨', className: 'bg-emerald-100 text-emerald-800', stripe: 'bg-emerald-500' }
+const IDLE_CHIP: Chip ={ label: '沒在賣', className: 'bg-gray-100 text-gray-700', stripe: 'bg-gray-300' }
 
 // 一次販售的狀態標籤（後台）
 export function saleChip(s: SaleSummary, now: Date = new Date()): Chip {
@@ -68,10 +76,13 @@ export function saleChip(s: SaleSummary, now: Date = new Date()): Chip {
     return s.status === 'DRAFT' ? { ...badge, label: '單卡預購準備中' } : badge
 }
 
-// 卡盒的狀態標籤：每個進行中的販售各一個；都沒有就是「沒在賣」
+// 卡盒的狀態標籤：每個進行中的販售各一個，有卡在露天加「露天上架中」、只有手上現貨加「有現貨」；都沒有就是「沒在賣」
 export function boxChips(box: BoxSales, now: Date = new Date()): Chip[] {
-    const active = sortedActive(box)
-    return active.length > 0 ? active.map((s) => saleChip(s, now)) : [IDLE_CHIP]
+    const chips = sortedActive(box).map((s) => saleChip(s, now))
+    const hasStockSale = chips.includes(STOCK_CHIP)
+    if (!hasStockSale && (box.stock?.ruten ?? 0) > 0) chips.push(STOCK_CHIP)
+    else if (!hasStockSale && chips.length === 0 && (box.stock?.handFree ?? 0) > 0) chips.push(HAND_CHIP)
+    return chips.length > 0 ? chips : [IDLE_CHIP]
 }
 
 // ---------- 卡盒清單：分頁、搜尋、依年份分段 ----------

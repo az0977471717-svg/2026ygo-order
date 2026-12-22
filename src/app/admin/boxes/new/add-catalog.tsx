@@ -762,8 +762,8 @@ export default function AddCatalog({ params }: { params: { get: (key: string) =>
                                     <button onClick={() => leave(`/admin/sell/${encodeURIComponent(run.code)}?kind=preorder`)} className="flex-1 bg-emerald-600 text-white rounded-xl py-3 text-sm font-bold">
                                         單卡預購
                                     </button>
-                                    <button onClick={() => leave(`/admin/sell/${encodeURIComponent(run.code)}?kind=stock`)} className="flex-1 bg-white border-2 border-slate-800 rounded-xl py-3 text-sm font-bold">
-                                        上架露天
+                                    <button onClick={() => leave(`/admin/ruten/${encodeURIComponent(run.code)}`)} className="flex-1 bg-white border-2 border-slate-800 rounded-xl py-3 text-sm font-bold">
+                                        露天・庫存
                                     </button>
                                 </div>
                                 <button onClick={() => leave(adminHome(run.code))} className="w-full text-sm text-emerald-700 underline py-1">

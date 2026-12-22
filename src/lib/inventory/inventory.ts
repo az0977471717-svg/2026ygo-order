@@ -69,8 +69,10 @@ export async function sellableLeftovers(db: Prisma.TransactionClient | typeof pr
         select: { id: true, onHandQty: true, rutenQty: true, rutenSoldQty: true },
     })
     const result = new Map<number, number>()
+    // 只放買得到的品項（跟 getLeftovers 一樣）：全部撥給露天、0 張的品項不列
     for (const s of skus) {
-        result.set(s.id, groupBuyable({ leftover: leftovers.get(s.id) ?? 0, onHand: s.onHandQty, ruten: s.rutenQty, sold: s.rutenSoldQty }))
+        const qty = groupBuyable({ leftover: leftovers.get(s.id) ?? 0, onHand: s.onHandQty, ruten: s.rutenQty, sold: s.rutenSoldQty })
+        if (qty > 0) result.set(s.id, qty)
     }
     return result
 }

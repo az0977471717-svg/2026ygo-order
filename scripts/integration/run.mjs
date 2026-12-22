@@ -18,6 +18,7 @@ import { runConcurrency } from './concurrency.mjs'
 import { runPrivacy } from './privacy.mjs'
 import { runRarity } from './rarity.mjs'
 import { runShop } from './shop.mjs'
+import { runShopExtra } from './shop-extra.mjs'
 import { runPayment } from './payment.mjs'
 
 checkSafety()
@@ -39,6 +40,7 @@ let CONCURRENCY = null
 let PRIVACY = null
 let RARITY = null
 let SHOP = null
+let SHOP_EXTRA = null
 let PAYMENT = null
 const check = (step, name, ok, note = '') => {
     results.push({ step, name, ok: !!ok, note })
@@ -609,12 +611,15 @@ try {
 // ---------- 群內現貨後台（另一盒 ZSHPxxxx，見 shop.mjs） ----------
 SHOP = await runShop({ api, must, q, check, jars, key, stamp })
 
+    // ---------- 群內現貨補充：封存盒、交卡後再買、調低連動與併發、逾期（另兩盒 ZSHX、ZSHZ，見 shop-extra.mjs） ----------
+    SHOP_EXTRA = await runShopExtra({ api, must, q, check, jars, key, sleep, stamp })
+
     // ---------- 確認收款、代結帳、調低張數要不要填原因（純 API，另一盒 ZPAYxxxx，見 payment.mjs） ----------
     PAYMENT = await runPayment({ api, must, q, check, login, jars, key, sleep, stamp })
 } catch (e) {
     check('!', '腳本中斷', false, e.message)
 } finally {
-    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, SHOP, PAYMENT, results }, null, 2))
+    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, SHOP, SHOP_EXTRA, PAYMENT, results }, null, 2))
     const fail = results.filter((r) => !r.ok).length
     console.log(`\n共 ${results.length} 項，失敗 ${fail} 項；截圖在 ${outDir}`)
     await browser.close()

@@ -28,8 +28,8 @@ export const ACTIONS: Record<string, ActionInfo> = {
     BOX_UNPUBLISH: { label: '取消公開', category: 'BOX' },
     BOX_ARCHIVE: { label: '結束販售', category: 'BOX' },
     BOX_UNARCHIVE: { label: '取消結束', category: 'BOX' },
-    LEFTOVER_SALE_CLOSE: { label: '剩卡群內停售', category: 'BOX' },
-    LEFTOVER_SALE_OPEN: { label: '剩卡群內重新開放', category: 'BOX' },
+    LEFTOVER_SALE_CLOSE: { label: '現貨加購停售', category: 'BOX' },
+    LEFTOVER_SALE_OPEN: { label: '現貨加購重新開放', category: 'BOX' },
 
     CARD_IMPORT: { label: '匯入卡表', category: 'CARDS' },
     CARD_CREATE: { label: '新增卡片', category: 'CARDS' },
@@ -39,6 +39,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     CARD_DELETE: { label: '刪除卡片', category: 'CARDS' },
     CARD_BATCH_DELETE: { label: '批次刪除卡片', category: 'CARDS' },
     RARITY_RENAME: { label: '批次改稀有度名稱', category: 'CARDS' },
+    RARITY_DELETE: { label: '批次刪除稀有度', category: 'CARDS' },
     CARD_NAME_FROM_YUGIPEDIA: { label: '套用 Yugipedia 卡名', category: 'CARDS' },
 
     PULLED_QTY_ADD: { label: '追加開盒', category: 'OPENING' },
@@ -56,7 +57,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
 
     ORDER_PLACE: { label: '下單', category: 'ORDERS', player: true },
     ORDER_RESUBMIT: { label: '重送下單（未重複建立）', category: 'ORDERS', player: true },
-    LEFTOVER_PURCHASE: { label: '買剩卡', category: 'ORDERS', player: true },
+    LEFTOVER_PURCHASE: { label: '買現貨', category: 'ORDERS', player: true },
     TICKET_CANCEL: { label: '取消明細', category: 'ORDERS', player: true },
     TICKET_RETURN_REQUEST: { label: '申請退卡', category: 'ORDERS', player: true },
     TICKET_RETURN_WITHDRAW: { label: '撤回退卡申請', category: 'ORDERS', player: true },
@@ -65,7 +66,9 @@ export const ACTIONS: Record<string, ActionInfo> = {
     TICKET_RETURN_BY_ADMIN: { label: '代為退卡', category: 'ORDERS' },
 
     ORDER_CHECKOUT: { label: '結帳', category: 'FINANCE', player: true },
-    ORDER_SUPPLEMENT_CHECKOUT: { label: '補結帳（剩卡）', category: 'FINANCE', player: true },
+    ORDER_SUPPLEMENT_CHECKOUT: { label: '補結帳（現貨）', category: 'FINANCE', player: true },
+    PAYMENT_CONFIRM: { label: '確認收款', category: 'FINANCE' },
+    PAYMENT_CANCEL: { label: '取消收款', category: 'FINANCE' },
     ADJUSTMENT_CREATE: { label: '開立退款 / 補收', category: 'FINANCE' },
     ADJUSTMENT_CLOSE: { label: '結清退款 / 補收', category: 'FINANCE' },
     ADJUSTMENT_CONFIRM: { label: '確認已收到退款', category: 'FINANCE', player: true },
@@ -133,7 +136,7 @@ const count = (v: unknown) => (v && typeof v === 'object' ? Object.keys(v as obj
 const sumValues = (v: unknown) => Object.values(obj(v)).reduce<number>((s, x) => s + (num(x) ?? 0), 0)
 
 const ROLE_NAMES: Record<string, string> = { PLAYER: '一般會員', ASSISTANT: '助手', ADMIN: '管理員' }
-const PHASE_NAMES: Record<string, string> = { OPEN: '預購', ADDON: '加購', LEFTOVER: '剩卡加購' }
+const PHASE_NAMES: Record<string, string> = { OPEN: '預購', ADDON: '加購', LEFTOVER: '現貨加購' }
 
 // 下單的品項 [{ skuId, qty }]：「2 個品項 3 張」
 function orderItemsText(items: unknown): string {
@@ -186,6 +189,11 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             const extra = [n(after.merged) > 0 && `刪除重複 ${n(after.merged)} 張`, n(after.skipped) > 0 && `略過 ${n(after.skipped)} 張`].filter(Boolean)
             return `${str(before.rarity) ?? ''} → ${str(after.rarity) ?? ''}：改名 ${n(after.renamed)} 張${extra.length ? `（${extra.join('、')}）` : ''}`
         }
+        case 'RARITY_DELETE': {
+            const n = (v: unknown) => (Array.isArray(v) ? v.length : 0)
+            const extra = [n(after.deletedCards) > 0 && `整張刪除 ${n(after.deletedCards)} 張`, n(after.skipped) > 0 && `略過 ${n(after.skipped)} 張`].filter(Boolean)
+            return `${str(before.rarity) ?? ''}：刪除 ${n(after.removed)} 張卡的這個稀有度${extra.length ? `（${extra.join('、')}）` : ''}`
+        }
         case 'CARD_CREATE':
         case 'CARD_DELETE': {
             const card = log.actionType === 'CARD_CREATE' ? after : before
@@ -236,7 +244,7 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             const fill = promoted
                 ? `遞補給 ${ctx.user(promoted) ?? '已刪除會員'}`
                 : after.backfill === false
-                  ? '轉成剩卡'
+                  ? '轉成庫存'
                   : before.isAllocated
                     ? '沒有人可遞補'
                     : ''
@@ -244,7 +252,11 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
         }
         case 'ORDER_CHECKOUT':
         case 'ORDER_SUPPLEMENT_CHECKOUT':
-            return `${log.ticketIds.length} 張・${money(after.total)}`
+            return `${log.ticketIds.length} 張・${money(after.total)}${after.byAdmin === true ? '（代結帳）' : ''}`
+        case 'PAYMENT_CONFIRM':
+            return `${money(after.total)}${after.withCheckout === true ? '（代結帳並收款）' : ''}`
+        case 'PAYMENT_CANCEL':
+            return money(after.total)
         case 'ADJUSTMENT_CREATE': {
             const amount = num(after.amount) ?? 0
             return `${amount < 0 ? '退款' : '補收'} $${Math.abs(amount)}${str(after.reason) ? `（${str(after.reason)}）` : ''}`

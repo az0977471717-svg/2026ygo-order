@@ -88,12 +88,12 @@ export async function placeOrder(input: {
         })
         if (!sale) throw new OrderConflict('找不到此卡盒', 404)
         const phase = getBoxPhase(sale)
-        if (phase === 'CLOSED') throw new OrderConflict('已截單，店長正在開盒配卡；公布配卡後才能買剩卡')
+        if (phase === 'CLOSED') throw new OrderConflict('已截單，店長正在開盒配卡；公布配卡後才能買現貨')
         if (phase === 'LEFTOVER' && sale.leftoverClosedAt && !byAdmin) {
-            throw new OrderConflict('群內剩卡加購已停止，請重新整理')
+            throw new OrderConflict('群內現貨加購已停止，請重新整理')
         }
         if (!isBoxOrderable(sale, undefined, { byAdmin })) throw new OrderConflict('此卡盒目前不開放下單')
-        if (leftoverOnly && phase !== 'LEFTOVER') throw new OrderConflict('公布配卡後才能代加剩卡')
+        if (leftoverOnly && phase !== 'LEFTOVER') throw new OrderConflict('公布配卡後才能代加現貨')
         const isLeftover = phase === 'LEFTOVER'
         const skuIds = [...new Set(items.map((i) => i.skuId))]
 
@@ -118,7 +118,7 @@ export async function placeOrder(input: {
             if (!current || !isBoxOrderable(current, undefined, { byAdmin }) || getBoxPhase(current) !== phase) {
                 throw new OrderConflict(
                     current && isLeftover && current.leftoverClosedAt && !byAdmin
-                        ? '群內剩卡加購已停止，請重新整理'
+                        ? '群內現貨加購已停止，請重新整理'
                         : '卡盒狀態剛剛有變動，請重新整理後再送出'
                 )
             }
@@ -132,7 +132,7 @@ export async function placeOrder(input: {
             }
 
             if (isLeftover && current.leftoverClosedAt && !byAdmin) {
-                throw new OrderConflict('群內剩卡加購已停止，請重新整理')
+                throw new OrderConflict('群內現貨加購已停止，請重新整理')
             }
             if (isLeftover) {
                 // 鎖住這些品項，多人同時搶剩卡時依序處理，避免超賣
@@ -147,7 +147,7 @@ export async function placeOrder(input: {
                 for (const { skuId, qty } of items) {
                     const left = leftovers.get(skuId) ?? 0
                     if (qty > left) {
-                        throw new OrderConflict(left > 0 ? `有品項剩卡只剩 ${left} 張，請重新整理後再選` : '有品項已經沒有剩卡了，請重新整理')
+                        throw new OrderConflict(left > 0 ? `有品項現貨只剩 ${left} 張，請重新整理後再選` : '有品項已經沒有現貨了，請重新整理')
                     }
                 }
             }

@@ -12,7 +12,7 @@ export type LobbySectionKey = 'OPEN' | 'LEFTOVER' | 'PAUSED'
 
 export const LOBBY_SECTIONS: { key: LobbySectionKey; title: string; short: string; dot: string }[] = [
     { key: 'OPEN', title: '預購中', short: '預購', dot: 'bg-emerald-500' },
-    { key: 'LEFTOVER', title: '剩卡加購', short: '剩卡', dot: 'bg-orange-500' },
+    { key: 'LEFTOVER', title: '現貨加購', short: '現貨', dot: 'bg-orange-500' },
     { key: 'PAUSED', title: '已截單・店長配卡中', short: '配卡中', dot: 'bg-gray-400' },
 ]
 

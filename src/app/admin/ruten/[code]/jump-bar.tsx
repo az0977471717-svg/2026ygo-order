@@ -50,7 +50,7 @@ export default function JumpBar({
             {showSuggest && query.trim() && (
                 <div className="border rounded-lg divide-y text-xs">
                     {suggestions.length === 0 ? (
-                        <p className="px-3 py-2 text-gray-400">{itemMode ? '找不到符合的商品' : '找不到符合的剩卡'}</p>
+                        <p className="px-3 py-2 text-gray-400">{itemMode ? '找不到符合的商品' : '找不到符合的庫存'}</p>
                     ) : (
                         suggestions.map((i) => (
                             <button

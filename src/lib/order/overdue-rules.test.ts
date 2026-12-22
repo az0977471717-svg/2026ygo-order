@@ -23,7 +23,7 @@ describe('payableSince / earliestPayable：從什麼時候起可以結帳', () =
         expect(payableSince(locked, '2026-11-08T09:00:00+08:00')).toEqual(new Date('2026-11-08T09:00:00+08:00'))
     })
 
-    it('定版後才買的剩卡：從買的時候起算', () => {
+    it('定版後才買的現貨：從買的時候起算', () => {
         expect(payableSince(locked, '2026-11-05T12:00:00+08:00')).toEqual(new Date('2026-11-05T12:00:00+08:00'))
     })
 

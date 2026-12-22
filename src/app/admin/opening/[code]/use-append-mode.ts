@@ -101,7 +101,7 @@ export function useAppendMode({
             summary.lines.join('\n') +
             (summary.more > 0 ? `\n…還有 ${summary.more} 項` : '') +
             (isPublished
-                ? `\n\n已經公布配卡了：新開出的卡會先依號碼牌補給還在排隊、沒配到的群友，預計最多補 ${summary.promoteMax} 張，其餘變剩卡` +
+                ? `\n\n已經公布配卡了：新開出的卡會先依號碼牌補給還在排隊、沒配到的群友，預計最多補 ${summary.promoteMax} 張，其餘變庫存` +
                   '（已結帳、退過這張卡的不補，和退卡遞補相同，實際可能更少）。'
                 : '')
         if (await ask(text)) await submit()

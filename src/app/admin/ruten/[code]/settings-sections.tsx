@@ -1,10 +1,33 @@
 import { useState } from 'react'
-import { ITEM_TITLE_VARS, ROUND_UNITS, RUTEN_CONDITIONS, RUTEN_LOCATIONS, RUTEN_STOCK_STATUS, TITLE_MAX, TITLE_VARS, type RutenSettings } from '@/lib/ruten/ruten'
+import {
+    DEFAULT_RARITY_NAMES,
+    ITEM_TITLE_VARS,
+    RARITY_NAME_MAX,
+    RARITY_STYLES,
+    ROUND_UNITS,
+    RUTEN_CONDITIONS,
+    RUTEN_LOCATIONS,
+    RUTEN_STOCK_STATUS,
+    TITLE_MAX,
+    TITLE_VARS,
+    buildTitle,
+    parseRarityNames,
+    type RarityStyle,
+    type RutenItem,
+    type RutenSettings,
+} from '@/lib/ruten/ruten'
+import { isSingleVariant } from '@/lib/box/category'
 import { RUTEN_CATEGORY_PRESETS } from '@/lib/box/category'
 
 // 露天導出頁的兩個設定表單（預設收合並顯示摘要）：露天價公式、上架設定（值存在上層，改動用 update 回傳）
 
-type Props = { settings: RutenSettings; update: (patch: Partial<RutenSettings>) => void; itemMode?: boolean; defaultCategory?: string }
+type Props = {
+    settings: RutenSettings
+    update: (patch: Partial<RutenSettings>) => void
+    itemMode?: boolean
+    defaultCategory?: string
+    rarityItems?: RutenItem[] // 這盒的品項：列出有的稀有度、拿第一項做物品名稱預覽
+}
 
 const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
 
@@ -75,7 +98,7 @@ export function PriceFormulaSection({ settings, update }: Props) {
     )
 }
 
-export function ListingSettingsSection({ settings, update, itemMode = false, defaultCategory }: Props) {
+export function ListingSettingsSection({ settings, update, itemMode = false, defaultCategory, rarityItems = [] }: Props) {
     const [open, setOpen] = useState(false)
     const vars = itemMode ? ITEM_TITLE_VARS : TITLE_VARS
     const presetLabel = RUTEN_CATEGORY_PRESETS.find((p) => p.code === settings.rutenCategory)?.label.split('（')[0]
@@ -202,6 +225,7 @@ export function ListingSettingsSection({ settings, update, itemMode = false, def
                         </span>
                         <input value={settings.titleTemplate} onChange={(e) => update({ titleTemplate: e.target.value })} className={field} />
                     </label>
+                    {!itemMode && <RaritySettings settings={settings} update={update} items={rarityItems} />}
                     <label className="block space-y-1 text-xs text-gray-600">
                         <span>
                             物品說明（選填，可用 HTML）・可用 {vars.join(' ')}，每項帶入自己的資料
@@ -216,5 +240,77 @@ export function ListingSettingsSection({ settings, update, itemMode = false, def
                 </div>
             )}
         </section>
+    )
+}
+
+// 稀有度寫法與中文對照：露天買家不一定懂 UR、PSER，可以改成「UR 金亮」或「金亮」方便搜尋
+// 對照表只列這盒有的稀有度；改過的記在設定裡（這台瀏覽器），下一盒沿用；空白＝維持簡寫
+function RaritySettings({ settings, update, items }: { settings: RutenSettings; update: Props['update']; items: RutenItem[] }) {
+    const rarities = [...new Set(items.map((i) => i.rarity).filter((r) => !isSingleVariant(r)))]
+    const names = parseRarityNames(settings.rarityNames)
+    const setName = (rarity: string, value: string) => update({ rarityNames: JSON.stringify({ ...names, [rarity]: value }) })
+    const sample = items.find((i) => !isSingleVariant(i.rarity))
+    const sampleTitle = sample ? buildTitle(settings.titleTemplate, sample, settings) : ''
+    // 加了中文後可能超過字數上限：到上限的名稱可能被截掉尾巴
+    const atLimit = items.filter((i) => [...buildTitle(settings.titleTemplate, i, settings)].length >= TITLE_MAX).length
+    const field = 'w-full border rounded-lg px-2 py-1 text-sm'
+    return (
+        <div className="space-y-2 text-xs text-gray-600">
+            <div className="space-y-1">
+                <span>稀有度寫法（物品名稱與說明的 {'{稀有度}'}；料號維持簡寫）</span>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    {RARITY_STYLES.map((r) => (
+                        <label key={r.value} className="flex items-center gap-1">
+                            <input
+                                type="radio"
+                                checked={settings.rarityStyle === r.value}
+                                onChange={() => update({ rarityStyle: r.value as RarityStyle })}
+                            />
+                            {r.label}
+                        </label>
+                    ))}
+                </div>
+            </div>
+            {settings.rarityStyle !== 'code' && rarities.length > 0 && (
+                <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                        <span>中文對照（這盒有的稀有度；空白就維持簡寫）</span>
+                        <button
+                            type="button"
+                            onClick={() =>
+                                update({ rarityNames: JSON.stringify({ ...names, ...Object.fromEntries(rarities.map((r) => [r, DEFAULT_RARITY_NAMES[r] ?? ''])) }) })
+                            }
+                            className="text-[11px] underline text-gray-500"
+                        >
+                            恢復預設
+                        </button>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {rarities.map((r) => (
+                            <label key={r} className="flex items-center gap-1.5">
+                                <span className="w-14 shrink-0 font-bold text-slate-700 truncate">{r}</span>
+                                <input
+                                    value={names[r] ?? ''}
+                                    maxLength={RARITY_NAME_MAX}
+                                    onChange={(e) => setName(r, e.target.value)}
+                                    placeholder="維持簡寫"
+                                    className={field}
+                                />
+                            </label>
+                        ))}
+                    </div>
+                </div>
+            )}
+            {sampleTitle && (
+                <p className="text-[11px] text-gray-500">
+                    預覽：<span className="text-slate-700">{sampleTitle}</span>
+                </p>
+            )}
+            {atLimit > 0 && (
+                <p className="text-[11px] font-bold text-red-600">
+                    ⚠️ 有 {atLimit} 項的物品名稱到達 {TITLE_MAX} 字上限，尾端可能被截掉；可以改用「只用中文」或縮短範本
+                </p>
+            )}
+        </div>
     )
 }

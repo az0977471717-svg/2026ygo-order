@@ -28,7 +28,7 @@ const EMPTY: Filters = { q: '', box: '', dir: '', month: '' }
 const SOURCE_LABEL: Record<string, string> = {
     MANUAL: '手動',
     PRICE_CHANGE: '修正價格',
-    LEFTOVER_CHECKOUT: '剩卡補結帳',
+    LEFTOVER_CHECKOUT: '現貨補結帳',
 }
 
 function buildUrl(f: Filters, cursor: number | null) {

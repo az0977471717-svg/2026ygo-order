@@ -22,7 +22,7 @@ export type ProgressStats = {
     cardCount: number
     pricesLockedAt: string | null
     unpricedOrderedSkuCount: number
-    rutenExportedCount: number // 剩卡導出過露天的品項數
+    rutenExportedCount: number // 庫存導出過露天的品項數
 }
 
 // done 完成、current 目前這一步、warn 完成過但又有問題、early 還沒輪到但可以先做、todo 還沒輪到
@@ -82,8 +82,8 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
             : { title: '定價定版', text: '有人訂的品項都定價、定版後才能結帳', href: `/admin/bills/${enc}`, action: '去定價', tone: 'info' }
     else if (!exported)
         next = {
-            title: '剩卡轉露天',
-            text: '剩下的卡導出露天；群內剩卡加購可以繼續開著',
+            title: '庫存轉露天',
+            text: '剩下的卡導出露天；群內現貨加購可以繼續開著',
             href: `/admin/ruten/${enc}`,
             action: '露天導出',
             tone: 'info',
@@ -91,7 +91,7 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
     else
         next = {
             title: '主要流程完成',
-            text: '群友都結帳、剩卡也上露天後，到卡盒設定按「結束」',
+            text: '群友都結帳、庫存也上露天後，到卡盒設定按「結束」',
             href: `${settings}#archive`,
             action: '卡盒設定',
             tone: 'done',
@@ -107,7 +107,7 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
             href: `/admin/bills/${enc}`,
             state: priced ? 'done' : locked ? 'warn' : closed && !allocated ? 'early' : 'todo',
         },
-        { key: 'ruten', label: '剩卡轉露天', href: `/admin/ruten/${enc}`, state: exported ? 'done' : 'todo' },
+        { key: 'ruten', label: '庫存轉露天', href: `/admin/ruten/${enc}`, state: exported ? 'done' : 'todo' },
     ]
     // 第一個還沒完成的步驟就是目前這一步（預購中時是「截單」）；等待開放時目前這一步就是「公開預購」
     if (!isArchived && !notYetOpen) {
@@ -201,7 +201,7 @@ export default function BoxProgress({ box, stats, admin = true }: { box: Progres
                             )}
                             {nonClickable ? (
                                 <div
-                                    title={rutenBlocked ? '公布配卡與定版價格後才能導出剩卡到露天' : undefined}
+                                    title={rutenBlocked ? '公布配卡與定版價格後才能導出庫存到露天' : undefined}
                                     className="relative flex flex-col items-center gap-1 opacity-75"
                                 >
                                     {content}

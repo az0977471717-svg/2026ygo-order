@@ -36,7 +36,7 @@ export function CheckoutBar({
                 <div className="flex-1 min-w-0">
                     <div className="text-[11px] text-gray-500">
                         {supplement
-                            ? `剩卡待補結帳・${payBill.totalQty} 張`
+                            ? `現貨待補結帳・${payBill.totalQty} 張`
                             : `${checkedOut ? '已結帳' : isPublished && isLocked ? '應付金額' : '預估金額'}・${bill.totalQty} 張`}
                         {shown.unpricedQty > 0 && `（${shown.unpricedQty} 張未定價）`}
                     </div>

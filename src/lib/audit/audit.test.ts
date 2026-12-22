@@ -39,7 +39,7 @@ describe('動作類型', () => {
     })
 
     it('依分類與是否包含群友操作篩選', () => {
-        expect(actionTypesFor('FINANCE', false)).toEqual(['ADJUSTMENT_CREATE', 'ADJUSTMENT_CLOSE'])
+        expect(actionTypesFor('FINANCE', false)).toEqual(['PAYMENT_CONFIRM', 'PAYMENT_CANCEL', 'ADJUSTMENT_CREATE', 'ADJUSTMENT_CLOSE'])
         expect(actionTypesFor('FINANCE', true)).toContain('ORDER_CHECKOUT')
         expect(actionTypesFor(null, false)).not.toContain('TICKET_RETURN_REQUEST')
     })
@@ -65,7 +65,7 @@ describe('summarize', () => {
         ).toBe('QCCU-JP001 SER：$1200 → $980（修正價格：訂錯價）')
     })
 
-    it('代為退卡：遞補、轉成剩卡', () => {
+    it('代為退卡：遞補、轉成庫存', () => {
         expect(
             summarize(log('TICKET_RETURN_BY_ADMIN', { skuId: 7, beforeVal: { isAllocated: true }, afterVal: { promotedUserId: 'u2', reason: '私訊說不要' } }), ctx)
         ).toBe('QCCU-JP001 SER：遞補給 阿明・私訊說不要')
@@ -73,7 +73,7 @@ describe('summarize', () => {
             summarize(log('CARD_IMAGE_REFERENCE_FILL', { afterVal: { cardNumbers: ['A-001', 'A-002'], firstAt: '2026-12-10T06:01:00Z', lastAt: '2026-12-10T06:03:00Z' } }), ctx)
         ).toMatch(/^補了 2 張（\d\d:01–\d\d:03）$/)
         expect(summarize(log('TICKET_RETURN_BY_ADMIN', { skuId: 9, beforeVal: { isAllocated: true }, afterVal: { backfill: false } }), ctx)).toBe(
-            '品項 #9：轉成剩卡'
+            '品項 #9：轉成庫存'
         )
     })
 
@@ -143,7 +143,7 @@ describe('下單紀錄摘要', () => {
         expect(summarize(log('ORDER_PLACE', { ticketNo: 30, phase: 'ADDON', items }), ctx)).toBe('加購 #30・2 個品項 3 張')
     })
 
-    it('買剩卡：舊紀錄沒有號碼牌也能顯示', () => {
+    it('買現貨：舊紀錄沒有號碼牌也能顯示', () => {
         expect(summarize(log('LEFTOVER_PURCHASE', { ticketNo: 13, items, byAdmin: true }), ctx)).toBe('#13・2 個品項 3 張（後台代加）')
         expect(summarize(log('LEFTOVER_PURCHASE', { items }), ctx)).toBe('2 個品項 3 張')
     })

@@ -46,7 +46,7 @@ export function boxShareInfo(box: ShareBox, r2PublicBase: string | undefined) {
             : phase === 'CLOSED'
               ? '已截單，店長配卡中，公布後可以看配到的卡'
               : phase === 'LEFTOVER' && !box.leftoverClosedAt
-                ? '配卡已公布，剩卡加購中（先搶先得）'
+                ? '配卡已公布，現貨加購中（先搶先得）'
                 : '配卡已公布，點進來看這盒的卡表'
     const base = r2PublicBase ? `${r2PublicBase.replace(/\/+$/, '')}/` : null
     const image = (base && box.cards.find((c) => c.imageUrl?.startsWith(base))?.imageUrl) || DEFAULT_OG_IMAGE

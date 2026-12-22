@@ -129,7 +129,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             message:
                 `已追加 ${items.length} 項、共 ${added} 張。` +
                 (result.published
-                    ? `\n補給排隊的群友 ${result.promotedCount} 張，剩卡增加 ${added - result.promotedCount} 張。`
+                    ? `\n補給排隊的群友 ${result.promotedCount} 張，庫存增加 ${added - result.promotedCount} 張。`
                     : ''),
         })
     } catch (error) {

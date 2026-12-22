@@ -54,8 +54,8 @@ export default function ProxyReturn({
     onDone,
 }: {
     code: string
-    published: boolean // 已公布配卡：才有遞補 / 剩卡的選擇
-    leftoverClosed: boolean // 群內剩卡加購已關閉：轉成的剩卡只會出現在露天導出
+    published: boolean // 已公布配卡：才有遞補 / 庫存的選擇
+    leftoverClosed: boolean // 群內現貨加購已關閉：轉成的庫存只會出現在露天導出
     onDone: () => void
 }) {
     const [open, setOpen] = useState(false)
@@ -139,8 +139,8 @@ export default function ProxyReturn({
             allocatedSelected === 0
                 ? ''
                 : backfill
-                  ? `\n\n已配到的 ${allocatedSelected} 張會遞補給下一位排隊的號碼牌，沒人排隊則成為剩卡。`
-                  : `\n\n已配到的 ${allocatedSelected} 張不遞補，直接成為剩卡${leftoverClosed ? '（群內剩卡加購已關閉，只會出現在露天導出）' : '（群內剩卡加購、露天導出）'}。`
+                  ? `\n\n已配到的 ${allocatedSelected} 張會遞補給下一位排隊的號碼牌，沒人排隊則成為庫存。`
+                  : `\n\n已配到的 ${allocatedSelected} 張不遞補，直接成為庫存${leftoverClosed ? '（群內現貨加購已關閉，只會出現在露天導出）' : '（群內現貨加購、露天導出）'}。`
         const ok = await ask(`確定替「${user.name}」退卡？\n\n${lines}${effect}\n\n原因：${reason.trim()}\n會寫入操作紀錄，無法復原。`, {
             title: '代為退卡',
             confirmText: '代為退卡',
@@ -343,13 +343,13 @@ export default function ProxyReturn({
                                             <legend className="font-bold text-gray-700 mb-1">退回的卡要怎麼處理？</legend>
                                             <label className="flex items-start gap-2">
                                                 <input type="radio" name="backfill" checked={backfill} onChange={() => setBackfill(true)} className="mt-0.5" />
-                                                <span>遞補給排隊的人（與核准退卡相同；沒人排隊則成為剩卡）</span>
+                                                <span>遞補給排隊的人（與核准退卡相同；沒人排隊則成為庫存）</span>
                                             </label>
                                             <label className="flex items-start gap-2">
                                                 <input type="radio" name="backfill" checked={!backfill} onChange={() => setBackfill(false)} className="mt-0.5" />
                                                 <span>
-                                                    不遞補，直接轉成剩卡（排隊的人維持排隊）
-                                                    {leftoverClosed && <span className="block text-amber-700">群內剩卡加購已關閉，只會出現在露天導出。</span>}
+                                                    不遞補，直接轉成庫存（排隊的人維持排隊）
+                                                    {leftoverClosed && <span className="block text-amber-700">群內現貨加購已關閉，只會出現在露天導出。</span>}
                                                 </span>
                                             </label>
                                         </fieldset>

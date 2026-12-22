@@ -12,6 +12,7 @@ import { isItemMode } from '@/lib/box/category'
 // body: { boxCode, url } 讀取遊戯王カードWiki 的卡盒頁面；或 { boxCode, text } 貼上的卡表文字 / JSON
 // 回傳解析出的卡片，並用日文卡名向百鴿查詢中文卡名
 // 每一列帶上卡盒裡同卡號的現況（existing）：已有中文名的預設保留原本的，由管理員在預覽決定要不要改用這次讀到的
+// 已有的卡顯示卡盒裡現有的稀有度：匯入不會替已有的卡新增稀有度（見 /api/admin/import），卡表多出的不列，免得以為會加進去
 // 管理員在預覽確認、修改中文名後，再呼叫 /api/admin/import 寫入
 
 const MAX_TEXT = 500_000
@@ -57,14 +58,16 @@ export async function POST(request: Request) {
 
         const existingCards = await prisma.card.findMany({
             where: { boxId: box.id, cardNumber: { in: parsed.map((r) => r.cardNumber) } },
-            select: { cardNumber: true, nameZh: true },
+            select: { cardNumber: true, nameZh: true, skus: { select: { rarity: true }, orderBy: { id: 'asc' } } },
         })
-        const existingByNumber = new Map(existingCards.map((c) => [c.cardNumber, c.nameZh]))
+        const existingByNumber = new Map(existingCards.map((c) => [c.cardNumber, c]))
 
         const rows: PreviewRow[] = parsed.map((r) => {
             const incomingZh = r.nameZh ?? names.get(r.name) ?? null
-            const existing = existingByNumber.has(r.cardNumber) ? { zh: existingByNumber.get(r.cardNumber) ?? null } : null
-            return { ...r, incomingZh, existing, nameZh: existing?.zh ?? incomingZh }
+            const card = existingByNumber.get(r.cardNumber)
+            if (!card) return { ...r, incomingZh, existing: null, nameZh: incomingZh }
+            const existing = { zh: card.nameZh }
+            return { ...r, rarities: card.skus.map((s) => s.rarity), unknownRarities: [], incomingZh, existing, nameZh: existing.zh ?? incomingZh }
         })
 
         return NextResponse.json({

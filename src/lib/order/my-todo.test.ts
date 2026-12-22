@@ -32,7 +32,7 @@ describe('needsCheckout', () => {
         expect(needsCheckout(order({ allocatedQty: 3, unpricedQty: 1 }, locked))).toBe(false)
         expect(needsCheckout(order({ allocatedQty: 4, checkedOutAt: past, supplementQty: 1, unpricedQty: 1 }, locked))).toBe(false)
     })
-    it('已結帳：只有已定版且剩卡都已定價的待補結帳才要結帳', () => {
+    it('已結帳：只有已定版且現貨都已定價的待補結帳才要結帳', () => {
         const locked = { ...allocated, pricesLockedAt: past }
         expect(needsCheckout(order({ allocatedQty: 3, checkedOutAt: past }, locked))).toBe(false)
         expect(needsCheckout(order({ allocatedQty: 4, checkedOutAt: past, supplementQty: 1 }, locked))).toBe(true)
@@ -108,7 +108,7 @@ describe('lobbyStatus：大廳「我的狀態」', () => {
             link: '去補結帳 →',
         })
         expect(lobbyStatus(row({ checkedOutAt: past, supplementQty: 1 }, allocated), now)).toMatchObject({
-            text: '剩卡等店長定價',
+            text: '現貨等店長定價',
             tone: 'wait',
         })
     })

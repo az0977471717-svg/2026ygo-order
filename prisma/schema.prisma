@@ -168,6 +168,8 @@ model Order {
   isSettled            Boolean           @default(false) @map("is_settled")
   checkedOutAt         DateTime?         @map("checked_out_at") // 玩家按下結帳的時間；結帳後配到的卡單價鎖在 order_card_tickets.unit_price_snapshot
   checkoutTotal        Int?              @map("checkout_total") // 結帳當下確認的單卡總額
+  paidConfirmedAt      DateTime?         @map("paid_confirmed_at") // 店長（或助手）確認收到結帳金額（checkout_total）的時間；系統不經手金流，只記錄確認；補結帳另由補收（order_adjustments）確認
+  paidConfirmedBy      String?           @map("paid_confirmed_by") // 確認收款的人（users.id）
   sale                 Sale              @relation(fields: [saleId], references: [id])
   user                 User              @relation(fields: [userId], references: [id])
   tickets              OrderCardTicket[]

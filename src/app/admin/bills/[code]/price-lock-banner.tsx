@@ -7,6 +7,7 @@ export default function PriceLockBanner({
     checkedOutCount,
     dirty,
     unpricedDemandRows,
+    unpricedLeftovers = 0,
     lockDenial,
     unlockDenial = null,
     busy,
@@ -17,6 +18,7 @@ export default function PriceLockBanner({
     checkedOutCount: number
     dirty: boolean
     unpricedDemandRows: number
+    unpricedLeftovers?: number // 有庫存但還沒定價的品項數：群友在現貨加購買不到
     lockDenial: string | null // 不能定版的原因（例如還沒截單）
     unlockDenial?: string | null // 不能解除定版的原因（例如已封存）
     busy: boolean
@@ -29,8 +31,13 @@ export default function PriceLockBanner({
                 <span className="text-emerald-800">
                     🔒 已於 {new Date(lockedAt).toLocaleString()} 定版
                     <span className="block text-[11px] text-emerald-700">
-                        玩家可以結帳；要改價請按各品項的「改價」並填寫原因。還沒定價的品項（例如剩卡）可以直接填價格儲存。
+                        玩家可以結帳；要改價請按各品項的「改價」並填寫原因。還沒定價的品項（例如庫存）可以直接填價格儲存。
                     </span>
+                    {unpricedLeftovers > 0 && (
+                        <span className="block mt-1 text-xs font-bold text-amber-700">
+                            ⚠️ 還有 {unpricedLeftovers} 項庫存沒定價，群友在現貨加購買不到（在下方「無人訂購的品項」或批量定價「只填未定價」補上）
+                        </span>
+                    )}
                 </span>
                 {readOnly ? null : unlockDenial ? (
                     <span className="shrink-0 text-[11px] text-gray-500">{unlockDenial}</span>

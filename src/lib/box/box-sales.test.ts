@@ -52,7 +52,7 @@ describe('一盒的販售', () => {
         const s2 = stock()
         const box = { sales: [s1, p, s2] }
         expect(sortedActive(box).map((s) => s.id)).toEqual([p.id, s2.id, s1.id])
-        expect(boxChips(box, now).map((c) => c.label)).toEqual(['剩卡加購', '露天上架中', '露天上架中'])
+        expect(boxChips(box, now).map((c) => c.label)).toEqual(['現貨加購', '露天上架中', '露天上架中'])
         expect(canStartPreorder(box)).toBe(false)
     })
 
@@ -87,7 +87,7 @@ describe('一盒的販售', () => {
     })
 })
 
-describe('剩卡轉露天照流程', () => {
+describe('庫存轉露天照流程', () => {
     it('公布配卡、定版都做完才能開始；還差的照順序列出', () => {
         expect(leftoverRutenMissing(sale())).toEqual(['allocate', 'lock'])
         expect(leftoverRutenMissing(sale({ allocatedAt: '2026-12-21' }))).toEqual(['lock'])

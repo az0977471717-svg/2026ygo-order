@@ -26,7 +26,7 @@ export default function PickLinks({
     code: string
     memberCount: number
     archived?: boolean // 已封存：不能再產生（後端也會擋），已產生的連結照常可用、可停用
-    refreshKey: number // 代加剩卡、取消後重新載入
+    refreshKey: number // 代加現貨、取消後重新載入
     onNumbers: (numbers: Record<string, number> | null) => void // 固定的編號，給分卡清單顯示
 }) {
     const [state, setState] = useState<State | null>(null)
@@ -111,7 +111,7 @@ export default function PickLinks({
             <h2 className="font-bold text-sm text-slate-700">👥 分卡分組連結</h2>
             <p className="text-[11px] text-gray-500">
                 幫忙分卡的人不用登入：把 {memberCount} 位群友依編號平均切成幾組，每組一個唯讀連結，口頭說好誰分第幾組。
-                產生後編號固定；之後才買的剩卡列在「後來加的」，最後再拿。連結當天 23:59 失效，重新產生時舊連結會全部失效。
+                產生後編號固定；之後才買的現貨列在「後來加的」，最後再拿。連結當天 23:59 失效，重新產生時舊連結會全部失效。
             </p>
 
             {loadError && (

@@ -50,7 +50,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
 
         return NextResponse.json({ success: true, items })
     } catch (error) {
-        console.error('查詢後台剩卡清單失敗:', error)
+        console.error('查詢後台庫存清單失敗:', error)
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
 }

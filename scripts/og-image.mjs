@@ -23,7 +23,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><style>
   p { font-size: 40px; color: #7a6a55; letter-spacing: 4px; }
   .bar { width: 160px; height: 10px; border-radius: 5px; background: #059669; }
 </style></head><body><div class="card">
-  <div class="icon">🃏</div><h1>遊戲王群組預購</h1><div class="bar"></div><p>單卡預購・號碼牌・剩卡加購</p>
+  <div class="icon">🃏</div><h1>遊戲王群組預購</h1><div class="bar"></div><p>單卡預購・號碼牌・現貨加購</p>
 </div></body></html>`
 
 const browser = await puppeteer.launch({ executablePath: chrome, headless: true, defaultViewport: { width: 1200, height: 630 } })

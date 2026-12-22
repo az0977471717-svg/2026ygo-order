@@ -28,7 +28,7 @@ export default function RutenSwitcher({ box, current, admin }: { box: BoxSummary
         const missing = leftoverRutenMissing(preorder)
         items.push({
             key: 'pre',
-            title: `🧾 剩卡轉露天${missing.length > 0 ? ' 🔒' : ''}`,
+            title: `🧾 庫存轉露天${missing.length > 0 ? ' 🔒' : ''}`,
             sub: missing.length > 0 ? `第 5 步，還差 ${missing.length} 步` : '單卡預購配完剩的',
             href: `/admin/ruten/${enc}`,
             tone: 'pre',
@@ -70,7 +70,7 @@ export default function RutenSwitcher({ box, current, admin }: { box: BoxSummary
             </nav>
             {current?.kind === 'PREORDER' && (
                 <p className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-3 py-2 text-xs">
-                    <strong>你在：剩卡轉露天</strong>（單卡預購配完群友剩下的卡，張數自動算）。
+                    <strong>你在：庫存轉露天</strong>（單卡預購配完群友剩下的卡，張數自動算）。
                     {items.some((i) => i.tone === 'stock' || i.tone === 'add') && '手上現貨那種露天，點上面「露天上架」。'}
                 </p>
             )}
@@ -78,7 +78,7 @@ export default function RutenSwitcher({ box, current, admin }: { box: BoxSummary
                 <p className="bg-sky-50 border border-sky-300 text-sky-900 rounded-lg px-3 py-2 text-xs">
                     <strong>你在：露天上架</strong>（{item ? '' : '手上現貨，'}
                     {short(current.createdAt)} 開始上架；{item ? '數量' : '張數'}自己填，露天賣出後自己扣）。
-                    {preorder && '單卡預購的剩卡，點上面「剩卡轉露天」。'}
+                    {preorder && '單卡預購的庫存，點上面「庫存轉露天」。'}
                 </p>
             )}
             {ended > 0 && (

@@ -63,7 +63,7 @@ export default function StatusNotices({
                 <div className="bg-slate-50 border border-slate-300 text-slate-700 text-sm p-3 rounded-lg">
                     <strong>🔒 已截單，訂單不會再變動</strong>
                     <br />
-                    群友現在不能下單、取消或申請退卡，照畫面分卡就好。公布配卡後才開放剩卡加購與退卡申請。
+                    群友現在不能下單、取消或申請退卡，照畫面分卡就好。公布配卡後才開放現貨加購與退卡申請。
                 </div>
             )}
             {allocatedAt && (
@@ -73,7 +73,7 @@ export default function StatusNotices({
                         <p className="text-xs">
                             {checkedOutCount > 0
                                 ? `已有 ${checkedOutCount} 位群友結帳，不能重新公布；調整張數直接按「儲存張數」即可（調低張數時會請你填原因）。`
-                                : '只調整剩卡張數（例如剩卡從其他管道賣出）按「儲存張數」即可；要重新分配配到的卡才需要「重新公布」。調低開出張數時必須填寫原因，這張卡有沒配到的群友會在「我的訂單」看到。'}
+                                : '只調整庫存張數（例如庫存從其他管道賣出）按「儲存張數」即可；要重新分配配到的卡才需要「重新公布」。調低開出張數時必須填寫原因，這張卡有沒配到的群友會在「我的訂單」看到。'}
                         </p>
                     )}
                     <Link href={`/admin/orders/${encodeURIComponent(code)}`} className="block text-center bg-emerald-600 text-white py-2 rounded-lg font-bold">

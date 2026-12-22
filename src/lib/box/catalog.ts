@@ -43,7 +43,7 @@ export type LobbyBox = {
     openAt: string
     closeAt: string
     allocatedAt: string | null
-    leftoverClosedAt: string | null // 群內剩卡加購關閉的時間
+    leftoverClosedAt: string | null // 群內現貨加購關閉的時間
     // 快取當下還沒到開放時間：瀏覽器載入前（預先渲染的畫面）先當作尚未開放不顯示，
     // 載入後改依現在時間判斷，避免尚未開放的卡盒閃一下、也避免伺服器與瀏覽器渲染結果不同
     notYetWhenCached: boolean

@@ -48,12 +48,12 @@ export async function POST(request: Request) {
 
         // 剩卡加購：大廳的剩卡數立刻更新
         if (phase !== 'OPEN') revalidateLobbyLeftovers()
-        const kind = phase === 'OPEN' ? '預購' : '剩卡加購'
+        const kind = phase === 'OPEN' ? '預購' : '現貨加購'
         return NextResponse.json({
             success: true,
             message:
                 `${kind}提交成功！號碼牌 #${ticketNo}，共 ${createdCount} 張卡。` +
-                (afterCheckout ? '\n先前已結帳，新買的剩卡請到「我的訂單」按「補結帳」。' : ''),
+                (afterCheckout ? '\n先前已結帳，新買的現貨請到「我的訂單」按「補結帳」。' : ''),
         })
     } catch (error) {
         if (error instanceof OrderConflict) {

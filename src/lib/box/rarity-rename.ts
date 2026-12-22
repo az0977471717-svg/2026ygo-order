@@ -1,4 +1,4 @@
-// 批次改稀有度名稱（例：整盒的 SE 改成 SER）的規則（純邏輯，實際寫入在 /api/admin/boxes/[code]/rarity-rename）
+// 批次改稀有度名稱（例：勾選的卡的 SE 改成 SER）的規則（純邏輯，實際寫入在 /api/admin/boxes/[code]/rarity-rename）
 // - 品項（CardSku）直接改名：訂單、價格、開出張數、露天照片都跟著品項走，不會遺失
 //   已經有人訂的照改（確認視窗先列出來），訂單會跟著顯示新名稱
 // - 同一張卡已經有新名稱的稀有度時無法改名（同卡同稀有度只能有一個品項）：
@@ -52,6 +52,31 @@ export function planRarityRename(cards: RenameCard[], from: string, to: string):
         if (!c.skus.some((s) => s.rarity === to)) plan.rename.push({ skuId: old.id, cardNumber: c.cardNumber, tickets: old.tickets })
         else if (old.tickets > 0) plan.blocked.push({ cardNumber: c.cardNumber, tickets: old.tickets })
         else plan.merge.push({ skuId: old.id, cardNumber: c.cardNumber, loses: losesOf(old) })
+    }
+    return plan
+}
+
+// ---------- 批次刪除稀有度（只處理勾選的卡，實際寫入在 /api/admin/boxes/[code]/rarity-delete） ----------
+// - 卡上還有其他稀有度 → 只刪這個稀有度的品項（它的定價、露天照片等設定一起刪，確認視窗先列出）
+// - 卡上只有這一種稀有度 → 整張卡刪除（卡至少要有一種稀有度）
+// - 這個稀有度有人訂過（含已取消）→ 略過，保留號碼牌紀錄
+// 遊戲王卡盒的露天導出紀錄不擋（與單張卡移除稀有度相同）
+export type DeleteCard = RenameCard & { id: number }
+
+export type RarityDeletePlan = {
+    removeSku: { skuId: number; cardNumber: string; loses: string[] }[]
+    deleteCard: { cardId: number; cardNumber: string; loses: string[] }[]
+    blocked: { cardNumber: string; tickets: number }[]
+}
+
+export function planRarityDelete(cards: DeleteCard[], rarity: string): RarityDeletePlan {
+    const plan: RarityDeletePlan = { removeSku: [], deleteCard: [], blocked: [] }
+    for (const c of cards) {
+        const target = c.skus.find((s) => s.rarity === rarity)
+        if (!target) continue
+        if (target.tickets > 0) plan.blocked.push({ cardNumber: c.cardNumber, tickets: target.tickets })
+        else if (c.skus.length === 1) plan.deleteCard.push({ cardId: c.id, cardNumber: c.cardNumber, loses: losesOf(target) })
+        else plan.removeSku.push({ skuId: target.id, cardNumber: c.cardNumber, loses: losesOf(target) })
     }
     return plan
 }

@@ -32,17 +32,17 @@ describe('countPeople', () => {
 describe('reminderMessage', () => {
     const box = { boxCode: 'IMPH', boxName: '不朽鳳凰' }
 
-    it('只點名暱稱，不含張數與金額；剩卡待補結帳另外一行', () => {
+    it('只點名暱稱，不含張數與金額；現貨待補結帳另外一行', () => {
         const msg = reminderMessage(box, { pending: ['小明', '阿華'], supplement: ['阿德'] }, 'https://x.test/orders')
         expect(msg).toBe(
-            '【IMPH 不朽鳳凰】配卡已定版，麻煩到系統確認並結帳 🙏\n還沒按結帳：小明、阿華\n剩卡待補結帳：阿德\n👉 https://x.test/orders'
+            '【IMPH 不朽鳳凰】配卡已定版，麻煩到系統確認並結帳 🙏\n還沒按結帳：小明、阿華\n現貨待補結帳：阿德\n👉 https://x.test/orders'
         )
         expect(msg).not.toMatch(/\$|\d+ ?張/)
     })
 
     it('沒有的那一類不列', () => {
         expect(reminderMessage(box, { pending: [], supplement: ['阿德'] }, 'u')).toBe(
-            '【IMPH 不朽鳳凰】配卡已定版，麻煩到系統確認並結帳 🙏\n剩卡待補結帳：阿德\n👉 u'
+            '【IMPH 不朽鳳凰】配卡已定版，麻煩到系統確認並結帳 🙏\n現貨待補結帳：阿德\n👉 u'
         )
     })
 })

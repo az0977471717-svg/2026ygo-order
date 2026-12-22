@@ -17,7 +17,7 @@ function disableConfirmText(name: string, sales: OpenSale[]) {
     const waiting = sales.filter((s) => !s.archived && s.waiting > 0)
     const adjustments = sales.filter((s) => s.openAdjustments > 0)
     if (toReturn.length > 0) {
-        lines.push('', '⚠️ 以下配到、還沒結帳的卡會退回，遞補給排隊的人或成為剩卡（退回後無法復原）：')
+        lines.push('', '⚠️ 以下配到、還沒結帳的卡會退回，遞補給排隊的人或成為庫存（退回後無法復原）：')
         lines.push(...toReturn.map((s) => `・${s.boxCode} ${s.boxName}：${s.unpaid} 張`))
     }
     if (waiting.length > 0) {
@@ -173,8 +173,8 @@ export default function MembersPage() {
 
     // 設定角色：權限會變，一律用紅色確認按鈕並說明這個角色能做什麼
     const ROLE_CONFIRM: Record<Role, string> = {
-        ADMIN: '管理員有完整權限：預購設定、型錄與卡表、定價與定版、剩卡停售、會員停用與角色設定、維護模式。',
-        ASSISTANT: '助手可以處理開盒配卡、分卡、退卡、代加剩卡、記帳、露天，以及核准新會員；不能改預購設定、型錄與卡表、定價定版、停用會員或設定角色。',
+        ADMIN: '管理員有完整權限：預購設定、型錄與卡表、定價與定版、庫存停售、會員停用與角色設定、維護模式。',
+        ASSISTANT: '助手可以處理開盒配卡、分卡、退卡、代加現貨、記帳、露天，以及核准新會員；不能改預購設定、型錄與卡表、定價定版、停用會員或設定角色。',
         PLAYER: '改回後不能再進後台。',
     }
     const setRole = async (u: { id: string; lineDisplayName: string; groupNickname: string | null }, role: Role) => {

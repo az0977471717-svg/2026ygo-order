@@ -4,6 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { cardName } from '@/lib/box/display-name'
 import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { getLeftovers } from '@/lib/order/leftover'
 
 // 開盒配卡、定價共用的品項清單：一個品項一行，只帶張數統計，不帶卡圖與號碼牌明細
 // - 預設：有人訂購的品項（含卡盒基本資料）
@@ -73,7 +74,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
 
         if (empty) return NextResponse.json({ success: true, rows })
 
-        const [emptyCount, prefilledEmptyCount, checkedOutCount, saleSkus] = await Promise.all([
+        const [emptyCount, prefilledEmptyCount, checkedOutCount, saleSkus, leftovers] = await Promise.all([
             prisma.saleItem.count({ where: { saleId: box.id, skuId: { notIn: orderedIds } } }),
             // 無人訂購、開出張數還是預填沒確認的（區塊收合、沒載入時也要能在公布前提醒）
             prisma.saleItem.count({
@@ -84,9 +85,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
             prisma.saleItem.findMany({
                 where: { saleId: box.id },
                 orderBy: { skuId: 'asc' },
-                select: { sku: { select: { rarity: true } } },
+                select: { skuId: true, referencePrice: true, sku: { select: { rarity: true } } },
             }),
+            // 公布配卡後才有剩卡（與群友卡盒頁同一套算法）
+            box.allocatedAt ? getLeftovers(prisma, box.id) : Promise.resolve(new Map<number, number>()),
         ])
+        // 有剩卡但還沒定價的品項：群友在剩卡加購買不到（定版確認視窗與定版後橫幅提醒）
+        const unpricedLeftoverCount = saleSkus.filter((s) => s.referencePrice === null && (leftovers.get(s.skuId) ?? 0) > 0).length
         const rarities: string[] = []
         const rarityCounts: Record<string, number> = {}
         for (const { sku } of saleSkus) {
@@ -108,6 +113,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                 emptyCount,
                 prefilledEmptyCount,
                 checkedOutCount,
+                unpricedLeftoverCount,
                 rarities,
                 rarityCounts,
             },

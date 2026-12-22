@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isOverAllocated, leftoverQty, pickBackfill, queueRoom, remainingReleased } from './leftover-math'
 
-describe('leftoverQty：剩卡張數', () => {
+describe('leftoverQty：庫存張數', () => {
     it('沒有指定不遞補時與原本相同：沒人拿的卡先留給排隊的人', () => {
         expect(leftoverQty({ pulled: 5, allocated: 3, waiting: 0, released: 0 })).toBe(2)
         expect(leftoverQty({ pulled: 5, allocated: 3, waiting: 1, released: 0 })).toBe(1)
@@ -10,7 +10,7 @@ describe('leftoverQty：剩卡張數', () => {
         expect(leftoverQty({ pulled: 2, allocated: 3, waiting: 1, released: 0 })).toBe(0)
     })
 
-    it('代退不遞補：有人排隊也直接算剩卡', () => {
+    it('代退不遞補：有人排隊也直接算庫存', () => {
         // 開出 5、配出 5、2 人排隊；代退 1 張不遞補 → 配到 4、剩卡 1
         expect(leftoverQty({ pulled: 5, allocated: 4, waiting: 2, released: 1 })).toBe(1)
     })
@@ -84,7 +84,7 @@ describe('remainingReleased：重播操作紀錄', () => {
         expect(left.has(1)).toBe(false)
     })
 
-    it('指定之前買的剩卡不影響', () => {
+    it('指定之前買的現貨不影響', () => {
         const left = remainingReleased([
             { kind: 'sold', items: [{ skuId: 1, qty: 2 }] },
             { kind: 'release', skuId: 1 },

@@ -31,7 +31,7 @@ describe('退卡申請期限（定版當天台灣時間 23:59）', () => {
     })
 })
 
-describe('returnRequestBlocker：定版後買的剩卡不可申請退卡', () => {
+describe('returnRequestBlocker：定版後買的現貨不可申請退卡', () => {
     it('定版當天 23:59 前，定版前買的可以退、定版後買的擋下', () => {
         const now = new Date()
         const lockAt = new Date(now.getTime() - 10 * 60_000)
@@ -49,6 +49,6 @@ describe('returnRequestBlocker：定版後買的剩卡不可申請退卡', () =>
             order: { checkedOutAt: null },
         }
         expect(returnRequestBlocker({ ...base, createdAt: new Date(lockAt.getTime() - 1000) }, box)).toBeNull()
-        expect(returnRequestBlocker({ ...base, createdAt: lockAt }, box)).toContain('定版後購買的剩卡')
+        expect(returnRequestBlocker({ ...base, createdAt: lockAt }, box)).toContain('定版後購買的現貨')
     })
 })

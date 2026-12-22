@@ -60,7 +60,7 @@ export async function runDisable({ api, must, q, check, login, jars, key, sleep,
     const post = await must('admin', 'GET', `/api/admin/users/${jars.G2.id}/open-items`)
     check(`${T}：公布後`, '停用前列出配到未結帳 2 張', post.sales?.[0]?.unpaid === 2, JSON.stringify(post.sales))
     const dis = await must('admin', 'PATCH', `/api/admin/users/${jars.G2.id}`, { status: 'DISABLED' })
-    check(`${T}：公布後`, '停用訊息寫退回 2 張（遞補 1、剩卡 1）', /退回 2 張.*遞補給其他號碼牌 1 張、成為剩卡 1 張/.test(dis.message ?? ''), dis.message)
+    check(`${T}：公布後`, '停用訊息寫退回 2 張（遞補 1、剩卡 1）', /退回 2 張.*遞補給其他號碼牌 1 張、成為庫存 1 張/.test(dis.message ?? ''), dis.message)
     const [g2Y] = await ticketsOf('G2', 'Y')
     const [iY] = await ticketsOf('I', 'Y')
     const [g2W2] = await ticketsOf('G2', 'W')

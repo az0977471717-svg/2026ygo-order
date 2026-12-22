@@ -20,7 +20,8 @@ export const isPrefilled = (r: SkuRow, prefillDrafts: PrefillDrafts) => prefillD
 export const pendingPrefilled = (rows: SkuRow[], drafts: PulledDrafts, prefillDrafts: PrefillDrafts) =>
     rows.filter((r) => isPrefilled(r, prefillDrafts) && pulledOf(r, drafts) !== null)
 
-// 公布配卡後調低（含清空）開出張數的品項：必須填寫原因，群友在「我的訂單」看得到；公布前隨時可改
+// 公布配卡後調低（含清空）開出張數的品項；公布前隨時可改
+// 其中影響到排隊的群友（還有沒配到的有效號碼牌）的才要填原因，見 reasonRows
 export function decreasedRows(rows: SkuRow[], drafts: PulledDrafts, isPublished: boolean) {
     if (!isPublished) return []
     return rows.filter((r) => {
@@ -28,6 +29,9 @@ export function decreasedRows(rows: SkuRow[], drafts: PulledDrafts, isPublished:
         return r.pulledQty !== null && (next === null || next < r.pulledQty)
     })
 }
+
+// 調低的品項中要填原因的：這個品項還有群友在排隊（沒配到），他們在「我的訂單」看得到原因；只是剩卡變少的不用填
+export const reasonRows = (decreased: SkuRow[]) => decreased.filter((r) => r.demand > r.allocated)
 
 // 開出張數輸入框的字是否不合格（空白 = 清空，算合格）：要是 0 ~ 999 的整數，與後端（/api/admin/boxes/[code]/allocation）一致
 export const MAX_PULLED = 999

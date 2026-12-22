@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SkuRow } from '@/app/admin/_components/sku-rows'
-import { addOf, appendSummary, decreasedRows, isPrefilled, parseAppendDrafts, parseQty, pendingPrefilled, pulledOf, pulledValue, hasAppendDrafts, hasInvalidPulled, isInvalidPulled } from './opening-rules'
+import { addOf, appendSummary, decreasedRows, reasonRows, isPrefilled, parseAppendDrafts, parseQty, pendingPrefilled, pulledOf, pulledValue, hasAppendDrafts, hasInvalidPulled, isInvalidPulled } from './opening-rules'
 
 const row = (skuId: number, over: Partial<SkuRow> = {}): SkuRow => ({
     skuId,
@@ -133,5 +133,17 @@ describe('追加開盒有沒有草稿', () => {
         expect(hasAppendDrafts({})).toBe(false)
         expect(hasAppendDrafts({ 1: '', 2: ' ' })).toBe(false)
         expect(hasAppendDrafts({ 1: '', 2: '1' })).toBe(true)
+    })
+})
+
+describe('調低張數：要不要填原因', () => {
+    const sku = (skuId: number, pulledQty: number | null, demand: number, allocated: number) => row(skuId, { pulledQty, demand, allocated })
+
+    it('只有還有人排隊的調低才要填原因', () => {
+        const rows = [sku(1, 5, 3, 3), sku(2, 5, 6, 5)] // 1：沒人排隊；2：有 1 人排隊
+        const decreased = decreasedRows(rows, { 1: '4', 2: '5' }, true)
+        expect(decreased.map((r) => r.skuId)).toEqual([1])
+        expect(reasonRows(decreased)).toEqual([])
+        expect(reasonRows(decreasedRows(rows, { 1: '4', 2: '4' }, true)).map((r) => r.skuId)).toEqual([2])
     })
 })

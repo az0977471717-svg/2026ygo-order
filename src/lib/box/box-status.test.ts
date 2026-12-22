@@ -20,7 +20,7 @@ describe('getBoxPhase', () => {
         expect(getBoxPhase(box(), new Date(closeAt))).toBe('OPEN')
     })
 
-    it('公布配卡後是剩卡加購', () => {
+    it('公布配卡後是現貨加購', () => {
         expect(getBoxPhase(box({ status: 'ALLOCATING', allocatedAt: after }), after)).toBe('LEFTOVER')
     })
 
@@ -34,7 +34,7 @@ describe('getBoxPhase', () => {
 })
 
 describe('可否下單', () => {
-    it('預購、剩卡期間可以下單；截單到公布配卡之間不能下單', () => {
+    it('預購、現貨期間可以下單；截單到公布配卡之間不能下單', () => {
         expect(isBoxOrderable(box(), during)).toBe(true)
         expect(isBoxOrderable(box(), after)).toBe(false)
         expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after }), after)).toBe(true)
@@ -88,10 +88,10 @@ describe('getBoxStatusBadge', () => {
         expect(getBoxStatusBadge(box({ status: 'ARCHIVED' }), during).label).toBe('已結束')
     })
 
-    it('剩卡加購依群內是否停售顯示', () => {
+    it('現貨加購依群內是否停售顯示', () => {
         const allocated = box({ status: 'ALLOCATING', allocatedAt: after })
-        expect(getBoxStatusBadge(allocated, after).label).toBe('剩卡加購')
-        expect(getBoxStatusBadge({ ...allocated, leftoverClosedAt: after }, after, { forAdmin: true }).label).toBe('剩卡停售')
+        expect(getBoxStatusBadge(allocated, after).label).toBe('現貨加購')
+        expect(getBoxStatusBadge({ ...allocated, leftoverClosedAt: after }, after, { forAdmin: true }).label).toBe('現貨停售')
         // 群友那邊不提停售
         expect(getBoxStatusBadge({ ...allocated, leftoverClosedAt: after }, after).label).toBe('已配卡')
     })
@@ -154,7 +154,7 @@ describe('getPlayerAccess', () => {
         expect(access({ status: 'ALLOCATING' }, after)).toEqual([true, false])
     })
 
-    it('剩卡加購開放時能下單，停售後大廳不顯示', () => {
+    it('現貨加購開放時能下單，停售後大廳不顯示', () => {
         expect(access({ status: 'ALLOCATING', allocatedAt: after }, after)).toEqual([true, true])
         expect(access({ status: 'ALLOCATING', allocatedAt: after, leftoverClosedAt: after }, after)).toEqual([false, false])
     })

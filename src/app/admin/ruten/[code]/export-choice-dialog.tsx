@@ -13,8 +13,8 @@ export default function ExportChoiceDialog({
     return (
         <div className="fixed inset-0 z-30 bg-black/40 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true">
             <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-3">
-                <h2 className="font-bold text-slate-800">群內剩卡加購還開著</h2>
-                <p className="text-xs text-gray-600">剩卡上露天後，群友也還能在群內買同一批剩卡，兩邊可能重複賣出同一張卡。要怎麼處理？</p>
+                <h2 className="font-bold text-slate-800">群內現貨加購還開著</h2>
+                <p className="text-xs text-gray-600">庫存上露天後，群友也還能在群內買同一批庫存，兩邊可能重複賣出同一張卡。要怎麼處理？</p>
                 {onCloseAndExport ? (
                     <button onClick={onCloseAndExport} className="w-full bg-orange-600 text-white py-2.5 rounded-lg font-bold text-sm">
                         關閉群內加購，再導出（建議）

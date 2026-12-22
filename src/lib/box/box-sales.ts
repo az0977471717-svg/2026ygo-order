@@ -19,7 +19,7 @@ export type SaleSummary = {
     createdAt: string
     totalQty: number // 上架露天：目前手上張數合計；單卡預購不用（0）
     stockItems: number // 上架露天：要上架的品項數（手上張數大於 0 或導出過的）；單卡預購不用（0）
-    exportedItems: number // 有導出標記的品項數（清除導出標記的不算）；單卡預購是剩卡導出
+    exportedItems: number // 有導出標記的品項數（清除導出標記的不算）；單卡預購是庫存導出
     exportedQty: number // 這些品項最後一次導出的張數合計
 }
 

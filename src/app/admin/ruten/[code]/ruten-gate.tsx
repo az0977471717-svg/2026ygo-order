@@ -84,9 +84,9 @@ export default function RutenGate() {
         const target = missing[0] === 'allocate' ? { href: `/admin/opening/${enc}`, label: '去開盒配卡' } : { href: `/admin/bills/${enc}`, label: '去定價定版' }
         return shell(
             <div className="bg-gray-50 border rounded-xl p-5 text-center space-y-3 text-sm text-gray-700">
-                <p className="font-bold">剩卡轉露天要等前面做完</p>
+                <p className="font-bold">庫存轉露天要等前面做完</p>
                 <p className="text-xs leading-relaxed">
-                    剩卡是「配完群友、價格定好」之後剩下的卡：
+                    庫存是「配完群友、價格定好」之後剩下的卡：
                     <br />
                     {missing.includes('allocate') ? '⬜' : '✅'} 開盒配卡、公布配卡　{missing.includes('lock') ? '⬜' : '✅'} 定價、定版價格
                 </p>

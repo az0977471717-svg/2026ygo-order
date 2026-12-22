@@ -161,7 +161,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
             <header ref={headerRef} className="bg-white border-b border-gray-200 px-4 pt-4 pb-3 sticky top-0 z-10 typing-static">
                 <div className="max-w-md mx-auto">
                     <h1 className="text-lg font-black scroll-line">遊戲王群組團購大廳</h1>
-                    <p className="text-xs text-gray-600 scroll-line">選擇卡盒預購・配卡公布後可買剩卡</p>
+                    <p className="text-xs text-gray-600 scroll-line">選擇卡盒預購・配卡公布後可買現貨</p>
                     {sections.length > 1 && (
                         <nav className="flex gap-2 mt-3 overflow-x-auto" aria-label="跳到分區">
                             {sections.map((s) => (
@@ -235,7 +235,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                           className: soon ? 'bg-red-100 text-red-700' : 'bg-emerald-50 text-emerald-700',
                                       }
                                     : isLeftover
-                                      ? { text: '已配卡・剩卡加購', className: 'bg-orange-100 text-orange-800' }
+                                      ? { text: '已配卡・現貨加購', className: 'bg-orange-100 text-orange-800' }
                                       : { text: '已截單・店長配卡中', className: 'bg-gray-100 text-gray-600' }
                                 return (
                                     <div key={box.id} className="bg-white p-4 rounded-2xl shadow-sm space-y-3">
@@ -248,7 +248,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                         {isLeftover && leftovers?.[box.code] && (
                                             <p className="text-xs text-orange-800">
                                                 {leftovers[box.code].total === 0 ? (
-                                                    '目前沒有剩卡'
+                                                    '目前沒有現貨'
                                                 ) : (
                                                     <>
                                                         <strong>剩 {leftovers[box.code].total} 張</strong>{' '}
@@ -286,7 +286,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                                               : 'border-2 border-emerald-700 text-emerald-700 hover:bg-emerald-50'
                                                     }`}
                                                 >
-                                                    {emptyLeftover ? '查看卡盒' : isLeftover ? '進入剩卡加購' : isPaused ? '進入卡盒' : '進入預購'}
+                                                    {emptyLeftover ? '查看卡盒' : isLeftover ? '進入現貨加購' : isPaused ? '進入卡盒' : '進入預購'}
                                                 </Link>
                                             )
                                         })()}

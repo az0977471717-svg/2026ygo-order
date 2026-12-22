@@ -29,8 +29,10 @@ const MAX_REASON = 200
 // prefilled：這個張數是一鍵預填的、還沒確認（開盒配卡頁標黃色，露天導出前提醒）；手動填或確認後送 false
 // expected：載入時看到的開出張數（null = 未填；沒帶 = 舊版頁面，不比對）。和目前的不同代表有人剛改過：
 // 整批不存、回 409，conflicts 帶那幾項目前的張數，畫面只更新那幾列（兩人同時填不會無聲蓋掉對方）
-// 公布配卡後調低開出張數（例如剩卡從其他管道賣出、或發現張數填錯）時必須填寫原因，
-// 每個調低的品項記一筆 PULLED_QTY_DECREASE 紀錄，受影響的群友（這張卡有沒配到的）在「我的訂單」看得到原因
+// 公布配卡後調低開出張數（例如剩卡從其他管道賣出、或發現張數填錯）：每個調低的品項記一筆 PULLED_QTY_DECREASE 紀錄
+// 只有影響到排隊的群友（這個品項還有沒配到的有效號碼牌）時才必須填寫原因，他們在「我的訂單」看得到；
+// 只是剩卡變少、沒人排隊時不用填（紀錄照寫，給後台查）
+// 調到比已配張數還少（超配）是允許的：之後代為退卡只補缺口（lib/returns），調回來也只補「開出 − 已配」的空位
 // 公布配卡後調高開出張數：增加的卡先依號碼牌補給還在排隊的群友（與追加開盒相同，lib/order/leftover fillAfterIncrease），
 // 剩下的才變剩卡；有補到人時記一筆 PULLED_QTY_INCREASE_FILL
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -114,15 +116,20 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                 )
             }
 
-            // 公布後調低（含清空）開出張數：必須填寫原因
+            // 公布後調低（含清空）開出張數
             const decreased = current.allocatedAt
                 ? items.filter(({ skuId, pulledQty }) => {
                       const old = before.get(skuId) ?? null
                       return old !== null && (pulledQty === null || pulledQty < old)
                   })
                 : []
+            // 影響到排隊的群友（這些品項還有沒配到的有效號碼牌）才要填原因
             if (decreased.length > 0 && !reason) {
-                throw new BoxConflict('已公布配卡，調低開出張數必須填寫原因（受影響的群友看得到）')
+                const waiting = await tx.orderCardTicket.findFirst({
+                    where: { status: 'ACTIVE', isAllocated: false, skuId: { in: decreased.map((d) => d.skuId) }, order: { saleId: found.id } },
+                    select: { id: true },
+                })
+                if (waiting) throw new BoxConflict('調低的品項有群友在排隊，必須填寫原因（他們看得到）')
             }
 
             // 同一個張數的品項合併成一次 updateMany，品項很多時也只需要少數幾次查詢
@@ -183,7 +190,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
             success: true,
             decreased,
             promoted: promotedCount,
-            message: promotedCount > 0 ? `已儲存。調高的張數先補給排隊的群友 ${promotedCount} 張，剩下的變成剩卡。` : '已儲存',
+            message: promotedCount > 0 ? `已儲存。調高的張數先補給排隊的群友 ${promotedCount} 張，剩下的變成庫存。` : '已儲存',
         })
     } catch (error) {
         if (error instanceof PulledConflict) {

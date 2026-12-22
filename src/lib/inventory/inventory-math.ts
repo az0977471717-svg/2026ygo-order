@@ -25,6 +25,10 @@ export const groupBuyable = (s: Stock) => Math.max(0, Math.min(s.leftover, avail
 // 扣減手上現貨最多幾張：手上現貨與還能賣都不能變負數
 export const maxDeduct = (s: Stock) => Math.max(0, Math.min(s.onHand, available(s)))
 
+// 最多能撥給露天幾張：預購剩卡要等公布配卡、價格定版才能撥（露天價從群友價算，定版前還會變），沒定版時只能撥手上現貨那部分
+export const allotLimit = (s: Stock, leftoverUsable = true) =>
+    Math.max(0, leftoverUsable ? available(s) : Math.min(available(s), s.onHand - s.ruten - s.sold))
+
 // 庫存操作
 // - allot：撥給露天（導出 CSV 或追加撥出）；最多撥還能賣的張數
 // - return：撥回；撥回到 0 時清掉導出標記（下載後沒真的上傳、或露天下架了）
@@ -38,7 +42,12 @@ export type OpPlan =
     | { ok: false; error: string }
 
 // pending：品項在還沒公布配卡的單卡預購裡（預購優先：不能撥給露天）
-export function planInventoryOp(s: Stock, op: InventoryOp, { pending = false }: { pending?: boolean } = {}): OpPlan {
+// leftoverUsable：預購剩卡能不能撥給露天（公布配卡、價格定版後才可以；沒有預購的品項不影響）
+export function planInventoryOp(
+    s: Stock,
+    op: InventoryOp,
+    { pending = false, leftoverUsable = true }: { pending?: boolean; leftoverUsable?: boolean } = {}
+): OpPlan {
     const { qty } = op
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_STOCK_QTY) return { ok: false, error: `張數需為 1 ~ ${MAX_STOCK_QTY} 的整數` }
     const fail = (error: string): OpPlan => ({ ok: false, error })
@@ -46,7 +55,9 @@ export function planInventoryOp(s: Stock, op: InventoryOp, { pending = false }: 
     switch (op.kind) {
         case 'allot':
             if (pending) return fail('這張卡在還沒公布配卡的預購裡，公布配卡後才能撥給露天')
-            if (qty > available(s)) return fail(`最多只能撥 ${Math.max(0, available(s))} 張`)
+            if (qty > allotLimit(s, leftoverUsable)) {
+                return fail(`最多只能撥 ${allotLimit(s, leftoverUsable)} 張${leftoverUsable ? '' : '（預購剩卡要等價格定版才能撥）'}`)
+            }
             next.ruten += qty
             break
         case 'return':

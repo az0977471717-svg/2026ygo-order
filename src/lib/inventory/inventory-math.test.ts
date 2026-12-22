@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { available, groupBuyable, maxDeduct, planInventoryOp, rutenFromLeftover, type Stock } from './inventory-math'
+import { allotLimit, available, groupBuyable, maxDeduct, planInventoryOp, rutenFromLeftover, type Stock } from './inventory-math'
 
 const stock = (s: Partial<Stock> = {}): Stock => ({ leftover: 0, onHand: 0, ruten: 0, sold: 0, ...s })
 
@@ -39,6 +39,14 @@ describe('庫存操作', () => {
         expect(planInventoryOp(stock({ onHand: 3 }), { kind: 'allot', qty: 1 }, { pending: true })).toMatchObject({ ok: false })
         // 其他操作不受影響
         expect(planInventoryOp(stock({ onHand: 3 }), { kind: 'restock', qty: 1 }, { pending: true })).toMatchObject({ ok: true })
+    })
+    it('預購剩卡還沒定版時，只能撥手上現貨那部分', () => {
+        const t = stock({ leftover: 3, onHand: 2, ruten: 1 })
+        expect(allotLimit(t)).toBe(4)
+        expect(allotLimit(t, false)).toBe(1)
+        expect(planInventoryOp(t, { kind: 'allot', qty: 2 }, { leftoverUsable: false })).toMatchObject({ ok: false, error: '最多只能撥 1 張（預購剩卡要等價格定版才能撥）' })
+        // 已經撥出的超過手上現貨：一張都不能再撥
+        expect(allotLimit(stock({ leftover: 3, onHand: 1, ruten: 2 }), false)).toBe(0)
     })
     it('撥回：全部撥回才清掉導出標記，撥回一部分不清', () => {
         expect(planInventoryOp(s, { kind: 'return', qty: 1 })).toMatchObject({ ok: true, next: { ruten: 3 }, clearExported: false })

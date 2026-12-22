@@ -144,7 +144,10 @@ const sumValues = (v: unknown) => Object.values(obj(v)).reduce<number>((s, x) =>
 
 const ROLE_NAMES: Record<string, string> = { PLAYER: '一般會員', ASSISTANT: '助手', ADMIN: '管理員' }
 // 庫存操作（api/admin/boxes/[code]/ruten PATCH、lib/inventory/inventory-math）
-const INVENTORY_OP_LABELS: Record<string, string> = { allot: '撥給露天', return: '從露天撥回', sold: '記露天賣出', unsell: '更正露天已賣', restock: '補手上現貨', deduct: '扣減手上現貨' }
+// allot、return 是共用池（2026-12）以前的舊紀錄
+const INVENTORY_OP_LABELS: Record<string, string> = { allot: '撥給露天', return: '從露天撥回', sold: '露天賣出', unsell: '更正露天已賣', restock: '補手上現貨', deduct: '扣減手上現貨' }
+const INVENTORY_NOQTY_LABELS: Record<string, string> = { adjusted: '已到露天調整數量', unlist: '清除導出標記' }
+const BATCH_OP_LABELS: Record<string, string> = { return: '撥回', unlist: '清除導出標記', restock: '補貨' }
 const PHASE_NAMES: Record<string, string> = { OPEN: '預購', ADDON: '加購', LEFTOVER: '現貨加購' }
 
 // 下單的品項 [{ skuId, qty }]：「2 個品項 3 張」
@@ -299,10 +302,13 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
         }
         case 'RUTEN_IMAGE_UPDATE':
             return withSku(after.rutenImageUrl ? '上傳照片' : '移除照片')
-        case 'INVENTORY_UPDATE':
+        case 'INVENTORY_UPDATE': {
+            const noQty = INVENTORY_NOQTY_LABELS[String(after.op)]
+            if (noQty) return withSku(`${noQty}（露天掛 ${num(before.listed) ?? 0} → ${num(after.listed) ?? 0} 張）`)
             return withSku(`${INVENTORY_OP_LABELS[String(after.op)] ?? '調整'} ${num(after.qty) ?? 0} 張`)
+        }
         case 'INVENTORY_BATCH':
-            return `批次${after.op === 'return' ? '撥回' : '補貨'} ${num(after.rows) ?? 0} 項共 ${num(after.qty) ?? 0} 張`
+            return `批次${BATCH_OP_LABELS[String(after.op)] ?? '調整'} ${num(after.rows) ?? 0} 項共 ${num(after.qty) ?? 0} 張`
         case 'USER_UPDATE': {
             const changes: string[] = []
             if (before.role !== after.role) changes.push(`角色 ${ROLE_NAMES[String(before.role)] ?? before.role} → ${ROLE_NAMES[String(after.role)] ?? after.role}`)

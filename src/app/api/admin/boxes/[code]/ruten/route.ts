@@ -16,24 +16,24 @@ import { StaleValueConflict, skuLabels, staleConflict } from '@/lib/core/stale-c
 import type { Prisma } from '@/generated/prisma/client'
 import { writeSkuRutenPrice } from '@/lib/ruten/sku-ruten'
 import { inventoryView, loadInventory, type InventoryItem } from '@/lib/inventory/inventory'
-import { allotLimit, planInventoryOp, type InventoryOp } from '@/lib/inventory/inventory-math'
+import { INVENTORY_OPS, needsQty, planExport, planInventoryOp, sellLimit, type InventoryOp } from '@/lib/inventory/inventory-math'
 import { BATCH_KINDS, BATCH_LABELS, batchAuditAfter, parseBatchItems, planBatch, type BatchCurrent, type BatchKind } from '@/lib/inventory/inventory-batch'
 import { parseAppendRequestId } from '@/lib/box/append-request'
 import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 
 // 露天／庫存（管理員與助手都可以；群內現貨加購開關另外只有管理員能用）
-// 一盒一份庫存（lib/inventory）：還能賣 = 預購剩卡 + 手上現貨 − 在露天 − 露天已賣；露天價、實卡照、導出標記都在品項上（card_skus）
+// 一盒一份庫存、共用池（lib/inventory）：目前剩餘 = 預購剩卡 + 手上現貨 − 露天已賣 − 群內現貨已賣；露天價、實卡照、導出標記都在品項上（card_skus）
 // 網址帶 ?sale= 而且是已結束的露天上架：唯讀歷史，看當時 sale_items 上的張數、價格與導出紀錄；其他情況都是這盒現在的庫存
 // - GET：品項清單（群友價、露天價、照片、導出標記與庫存張數），前台即時用公式算露天價預覽
-// - POST：導出 ruten_auction_new.csv（預設 Big5，同 Excel 另存的編碼），導出就是撥出：張數加到「在露天」、記下導出時間
+// - POST：導出 ruten_auction_new.csv（預設 Big5，同 Excel 另存的編碼）：單純導出，記下導出時間與導出張數，不扣目前剩餘
 //   body: { ...上架設定, items: [{ skuId, qty }], photoSkuIds: [ZIP 裡有照片的品項] }
-//   只導出沒建過賣場的品項（CSV 是新增刊登，重導會重複刊登）；已建過的請用 PATCH 追加撥出、到露天後台改數量
+//   導出過的品項畫面預設不勾（CSV 是新增刊登，重導會重複刊登），店長自己勾選重導就照新的張數記
 //   圖片 ZIP 由瀏覽器從 R2 抓圖打包；「圖片1」只替 photoSkuIds 填檔名，CSV 才不會寫到 ZIP 裡沒有的圖檔
 //   沒有實卡照的品項，導出時可選「用參考卡圖補上」（卡片管理的卡圖），瀏覽器把參考卡圖打包進 ZIP、列在 photoSkuIds
 // - PUT：儲存個別指定的露天價  body: { items: [{ skuId, rutenPrice: number | null, expected? }] }（expected：載入時看到的露天價，被別人改過整批不存、回 409）
-// - PATCH：庫存操作  body: { op: allot | return | sold | unsell | restock | deduct, skuId, qty }（規則見 lib/inventory/inventory-math）
-//   批次：body: { op: return | restock, items: [{ skuId, qty }], requestId? }（規則見 lib/inventory/inventory-batch；補貨要帶 requestId）
-// 動到庫存的交易都先鎖卡盒與它所有的販售（lockBoxCatalog），與群友買現貨、配卡、退卡依序執行，不會超賣
+// - PATCH：庫存操作  body: { op: sold | unsell | adjusted | unlist | restock | deduct, skuId, qty? }（規則見 lib/inventory/inventory-math；已調整、清除不用 qty）
+//   批次：body: { op: unlist | restock, items: [{ skuId, qty? }], requestId? }（規則見 lib/inventory/inventory-batch；補貨要帶 requestId）
+// 動到庫存的交易都先鎖卡盒與它所有的販售（lockBoxCatalog），與群友買現貨、配卡、退卡依序執行：剩 1 張時群友與露天賣出只會成功一個
 
 type LiveBox = { id: number; code: string; name: string; mode: string; category: string }
 
@@ -90,7 +90,7 @@ type CardInfo = { cardNumber: string; name: string; nameZh: string | null; image
 const sortItems = <T extends { cardNumber: string; skuId: number }>(items: T[]) =>
     items.sort((a, b) => a.cardNumber.localeCompare(b.cardNumber) || a.skuId - b.skuId)
 
-// 現在的庫存：整盒每個品項；qty = 這次最多能撥給露天的張數（導出對話框的預設）
+// 現在的庫存：整盒每個品項；qty = 這次最多能導出的張數（目前剩餘，導出對話框的預設）；exportedQty = 導出張數（露天上目前掛的）
 // db：導出時傳交易（鎖住卡盒後讀）
 async function loadLiveItems(box: LiveBox, db: Prisma.TransactionClient | typeof prisma = prisma, skuIds?: number[]) {
     const { preorder, items: inventory } = await loadInventory(db, box.id, skuIds)
@@ -112,9 +112,9 @@ async function loadLiveItems(box: LiveBox, db: Prisma.TransactionClient | typeof
         return {
             ...toRutenItem(box.name, s.id, s.rarity, s.card, { groupPrice: pre?.referencePrice ?? null, rutenPrice: s.rutenPrice, rutenImageUrl: s.rutenImageUrl }),
             shopPrice: s.shopPrice,
-            qty: inv.pending ? 0 : allotLimit(inv, inv.leftoverUsable),
+            qty: inv.pending ? 0 : sellLimit(inv, inv.leftoverUsable),
             exportedAt: inv.exportedAt?.toISOString() ?? null,
-            exportedQty: null,
+            exportedQty: inv.exportedAt ? inv.listed : null,
             prefilled: !!pre?.pulledQtyPrefilled,
             stock: inventoryView(inv),
         }
@@ -196,7 +196,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                 mode: found.box.mode,
                 category: found.box.category,
                 history: false,
-                // 這盒的單卡預購（沒有就是 null）：公布配卡、定版前預購剩卡還不能撥給露天
+                // 這盒的單卡預購（沒有就是 null）：公布配卡、定版前預購剩卡還不能賣
                 preorder: preorder && {
                     status: preorder.status,
                     allocatedAt: preorder.allocatedAt,
@@ -205,7 +205,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
                     leftoverClosedAt: preorder.leftoverClosedAt,
                 },
             },
-            // 能撥的品項中，開出張數還是一鍵預填、沒確認的品項數：張數可能比手上的卡多，導出前提醒，避免露天超賣
+            // 能導出的品項中，開出張數還是一鍵預填、沒確認的品項數：張數可能比手上的卡多，導出前提醒，避免露天超賣
             prefilledCount: items.filter((i) => i.qty > 0 && i.prefilled).length,
             items,
         })
@@ -230,7 +230,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 const skuId = Number(i?.skuId)
                 const qty = Number(i?.qty)
                 if (!Number.isInteger(skuId) || !Number.isInteger(qty) || qty < 1) {
-                    return NextResponse.json({ success: false, error: '撥出張數需為 1 以上的整數' }, { status: 400 })
+                    return NextResponse.json({ success: false, error: '導出張數需為 1 以上的整數' }, { status: 400 })
                 }
                 wanted.set(skuId, qty)
             }
@@ -261,28 +261,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             const { preorder, items: loaded } = await loadLiveItems(box, tx, skuIds)
             if (loaded.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項', 400)
             const rows: RutenItem[] = []
-            const nextRuten: { skuId: number; ruten: number }[] = []
+            const listed: { skuId: number; qty: number }[] = []
             for (const i of loaded) {
-                if (i.exportedAt) throw new BoxConflict(`${i.cardNumber} ${i.rarity} 已經建過露天賣場，要加張數請用「追加撥出」，再到露天後台改數量`)
+                // 導出過的也可以重導（店長自己勾選）：照新的張數記
                 // 群友價與露天價都沒有的無法上架（露天的商品價格必填）
                 if (finalRutenPrice(i, settings) === null) throw new BoxConflict(`${i.cardNumber} ${i.rarity} 還沒有價格，無法上架`)
                 const qty = wanted.get(i.skuId) ?? i.qty
                 const s = i.stock
-                const plan = planInventoryOp(
-                    { leftover: s.leftover, onHand: s.onHand, ruten: s.ruten, sold: s.sold, shop: s.shop },
-                    { kind: 'allot', qty },
-                    { pending: s.pending, leftoverUsable: s.leftoverUsable }
-                )
+                const plan = planExport(s, qty, { pending: s.pending, leftoverUsable: s.leftoverUsable })
                 if (!plan.ok) throw new BoxConflict(`${i.cardNumber} ${i.rarity}：${plan.error}`)
-                nextRuten.push({ skuId: i.skuId, ruten: plan.next.ruten })
+                listed.push({ skuId: i.skuId, qty })
                 rows.push({ ...i, qty, rutenImageUrl: inZip.has(i.skuId) ? (i.rutenImageUrl ?? i.refImageUrl ?? 'zip') : null })
             }
             const refImages = rows.filter((i) => inZip.has(i.skuId) && !loaded.find((l) => l.skuId === i.skuId)?.rutenImageUrl).length
 
-            // 下載當下就記為已導出、張數算進在露天（下次預設不勾，避免重複刊登）；沒有真的上傳到露天，全部撥回就會清掉標記
+            // 下載當下就記為已導出、記下導出張數（下次預設不勾，避免重複刊登）；不扣目前剩餘；沒有真的上傳到露天就「清除導出標記」
             const exportedAt = new Date()
-            for (const [ruten, ids] of groupIdsBy(nextRuten, (n) => n.ruten, (n) => n.skuId)) {
-                await tx.cardSku.updateMany({ where: { id: { in: ids } }, data: { rutenQty: ruten, rutenExportedAt: exportedAt } })
+            for (const [qty, ids] of groupIdsBy(listed, (n) => n.qty, (n) => n.skuId)) {
+                await tx.cardSku.updateMany({ where: { id: { in: ids } }, data: { rutenListedQty: qty, rutenExportedAt: exportedAt } })
             }
             await tx.auditLog.create({
                 data: {
@@ -412,8 +408,6 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
     }
 }
 
-const OPS: InventoryOp['kind'][] = ['allot', 'return', 'sold', 'unsell', 'restock', 'deduct']
-
 export async function PATCH(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireStaff()
@@ -426,8 +420,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         if (Array.isArray(body?.items)) return await patchBatch(auth.user.id, code, body)
         const kind = body?.op as InventoryOp['kind']
         const skuId = Number(body?.skuId)
-        const qty = Number(body?.qty)
-        if (!OPS.includes(kind) || !Number.isInteger(skuId)) return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
+        const qty = INVENTORY_OPS.includes(kind) && needsQty(kind) ? Number(body?.qty) : 0
+        if (!INVENTORY_OPS.includes(kind) || !Number.isInteger(skuId)) return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
 
         const found = await findLiveBox(code)
         if ('error' in found) return found.error
@@ -438,15 +432,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
             const { preorder, items } = await loadInventory(tx, box.id, [skuId])
             const item = items.get(skuId)
             if (!item) throw new BoxConflict('找不到此品項', 400)
-            const plan = planInventoryOp(item, { kind, qty }, { pending: item.pending, leftoverUsable: item.leftoverUsable })
+            const plan = planInventoryOp(item, { kind, qty }, { exported: !!item.exportedAt, leftoverUsable: item.leftoverUsable })
             if (!plan.ok) throw new BoxConflict(plan.error)
-            // 導出標記：在露天變 0 清掉；更正已賣退回在露天時沒有標記就補上（賣場其實還在，不能再導出一次）
-            const exportedAt = plan.clearExported ? null : plan.markExported && !item.exportedAt ? new Date() : item.exportedAt
+            // 導出張數歸 0（露天賣光、已調整成 0、清除）：賣場已下架，清掉導出時間
+            const exportedAt = plan.clearExported ? null : item.exportedAt
             await tx.cardSku.update({
                 where: { id: skuId },
                 data: {
                     onHandQty: plan.next.onHand,
-                    rutenQty: plan.next.ruten,
+                    rutenListedQty: plan.next.listed,
                     rutenSoldQty: plan.next.sold,
                     ...(exportedAt !== item.exportedAt ? { rutenExportedAt: exportedAt } : {}),
                 },
@@ -459,8 +453,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
                     skuId,
                     actorUserId: auth.user.id,
                     actionType: 'INVENTORY_UPDATE',
-                    beforeVal: { onHand: item.onHand, ruten: item.ruten, sold: item.sold, exportedAt: item.exportedAt },
-                    afterVal: { op: kind, qty, ...plan.next, exportedAt },
+                    beforeVal: { onHand: item.onHand, listed: item.listed, sold: item.sold, exportedAt: item.exportedAt },
+                    afterVal: { op: kind, ...(needsQty(kind) ? { qty } : {}), ...plan.next, exportedAt },
                 },
             })
             return inventoryView({ ...item, ...plan.next, exportedAt })
@@ -473,11 +467,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
     }
 }
 
-// 批次撥回、批次補貨：同一交易先鎖卡盒，整批驗證通過才寫入，操作紀錄只記一筆
+// 批次清除導出標記、批次補貨：同一交易先鎖卡盒，整批驗證通過才寫入，操作紀錄只記一筆
 // 補貨帶送出編號：同一卡盒已有這個編號的批次紀錄就不再加（網路斷線重送不會加兩次）
 async function patchBatch(actorUserId: string, code: string, body: { op?: unknown; items?: unknown; requestId?: unknown }) {
     const kind = body.op as BatchKind
-    if (!BATCH_KINDS.includes(kind)) return NextResponse.json({ success: false, error: '批次只能撥回或補貨' }, { status: 400 })
+    if (!BATCH_KINDS.includes(kind)) return NextResponse.json({ success: false, error: '批次只能清除導出標記或補貨' }, { status: 400 })
     const parsed = parseBatchItems(kind, body.items)
     if (!parsed.ok) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
     const requestId = kind === 'restock' ? parseAppendRequestId(body.requestId) : null
@@ -514,7 +508,7 @@ async function patchBatch(actorUserId: string, code: string, body: { op?: unknow
         for (const c of plan.changes) {
             await tx.cardSku.update({
                 where: { id: c.skuId },
-                data: { onHandQty: c.next.onHand, rutenQty: c.next.ruten, rutenSoldQty: c.next.sold, rutenExportedAt: c.exportedAt },
+                data: { onHandQty: c.next.onHand, rutenListedQty: c.next.listed, rutenSoldQty: c.next.sold, rutenExportedAt: c.exportedAt },
             })
         }
         const after = batchAuditAfter(kind, plan.changes, requestId)

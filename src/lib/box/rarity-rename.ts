@@ -15,7 +15,7 @@ export type RenameSku = {
     rutenImageUrl: string | null
     pulledQty: number | null
     onHandQty?: number // 手上現貨（刪掉會一起消失）
-    rutenLocked?: boolean // 在露天或露天已賣大於 0：不能刪（露天上還有賣場、或要留賣出紀錄）
+    rutenLocked?: boolean // 導出張數或露天已賣大於 0：不能刪（露天上還有賣場、或要留賣出紀錄）
 }
 export type RenameCard = { cardNumber: string; skus: RenameSku[] }
 
@@ -23,7 +23,7 @@ export type RarityRenamePlan = {
     rename: { skuId: number; cardNumber: string; tickets: number }[]
     // 刪除舊品項（同卡已有新名稱、舊的沒人訂）；loses：會一起刪掉的設定
     merge: { skuId: number; cardNumber: string; loses: string[] }[]
-    // 同卡已有新名稱、舊的有人訂或撥給過露天：略過
+    // 同卡已有新名稱、舊的有人訂或上過露天：略過
     blocked: { cardNumber: string; tickets: number; ruten?: boolean }[]
 }
 
@@ -63,7 +63,7 @@ export function planRarityRename(cards: RenameCard[], from: string, to: string):
 // - 卡上還有其他稀有度 → 只刪這個稀有度的品項（它的定價、露天照片等設定一起刪，確認視窗先列出）
 // - 卡上只有這一種稀有度 → 整張卡刪除（卡至少要有一種稀有度）
 // - 這個稀有度有人訂過（含已取消）→ 略過，保留號碼牌紀錄
-// - 這個稀有度撥給過露天（在露天或露天已賣大於 0）→ 略過，露天上還有賣場或要留賣出紀錄
+// - 這個稀有度上過露天（導出張數或露天已賣大於 0）→ 略過，露天上還有賣場或要留賣出紀錄
 // 遊戲王卡盒的露天導出紀錄不擋（與單張卡移除稀有度相同）
 export type DeleteCard = RenameCard & { id: number }
 

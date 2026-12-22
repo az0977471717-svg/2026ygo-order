@@ -22,7 +22,7 @@ export function isOverAllocated({ pulled, allocatedAfter }: { pulled: number | n
 }
 
 // 公布後開出張數增加時，最多可以補給排隊的張數（指定不遞補的卡不補）
-// rutenUsed：撥給露天用掉的預購剩卡（lib/inventory/inventory-math leftoverUsed），實體已經不在手上，不能再配給排隊；
+// rutenUsed：露天已賣、群內現貨賣掉用掉的預購剩卡（lib/inventory/inventory-math leftoverUsed），實體已經不在手上，不能再配給排隊；
 // 先算成用掉指定不遞補的卡（跟群友買走剩卡一樣），超過的部分才另外扣
 export function queueRoom({ pulled, allocated, released, rutenUsed = 0 }: { pulled: number; allocated: number; released: number; rutenUsed?: number }) {
     const free = Math.max(0, pulled - allocated)

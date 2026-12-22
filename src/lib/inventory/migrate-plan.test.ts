@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { available } from './inventory-math'
 import { planSkuMigration } from './migrate-plan'
 
 const t1 = new Date('2026-12-01T10:00:00Z')
@@ -14,10 +13,9 @@ describe('planSkuMigration', () => {
         expect(planSkuMigration({ stock: [], preorder: [{ left: 2, exportedAt: t1, exportedQty: 3 }] })).toMatchObject({ onHand: 0, ruten: 2 })
         expect(planSkuMigration({ stock: [], preorder: [{ left: 2, exportedAt: t1, exportedQty: null }] })).toMatchObject({ ruten: 2 })
     })
-    it('兩邊都導出過：各自夾值後相加，標出來，導出時間取較晚的；還能賣不會小於 0', () => {
+    it('兩邊都導出過：各自夾值後相加，標出來，導出時間取較晚的', () => {
         const p = planSkuMigration({ stock: [{ hand: 2, exportedAt: t1, exportedQty: 5 }], preorder: [{ left: 1, exportedAt: t2, exportedQty: 1 }] })
         expect(p).toEqual({ onHand: 2, ruten: 3, fromStock: 2, fromPreorder: 1, exportedAt: t2, both: true })
-        expect(available({ leftover: 1, onHand: p.onHand, ruten: p.ruten, sold: 0, shop: 0 })).toBe(0)
     })
     it('導出過但已經賣光（現在 0 張）：不留導出標記，之後可以再導出', () => {
         expect(planSkuMigration({ stock: [{ hand: 0, exportedAt: t1, exportedQty: 2 }], preorder: [{ left: 0, exportedAt: t2, exportedQty: 1 }] })).toMatchObject({

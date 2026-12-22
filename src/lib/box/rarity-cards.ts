@@ -30,7 +30,7 @@ export async function loadRarityCards(tx: Pick<typeof prisma, 'card'>, boxId: nu
                     rutenPrice: true,
                     rutenImageUrl: true,
                     onHandQty: true,
-                    rutenQty: true,
+                    rutenListedQty: true,
                     rutenSoldQty: true,
                     saleItems: { select: { referencePrice: true, pulledQty: true } },
                     _count: { select: { tickets: true } },
@@ -41,9 +41,9 @@ export async function loadRarityCards(tx: Pick<typeof prisma, 'card'>, boxId: nu
     return cards.map((c) => ({
         id: c.id,
         cardNumber: c.cardNumber,
-        skus: c.skus.map(({ _count, saleItems, rutenQty, rutenSoldQty, ...s }) => ({
+        skus: c.skus.map(({ _count, saleItems, rutenListedQty, rutenSoldQty, ...s }) => ({
             ...s,
-            rutenLocked: rutenQty > 0 || rutenSoldQty > 0,
+            rutenLocked: rutenListedQty > 0 || rutenSoldQty > 0,
             referencePrice: saleItems.find((i) => i.referencePrice !== null)?.referencePrice ?? null,
             pulledQty: saleItems.find((i) => i.pulledQty !== null)?.pulledQty ?? null,
             tickets: _count.tickets,

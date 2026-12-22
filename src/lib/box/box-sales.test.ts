@@ -147,14 +147,14 @@ describe('卡盒清單', () => {
 describe('一份庫存：販賣中與標籤看品項上的張數', () => {
     const ended = sale({ status: 'ARCHIVED' })
     const withStock = (over: Partial<BoxStock>) => ({ sales: [ended], stock: { ...EMPTY_STOCK, ...over } })
-    it('有卡在露天或手上現貨還有能賣的就算販賣中', () => {
+    it('有卡掛在露天或手上現貨還有能賣的就算販賣中', () => {
         expect(isSelling(withStock({}))).toBe(false)
         expect(isSelling(withStock({ ruten: 2, listedItems: 1 }))).toBe(true)
         expect(isSelling(withStock({ onHand: 3, handFree: 3 }))).toBe(true)
-        // 手上現貨都撥給露天又賣完了：不算
+        // 手上現貨在露天賣完了：不算
         expect(isSelling(withStock({ onHand: 2, sold: 2 }))).toBe(false)
     })
-    it('在露天加「露天上架中」，只有手上現貨加「有現貨」', () => {
+    it('掛在露天加「露天上架中」，只有手上現貨加「有現貨」', () => {
         expect(boxChips(withStock({ ruten: 1 }), now).map((c) => c.label)).toEqual(['露天上架中'])
         expect(boxChips(withStock({ onHand: 1, handFree: 1 }), now).map((c) => c.label)).toEqual(['有現貨'])
         expect(boxChips(withStock({}), now).map((c) => c.label)).toEqual(['沒在賣'])

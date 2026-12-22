@@ -40,7 +40,7 @@ export async function deleteUnorderedCards(
                 select: {
                     rarity: true,
                     rutenImageUrl: true,
-                    rutenQty: true,
+                    rutenListedQty: true,
                     rutenSoldQty: true,
                     // 鎖定判斷交給 isItemDeleteLocked 自動排除已結束（ARCHIVED）的上架；實卡照在品項上（rutenImageUrl）
                     saleItems: { select: { pulledQty: true, rutenExportedAt: true, sale: { select: { status: true } } } },
@@ -50,10 +50,10 @@ export async function deleteUnorderedCards(
         },
     })
     const orderedCount = (c: (typeof cards)[number]) => c.skus.reduce((sum, s) => sum + s._count.tickets, 0)
-    // 撥給過露天（在露天或露天已賣大於 0）的品項不能刪：露天上還有賣場、或要留賣出紀錄（卡盒與周邊都一樣）
+    // 上過露天（導出張數或露天已賣大於 0）的品項不能刪：露天上還有賣場、或要留賣出紀錄（卡盒與周邊都一樣）
     // 周邊另外沿用舊規則：進行中上架已導出才擋；只填了數量的照刪（sale_items 一起清掉）
     const rutenLocked = (c: (typeof cards)[number]) =>
-        c.skus.some((s) => s.rutenQty > 0 || s.rutenSoldQty > 0) || (itemMode && c.skus.some((s) => isItemDeleteLocked(s.saleItems)))
+        c.skus.some((s) => s.rutenListedQty > 0 || s.rutenSoldQty > 0) || (itemMode && c.skus.some((s) => isItemDeleteLocked(s.saleItems)))
     const isLocked = (c: (typeof cards)[number]) => orderedCount(c) > 0 || rutenLocked(c)
 
     const deletable = cards.filter((c) => !isLocked(c))

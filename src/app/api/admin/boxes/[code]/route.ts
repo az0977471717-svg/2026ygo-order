@@ -16,14 +16,14 @@ import { parseOfficialUrl } from '@/lib/box/official-url'
 // 卡盒設定頁用的基本資料（不含卡片與明細），以及刪除 / 結束需要知道的數字
 // 販售的欄位（狀態、預購時間⋯）是這盒的單卡預購；沒有單卡預購時 kind = null、status = 'NONE'
 // 這盒所有販售導出過露天的品項與張數（刪除型錄時警告：露天上的商品不會一起下架）
-// 這盒導出過露天的品項數與現在在露天的張數（庫存記在品項上；全部撥回會清掉導出標記，不算）
+// 這盒導出過露天的品項數與現在掛在露天的導出張數（庫存記在品項上；清除導出標記、賣光的不算）
 async function rutenExportedOf(boxId: number) {
     const r = await prisma.cardSku.aggregate({
         where: { card: { boxId }, rutenExportedAt: { not: null } },
         _count: { _all: true },
-        _sum: { rutenQty: true },
+        _sum: { rutenListedQty: true },
     })
-    return { items: r._count._all, qty: r._sum.rutenQty ?? 0 }
+    return { items: r._count._all, qty: r._sum.rutenListedQty ?? 0 }
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
@@ -349,7 +349,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                                   reason,
                                   checkedOutPlayers: summary.checkedOutPlayers,
                                   checkedOutTotal: summary.checkedOutTotal,
-                                  rutenQty: summary.rutenQty,
+                                  rutenListedQty: summary.rutenListedQty,
                                   rutenSoldQty: summary.rutenSoldQty,
                               }
                             : {}),

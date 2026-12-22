@@ -116,7 +116,9 @@ export async function runForceDelete({ api, must, q, check, jars, key, sleep, st
     const N = `ZFDN${stamp}`
     const bn = await makeBox(N, ['P'])
     await must('admin', 'PATCH', `/api/admin/boxes/${N}/ruten`, { op: 'restock', skuId: bn.sku.P, qty: 3 })
-    await must('admin', 'PATCH', `/api/admin/boxes/${N}/ruten`, { op: 'allot', skuId: bn.sku.P, qty: 2 })
+    await must('admin', 'PUT', `/api/admin/boxes/${N}/ruten`, { items: [{ skuId: bn.sku.P, rutenPrice: 100 }] })
+    const exp = await api('admin', 'POST', `/api/admin/boxes/${N}/ruten`, { items: [{ skuId: bn.sku.P, qty: 2 }] })
+    if (exp.status !== 200) throw new Error(`導出失敗 ${exp.status}`)
     const pvN = await preview(N)
     // 畫面：設定頁展開刪除區（網址 #delete），再展開「這是測試資料，仍要永久刪除」
     if (pm) {
@@ -128,15 +130,15 @@ export async function runForceDelete({ api, must, q, check, jars, key, sleep, st
         await sleep(300)
         const body = await text(pm)
         await shot(pm, '9-force-delete')
-        check(`${T}：畫面`, '只有露天的型錄展開就看到建議封存與「仍要永久刪除」，紅框列出在露天張數與強制刪除按鈕', body.includes('建議') && body.includes('在露天 2') && body.includes('強制永久刪除') && body.includes('不會一起下架'), '')
+        check(`${T}：畫面`, '只有露天的型錄展開就看到建議封存與「仍要永久刪除」，紅框列出露天掛著張數與強制刪除按鈕', body.includes('建議') && body.includes('露天掛著 2') && body.includes('強制永久刪除') && body.includes('不會一起下架'), '')
     }
     const nNormal = await del('admin', N, {})
     const nForce = await del('admin', N, { force: true, reason: '整合測試：露天測試' })
     check(
         `${T}：只有露天`,
-        '沒有訂單但在露天：展開預覽就看得到要強制、一般刪除 409、強制成功',
-        pvN.force.needed && pvN.summary.rutenQty === 2 && nNormal.status === 409 && /撥給過露天/.test(nNormal.data?.error ?? '') && nForce.data?.success && !(await exists(N)),
-        `${JSON.stringify(pvN.force)} 在露天 ${pvN.summary.rutenQty}／${nNormal.status}／${nForce.data?.message ?? nForce.data?.error}`
+        '沒有訂單但導出過露天：展開預覽就看得到要強制、一般刪除 409、強制成功',
+        pvN.force.needed && pvN.summary.rutenListedQty === 2 && nNormal.status === 409 && /上過露天/.test(nNormal.data?.error ?? '') && nForce.data?.success && !(await exists(N)),
+        `${JSON.stringify(pvN.force)} 露天掛著 ${pvN.summary.rutenListedQty}／${nNormal.status}／${nForce.data?.message ?? nForce.data?.error}`
     )
 
     // ---------- ZFDP：純群內現貨（沒有定版） ----------

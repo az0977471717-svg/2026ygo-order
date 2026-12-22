@@ -150,11 +150,13 @@ model CardSku {
   // 露天資料一個品項一份（不分哪次販售）；已結束的露天上架看的是當時 sale_items 上的副本
   rutenPrice      Int?              @map("ruten_price") // 露天上架價個別指定；null = 依匯出設定的公式從群友價計算
   rutenImageUrl   String?           @map("ruten_image_url") // 露天主圖：這個稀有度的實卡照片（R2 網址）；導出時放進 images.zip
-  // 一份庫存（lib/inventory）：還能賣 = 預購剩卡 + 手上現貨 − 在露天 − 露天已賣 − 群內現貨已賣（群內現貨已賣用明細算，不另外存）
+  // 一份庫存、共用池（lib/inventory）：目前剩餘 = 預購剩卡 + 手上現貨 − 露天已賣 − 群內現貨已賣（群內現貨已賣用明細算，不另外存）
+  // 群內與露天共用同一份剩餘：露天賣出由店長手動記（−N），群友買走後剩餘小於導出張數時提醒去露天下修
   onHandQty       Int               @default(0) @map("on_hand_qty") // 手上現貨：不是預購開出的卡，累計進貨（補貨 +N、扣減 −N；記露天賣出不扣這個）
-  rutenQty        Int               @default(0) @map("ruten_qty") // 在露天：撥給露天、還沒賣也沒撥回的張數
+  rutenQty        Int               @default(0) @map("ruten_qty") // 停用（2026-12 改共用池）：舊的「在露天」張數，已由 scripts/migrate-ruten-pool.mjs 搬到 ruten_listed_qty 並清成 0；保留欄位不刪
+  rutenListedQty  Int               @default(0) @map("ruten_listed_qty") // 導出張數：露天賣場上目前掛的張數（導出時記下；露天賣出同步扣；「已調整」設成目前剩餘）；不從剩餘扣
   rutenSoldQty    Int               @default(0) @map("ruten_sold_qty") // 露天已賣（累計）
-  rutenExportedAt DateTime?         @map("ruten_exported_at") // 建過露天賣場（導出過 CSV）的時間；null = 沒建過，導出時預設勾選；全部撥回時清掉
+  rutenExportedAt DateTime?         @map("ruten_exported_at") // 最後一次導出 CSV 的時間；null = 沒導出過（導出時預設勾選）；導出張數歸 0（賣光、已調整成 0、清除導出標記）時清掉
   shopPrice       Int?              @map("shop_price") // 群內現貨價；null = 沿用預購的群友價（沒有預購的品項要填了才賣）；改價只影響之後的下單
   card            Card              @relation(fields: [cardId], references: [id])
   tickets         OrderCardTicket[]

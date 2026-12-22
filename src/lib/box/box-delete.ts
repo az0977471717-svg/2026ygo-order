@@ -1,7 +1,7 @@
 // 刪除整個型錄（卡盒 / 周邊型錄）的規則與資料處理（設定頁最下面「刪除這個型錄」，API：DELETE /api/admin/boxes/[code]）
 // - 沒有訂單：照舊直接刪
 // - 有訂單、還沒定版：要明確勾「連同訂單一起刪除」（withOrders）才刪；刪前可下載這盒的訂單資料 CSV
-// - 有訂單、已定版（任何一次販售按過價格定版）、有人結帳過（純群內現貨的盒沒有定版）、有未結清的補退款，或撥給過露天：
+// - 有訂單、已定版（任何一次販售按過價格定版）、有人結帳過（純群內現貨的盒沒有定版）、有未結清的補退款，或上過露天（導出張數或露天已賣）：
 //   一般刪除擋下，只能封存；管理員可以走「強制刪除」（force + 原因，給測試資料用），但有兩個安全閥（forceDeleteBlock）：
 //   還有未結清的退款／補收、已結帳超過 FORCE_DELETE_MAX_CHECKED_OUT 位群友（可能是正式團）一律擋下
 // - 一起刪：訂單、每次送出、號碼牌（含退卡申請）、補退款、分卡連結、販售品項、販售、品項、卡片、卡盒；操作紀錄保留
@@ -20,8 +20,8 @@ export type BoxOrderSummary = {
     pendingReturns: number // 待審核的退卡申請
     adjustments: number // 補退款（定版後改價、手動調整）
     priceLocked: boolean // 任何一次販售已價格定版
-    rutenItems: number // 撥給過露天的品項數（在露天或露天已賣大於 0）
-    rutenQty: number // 在露天張數合計
+    rutenItems: number // 上過露天的品項數（導出張數或露天已賣大於 0）
+    rutenListedQty: number // 掛在露天的導出張數合計
     rutenSoldQty: number // 露天已賣張數合計
     checkedOutPlayers: number // 已結帳的群友數（預購與群內現貨合起來、依人去重）
     checkedOutTotal: number // 結帳金額合計
@@ -39,7 +39,7 @@ type DeleteFacts = {
     openAdjustments?: number
 }
 
-// 一般刪除擋下、要走強制刪除的情況：撥給過露天，或有訂單而且（已定版／有人結帳／有未結清補退款）
+// 一般刪除擋下、要走強制刪除的情況：上過露天，或有訂單而且（已定版／有人結帳／有未結清補退款）
 export function needsForceDelete(s: DeleteFacts): boolean {
     if ((s.rutenItems ?? 0) > 0) return true
     return s.orders > 0 && (s.priceLocked || (s.checkedOutPlayers ?? 0) > 0 || (s.openAdjustments ?? 0) > 0)
@@ -55,10 +55,10 @@ export function forceDeleteBlock(s: { checkedOutPlayers: number; openAdjustments
 }
 
 // 回傳擋下的原因；null = 可以刪
-// rutenItems：撥給過露天（在露天或露天已賣大於 0）的品項數，有就不能刪（露天上還有賣場、或要留賣出紀錄）
+// rutenItems：上過露天（導出張數或露天已賣大於 0）的品項數，有就不能刪（露天上還有賣場、或要留賣出紀錄）
 export function boxDeleteBlock(s: DeleteFacts & { withOrders: boolean }): string | null {
     if ((s.rutenItems ?? 0) > 0) {
-        return `有 ${s.rutenItems} 個品項撥給過露天，不能刪除。還在露天的請先到露天／庫存頁撥回；露天已賣出的會保留紀錄，不再賣了請保留這個型錄。`
+        return `有 ${s.rutenItems} 個品項上過露天，不能刪除。還掛在露天的請露天下架後到露天・庫存「清除導出標記」；露天已賣出的會保留紀錄，不再賣了請保留這個型錄。`
     }
     if (s.orders === 0) return null
     if (s.priceLocked) return `已有 ${s.orders} 位群友下過單，而且價格已定版，不能刪除；不再賣了請封存這盒。`
@@ -86,8 +86,8 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
         tx.orderCardTicket.count({ where: { order: { sale: { boxId } }, returnRequestedAt: { not: null } } }),
         tx.orderAdjustment.count({ where: { order: { sale: { boxId } } } }),
         tx.sale.count({ where: { boxId, pricesLockedAt: { not: null } } }),
-        tx.cardSku.count({ where: { card: { boxId }, OR: [{ rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } }),
-        tx.cardSku.aggregate({ where: { card: { boxId } }, _sum: { rutenQty: true, rutenSoldQty: true } }),
+        tx.cardSku.count({ where: { card: { boxId }, OR: [{ rutenListedQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } }),
+        tx.cardSku.aggregate({ where: { card: { boxId } }, _sum: { rutenListedQty: true, rutenSoldQty: true } }),
         tx.orderAdjustment.count({ where: { order: { sale: { boxId } }, status: 'OPEN' } }),
     ])
     // 群內現貨一人可能有好幾張訂單（預購＋好幾輪現貨）：名單、人數都依人去重
@@ -97,7 +97,7 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
         players: buyers.map(nameOf),
         playerIds: buyers.map((u) => u.id),
         orders: buyers.length,
-        rutenQty: ruten._sum.rutenQty ?? 0,
+        rutenListedQty: ruten._sum.rutenListedQty ?? 0,
         rutenSoldQty: ruten._sum.rutenSoldQty ?? 0,
         checkedOutPlayers: new Set(checkedOut.map((o) => o.user.id)).size,
         checkedOutTotal: checkedOut.reduce((s, o) => s + (o.checkoutTotal ?? 0), 0),

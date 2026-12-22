@@ -69,22 +69,22 @@ async function summarize(rows: Row[], shopId: string) {
             where: { ...pendingReturnWhere(), order: { sale: { box: { shopId, id: { in: rows.map((b) => b.id) } } } } },
             select: { order: { select: { sale: { select: { boxId: true } } } } },
         }),
-        // 庫存：有手上現貨、在露天或露天已賣的品項
+        // 庫存：有手上現貨、掛在露天（導出張數）或露天已賣的品項
         prisma.cardSku.findMany({
-            where: { card: { boxId: { in: rows.map((b) => b.id) } }, OR: [{ onHandQty: { gt: 0 } }, { rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] },
-            select: { id: true, onHandQty: true, rutenQty: true, rutenSoldQty: true, card: { select: { boxId: true } } },
+            where: { card: { boxId: { in: rows.map((b) => b.id) } }, OR: [{ onHandQty: { gt: 0 } }, { rutenListedQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] },
+            select: { id: true, onHandQty: true, rutenListedQty: true, rutenSoldQty: true, card: { select: { boxId: true } } },
         }),
     ])
-    // 群內現貨賣掉的也從手上現貨扣（跟露天一樣先用手上現貨）
+    // 群內現貨、露天賣掉的從手上現貨扣（先用手上現貨）；共用池：掛在露天的不扣
     const shopSold = await shopSoldBySku(prisma, skuRows.map((s) => s.id))
     const stockByBox = new Map<number, BoxStock>()
     for (const s of skuRows) {
         const t = stockByBox.get(s.card.boxId) ?? { ...EMPTY_STOCK }
-        t.ruten += s.rutenQty
+        t.ruten += s.rutenListedQty
         t.sold += s.rutenSoldQty
         t.onHand += s.onHandQty
-        if (s.rutenQty > 0) t.listedItems += 1
-        t.handFree += Math.max(0, s.onHandQty - s.rutenQty - s.rutenSoldQty - (shopSold.get(s.id) ?? 0))
+        if (s.rutenListedQty > 0) t.listedItems += 1
+        t.handFree += Math.max(0, s.onHandQty - s.rutenSoldQty - (shopSold.get(s.id) ?? 0))
         stockByBox.set(s.card.boxId, t)
     }
     const qtyOf = new Map(qtyRows.map((r) => [r.saleId, r._sum.pulledQty ?? 0]))

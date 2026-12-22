@@ -23,7 +23,7 @@ export async function shopReturnInTx(
     ticketIds: number[],
     { reason, actorUserId }: { reason: string; actorUserId: string }
 ) {
-    // 鎖卡盒與所有販售：退回的張數跟下單、撥給露天依序執行
+    // 鎖卡盒與所有販售：退回的張數跟下單、露天賣出依序執行
     if (!(await lockSaleInBox(tx, sale.id, sale.boxId))) throw new ReturnConflict('找不到此卡盒')
     const tickets = await tx.orderCardTicket.findMany({
         where: { id: { in: ticketIds }, status: 'ACTIVE', unitPriceSnapshot: null, order: { saleId: sale.id, checkedOutAt: null } },

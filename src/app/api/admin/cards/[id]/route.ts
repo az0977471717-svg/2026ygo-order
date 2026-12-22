@@ -37,7 +37,7 @@ async function loadCard(idParam: string, shopId: string) {
                 select: {
                     id: true,
                     rarity: true,
-                    rutenQty: true,
+                    rutenListedQty: true,
                     rutenSoldQty: true,
                     saleItems: {
                         where: { sale: { status: { not: 'ARCHIVED' } } },
@@ -138,13 +138,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                     { status: 409 }
                 )
             }
-            // 撥給過露天（在露天或露天已賣大於 0）：露天上還有賣場或要留賣出紀錄（卡盒與周邊都一樣）
-            const blockedByStock = toRemove.filter((s) => s.rutenQty > 0 || s.rutenSoldQty > 0)
+            // 上過露天（導出張數或露天已賣大於 0）：露天上還有賣場或要留賣出紀錄（卡盒與周邊都一樣）
+            const blockedByStock = toRemove.filter((s) => s.rutenListedQty > 0 || s.rutenSoldQty > 0)
             if (blockedByStock.length > 0) {
                 return NextResponse.json(
                     {
                         success: false,
-                        error: `${blockedByStock.map((s) => s.rarity).join('、')} 撥給過露天，不能移除。還在露天的請先到露天／庫存頁撥回；露天已賣出的會保留紀錄。`,
+                        error: `${blockedByStock.map((s) => s.rarity).join('、')} 上過露天，不能移除。還掛在露天的請露天下架後到露天・庫存「清除導出標記」；露天已賣出的會保留紀錄。`,
                     },
                     { status: 409 }
                 )
@@ -158,7 +158,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                         {
                             success: false,
                             error: hasExported
-                                ? `${names} 已經撥給過露天，不能移除。導出後其實沒有上傳到露天的話，到露天・庫存把那項全部撥回。`
+                                ? `${names} 已經導出過露天，不能移除。導出後其實沒有上傳到露天的話，到露天・庫存「清除導出標記」。`
                                 : `${names} 目前有設定上架數量，不能移除；若尚未上架，可先到露天導出頁將數量調為 0。`,
                         },
                         { status: 409 }
@@ -190,8 +190,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 if ((await tx.cardSku.count({ where: { id: { in: removeIds }, tickets: { some: {} } } })) > 0) {
                     throw new BoxConflict('有品項剛剛被訂購，請重新整理', 409)
                 }
-                if ((await tx.cardSku.count({ where: { id: { in: removeIds }, OR: [{ rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } })) > 0) {
-                    throw new BoxConflict('有品項剛剛撥給露天，請重新整理', 409)
+                if ((await tx.cardSku.count({ where: { id: { in: removeIds }, OR: [{ rutenListedQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } })) > 0) {
+                    throw new BoxConflict('有品項剛剛導出或記了露天賣出，請重新整理', 409)
                 }
                 if (
                     itemMode &&
@@ -278,7 +278,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
             if (skipped) {
                 if (skipped.rutenLocked) {
                     throw new BoxConflict(
-                        '這個商品撥給過露天，不能刪除。如果其實沒有上傳到露天，到露天・庫存把那項全部撥回；露天已賣出的會保留紀錄。'
+                        '這個商品上過露天，不能刪除。如果其實沒有上傳到露天，到露天・庫存「清除導出標記」；露天已賣出的會保留紀錄。'
                     )
                 }
                 throw new BoxConflict(`這張卡已經有 ${skipped.orderedCount} 張訂購紀錄，不能刪除`)

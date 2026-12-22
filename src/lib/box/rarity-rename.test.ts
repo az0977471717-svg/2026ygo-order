@@ -81,7 +81,7 @@ describe('planRarityDelete', () => {
     })
 })
 
-describe('撥給過露天的稀有度不能刪', () => {
+describe('上過露天的稀有度不能刪', () => {
     it('刪除與合併都略過，並標出是露天的關係', () => {
         const cards = [{ id: 1, cardNumber: 'Z-001', skus: [sku(1, 'N', { rutenLocked: true }), sku(2, 'R')] }]
         expect(planRarityDelete(cards, 'N').blocked).toEqual([{ cardNumber: 'Z-001', tickets: 0, ruten: true }])

@@ -4,7 +4,7 @@ import { boxDeleteBlock, FORCE_DELETE_MAX_CHECKED_OUT, forceDeleteBlock, needsFo
 describe('boxDeleteBlock', () => {
     it('沒有訂單照舊可刪（不管有沒有勾、有沒有定版）', () => {
         expect(boxDeleteBlock({ orders: 0, priceLocked: false, withOrders: false })).toBeNull()
-        expect(boxDeleteBlock({ orders: 0, priceLocked: false, withOrders: true, rutenItems: 1 })).toContain('撥給過露天')
+        expect(boxDeleteBlock({ orders: 0, priceLocked: false, withOrders: true, rutenItems: 1 })).toContain('上過露天')
         expect(boxDeleteBlock({ orders: 0, priceLocked: true, withOrders: false })).toBeNull()
     })
     it('有訂單沒定版：要勾連同訂單一起刪除', () => {
@@ -22,7 +22,7 @@ describe('boxDeleteBlock', () => {
 })
 
 describe('needsForceDelete', () => {
-    it('撥給過露天、或有訂單而且已定版／有人結帳／有未結清補退款：要強制刪除', () => {
+    it('上過露天、或有訂單而且已定版／有人結帳／有未結清補退款：要強制刪除', () => {
         expect(needsForceDelete({ orders: 0, priceLocked: false, rutenItems: 3 })).toBe(true)
         expect(needsForceDelete({ orders: 2, priceLocked: true })).toBe(true)
         expect(needsForceDelete({ orders: 2, priceLocked: false, checkedOutPlayers: 1 })).toBe(true)

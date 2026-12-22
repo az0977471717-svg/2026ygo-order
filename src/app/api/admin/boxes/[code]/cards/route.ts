@@ -38,9 +38,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                         select: {
                             id: true,
                             rarity: true,
-                            // 撥給過露天（在露天或露天已賣）的品項不能刪；手上現貨顯示在周邊款式上
+                            // 上過露天（導出張數或露天已賣）的品項不能刪；手上現貨顯示在周邊款式上
                             onHandQty: true,
-                            rutenQty: true,
+                            rutenListedQty: true,
                             rutenSoldQty: true,
                             rutenExportedAt: true,
                             ...(itemMode
@@ -73,7 +73,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                         itemMode && 'saleItems' in s && Array.isArray(s.saleItems)
                             ? summarizeRutenActivity(s.saleItems)
                             : { activeQty: 0, activeExported: false, locked: false }
-                    const stockLocked = s.rutenQty > 0 || s.rutenSoldQty > 0
+                    const stockLocked = s.rutenListedQty > 0 || s.rutenSoldQty > 0
                     return {
                         id: s.id,
                         rarity: s.rarity,

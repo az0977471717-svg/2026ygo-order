@@ -48,10 +48,10 @@ export async function runShop({ api, must, q, check, jars, key, stamp }) {
     const [{ id: orderId }] = await q(`INSERT INTO orders (sale_id, user_id, round) VALUES ($1, $2, 1) RETURNING id`, [shopSaleId, jars.A.id])
     await q(`INSERT INTO order_card_tickets (order_id, sku_id, ticket_no, status, is_allocated, ordered_price) VALUES ($1, $2, 1, 'ACTIVE', true, 100), ($1, $2, 1, 'ACTIVE', true, 100)`, [orderId, a])
     const st = (await must('admin', 'GET', rutenApi)).items.find((i) => i.skuId === a).stock
-    check(`${T}：庫存`, '群內已賣 2 張：還能賣 3 → 1', st.shop === 2 && st.available === 1, JSON.stringify(st))
+    check(`${T}：庫存`, '群內已賣 2 張：目前剩餘 3 → 1', st.shop === 2 && st.available === 1, JSON.stringify(st))
     const ded = await api('admin', 'PATCH', rutenApi, { op: 'deduct', skuId: a, qty: 2 })
-    const allot = await api('admin', 'PATCH', rutenApi, { op: 'allot', skuId: a, qty: 2 })
-    check(`${T}：庫存`, '群友買走的卡不能再扣減、也不能撥給露天', ded.status === 409 && allot.status === 409, `${ded.data?.error}／${allot.data?.error}`)
+    const sold2 = await api('admin', 'PATCH', rutenApi, { op: 'sold', skuId: a, qty: 2 })
+    check(`${T}：庫存`, '群友買走的卡不能再扣減、也不能記露天賣出（撞單）', ded.status === 409 && sold2.status === 409 && /撞單/.test(sold2.data?.error ?? ''), `${ded.data?.error}／${sold2.data?.error}`)
     const card = await q(`SELECT c.id FROM cards c JOIN card_skus s ON s.card_id = c.id WHERE s.id = $1`, [a])
     const delCard = await api('admin', 'DELETE', `/api/admin/cards/${card[0].id}`)
     check(`${T}：庫存`, '群內現貨賣過的卡不能刪', !delCard.data?.success, `${delCard.status} ${delCard.data?.error ?? ''}`)

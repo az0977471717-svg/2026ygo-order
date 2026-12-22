@@ -25,8 +25,8 @@ export type SaleSummary = {
     exportedQty: number // 這些品項最後一次導出的張數合計
 }
 
-// 這盒的庫存合計（品項上的張數，lib/box/admin-boxes 算）：在露天、露天已賣、手上現貨、已上架的品項數，
-// handFree：手上現貨扣掉在露天與已賣後還剩的（每項不小於 0；不含預購剩卡，預購剩卡要讀訂單才算得出來）
+// 這盒的庫存合計（品項上的張數，lib/box/admin-boxes 算）：ruten = 掛在露天的導出張數、露天已賣、手上現貨、已上架的品項數，
+// handFree：手上現貨扣掉露天與群內現貨已賣後還剩的（每項不小於 0；不含預購剩卡，預購剩卡要讀訂單才算得出來）
 export type BoxStock = { ruten: number; sold: number; onHand: number; listedItems: number; handFree: number }
 export const EMPTY_STOCK: BoxStock = { ruten: 0, sold: 0, onHand: 0, listedItems: 0, handFree: 0 }
 
@@ -45,7 +45,7 @@ const shopStateOf = (s: SaleSummary, now = new Date()) =>
     shopState({ status: s.status, openAt: s.openAt ? new Date(s.openAt) : null, leftoverClosedAt: s.leftoverClosedAt ? new Date(s.leftoverClosedAt) : null }, now)
 // 紀錄：結束的販售，新到舊
 export const endedSales = (box: BoxSales) => box.sales.filter(isEnded).sort((a, b) => b.id - a.id)
-// 販賣中：群友或露天現在買得到：單卡預購已公開（還沒結束）、群內現貨開放中或預約公布、有卡在露天、或手上現貨還有能賣的；還沒公開的單卡預購不算
+// 販賣中：群友或露天現在買得到：單卡預購已公開（還沒結束）、群內現貨開放中或預約公布、有卡掛在露天（導出張數）、或手上現貨還有能賣的；還沒公開的單卡預購不算
 // （舊的上架露天進行中也算，搬移後都會結束）
 export const isSelling = (box: BoxSales) =>
     activeSales(box).some((s) => (s.kind === 'SHOP' ? ['OPEN', 'SCHEDULED'].includes(shopStateOf(s)) : s.kind === 'STOCK' || s.status !== 'DRAFT')) || (box.stock?.ruten ?? 0) > 0 || (box.stock?.handFree ?? 0) > 0
@@ -88,7 +88,7 @@ export function saleChip(s: SaleSummary, now: Date = new Date()): Chip {
     return s.status === 'DRAFT' ? { ...badge, label: '單卡預購準備中' } : badge
 }
 
-// 卡盒的狀態標籤：每個進行中的販售各一個，有卡在露天加「露天上架中」、只有手上現貨加「有現貨」；都沒有就是「沒在賣」
+// 卡盒的狀態標籤：每個進行中的販售各一個，有卡掛在露天（導出張數）加「露天上架中」、只有手上現貨加「有現貨」；都沒有就是「沒在賣」
 export function boxChips(box: BoxSales, now: Date = new Date()): Chip[] {
     const chips = sortedActive(box).map((s) => saleChip(s, now))
     const hasStockSale = chips.includes(STOCK_CHIP)

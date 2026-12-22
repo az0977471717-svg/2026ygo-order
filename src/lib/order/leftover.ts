@@ -136,12 +136,12 @@ export async function fillAfterIncrease(tx: Prisma.TransactionClient, saleId: nu
         }),
         returnedUsersBySku(tx, saleId, skuIds),
         releasedBySku(tx, saleId),
-        tx.cardSku.findMany({ where: { id: { in: skuIds } }, select: { id: true, onHandQty: true, rutenQty: true, rutenSoldQty: true } }),
+        tx.cardSku.findMany({ where: { id: { in: skuIds } }, select: { id: true, onHandQty: true, rutenSoldQty: true } }),
         shopSoldBySku(tx, skuIds),
     ])
     const pulled = new Map(skus.map((s) => [s.skuId, s.pulledQty ?? 0]))
-    // 撥給露天、群內現貨賣掉用掉的預購剩卡（先用手上現貨）
-    const rutenUsed = new Map(stock.map((s) => [s.id, leftoverUsed({ leftover: 0, onHand: s.onHandQty, ruten: s.rutenQty, sold: s.rutenSoldQty, shop: shop.get(s.id) ?? 0 })]))
+    // 露天已賣、群內現貨賣掉用掉的預購剩卡（先用手上現貨）
+    const rutenUsed = new Map(stock.map((s) => [s.id, leftoverUsed({ leftover: 0, onHand: s.onHandQty, sold: s.rutenSoldQty, shop: shop.get(s.id) ?? 0, listed: 0 })]))
     const allocatedCount = new Map(allocated.map((a) => [a.skuId, a._count._all]))
     const take = new Map<number, number>()
     for (const skuId of skuIds) {

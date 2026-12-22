@@ -46,7 +46,7 @@ describe('queueRoom：開出張數增加時可以補給排隊的張數', () => {
     })
 })
 
-describe('queueRoom：扣掉撥給露天用掉的預購剩卡', () => {
+describe('queueRoom：扣掉露天與群內現貨賣掉用掉的預購剩卡', () => {
     it('露天拿的是指定不遞補的卡：空位不變（例 1：開出 5、配 2、指定不遞補 1、露天用掉 1）', () => {
         expect(queueRoom({ pulled: 5, allocated: 2, released: 1, rutenUsed: 1 })).toBe(2)
     })

@@ -17,8 +17,8 @@ describe('republishBlock：能不能重新公布配卡', () => {
         expect(all).toContain('3 張卡是公布後才配到的')
         expect(all).toContain('儲存張數')
     })
-    it('有品項撥給露天就不給重新公布', () => {
-        expect(republishBlock({ ...base, rutenItems: 2 })).toContain('2 個品項已經撥給露天或在群內現貨賣出')
+    it('有品項在露天或群內現貨賣出就不給重新公布', () => {
+        expect(republishBlock({ ...base, rutenItems: 2 })).toContain('2 個品項已經在露天或群內現貨賣出')
         expect(republishBlock({ ...base, rutenItems: 0 })).toBeNull()
     })
 })

@@ -84,6 +84,8 @@ export const ACTIONS: Record<string, ActionInfo> = {
     SHOP_OPEN: { label: '公布群內現貨', category: 'BOX' },
     SHOP_STOP: { label: '停止群內現貨', category: 'BOX' },
     SHOP_PRICE_UPDATE: { label: '設定現貨價', category: 'BOX' },
+    SHOP_DELIVER: { label: '現貨交卡', category: 'ORDERS' },
+    SHOP_DELIVER_CANCEL: { label: '取消交卡', category: 'ORDERS' },
 
     USER_UPDATE: { label: '修改會員', category: 'MEMBERS' },
     USER_DELETE: { label: '刪除會員', category: 'MEMBERS' },
@@ -278,6 +280,9 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return after.scheduled === true && str(after.openAt) ? `預約 ${new Date(String(after.openAt)).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}` : '立即公布'
         case 'SHOP_STOP':
             return before.state === 'SCHEDULED' ? '取消預約' : ''
+        case 'SHOP_DELIVER':
+        case 'SHOP_DELIVER_CANCEL':
+            return `現貨第 ${num(after.round) ?? 1} 張訂單`
         case 'SHOP_PRICE_UPDATE':
         case 'RUTEN_PRICE_UPDATE':
             return `${Array.isArray(after.items) ? after.items.length : 0} 個品項`

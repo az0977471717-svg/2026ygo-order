@@ -10,6 +10,7 @@ import { loadPrices } from '@/lib/sale/sale'
 //   金額依目前定價計算；還沒定版的卡盒是預估，未定價的卡另外算張數
 // - 調整：退款（我們欠玩家）、補收（玩家欠我們），分未結清 / 已結清
 // - 淨額 = 結帳金額 + 所有調整（退款為負）；全部結清後就是這盒實際收到的錢
+// 群內現貨另外一列（kind = SHOP）：以訂單計（一個人可能有好幾張），待結帳金額用下單價，不用等定版
 export async function GET() {
     try {
         const auth = await requireStaff()
@@ -21,7 +22,7 @@ export async function GET() {
             prisma.sale.findMany({
                 where: { box: { shopId }, orders: { some: {} } },
                 orderBy: [{ box: { releaseDate: 'desc' } }, { id: 'asc' }],
-                select: { id: true, status: true, allocatedAt: true, pricesLockedAt: true, box: { select: { code: true, name: true } } },
+                select: { id: true, kind: true, status: true, openAt: true, allocatedAt: true, pricesLockedAt: true, box: { select: { code: true, name: true } } },
             }),
             prisma.order.groupBy({
                 by: ['saleId'],
@@ -34,9 +35,9 @@ export async function GET() {
                     status: 'ACTIVE',
                     isAllocated: true,
                     unitPriceSnapshot: null,
-                    order: { sale: { box: { shopId }, allocatedAt: { not: null } } },
+                    order: { sale: { box: { shopId }, OR: [{ allocatedAt: { not: null } }, { kind: 'SHOP' }] } },
                 },
-                select: { skuId: true, order: { select: { saleId: true, userId: true } } },
+                select: { skuId: true, orderedPrice: true, order: { select: { id: true, saleId: true, userId: true, sale: { select: { kind: true } } } } },
             }),
             prisma.orderAdjustment.findMany({
                 where: { order: { sale: { box: { shopId } } } },
@@ -47,14 +48,15 @@ export async function GET() {
         // 待結帳的卡用目前的群友價（在販售品項上），一次查完
         const priceOf = await loadPrices(
             prisma,
-            pending.map((t) => ({ saleId: t.order.saleId, skuId: t.skuId }))
+            pending.filter((t) => t.order.sale.kind !== 'SHOP').map((t) => ({ saleId: t.order.saleId, skuId: t.skuId }))
         )
         const checkoutBy = new Map(checkout.map((c) => [c.saleId, c]))
         const pendingBy = new Map<number, { users: Set<string>; total: number; unpriced: number }>()
         for (const t of pending) {
             const e = pendingBy.get(t.order.saleId) ?? { users: new Set<string>(), total: 0, unpriced: 0 }
-            e.users.add(t.order.userId)
-            const price = priceOf(t.order.saleId, t.skuId)
+            const shop = t.order.sale.kind === 'SHOP'
+            e.users.add(shop ? String(t.order.id) : t.order.userId)
+            const price = shop ? t.orderedPrice : priceOf(t.order.saleId, t.skuId)
             if (price === null) e.unpriced++
             else e.total += price
             pendingBy.set(t.order.saleId, e)
@@ -78,12 +80,15 @@ export async function GET() {
                 const c = checkoutBy.get(b.id)
                 const a = adjBy.get(b.id) ?? { openRefund: 0, openCharge: 0, closedNet: 0, openCount: 0 }
                 const checkedOutTotal = c?._sum.checkoutTotal ?? 0
+                const shop = b.kind === 'SHOP'
                 return {
                     code: b.box.code,
                     name: b.box.name,
+                    kind: shop ? 'SHOP' : 'PREORDER',
                     status: b.status,
-                    allocatedAt: b.allocatedAt,
-                    pricesLockedAt: b.pricesLockedAt,
+                    // 群內現貨：下單就是配到、價格是下單價，不用等公布與定版
+                    allocatedAt: shop ? (b.openAt ?? b.allocatedAt) : b.allocatedAt,
+                    pricesLockedAt: shop ? (b.openAt ?? b.pricesLockedAt) : b.pricesLockedAt,
                     checkedOutCount: c?._count._all ?? 0,
                     checkedOutTotal,
                     pendingCheckoutCount: pendingBy.get(b.id)?.users.size ?? 0,

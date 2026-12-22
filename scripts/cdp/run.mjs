@@ -731,7 +731,7 @@ async function main() {
         // 開盒、訂單、退卡、帳單只對有單卡預購的卡盒有效（純上架露天的盒會 404）
         if (playerBox) {
             const c = playerBox.code
-            adminPages.push(['開盒配卡', `/admin/opening/${c}`], ['訂單', `/admin/orders/${c}`], ['退卡', `/admin/returns/${c}`], ['帳單', `/admin/bills/${c}`])
+            adminPages.push(['開盒配卡', `/admin/opening/${c}`], ['訂單', `/admin/orders/${c}`], ['退卡', `/admin/returns/${c}`], ['帳單', `/admin/bills/${c}`], ['群內現貨訂單', `/admin/shop-orders/${c}`])
         } else cover('後台', '開盒配卡、訂單、退卡、帳單', '略過', '沒有 Z 開頭、有對外單卡預購的卡盒')
         for (const [label, p] of adminPages) await inspectMobile(page, label, p)
         cover('後台', adminPages.map(([l]) => l).join('、'), '已巡', '手機')

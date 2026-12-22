@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import { ask, notify } from '@/app/_components/dialog'
 import PickLinks from './pick-links'
-import ProxyOrder from './proxy-order'
+
 
 // 後台訂購明細 / 分卡清單（同一頁）
 // - 配卡前：每位會員依號碼牌列出訂了哪些卡，可取消號碼牌（×）
@@ -101,10 +101,8 @@ export default function AdminOrders() {
     const [busy, setBusy] = useState(false)
     // 分卡分組連結產生後固定的編號（群友 id → 編號）；沒有連結時依目前名稱順序編號
     const [pickNumbers, setPickNumbers] = useState<Record<string, number> | null>(null)
-    // 代加剩卡、取消後讓分卡分組面板重新載入
+    // 取消後讓分卡分組面板重新載入
     const [refreshKey, setRefreshKey] = useState(0)
-    // 會員旁的「＋ 代加」：帶入代加剩卡面板
-    const [proxyPreset, setProxyPreset] = useState<{ id: string; name: string; seq: number } | null>(null)
     const reload = async () => {
         setResult(await loadOrders(code))
         setRefreshKey((k) => k + 1)
@@ -187,22 +185,18 @@ export default function AdminOrders() {
             <div className="max-w-2xl mx-auto p-4 space-y-3">
                 {isArchived && (
                     <div className="bg-slate-100 border border-slate-300 text-slate-700 text-xs p-3 rounded-lg">
-                        📦 這次單卡預購已結束，目前僅供查看，不能再代加現貨或取消號碼牌。
+                        📦 這次單卡預購已結束，目前僅供查看，不能再取消號碼牌。
                     </div>
                 )}
                 {/* 開盒當天：切成幾組免登入的分卡連結給幫忙的人 */}
                 {published && (
                     <PickLinks code={result.box.code} memberCount={memberCount} refreshKey={refreshKey} archived={isArchived} onNumbers={setPickNumbers} />
                 )}
-                {/* 現場有人要多買剩卡：管理員代加（只限公布配卡後且未結束） */}
+                {/* 現場有人要多買現貨：到群內現貨訂單頁代加 */}
                 {published && !isArchived && (
-                    <ProxyOrder
-                        code={result.box.code}
-                        pricesLocked={!!result.box.pricesLockedAt}
-                        leftoverClosed={!!result.box.leftoverClosedAt}
-                        preset={proxyPreset}
-                        onDone={reload}
-                    />
+                    <p className="text-[11px] text-gray-500 px-1">
+                        現場有人要多買現貨：到「露天・庫存」頁開群內現貨後，在「群內現貨訂單」代加。
+                    </p>
                 )}
 
                 <div className="flex items-center gap-2">
@@ -252,14 +246,7 @@ export default function AdminOrders() {
                                 )}
                             </span>
                             <span className="text-xs text-gray-500 shrink-0">
-                                {published && !isArchived && (
-                                    <button
-                                        onClick={() => setProxyPreset({ id: m.id, name: m.name, seq: Date.now() })}
-                                        className="mr-2 text-[11px] text-slate-600 border border-slate-300 px-1.5 py-0.5 rounded"
-                                    >
-                                        ＋ 代加
-                                    </button>
-                                )}
+
                                 {published ? (
                                     <>
                                         配到 <strong className="text-emerald-700 text-base">{m.gotQty}</strong> 張

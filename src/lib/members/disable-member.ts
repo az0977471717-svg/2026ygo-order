@@ -7,12 +7,14 @@ import { adminReturn, ReturnConflict, returnTicketSelect, reviewReturn } from '@
 import { addTally, emptyTally, runReturnChunks, type ReturnTally } from '@/lib/returns/return-batch'
 import { UNPAID_ALLOCATED } from '@/lib/members/disabled-where'
 import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
+import { shopReturnInTx } from '@/lib/shop/shop-admin'
 
 // 停用會員時的未結案項目與退回配卡（規則見 lib/members/disabled-where）
 // - 排隊中、還沒配到的號碼牌：不動（配卡與遞補會跳過停用者，重新核准後恢復）
 // - 配到、還沒結帳的卡，盒子還沒封存：退回，遞補給排隊的人或成為剩卡；有退卡申請的直接核准
 // - 已結帳的卡：交易已完成，不動
 // - 已封存的盒子：卡無法重新分配，留著當壞帳（催結帳不算停用者，財務頁另外列出）
+// - 群內現貨還沒結帳的卡：退回庫存（還能賣），不遞補
 
 export const DISABLE_RETURN_REASON = '停用會員，退回還沒結帳的配卡'
 
@@ -38,17 +40,24 @@ export async function memberOpenSales(shopId: string, userId: string): Promise<M
             _count: { select: { adjustments: { where: { status: 'OPEN' } } } },
         },
     })
-    return orders
-        .map((o) => ({
+    // 群內現貨一個人可能有好幾張訂單：同一次販售合併成一列
+    const bySale = new Map<number, MemberOpenSale>()
+    for (const o of orders) {
+        const s = bySale.get(o.saleId) ?? {
             saleId: o.saleId,
             boxCode: o.sale.box.code,
             boxName: o.sale.box.name,
             archived: o.sale.status === 'ARCHIVED',
-            waiting: o.tickets.filter((t) => !t.isAllocated).length,
-            unpaid: o.tickets.filter((t) => t.isAllocated).length,
-            openAdjustments: o._count.adjustments,
-        }))
-        .filter((s) => s.waiting + s.unpaid + s.openAdjustments > 0)
+            waiting: 0,
+            unpaid: 0,
+            openAdjustments: 0,
+        }
+        s.waiting += o.tickets.filter((t) => !t.isAllocated).length
+        s.unpaid += o.tickets.filter((t) => t.isAllocated).length
+        s.openAdjustments += o._count.adjustments
+        bySale.set(o.saleId, s)
+    }
+    return [...bySale.values()].filter((s) => s.waiting + s.unpaid + s.openAdjustments > 0)
 }
 
 export type DisableReturnResult = { tally: ReturnTally; failures: string[] }
@@ -60,10 +69,17 @@ export async function returnUnpaidCards(shopId: string, userId: string, actorUse
         where: { ...UNPAID_ALLOCATED, order: { userId, sale: { box: { shopId }, status: { not: 'ARCHIVED' } } } },
         // 同一盒由大號碼牌往小退（同代為退卡）
         orderBy: [{ ticketNo: 'desc' }, { id: 'desc' }],
-        select: { id: true, order: { select: { saleId: true, sale: { select: { box: { select: { code: true } } } } } } },
+        select: { id: true, order: { select: { saleId: true, sale: { select: { kind: true, boxId: true, box: { select: { code: true } } } } } } },
     })
     const bySale = new Map<number, { code: string; ids: number[] }>()
+    const shopSales = new Map<number, { boxId: number; code: string; ids: number[] }>()
     for (const t of tickets) {
+        if (t.order.sale.kind === 'SHOP') {
+            const s = shopSales.get(t.order.saleId) ?? { boxId: t.order.sale.boxId, code: t.order.sale.box.code, ids: [] }
+            s.ids.push(t.id)
+            shopSales.set(t.order.saleId, s)
+            continue
+        }
         const entry = bySale.get(t.order.saleId) ?? { code: t.order.sale.box.code, ids: [] }
         entry.ids.push(t.id)
         bySale.set(t.order.saleId, entry)
@@ -107,7 +123,22 @@ export async function returnUnpaidCards(shopId: string, userId: string, actorUse
             failures.push(`${code}：還有 ${ids.length - part.count} 張沒退（${reason}）`)
         }
     }
-    // 退掉的卡遞補或變成剩卡：大廳的剩卡數立刻更新
+    // 群內現貨：還沒結帳的卡退回庫存（還能賣），不遞補
+    for (const [saleId, { boxId, code, ids }] of shopSales) {
+        const { tally: part, error } = await runReturnChunks(ids, async (chunk) => {
+            const count = await prisma.$transaction(
+                (tx) => shopReturnInTx(tx, { id: saleId, boxId }, chunk, { reason: DISABLE_RETURN_REASON, actorUserId }),
+                { timeout: 20000 }
+            )
+            return { ...emptyTally(), count, leftover: count }
+        })
+        tally = addTally(tally, part)
+        if (error) {
+            const reason = error instanceof ReturnConflict ? error.message : serverErrorMessage(error)
+            failures.push(`${code}（群內現貨）：還有 ${ids.length - part.count} 張沒退（${reason}）`)
+        }
+    }
+    // 退掉的卡遞補或變成剩卡、群內現貨的卡回到還能賣：大廳的現貨張數立刻更新
     if (tally.count > 0) revalidateLobbyLeftovers()
     return { tally, failures }
 }

@@ -16,12 +16,16 @@ import { copyText } from '@/lib/core/clipboard'
 // - 名單固定高度、框內捲動；可搜尋暱稱 / 卡盒
 // 只是提醒，不判逾期、不擋任何操作
 
-const keyOf = (r: UnpaidRow) => `${r.boxCode}|${r.userId}`
+const keyOf = (r: UnpaidRow) => `${r.boxCode}|${r.userId}|${r.shopRound ?? 0}`
+// 群內現貨訂單到群內現貨訂單頁處理；預購到帳單頁
+const shopTag = (round: number | null | undefined) => (round ? `・群內現貨 #${round}` : '')
+const billHref = (code: string, round: number | null | undefined, hash = '') =>
+    round ? `/admin/shop-orders/${encodeURIComponent(code)}` : `/admin/bills/${encodeURIComponent(code)}${hash}`
 
 // 停用會員配到、還沒結帳的卡（/api/admin/overdue 的 disabledUnpaid，lib/order/overdue findDisabledUnpaid）
-export type DisabledUnpaidRow = { userId: string; userName: string; boxCode: string; boxName: string; archived: boolean; qty: number; amount: number }
+export type DisabledUnpaidRow = { userId: string; userName: string; boxCode: string; boxName: string; shopRound: number | null; archived: boolean; qty: number; amount: number }
 
-export type UnconfirmedRow = { userId: string; userName: string; boxCode: string; boxName: string; amount: number; days: number }
+export type UnconfirmedRow = { userId: string; userName: string; boxCode: string; boxName: string; shopRound: number | null; amount: number; days: number }
 
 export default function StaleSection({
     unpaid,
@@ -50,16 +54,16 @@ function UnconfirmedList({ rows }: { rows: UnconfirmedRow[] }) {
             <p className="px-4 pb-2 text-[11px] text-gray-500">群友按了結帳，但還沒有人確認收到款項。收到了請到該盒帳單頁「依玩家」按確認收款。</p>
             <ul className="mx-4 mb-3 bg-white rounded-lg border border-slate-200 divide-y divide-slate-100 text-xs">
                 {rows.map((r) => (
-                    <li key={`${r.boxCode}|${r.userId}`} className="flex items-center gap-2 px-3 py-1.5">
+                    <li key={`${r.boxCode}|${r.userId}|${r.shopRound ?? 0}`} className="flex items-center gap-2 px-3 py-1.5">
                         <span className="flex-1 min-w-0 truncate">
                             <strong>{r.userName}</strong>
                             <span className="text-gray-500">
                                 {' '}
-                                {r.boxCode} {r.boxName}・{formatPrice(r.amount)}・結帳 {r.days} 天
+                                {r.boxCode} {r.boxName}{shopTag(r.shopRound)}・{formatPrice(r.amount)}・結帳 {r.days} 天
                             </span>
                         </span>
                         <Link
-                            href={`/admin/bills/${encodeURIComponent(r.boxCode)}#players`}
+                            href={billHref(r.boxCode, r.shopRound, '#players')}
                             className="shrink-0 text-emerald-700 font-bold underline underline-offset-2"
                         >
                             去確認
@@ -82,19 +86,19 @@ function DisabledUnpaidList({ rows }: { rows: DisabledUnpaidRow[] }) {
             </p>
             <ul className="mx-4 mb-3 bg-white rounded-lg border border-slate-200 divide-y divide-slate-100 text-xs">
                 {rows.map((r) => (
-                    <li key={`${r.boxCode}|${r.userId}`} className="flex items-center gap-2 px-3 py-1.5">
+                    <li key={`${r.boxCode}|${r.userId}|${r.shopRound ?? 0}`} className="flex items-center gap-2 px-3 py-1.5">
                         <span className="flex-1 min-w-0 truncate">
                             <strong>{r.userName}</strong>
                             <span className="text-gray-500">
                                 {' '}
-                                {r.boxCode} {r.boxName}・{r.qty} 張・{formatPrice(r.amount)}
+                                {r.boxCode} {r.boxName}{shopTag(r.shopRound)}・{r.qty} 張・{formatPrice(r.amount)}
                             </span>
                         </span>
                         {r.archived ? (
                             <span className="shrink-0 bg-slate-100 text-slate-600 px-1.5 rounded">已結束</span>
                         ) : (
                             <Link
-                                href={`/admin/returns/${encodeURIComponent(r.boxCode)}`}
+                                href={r.shopRound ? `/admin/shop-orders/${encodeURIComponent(r.boxCode)}` : `/admin/returns/${encodeURIComponent(r.boxCode)}`}
                                 className="shrink-0 text-emerald-700 font-bold underline underline-offset-2"
                             >
                                 代為退卡
@@ -210,6 +214,7 @@ function StaleList({ unpaid }: { unpaid: UnpaidRow[] }) {
                                             {u.qty} 張・{formatPrice(u.amount)}
                                             {u.unpricedQty > 0 && <span className="text-amber-700">（{u.unpricedQty} 張未定價）</span>}
                                             {u.supplement ? '（現貨待補結帳）' : ''}
+                                            {u.shopRound ? `（群內現貨 #${u.shopRound}）` : ''}
                                         </span>
                                     </span>
                                     {u.pendingReturn && <span className="shrink-0 bg-amber-100 text-amber-800 px-1.5 rounded">退卡審核中</span>}

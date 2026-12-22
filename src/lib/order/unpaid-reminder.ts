@@ -7,6 +7,7 @@ export type UnpaidRow = {
     userName: string
     boxCode: string
     boxName: string
+    shopRound?: number | null // 群內現貨第幾張訂單（預購沒有）
     qty: number
     amount: number
     unpricedQty: number // 還沒定價、沒算進 amount 的張數

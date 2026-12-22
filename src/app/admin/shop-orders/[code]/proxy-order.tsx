@@ -5,23 +5,22 @@ import { cardNameMatches } from '@/lib/box/display-name'
 import { ask, notify } from '@/app/_components/dialog'
 import { newSubmissionKey } from '@/lib/order/submission'
 
-// 分卡清單頁的「代加剩卡」（公布配卡後）：開盒現場有人要多買剩卡，管理員直接幫他加，不用請他打開系統
-// 規則與群友自己買剩卡相同：只能選還有剩的卡；定版後未定價的不能買；已結帳的群友會變成一筆補結帳
-// 代加的卡算「後來加的」，各組分完後最後再拿；操作紀錄會記下是哪位管理員代加
+// 訂購明細頁「群內現貨」的「代加現貨」：現場有人要多買現貨，店長直接幫他加，不用請他打開系統
+// 規則與群友自己買群內現貨相同（lib/shop/place-shop-order）：只能選買得到的卡、單價是現在的現貨價；
+// 加在他還沒結帳的那張群內現貨訂單，沒有就開新的一張；群內現貨停止後店長仍可代加
+// 操作紀錄會記下是哪位管理員代加
 
-type Leftover = { skuId: number; cardNumber: string; name: string; nameJp: string; rarity: string; qty: number; groupPrice: number | null }
+type Leftover = { skuId: number; cardNumber: string; name: string; nameJp: string; rarity: string; qty: number; price: number }
 type User = { id: string; name: string; lineName?: string }
 
 export default function ProxyOrder({
     code,
-    pricesLocked,
-    leftoverClosed,
+    stopped,
     preset,
     onDone,
 }: {
     code: string
-    pricesLocked: boolean
-    leftoverClosed: boolean // 群內現貨加購已關閉（庫存可能已轉上露天）
+    stopped: boolean // 群內現貨已停止（群友買不到，店長仍可代加）
     preset: { id: string; name: string; seq: number } | null // 從會員旁的「＋ 代加」帶入
     onDone: () => void
 }) {
@@ -43,7 +42,7 @@ export default function ProxyOrder({
         try {
             const [u, l] = await Promise.all([
                 fetch('/api/admin/users').then((r) => r.json()),
-                fetch(`/api/admin/boxes/${encodeURIComponent(code)}/leftovers`).then((r) => r.json()),
+                fetch(`/api/admin/boxes/${encodeURIComponent(code)}/shop-orders?stock=1`).then((r) => r.json()),
             ])
             if (!u.success || !l.success) {
                 setLoadError(!l.success ? l.error || '載入庫存清單失敗' : u.error || '載入群友名單失敗')
@@ -59,7 +58,7 @@ export default function ProxyOrder({
                           }))
                     : []
             )
-            setLeftovers(l.success ? (l.items as Leftover[]).filter((i) => i.qty > 0) : null)
+            setLeftovers(l.success ? (l.stock as Leftover[]) : null)
         } catch (e) {
             console.error(e)
             setLoadError('載入失敗，請確認網路狀態')
@@ -91,7 +90,7 @@ export default function ProxyOrder({
         if (!users) load()
     }
 
-    const canBuy = (i: Leftover) => !(pricesLocked && i.groupPrice === null)
+    const canBuy = (i: Leftover) => i.qty > 0
     const setQty = (i: Leftover, qty: number) =>
         setCart((prev) => {
             const next = { ...prev }
@@ -107,10 +106,10 @@ export default function ProxyOrder({
         const lines = items
             .map(({ skuId, qty }) => {
                 const i = leftovers.find((x) => x.skuId === skuId)
-                return i ? `${i.cardNumber} ${i.name}（${i.rarity}）× ${qty}` : ''
+                return i ? `${i.cardNumber} ${i.name}（${i.rarity}）$${i.price} × ${qty}` : ''
             })
             .join('\n')
-        const closedWarn = leftoverClosed ? '\n\n⚠️ 群內現貨加購已關閉，庫存可能已經上露天，請確認這些卡還在手上。' : ''
+        const closedWarn = stopped ? '\n\n⚠️ 群內現貨已停止，請確認這些卡還在手上。' : ''
         const ok = await ask(`確定替「${user.name}」加入這些庫存？\n\n${lines}\n\n會寫入操作紀錄，群友在「我的訂單」看得到。${closedWarn}`, {
             title: '代加現貨',
             confirmText: '加入',
@@ -123,10 +122,11 @@ export default function ProxyOrder({
         const keyFor = JSON.stringify([user.id, items])
         if (submission.current?.for !== keyFor) submission.current = { for: keyFor, key: newSubmissionKey() }
         try {
-            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/proxy-order`, {
+            const prices = Object.fromEntries(items.map(({ skuId }) => [skuId, leftovers.find((x) => x.skuId === skuId)?.price ?? 0]))
+            const res = await fetch(`/api/admin/boxes/${encodeURIComponent(code)}/shop-orders`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userId: user.id, items, submissionKey: submission.current.key }),
+                body: JSON.stringify({ action: 'add', userId: user.id, items, prices, submissionKey: submission.current.key }),
             })
             const d = await res.json()
             if (d.success) {
@@ -168,11 +168,11 @@ export default function ProxyOrder({
             {open && (
                 <div className="px-4 pb-4 space-y-3 border-t pt-3">
                     <p className="text-[11px] text-gray-500">
-                        現場有人要多買現貨時，替他加入；規則和群友自己買現貨一樣。加入的卡列在「後來加的」，最後再拿。
+                        現場有人要多買現貨時，替他加入；規則和群友自己買現貨一樣，單價是現在的現貨價，加在他還沒結帳的那張現貨訂單。
                     </p>
-                    {leftoverClosed && (
+                    {stopped && (
                         <p className="text-[11px] text-amber-800 bg-amber-50 rounded px-2 py-1.5">
-                            ⚠️ 群內現貨加購已關閉（庫存可能已轉上露天），代加前請確認卡還在手上。
+                            ⚠️ 群內現貨已停止（群友買不到），代加前請確認卡還在手上。
                         </p>
                     )}
 
@@ -246,7 +246,7 @@ export default function ProxyOrder({
                                             <div className="flex items-center gap-1.5 min-w-0">
                                                 <span className="text-gray-500 font-mono truncate">{i.cardNumber}</span>
                                                 <span className="shrink-0 bg-slate-100 px-1.5 py-0.5 rounded font-bold text-slate-700">{i.rarity}</span>
-                                                <span className="shrink-0 text-gray-500">剩 {i.qty}</span>
+                                                <span className="shrink-0 text-gray-500">剩 {i.qty}・${i.price}</span>
                                             </div>
                                             {ok ? (
                                                 <span className="shrink-0 flex items-center gap-1">

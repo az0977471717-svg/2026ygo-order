@@ -445,6 +445,12 @@ try {
     const shopMine = await text(pa)
     await shot(pa, '8-shop-orders')
     check('群內現貨畫面', '我的訂單列出現貨訂單（已結帳）', shopMine.includes('現貨訂單') && shopMine.includes('現貨 #1'), '')
+    // 後台群內現貨訂單頁：A 的現貨訂單（已結帳、待確認收款）
+    await goto(pm, `/admin/shop-orders/${CODE}`)
+    await sleep(800)
+    const shopAdmin = await text(pm)
+    await shot(pm, '8-shop-admin')
+    check('群內現貨畫面', '後台群內現貨訂單頁列出 A 的訂單與收款、交卡按鈕', shopAdmin.includes('現貨 #1') && shopAdmin.includes('確認收款') && shopAdmin.includes('已交卡'), shopAdmin.slice(0, 120))
     const zero = await q(`SELECT count(*)::int AS n FROM order_adjustments a JOIN orders o ON o.id = a.order_id WHERE o.sale_id = $1 AND a.amount = 0`, [saleId])
     check('結帳與改價', '沒有產生 $0 的調整帳', zero[0].n === 0)
     // 已結帳、沒有待補：底部不放固定列，頁面裡有已結帳小結（結帳時金額、待結清的退款）

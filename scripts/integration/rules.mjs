@@ -115,11 +115,17 @@ export async function runRules({ api, must, q, check, login, jars, key, sleep, s
     const rp3 = await api('admin', 'POST', `/api/admin/boxes/${R}/allocation`, {})
     check(`${T}：重新公布`, '群內現貨賣出後擋下', rp3.status === 409 && /群內現貨賣出|公布後/.test(rp3.data?.error ?? ''), rp3.data?.error)
 
-    // ---------- 4b 群內現貨買的卡：群友不能申請退卡（店長代為退卡在 2c） ----------
+    // ---------- 4b 群內現貨買的卡：群友不能申請退卡；店長代為退卡後回到還能賣、大廳張數跟著更新 ----------
     const winner = race[0].data?.success ? 'B' : 'C'
     const [wL] = await shopTicketsOf(winner, 'L')
     const selfReturn = await api(winner, 'POST', `/api/box/${R}/return-requests`, { ticketIds: [wL.id] })
     check(`${T}：群內現貨`, '群友申請退卡被擋下', selfReturn.status >= 400, `${selfReturn.status} ${selfReturn.data?.error ?? ''}`)
+    const lobbyL = async () => (await must('A', 'GET', '/api/lobby/leftovers')).leftovers?.[R]?.total ?? 0
+    const lobbyBefore = await lobbyL()
+    const proxyL = await api('admin', 'POST', `/api/admin/boxes/${R}/shop-orders`, { action: 'return', ticketIds: [wL.id], reason: '整合測試：代為退卡' })
+    const [wL2] = await q(`SELECT status FROM order_card_tickets WHERE id = $1`, [wL.id])
+    const lobbyAfter = await lobbyL()
+    check(`${T}：群內現貨`, '店長代為退卡：卡回到還能賣、大廳現貨張數立刻加 1', proxyL.data?.success && wL2.status === 'CANCELLED' && lobbyAfter === lobbyBefore + 1, `${proxyL.data?.message ?? proxyL.data?.error}／${lobbyBefore}→${lobbyAfter}`)
 
     // ---------- 1 多次改價＋結帳後買現貨：預購的退款不吃現貨、現貨維持下單價 ----------
     // A 結帳 S $100 → 修正成 80（退 20）→ 行情調整回 90 → A 買 1 張現貨 S（下單價 $90，另一張訂單結帳）→ 修正成 85：

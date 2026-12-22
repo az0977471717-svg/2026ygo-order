@@ -312,6 +312,16 @@ export default function AdminPage() {
 
                                 {/* 庫存：一盒一份庫存，群內現貨（公布、停止、現貨價）與露天（導出、追加撥出、記賣出、補手上現貨）都在這頁 */}
                                 <InventoryCard code={box.code} stock={box.stock ?? EMPTY_STOCK} itemMode={isItemMode(box)} shop={active.find((s) => s.kind === 'SHOP') ?? null} />
+                                {/* 群內現貨訂單：代加、交卡、收款、代為退卡 */}
+                                {active.some((s) => s.kind === 'SHOP') && (
+                                    <Link
+                                        href={`/admin/shop-orders/${enc}`}
+                                        className="flex items-center justify-between bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-200 hover:shadow text-sm"
+                                    >
+                                        <span className="font-bold text-slate-800">📋 群內現貨訂單</span>
+                                        <span className="text-xs text-gray-400">代加・交卡・收款・代為退卡 →</span>
+                                    </Link>
+                                )}
 
                                 {/* 賣這盒（單卡預購，一盒一次）：沒在賣時大按鈕；周邊商品沒有單卡預購，直接在露天・庫存補現貨 */}
                                 {admin && canStartPreorder(box) && <SellButtons code={box.code} big={!active.some((s) => s.kind === 'PREORDER')} />}

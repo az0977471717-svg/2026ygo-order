@@ -1,7 +1,7 @@
 // 整合測試：停用會員（純 API），用獨立的測試盒 ZDISxxxx
 // 規則：停用的人不能拿到卡（lib/members/disabled-where）
 // 1 公布前停用：公布配卡跳過他，卡給下一位　2 公布後停用：配到、沒結帳的卡退回並遞補，有退卡申請的直接核准
-// 3 停用者不能結帳、不能代為下單　4 封存前擋下停用者沒結帳的卡；封存後才停用的列在財務頁　5 清除個資後舊登入失效
+// 3 停用者不能結帳、不能代加現貨；停用時群內現貨沒結帳的卡退回庫存　4 封存前擋下停用者沒結帳的卡；封存後才停用的列在財務頁　5 清除個資後舊登入失效
 export async function runDisable({ api, must, q, check, login, jars, key, sleep, stamp }) {
     const X = `ZDIS${stamp}`
     const T = '停用'
@@ -76,8 +76,24 @@ export async function runDisable({ api, must, q, check, login, jars, key, sleep,
     await must('admin', 'POST', `/api/admin/boxes/${X}/price-lock`, { lock: true })
     const co = await api('G2', 'POST', `/api/box/${X}/checkout`, { expectedTotal: 0 })
     check(`${T}：權限`, '停用者結帳回 403', co.status === 403, `${co.status} ${co.data?.error ?? ''}`)
-    const po = await api('admin', 'POST', `/api/admin/boxes/${X}/proxy-order`, { userId: jars.G2.id, items: [{ skuId: sku.W, qty: 1 }], submissionKey: key() })
-    check(`${T}：權限`, '替停用者代為下單回 409', po.status === 409, `${po.status} ${po.data?.error ?? ''}`)
+    // 剩卡改由群內現貨賣：定版後開群內現貨
+    await must('admin', 'POST', `/api/admin/boxes/${X}/shop`, { action: 'open', openAt: null })
+    const shopApi = `/api/admin/boxes/${X}/shop-orders`
+    const stock = async () => (await must('admin', 'GET', `${shopApi}?stock=1`)).stock ?? []
+    const [first] = await stock()
+    const po = await api('admin', 'POST', shopApi, { action: 'add', userId: jars.G2.id, items: [{ skuId: first?.skuId, qty: 1 }], prices: { [first?.skuId]: first?.price }, submissionKey: key() })
+    check(`${T}：權限`, '替停用者代加現貨回 409', po.status === 409, `${po.status} ${po.data?.error ?? ''}`)
+    // I 買 1 張群內現貨沒結帳就被停用：卡退回庫存（還能賣），不遞補
+    await must('I', 'POST', '/api/order', { boxId, items: [{ skuId: first.skuId, qty: 1 }], prices: { [first.skuId]: first.price }, submissionKey: key() })
+    const qtyOf = async (skuId) => (await stock()).find((s) => s.skuId === skuId)?.qty ?? 0
+    const afterBuy = await qtyOf(first.skuId)
+    const disI = await must('admin', 'PATCH', `/api/admin/users/${jars.I.id}`, { status: 'DISABLED' })
+    const [iShop] = await q(
+        `SELECT t.status FROM order_card_tickets t JOIN orders o ON o.id = t.order_id JOIN sales s ON s.id = o.sale_id WHERE s.kind = 'SHOP' AND o.user_id = $1`,
+        [jars.I.id]
+    )
+    const afterDisable = await qtyOf(first.skuId)
+    check(`${T}：群內現貨`, '停用時沒結帳的群內現貨退回、還能賣加回 1', iShop?.status === 'CANCELLED' && afterDisable === afterBuy + 1 && /退回/.test(disI.message ?? ''), `${iShop?.status} ${afterBuy}→${afterDisable}；${disI.message}`)
 
     // ---------- 4 封存前擋下停用者沒結帳的卡（直接改資料庫模擬舊資料：H 配到 P 沒結帳就被停用） ----------
     const setStatus = (who, status) => q(`UPDATE shop_members SET status = $2 WHERE user_id = $1`, [jars[who].id, status])

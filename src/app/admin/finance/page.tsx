@@ -28,6 +28,7 @@ type Tab = 'remind' | 'adjust' | 'boxes' | 'closed'
 type BoxSummary = {
     code: string
     name: string
+    kind: 'PREORDER' | 'SHOP' // 群內現貨另外一列，以訂單計
     status: string
     allocatedAt: string | null
     pricesLockedAt: string | null
@@ -263,7 +264,8 @@ export default function FinancePage() {
     // 待結帳：只算已定版的卡盒（未定版的價格還會變，另外列盒數）
     const lockedPending = boxes.filter((b) => b.pricesLockedAt && b.pendingCheckoutCount > 0)
     const pendingTotal = lockedPending.reduce((s, b) => s + b.pendingCheckoutTotal, 0)
-    const pendingPlayers = lockedPending.reduce((s, b) => s + b.pendingCheckoutCount, 0)
+    const pendingPlayers = lockedPending.filter((b) => b.kind !== 'SHOP').reduce((s, b) => s + b.pendingCheckoutCount, 0)
+    const pendingShopOrders = lockedPending.filter((b) => b.kind === 'SHOP').reduce((s, b) => s + b.pendingCheckoutCount, 0)
     const unlockedPendingBoxes = boxes.filter((b) => !b.pricesLockedAt && b.pendingCheckoutCount > 0).length
     // 未結清的玩家：有超過 7 天的排前面（依最久的天數）
     const openPlayers = [...byPlayer.entries()].sort(([, a], [, b]) => Number(b.stale > 0) - Number(a.stale > 0) || b.oldestDays - a.oldestDays)
@@ -299,6 +301,7 @@ export default function FinancePage() {
                         <div className="text-lg font-black text-amber-700">{formatPrice(pendingTotal)}</div>
                         <div className="text-[10px] text-gray-400">
                             {pendingPlayers} 人・已定版
+                            {pendingShopOrders > 0 && `、群內現貨 ${pendingShopOrders} 張訂單`}
                             {unlockedPendingBoxes > 0 && `，另 ${unlockedPendingBoxes} 盒未定版`}
                         </div>
                     </button>
@@ -376,7 +379,7 @@ export default function FinancePage() {
                                     <span>卡盒</span>
                                     <select value={form.boxCode} onChange={(e) => chooseBox(e.target.value)} className={field}>
                                         <option value="">請選擇</option>
-                                        {boxes.map((b) => (
+                                        {boxes.filter((b) => b.kind !== 'SHOP').map((b) => (
                                             <option key={b.code} value={b.code}>
                                                 {b.code} {b.name}
                                             </option>
@@ -572,13 +575,14 @@ export default function FinancePage() {
                             )}
                             {shownBoxes.map((b) => (
                                 <Link
-                                    key={b.code}
-                                    href={`/admin/bills/${encodeURIComponent(b.code)}`}
+                                    key={`${b.code}:${b.kind}`}
+                                    href={b.kind === 'SHOP' ? `/admin/shop-orders/${encodeURIComponent(b.code)}` : `/admin/bills/${encodeURIComponent(b.code)}`}
                                     className="block px-4 py-3 space-y-1 hover:bg-slate-50 transition-colors"
                                 >
                                     <div className="flex items-baseline justify-between gap-2">
                                         <span className="font-bold text-sm truncate">
                                             {b.code} {b.name}
+                                            {b.kind === 'SHOP' && <span className="ml-1.5 text-[11px] font-bold bg-violet-100 text-violet-800 px-1.5 py-0.5 rounded">群內現貨</span>}
                                         </span>
                                         <span className="shrink-0 text-sm font-black text-slate-800">
                                             淨額 {formatPrice(b.net)} <span className="text-gray-400 font-normal">→</span>
@@ -586,11 +590,11 @@ export default function FinancePage() {
                                     </div>
                                     <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-gray-500">
                                         <span>
-                                            已結帳 {b.checkedOutCount} 人・{formatPrice(b.checkedOutTotal)}
+                                            已結帳 {b.checkedOutCount} {b.kind === 'SHOP' ? '張訂單' : '人'}・{formatPrice(b.checkedOutTotal)}
                                         </span>
                                         {b.allocatedAt ? (
                                             <span className={b.pendingCheckoutCount > 0 ? 'text-amber-700' : ''}>
-                                                待結帳 {b.pendingCheckoutCount} 人
+                                                待結帳 {b.pendingCheckoutCount} {b.kind === 'SHOP' ? '張訂單' : '人'}
                                                 {b.pendingCheckoutCount > 0 &&
                                                     `・${b.pricesLockedAt ? '' : '預估 '}${formatPrice(b.pendingCheckoutTotal)}` +
                                                         (b.pendingUnpricedQty > 0 ? `（${b.pendingUnpricedQty} 張未定價）` : '')}

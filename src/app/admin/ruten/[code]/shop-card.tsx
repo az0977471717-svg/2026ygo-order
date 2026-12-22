@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import { SHOP_STATE_LABELS, type ShopState } from '@/lib/shop/shop-rules'
@@ -114,6 +115,11 @@ export function ShopCard({ code, admin, onChanged }: { code: string; admin: bool
                 群友從這盒的「還能賣」直接買，不設期限，店長想停再停。現貨價在下面庫存區「設定現貨價」：沒填沿用群友價
                 {info.hasPreorder ? '' : '（這盒沒有預購，要填了才賣）'}。
             </p>
+            {state !== 'DRAFT' && (
+                <Link href={`/admin/shop-orders/${encodeURIComponent(code)}`} className="block text-sm font-bold text-violet-700 underline underline-offset-2">
+                    📋 群內現貨訂單（代加、交卡、收款、代為退卡）→
+                </Link>
+            )}
             {openBlock && state !== 'OPEN' && <p className="text-xs bg-amber-50 text-amber-900 rounded-lg px-3 py-2">{openBlock}</p>}
             {canOpen &&
                 (scheduling ? (

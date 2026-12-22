@@ -18,10 +18,11 @@ const UNPAID_TICKET = { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: 
 // 從「定版」與「配到」較晚的時間起算（overdue-rules 的 payableSince）；兩個都要在分界時間之前，
 // 所以是「這盒定版在分界之前」而且「有一張待結帳的卡在分界之前配到」（舊資料沒有配到時間時用下單時間）
 // 停用的會員不算（不能結帳，催了也沒用），另外列在財務頁「停用會員未結帳」（findDisabledUnpaid）
+// 群內現貨：價格在下單時就定了，從下單（配到）的時間起算；一張現貨訂單一列
 function staleOrderWhere(shopId: string, cutoff: Date): Prisma.OrderWhereInput {
     return {
         ...activeBuyerWhere(shopId),
-        sale: { box: { shopId }, pricesLockedAt: { not: null, lte: cutoff } },
+        sale: { box: { shopId }, OR: [{ pricesLockedAt: { not: null, lte: cutoff } }, { kind: 'SHOP' }] },
         tickets: {
             some: {
                 ...UNPAID_TICKET,
@@ -62,13 +63,14 @@ export async function findStale(shopId: string, now: Date = new Date()) {
             select: {
                 userId: true,
                 saleId: true,
+                round: true,
                 checkedOutAt: true,
                 user: { select: userNameSelect(shopId) },
-                sale: { select: { pricesLockedAt: true, box: { select: { code: true, name: true } } } },
+                sale: { select: { kind: true, pricesLockedAt: true, box: { select: { code: true, name: true } } } },
                 tickets: {
                     // 這盒所有待結帳的卡都列出（張數、金額要算全部，不只超過 7 天的那幾張）
                     where: UNPAID_TICKET,
-                    select: { createdAt: true, allocatedAt: true, returnRequestedAt: true, skuId: true },
+                    select: { createdAt: true, allocatedAt: true, returnRequestedAt: true, skuId: true, orderedPrice: true },
                 },
             },
         }),
@@ -89,34 +91,37 @@ export async function findStale(shopId: string, now: Date = new Date()) {
             where: unconfirmedWhere(shopId, cutoff),
             select: {
                 userId: true,
+                round: true,
                 checkedOutAt: true,
                 checkoutTotal: true,
                 user: { select: userNameSelect(shopId) },
-                sale: { select: { box: { select: { code: true, name: true } } } },
+                sale: { select: { kind: true, box: { select: { code: true, name: true } } } },
             },
         }),
     ])
 
     const priceOf = await loadPrices(
         prisma,
-        orders.flatMap((o) => o.tickets.map((t) => ({ saleId: o.saleId, skuId: t.skuId })))
+        orders.filter((o) => o.sale.kind !== 'SHOP').flatMap((o) => o.tickets.map((t) => ({ saleId: o.saleId, skuId: t.skuId })))
     )
     const unpaid = orders
         .map((o) => {
-            const price = (t: { skuId: number }) => priceOf(o.saleId, t.skuId)
-            // 配到的時間：舊資料沒有記錄時用下單時間
-            const since = earliestPayable(o.sale.pricesLockedAt!, o.tickets.map((t) => t.allocatedAt ?? t.createdAt))
+            const shop = o.sale.kind === 'SHOP'
+            const price = (t: { skuId: number; orderedPrice: number | null }) => (shop ? t.orderedPrice : priceOf(o.saleId, t.skuId))
+            // 配到的時間：舊資料沒有記錄時用下單時間；群內現貨沒有定版，只看下單（配到）時間
+            const since = earliestPayable(shop ? new Date(0) : o.sale.pricesLockedAt!, o.tickets.map((t) => t.allocatedAt ?? t.createdAt))
             return {
                 userId: o.userId,
                 userName: memberDisplayName(o.user),
                 boxCode: o.sale.box.code,
                 boxName: o.sale.box.name,
+                shopRound: shop ? o.round : null, // 群內現貨第幾張訂單（預購是 null）
                 qty: o.tickets.length,
                 // 應付金額：照帳單的算法，還沒結帳的卡用定版價（只給後台看，群組提醒訊息不放金額）
                 amount: o.tickets.reduce((sum, t) => sum + (price(t) ?? 0), 0),
                 // 還沒定價的卡（例如定版後買、之後才定價的剩卡）不算進金額，畫面另外標示
                 unpricedQty: o.tickets.filter((t) => price(t) === null).length,
-                supplement: !!o.checkedOutAt, // 已結帳過，這些是之後買的現貨（補結帳）
+                supplement: !shop && !!o.checkedOutAt, // 已結帳過，這些是之後買的現貨（補結帳）
                 pendingReturn: o.tickets.some((t) => t.returnRequestedAt), // 有退卡申請審核中，審完才能結帳
                 since,
                 days: since ? daysSince(since, now) : 0,
@@ -141,6 +146,7 @@ export async function findStale(shopId: string, now: Date = new Date()) {
             userName: memberDisplayName(o.user),
             boxCode: o.sale.box.code,
             boxName: o.sale.box.name,
+            shopRound: o.sale.kind === 'SHOP' ? o.round : null,
             amount: o.checkoutTotal ?? 0,
             days: daysSince(o.checkedOutAt!, now),
         }))
@@ -158,14 +164,15 @@ export async function findDisabledUnpaid(shopId: string) {
         select: {
             userId: true,
             saleId: true,
+            round: true,
             user: { select: userNameSelect(shopId) },
-            sale: { select: { status: true, box: { select: { code: true, name: true } } } },
-            tickets: { where: UNPAID_TICKET, select: { skuId: true } },
+            sale: { select: { kind: true, status: true, box: { select: { code: true, name: true } } } },
+            tickets: { where: UNPAID_TICKET, select: { skuId: true, orderedPrice: true } },
         },
     })
     const priceOf = await loadPrices(
         prisma,
-        orders.flatMap((o) => o.tickets.map((t) => ({ saleId: o.saleId, skuId: t.skuId })))
+        orders.filter((o) => o.sale.kind !== 'SHOP').flatMap((o) => o.tickets.map((t) => ({ saleId: o.saleId, skuId: t.skuId })))
     )
     return orders.map((o) => ({
         userId: o.userId,
@@ -173,7 +180,8 @@ export async function findDisabledUnpaid(shopId: string) {
         boxCode: o.sale.box.code,
         boxName: o.sale.box.name,
         archived: o.sale.status === 'ARCHIVED',
+        shopRound: o.sale.kind === 'SHOP' ? o.round : null,
         qty: o.tickets.length,
-        amount: o.tickets.reduce((sum, t) => sum + (priceOf(o.saleId, t.skuId) ?? 0), 0),
+        amount: o.tickets.reduce((sum, t) => sum + ((o.sale.kind === 'SHOP' ? t.orderedPrice : priceOf(o.saleId, t.skuId)) ?? 0), 0),
     }))
 }

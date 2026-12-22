@@ -17,6 +17,8 @@ import type { Prisma } from '@/generated/prisma/client'
 import { writeSkuRutenPrice } from '@/lib/ruten/sku-ruten'
 import { inventoryView, loadInventory, type InventoryItem } from '@/lib/inventory/inventory'
 import { allotLimit, planInventoryOp, type InventoryOp } from '@/lib/inventory/inventory-math'
+import { BATCH_KINDS, BATCH_LABELS, batchAuditAfter, parseBatchItems, planBatch, type BatchCurrent, type BatchKind } from '@/lib/inventory/inventory-batch'
+import { parseAppendRequestId } from '@/lib/box/append-request'
 import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 
 // 露天／庫存（管理員與助手都可以；群內現貨加購開關另外只有管理員能用）
@@ -30,6 +32,7 @@ import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 //   沒有實卡照的品項，導出時可選「用參考卡圖補上」（卡片管理的卡圖），瀏覽器把參考卡圖打包進 ZIP、列在 photoSkuIds
 // - PUT：儲存個別指定的露天價  body: { items: [{ skuId, rutenPrice: number | null, expected? }] }（expected：載入時看到的露天價，被別人改過整批不存、回 409）
 // - PATCH：庫存操作  body: { op: allot | return | sold | unsell | restock | deduct, skuId, qty }（規則見 lib/inventory/inventory-math）
+//   批次：body: { op: return | restock, items: [{ skuId, qty }], requestId? }（規則見 lib/inventory/inventory-batch；補貨要帶 requestId）
 // 動到庫存的交易都先鎖卡盒與它所有的販售（lockBoxCatalog），與群友買現貨、配卡、退卡依序執行，不會超賣
 
 type LiveBox = { id: number; code: string; name: string; mode: string; category: string }
@@ -418,6 +421,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         if (blocked) return blocked
 
         const body = await request.json().catch(() => ({}))
+        if (Array.isArray(body?.items)) return await patchBatch(auth.user.id, code, body)
         const kind = body?.op as InventoryOp['kind']
         const skuId = Number(body?.skuId)
         const qty = Number(body?.qty)
@@ -465,4 +469,60 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         if (error instanceof BoxConflict) return NextResponse.json({ success: false, error: error.message }, { status: error.status })
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
     }
+}
+
+// 批次撥回、批次補貨：同一交易先鎖卡盒，整批驗證通過才寫入，操作紀錄只記一筆
+// 補貨帶送出編號：同一卡盒已有這個編號的批次紀錄就不再加（網路斷線重送不會加兩次）
+async function patchBatch(actorUserId: string, code: string, body: { op?: unknown; items?: unknown; requestId?: unknown }) {
+    const kind = body.op as BatchKind
+    if (!BATCH_KINDS.includes(kind)) return NextResponse.json({ success: false, error: '批次只能撥回或補貨' }, { status: 400 })
+    const parsed = parseBatchItems(kind, body.items)
+    if (!parsed.ok) return NextResponse.json({ success: false, error: parsed.error }, { status: 400 })
+    const requestId = kind === 'restock' ? parseAppendRequestId(body.requestId) : null
+    if (kind === 'restock' && !requestId) {
+        return NextResponse.json({ success: false, error: '缺少送出編號，請重新整理頁面後再補貨' }, { status: 400 })
+    }
+
+    const found = await findLiveBox(code)
+    if ('error' in found) return found.error
+    const { box } = found
+    const itemMode = isItemMode(box)
+    const skuIds = parsed.items.map((i) => i.skuId)
+
+    const result = await prisma.$transaction(async (tx) => {
+        if (!(await lockBoxCatalog(tx, box.id))) throw new BoxConflict('找不到此卡盒')
+        // 鎖住卡盒後才查送出編號：同時重送也只會有一筆通過
+        if (requestId) {
+            const done = await tx.auditLog.findFirst({
+                where: { boxId: box.id, actionType: 'INVENTORY_BATCH', afterVal: { path: ['requestId'], equals: requestId } },
+                select: { afterVal: true },
+            })
+            if (done) return { duplicate: true as const, after: done.afterVal as { rows?: number; qty?: number } }
+        }
+        const [{ preorder, items }, skus] = await Promise.all([
+            loadInventory(tx, box.id, skuIds),
+            tx.cardSku.findMany({ where: { id: { in: skuIds } }, select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true } } } }),
+        ])
+        const labels = new Map(skus.map((s) => [s.id, itemMode ? s.card.name : `${s.card.cardNumber} ${s.rarity}`]))
+        const current = new Map<number, BatchCurrent>()
+        for (const [id, i] of items) current.set(id, { ...i, label: labels.get(id) ?? String(id) })
+        const plan = planBatch(kind, parsed.items, current)
+        if (!plan.ok) throw new BoxConflict(plan.error)
+
+        for (const c of plan.changes) {
+            await tx.cardSku.update({
+                where: { id: c.skuId },
+                data: { onHandQty: c.next.onHand, rutenQty: c.next.ruten, rutenSoldQty: c.next.sold, rutenExportedAt: c.exportedAt },
+            })
+        }
+        const after = batchAuditAfter(kind, plan.changes, requestId)
+        await tx.auditLog.create({
+            data: { shopId: await getCurrentShopId(), boxId: box.id, saleId: preorder?.id ?? null, actorUserId, actionType: 'INVENTORY_BATCH', afterVal: after },
+        })
+        return { duplicate: false as const, after }
+    })
+    if (!result.duplicate) revalidateLobbyLeftovers()
+    const { rows = 0, qty = 0 } = result.after ?? {}
+    const message = `${result.duplicate ? '這批已經儲存過：' : '已'}${BATCH_LABELS[kind]} ${rows} 項共 ${qty} 張`
+    return NextResponse.json({ success: true, duplicate: result.duplicate, message })
 }

@@ -80,6 +80,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     STOCK_QTY_UPDATE: { label: '修改露天上架張數', category: 'RUTEN' },
     RUTEN_IMAGE_UPDATE: { label: '更新露天照片', category: 'RUTEN' },
     INVENTORY_UPDATE: { label: '調整庫存', category: 'RUTEN' },
+    INVENTORY_BATCH: { label: '批次調整庫存', category: 'RUTEN' },
 
     USER_UPDATE: { label: '修改會員', category: 'MEMBERS' },
     USER_DELETE: { label: '刪除會員', category: 'MEMBERS' },
@@ -285,6 +286,8 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return withSku(after.rutenImageUrl ? '上傳照片' : '移除照片')
         case 'INVENTORY_UPDATE':
             return withSku(`${INVENTORY_OP_LABELS[String(after.op)] ?? '調整'} ${num(after.qty) ?? 0} 張`)
+        case 'INVENTORY_BATCH':
+            return `批次${after.op === 'return' ? '撥回' : '補貨'} ${num(after.rows) ?? 0} 項共 ${num(after.qty) ?? 0} 張`
         case 'USER_UPDATE': {
             const changes: string[] = []
             if (before.role !== after.role) changes.push(`角色 ${ROLE_NAMES[String(before.role)] ?? before.role} → ${ROLE_NAMES[String(after.role)] ?? after.role}`)

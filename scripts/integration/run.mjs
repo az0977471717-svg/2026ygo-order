@@ -476,6 +476,29 @@ try {
     check('露天・庫存', '全部撥回清掉導出標記，群內又買得到', y4.ruten === 0 && !y4.exportedAt, JSON.stringify(y4))
     // 撥回後再撥出 1 張留著，封存後還能操作（下面驗證）
     await opY('allot')
+
+    // ---------- 露天・庫存批次：整批驗證通過才寫、只記一筆紀錄；撥回核對張數；補貨送出編號防重送 ----------
+    const batchLogs = async () => (await q(`SELECT count(*)::int AS n FROM audit_logs WHERE box_id = $1 AND action_type = 'INVENTORY_BATCH'`, [boxId]))[0].n
+    const handOf = async (id) => (await q(`SELECT on_hand_qty AS n FROM card_skus WHERE id = $1`, [id]))[0].n
+    const staleRet = await api('admin', 'PATCH', rutenApi, { op: 'return', items: [{ skuId: sku.Y, qty: 2 }] })
+    check('露天・庫存批次', '批次撥回時畫面張數和現在不同：整批擋下、提示重新整理', staleRet.status === 409 && /剛被改過/.test(staleRet.data?.error ?? '') && (await skuStock(sku.Y)).ruten === 1, staleRet.data?.error)
+    const ret = await api('admin', 'PATCH', rutenApi, { op: 'return', items: [{ skuId: sku.Y, qty: 1 }] })
+    const y5 = await skuStock(sku.Y)
+    check('露天・庫存批次', '批次全部撥回：在露天歸 0、清掉導出標記、記一筆批次紀錄', ret.data?.success && y5.ruten === 0 && !y5.exportedAt && (await batchLogs()) === 1, `${ret.data?.message ?? ret.data?.error}；${JSON.stringify(y5)}`)
+    const [x0, z0] = [await handOf(sku.X), await handOf(sku.Z)]
+    const rid = `integ-${stamp}`
+    const restockBody = { op: 'restock', items: [{ skuId: sku.X, qty: 2 }, { skuId: sku.Z, qty: 3 }], requestId: rid }
+    const rs1 = await api('admin', 'PATCH', rutenApi, restockBody)
+    const rs2 = await api('admin', 'PATCH', rutenApi, restockBody)
+    check('露天・庫存批次', '批次補貨一次存好；同一送出編號重送不會加兩次', rs1.data?.success && rs2.data?.duplicate === true && (await handOf(sku.X)) === x0 + 2 && (await handOf(sku.Z)) === z0 + 3 && (await batchLogs()) === 2, `${rs1.data?.message}／${rs2.data?.message}`)
+    const dupSku = await api('admin', 'PATCH', rutenApi, { op: 'restock', items: [{ skuId: sku.X, qty: 1 }, { skuId: sku.X, qty: 1 }], requestId: `${rid}-dup` })
+    const foreign = await api('admin', 'PATCH', rutenApi, { op: 'restock', items: [{ skuId: sku.X, qty: 1 }, { skuId: 2147483000, qty: 1 }], requestId: `${rid}-bad` })
+    const noRid = await api('admin', 'PATCH', rutenApi, { op: 'restock', items: [{ skuId: sku.X, qty: 1 }] })
+    check('露天・庫存批次', '重複品項 400、有一項不屬於此卡盒整批不存、補貨沒帶送出編號 400', dupSku.status === 400 && foreign.status === 409 && noRid.status === 400 && (await handOf(sku.X)) === x0 + 2, `${dupSku.status}／${foreign.status} ${foreign.data?.error ?? ''}／${noRid.status}`)
+    // 收回：補的扣掉、Y 再撥出 1 張給下面封存後的測試
+    await must('admin', 'PATCH', rutenApi, { op: 'deduct', skuId: sku.X, qty: 2 })
+    await must('admin', 'PATCH', rutenApi, { op: 'deduct', skuId: sku.Z, qty: 3 })
+    await opY('allot')
     const dup = await api('admin', 'PUT', `/api/admin/boxes/${CODE}/prices`, { items: [{ skuId: sku.X, price: 100 }, { skuId: sku.X, price: 1 }] })
     check('防呆', '同一個品項重複出現時擋下', dup.status === 400, dup.data?.error)
 

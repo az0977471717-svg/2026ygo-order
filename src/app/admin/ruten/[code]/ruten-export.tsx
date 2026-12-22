@@ -457,7 +457,7 @@ export default function RutenExport() {
                         {!preorder && <p>・沒有群友價，露天價請在下方逐項填寫，或用「批次設定露天價」一次填入。</p>}
                     </div>
                 )}
-                {!history && <InventoryPanel items={stockItems} itemMode={itemMode} readOnly={false} onOpen={(item, op) => setStockOp({ item, op })} />}
+                {!history && <InventoryPanel items={stockItems} itemMode={itemMode} readOnly={false} onOpen={(item, op) => setStockOp({ item, op })} api={api} onSaved={afterStockOp} />}
                 {/* 開團的卡盒：群內現貨加購開關（管理員） */}
                 {!history && admin && preorder?.allocatedAt && preorder.status !== 'ARCHIVED' && (
                     <LeftoverSaleToggle code={preview.box.code} closedAt={preorder.leftoverClosedAt} onChange={async () => setPreview(await loadPreview(api))} />

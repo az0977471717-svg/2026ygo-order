@@ -6,6 +6,7 @@ import type { RutenItem } from '@/lib/ruten/ruten'
 import { MAX_STOCK_QTY } from '@/lib/sale/sale-input'
 import { isSingleVariant } from '@/lib/box/category'
 import { allotLimit, type InventoryOp } from '@/lib/inventory/inventory-math'
+import { parseRestockDrafts, useInventoryBatch } from './use-inventory-batch'
 
 // 露天／庫存頁的庫存區塊與品項操作（撥給露天、撥回、記賣出、更正已賣、補貨、扣減）
 // 規則與上限都在 lib/inventory/inventory-math（伺服器在交易裡再算一次，這裡只是先擋明顯超過的）
@@ -195,21 +196,30 @@ export function InventoryPanel({
     itemMode,
     readOnly,
     onOpen,
+    api,
+    onSaved,
 }: {
     items: StockItem[]
     itemMode: boolean
     readOnly: boolean
     onOpen: (item: StockItem, op?: InventoryOp['kind']) => void
+    api: string
+    onSaved: () => Promise<void>
 }) {
     const unit = itemMode ? '件' : '張'
     const [query, setQuery] = useState('')
     const [all, setAll] = useState(false)
+    const batch = useInventoryBatch({ api, items, unit, onSaved })
     const q = query.trim().toLowerCase()
+    const matches = (i: StockItem) => !q || i.cardNumber.toLowerCase().includes(q) || i.name.toLowerCase().includes(q) || i.nameJp.toLowerCase().includes(q)
+    // 批次撥回只列在露天 > 0 的；批次補貨列全部；平常只列有庫存的（勾「列出全部」或搜尋才列全部）
     const shown = items.filter(
         (i) =>
-            (all || q || hasStock(i.stock)) &&
-            (!q || i.cardNumber.toLowerCase().includes(q) || i.name.toLowerCase().includes(q) || i.nameJp.toLowerCase().includes(q))
+            matches(i) &&
+            (batch.mode === 'return' ? i.stock.ruten > 0 : batch.mode === 'restock' || all || q || hasStock(i.stock))
     )
+    const anyOnRuten = items.some((i) => i.stock.ruten > 0)
+    const allShownPicked = shown.length > 0 && shown.every((i) => batch.picked[i.skuId])
     const sum = (f: (s: StockView) => number) => items.reduce((n, i) => n + f(i.stock), 0)
     const anyPreorder = items.some((i) => i.stock.inPreorder)
 
@@ -217,10 +227,30 @@ export function InventoryPanel({
         <section className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-bold text-sm text-slate-700">📦 庫存</h2>
-                {!readOnly && (
-                    <span className="text-[11px] text-gray-500">手上有現貨、要補貨：搜尋品項後點那一列</span>
+                {!readOnly && !batch.mode && (
+                    <div className="flex gap-2">
+                        <button
+                            type="button"
+                            onClick={() => void batch.enter('return')}
+                            disabled={!anyOnRuten}
+                            title={anyOnRuten ? undefined : '這盒沒有在露天的品項'}
+                            className="border rounded-lg px-2.5 py-1.5 text-xs text-slate-700 disabled:opacity-40"
+                        >
+                            批次撥回
+                        </button>
+                        <button type="button" onClick={() => void batch.enter('restock')} className="border rounded-lg px-2.5 py-1.5 text-xs text-slate-700">
+                            批次補貨
+                        </button>
+                    </div>
                 )}
             </div>
+            {batch.mode && (
+                <p className="text-xs bg-sky-50 text-sky-900 rounded-lg px-3 py-2">
+                    {batch.mode === 'return'
+                        ? `批次撥回：勾選要從露天收回的品項（每項全部撥回，導出標記一起清掉）。`
+                        : `批次補貨：在要補的品項填張數（1 ~ 999），最後按一次儲存。要扣減請用一般模式那一列的 ⋯。`}
+                </p>
+            )}
             <div className="flex flex-wrap gap-2 text-xs">
                 {[
                     ['還能賣', sum((s) => s.available)],
@@ -242,10 +272,19 @@ export function InventoryPanel({
                     aria-label="搜尋品項"
                     className="flex-1 min-w-0 border rounded-lg px-3 py-2 text-base sm:text-sm"
                 />
-                <label className="flex items-center gap-1 text-xs text-gray-600 shrink-0">
-                    <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-                    列出全部
-                </label>
+                {batch.mode === 'return' ? (
+                    <label className="flex items-center gap-1 text-xs text-gray-600 shrink-0">
+                        <input type="checkbox" checked={allShownPicked} onChange={() => batch.toggleAll(shown)} disabled={shown.length === 0} />
+                        {q ? `全選篩選結果（${shown.length} 項）` : `全選在露天（${shown.length} 項）`}
+                    </label>
+                ) : (
+                    !batch.mode && (
+                        <label className="flex items-center gap-1 text-xs text-gray-600 shrink-0">
+                            <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+                            列出全部
+                        </label>
+                    )
+                )}
             </div>
             {shown.length === 0 ? (
                 <p className="text-xs text-gray-400 text-center py-4">
@@ -256,37 +295,59 @@ export function InventoryPanel({
                     <table className="w-full text-xs min-w-[520px]">
                         <thead>
                             <tr className="text-gray-500 border-b">
+                                {batch.mode === 'return' && <th />}
                                 <th className="text-left font-normal py-1.5">品項</th>
                                 {anyPreorder && <th className="text-right font-normal">預購剩卡</th>}
                                 <th className="text-right font-normal">手上現貨</th>
                                 <th className="text-right font-normal">在露天</th>
                                 <th className="text-right font-normal">露天已賣</th>
                                 <th className="text-right font-normal">還能賣</th>
-                                <th />
+                                <th className="text-right font-normal">{batch.mode === 'restock' ? '補' : ''}</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {shown.map((i) => (
+                            {shown.map((i) => {
+                                const add = batch.mode === 'restock' ? parseRestockDrafts({ [i.skuId]: batch.drafts[i.skuId] ?? '' }).total : 0
+                                return (
                                 <tr key={i.skuId} className="border-b border-gray-50">
+                                    {batch.mode === 'return' && (
+                                        <td className="pr-2">
+                                            <input type="checkbox" checked={!!batch.picked[i.skuId]} onChange={() => batch.toggle(i.skuId)} aria-label={`撥回 ${itemLabel(i, itemMode)}`} />
+                                        </td>
+                                    )}
                                     <td className="py-1.5 pr-2">
                                         <span className="font-medium">{itemLabel(i, itemMode)}</span>
                                         <span className="block text-[10px] text-gray-400 truncate max-w-[12rem]">{i.name}</span>
                                         {i.stock.pending && <span className="inline-block mt-0.5 rounded-full bg-amber-100 text-amber-800 px-1.5 text-[10px]">預購還沒公布配卡</span>}
                                     </td>
                                     {anyPreorder && <td className="text-right tabular-nums">{i.stock.inPreorder ? i.stock.leftover : '—'}</td>}
-                                    <td className="text-right tabular-nums">{i.stock.onHand}</td>
+                                    <td className="text-right tabular-nums">{add ? `${i.stock.onHand} → ${i.stock.onHand + add}` : i.stock.onHand}</td>
                                     <td className="text-right tabular-nums">{i.stock.ruten}</td>
                                     <td className="text-right tabular-nums">{i.stock.sold}</td>
-                                    <td className="text-right tabular-nums font-bold text-sm">{i.stock.available}</td>
+                                    <td className="text-right tabular-nums font-bold text-sm">{add ? `${i.stock.available} → ${i.stock.available + add}` : i.stock.available}</td>
                                     <td className="text-right pl-2">
-                                        {!readOnly && (
-                                            <button type="button" onClick={() => onOpen(i)} className="border rounded-lg px-2.5 py-1.5 text-slate-700" aria-label={`調整 ${itemLabel(i, itemMode)} 的庫存`}>
-                                                ⋯
-                                            </button>
+                                        {batch.mode === 'restock' ? (
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={batch.drafts[i.skuId] ?? ''}
+                                                onChange={(e) => batch.setDraft(i.skuId, e.target.value)}
+                                                placeholder="+"
+                                                aria-label={`補貨 ${itemLabel(i, itemMode)}`}
+                                                className="w-16 border rounded-lg px-2 py-1.5 text-right text-base sm:text-xs"
+                                            />
+                                        ) : (
+                                            !readOnly &&
+                                            !batch.mode && (
+                                                <button type="button" onClick={() => onOpen(i)} className="border rounded-lg px-2.5 py-1.5 text-slate-700" aria-label={`調整 ${itemLabel(i, itemMode)} 的庫存`}>
+                                                    ⋯
+                                                </button>
+                                            )
                                         )}
                                     </td>
                                 </tr>
-                            ))}
+                                )
+                            })}
                         </tbody>
                     </table>
                 </div>
@@ -294,6 +355,30 @@ export function InventoryPanel({
             <p className="text-[10px] text-gray-400">
                 還能賣 ＝ {anyPreorder ? '預購剩卡 ＋ ' : ''}手上現貨 − 在露天 − 露天已賣（{unit}）。撥給露天後，群內現貨加購能買的會同步變少。
             </p>
+            {batch.mode && (
+                <div className="sticky bottom-0 -mx-4 px-4 py-2.5 bg-white border-t border-slate-200 flex items-center justify-between gap-2">
+                    <span className="text-xs text-gray-700">
+                        {batch.mode === 'return'
+                            ? `已勾 ${batch.pickedItems.length} 項，共 ${batch.returnTotal} ${unit}`
+                            : batch.restock.invalid > 0
+                              ? `有 ${batch.restock.invalid} 格張數不對（要 1 ~ 999 的整數）`
+                              : `補 ${batch.restock.items.length} 項，共 ${batch.restock.total} ${unit}`}
+                    </span>
+                    <div className="flex gap-2 shrink-0">
+                        <button type="button" onClick={() => void batch.exit()} disabled={batch.saving} className="border rounded-lg px-3 py-2 text-sm text-slate-700">
+                            取消
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => void batch.submit()}
+                            disabled={batch.saving || (batch.mode === 'return' ? batch.pickedItems.length === 0 : batch.restock.items.length === 0 || batch.restock.invalid > 0)}
+                            className="rounded-lg px-3 py-2 text-sm font-bold bg-slate-800 text-white disabled:opacity-40"
+                        >
+                            {batch.saving ? '儲存中…' : batch.mode === 'return' ? '撥回' : '儲存'}
+                        </button>
+                    </div>
+                </div>
+            )}
         </section>
     )
 }

@@ -532,6 +532,15 @@ async function testExport(page, browser) {
     // 露天・庫存區有出來
     const invText = await page.evaluate(() => document.body.innerText)
     add('露天・庫存區', invText.includes('📦 庫存') && invText.includes('還能賣') ? 'PASS' : 'FAIL', '庫存區與還能賣欄')
+    // 批次補貨模式：進去截圖、按取消（不送出）
+    const clickText = (t) => page.evaluate((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t && !x.disabled); b?.click(); return !!b }, t)
+    if (await clickText('批次補貨')) {
+        await new Promise((r) => setTimeout(r, 300))
+        const inputs = await page.$$eval('input[aria-label^="補貨 "]', (els) => els.length)
+        const file = await shot(page, 'ruten-batch-restock')
+        add('露天・庫存：批次補貨模式', inputs > 0 ? 'PASS' : 'FAIL', `${inputs} 個補貨欄（沒送出）｜${file}`)
+        await clickText('取消')
+    } else add('露天・庫存：批次補貨模式', 'FAIL', '找不到「批次補貨」按鈕')
     // 勾選全部可導出的品項（已上架的不能勾；導出後會全部撥回，重跑也有東西可導）
     await page.$$eval('input[type=checkbox][aria-label^="導出 "]', (els) => els.forEach((e) => !e.checked && !e.disabled && e.click()))
     const exportBtn = await page.evaluateHandle(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('導出露天')))

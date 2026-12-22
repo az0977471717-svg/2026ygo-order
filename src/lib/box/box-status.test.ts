@@ -37,7 +37,9 @@ describe('可否下單', () => {
     it('預購、現貨期間可以下單；截單到公布配卡之間不能下單', () => {
         expect(isBoxOrderable(box(), during)).toBe(true)
         expect(isBoxOrderable(box(), after)).toBe(false)
-        expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after }), after)).toBe(true)
+        // 預購自己的剩卡群友不能買（改由群內現貨賣），只剩管理員代加
+        expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after }), after)).toBe(false)
+        expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after }), after, { byAdmin: true })).toBe(true)
         expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after, leftoverClosedAt: after }), after)).toBe(false)
         expect(isBoxOrderable(box({ status: 'ALLOCATING', allocatedAt: after, leftoverClosedAt: after }), after, { byAdmin: true })).toBe(true)
         expect(isBoxOrderable(box(), before)).toBe(false)
@@ -88,12 +90,10 @@ describe('getBoxStatusBadge', () => {
         expect(getBoxStatusBadge(box({ status: 'ARCHIVED' }), during).label).toBe('已結束')
     })
 
-    it('現貨加購依群內是否停售顯示', () => {
+    it('預購公布配卡後是已配卡；群友端開放中的群內現貨是現貨', () => {
         const allocated = box({ status: 'ALLOCATING', allocatedAt: after })
-        expect(getBoxStatusBadge(allocated, after).label).toBe('現貨加購')
-        expect(getBoxStatusBadge({ ...allocated, leftoverClosedAt: after }, after, { forAdmin: true }).label).toBe('現貨停售')
-        // 群友那邊不提停售
-        expect(getBoxStatusBadge({ ...allocated, leftoverClosedAt: after }, after).label).toBe('已配卡')
+        expect(getBoxStatusBadge(allocated, after).label).toBe('已配卡')
+        expect(getBoxStatusBadge({ ...allocated, shopOpenAt: after }, after).label).toBe('現貨')
     })
 })
 
@@ -154,8 +154,8 @@ describe('getPlayerAccess', () => {
         expect(access({ status: 'ALLOCATING' }, after)).toEqual([true, false])
     })
 
-    it('現貨加購開放時能下單，停售後大廳不顯示', () => {
-        expect(access({ status: 'ALLOCATING', allocatedAt: after }, after)).toEqual([true, true])
+    it('公布配卡後大廳不顯示預購（現貨改由群內現貨賣）', () => {
+        expect(access({ status: 'ALLOCATING', allocatedAt: after }, after)).toEqual([false, false])
         expect(access({ status: 'ALLOCATING', allocatedAt: after, leftoverClosedAt: after }, after)).toEqual([false, false])
     })
 
@@ -176,5 +176,37 @@ describe('getPlayerAccess', () => {
                 expect(getPlayerAccess(box(over), now).orderable).toBe(isBoxOrderable(box(over), now))
             }
         }
+    })
+})
+
+describe('群友端的群內現貨（帶 shopOpenAt）', () => {
+    const allocated = { status: 'ALLOCATING', openAt, closeAt, allocatedAt: after, leftoverClosedAt: null }
+    const shopOnly = (shopOpenAt: Date | null) => ({ status: 'SHOP', openAt: shopOpenAt, closeAt: shopOpenAt, allocatedAt: null, leftoverClosedAt: null, shopOpenAt })
+    const later = new Date(after.getTime() + 3_600_000)
+    it('預購還在進行時照預購的階段，不看群內現貨', () => {
+        expect(getBoxPhase({ ...box(), shopOpenAt: before }, during)).toBe('OPEN')
+        expect(getBoxPhase({ ...box({ status: 'ALLOCATING' }), shopOpenAt: before }, after)).toBe('CLOSED')
+    })
+    it('公布配卡後：群內現貨公布了是現貨、還沒公布或沒開是其他（大廳不顯示）', () => {
+        expect(getBoxPhase({ ...allocated, shopOpenAt: after }, after)).toBe('LEFTOVER')
+        expect(getBoxPhase({ ...allocated, shopOpenAt: later }, after)).toBe('OTHER')
+        expect(getBoxPhase({ ...allocated, shopOpenAt: null }, after)).toBe('OTHER')
+        expect(getBoxPhase({ ...allocated, status: 'ARCHIVED', shopOpenAt: after }, after)).toBe('LEFTOVER')
+    })
+    it('沒有預購：預約中是尚未開放，時間到變現貨；停止後是其他', () => {
+        expect(getBoxPhase(shopOnly(later), after)).toBe('NOT_YET')
+        expect(isNotYetOpen(shopOnly(later), after)).toBe(true)
+        expect(getBoxPhase(shopOnly(after), after)).toBe('LEFTOVER')
+        expect(getBoxPhase(shopOnly(null), after)).toBe('OTHER')
+    })
+    it('開放中的現貨群友可以下單', () => {
+        expect(isBoxOrderable({ ...allocated, shopOpenAt: after }, after)).toBe(true)
+        expect(isBoxOrderable(shopOnly(after), after)).toBe(true)
+        expect(isBoxOrderable(shopOnly(later), after)).toBe(false)
+    })
+    it('預約公布的時間到時要重新判斷', () => {
+        expect(msUntilNextPhaseChange([{ ...allocated, shopOpenAt: later }], after)).toBe(3_600_000)
+        expect(msUntilNextPhaseChange([shopOnly(later)], after)).toBe(3_600_000)
+        expect(msUntilNextPhaseChange([{ ...allocated, shopOpenAt: after }], after)).toBeNull()
     })
 })

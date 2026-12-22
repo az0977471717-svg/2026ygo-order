@@ -20,7 +20,8 @@ import { useRefreshOnReturn } from '@/app/_components/use-refresh-on-return'
 import { useCollapseOnScroll } from '@/app/_components/use-collapse-on-scroll'
 
 // 卡盒預購頁：選卡、填張數、送出預購；截單後到配卡公布前店長配卡中，只能檢視
-// 配卡公布後為剩卡加購：只列出還有剩的卡，張數上限為剩餘張數，先搶先得
+// 預購結束後（或沒有預購的盒子）群內現貨開放中是買現貨（階段 LEFTOVER，見 lib/shop/shop-rules playerBoxTiming）：
+// 只列出買得到的卡，張數上限為剩餘張數，先搶先得；送出時帶畫面上的價格，店長剛改價會被擋下、更新價格後再確認
 // 已訂購的明細、取消 / 退卡、費用與結帳都在「我的訂單」（/orders/[code]）
 //
 // 卡表（catalog）由伺服器預先渲染並快取，打開就看得到；
@@ -43,15 +44,17 @@ type Live = {
         allocatedAt: string | null
         pricesLockedAt: string | null
         leftoverClosedAt: string | null
+        shopOpenAt: string | null
     }
     tickets: { skuId: number; ticketNo: number }[]
+    preorderQty: number // 現貨期間：預購配到（或還在排）的張數
     leftovers: Record<string, number> | null
     leftoverPrices: Record<string, number>
     // 價格定版後還沒定價的剩卡：顯示但不能買
     unpricedLeftovers: number[]
 }
 
-type OrderResponse = { success: boolean; message?: string; error?: string }
+type OrderResponse = { success: boolean; message?: string; error?: string; code?: string }
 
 // 送出下單；斷線或回應不是 JSON（例如逾時的錯誤頁）回傳 null，代表不知道伺服器有沒有收到
 async function postOrder(body: string): Promise<OrderResponse | null> {
@@ -122,6 +125,7 @@ async function loadLive(code: string): Promise<{ live: Live | null; error: strin
                 live: {
                     box: data.box,
                     tickets: data.tickets,
+                    preorderQty: data.preorderQty ?? 0,
                     leftovers: data.leftovers,
                     leftoverPrices: data.leftoverPrices ?? {},
                     unpricedLeftovers: data.unpricedLeftovers ?? [],
@@ -339,7 +343,9 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
     const isAddon = box ? isOpen && !isPreorderOpen(box) : false
     const isLeftover = box ? getBoxPhase(box) === 'LEFTOVER' : false
     const isPriceLocked = !!box?.pricesLockedAt
-    const kind = isLeftover ? '現貨加購' : isAddon ? '加購' : '預購'
+    const kind = isLeftover ? '現貨' : isAddon ? '加購' : '預購'
+    // 沒有預購、只有群內現貨的盒子（周邊、直接開盒）
+    const shopOnly = (box ?? catalog).status === 'SHOP'
     const leftoverOf = (skuId: number) => live?.leftovers?.[skuId] ?? 0
     const leftoverPriceOf = (skuId: number): number | null => {
         const p = live?.leftoverPrices?.[skuId]
@@ -440,12 +446,9 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         // 和底部小計一樣：有還沒定價的剩卡要寫出來，價格定了才知道金額
         const unpricedText =
             isLeftover && leftoverSummary && leftoverSummary.unpricedQty > 0 ? `，含 ${leftoverSummary.unpricedQty} 張尚未定價（定價後才知道金額）` : ''
-        const noteText =
-            isLeftover && isPriceLocked
-                ? '\n\n⚠️ 價格已定版，購買現貨後恕不開放線上申請退卡（無反悔期），如有問題需聯絡店長。確定要送出嗎？'
-                : isLeftover
-                  ? '\n\n現貨先搶先得，買到即配到。確定要送出嗎？'
-                  : '\n\n送出後會取得號碼牌；截單前都可以到「我的訂單」修改或取消。確定要送出嗎？'
+        const noteText = isLeftover
+            ? '\n\n⚠️ 現貨先搶先得，買到即配到；買了不能自己退卡（無反悔期），有問題請聯絡店長。送出後就可以到「我的訂單」結帳。確定要送出嗎？'
+            : '\n\n送出後會取得號碼牌；截單前都可以到「我的訂單」修改或取消。確定要送出嗎？'
         return ask(`${lines.join('\n')}${summaryText}${unpricedText}${noteText}`, {
             title: `確認送出${kind}`,
             confirmText: '確認送出',
@@ -471,6 +474,14 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
             items: Object.entries(qtyMap)
                 .filter(([, qty]) => qty > 0)
                 .map(([skuId, qty]) => ({ skuId: Number(skuId), qty })),
+            // 現貨：畫面上看到的價格，店長剛改價時伺服器會擋下（PRICE_CHANGED）
+            ...(isLeftover && {
+                prices: Object.fromEntries(
+                    Object.entries(qtyMap)
+                        .filter(([, qty]) => qty > 0)
+                        .map(([skuId]) => [skuId, leftoverPriceOf(Number(skuId))])
+                ),
+            }),
             submissionKey: submissionKey.current,
         })
         try {
@@ -533,13 +544,13 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         ([k, q]) => q > 0 && !(refreshed.live?.unpricedLeftovers ?? []).includes(Number(k)) && (refreshed.live?.leftovers?.[Number(k)] ?? 0) > 0
                     )
                 // 重新載入也失敗（網路斷了）時不知道現在狀況，不亂報已停售或已售完
-                const extra = !isLeftover || !refreshed.live
+                const extra = !isLeftover || !refreshed.live || data.code === 'PRICE_CHANGED'
                     ? ''
                     : stillPicked
                       ? '\n已更新為最新現貨張數並自動調整已選數量，確認後可直接再送出。'
                       : stillOpen
                         ? '\n你選的現貨已經沒有了，畫面已更新為最新現貨。'
-                        : '\n現貨加購已經停止，畫面已更新。'
+                        : '\n現貨已經停止販售，畫面已更新。'
                 void notify(`${kind}失敗: ${data.error}${extra}`, { title: '操作失敗' })
             }
         } finally {
@@ -579,7 +590,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         )}
                         <span className="scroll-line">
                             盒號 {catalog.code}
-                            {box && `・截單 ${fmtShortTime(box.closeAt)}`}
+                            {box && !isLeftover && !shopOnly && `・截單 ${fmtShortTime(box.closeAt)}`}
                         </span>
                     </p>
                 </div>
@@ -656,7 +667,9 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     <div className="flex items-center gap-2 text-sm">
                         <span className={`${badge.className} text-xs font-semibold px-2.5 py-0.5 rounded`}>{badge.label}</span>
                         <span className="text-xs text-gray-500">
-                            {new Date(box.openAt).toLocaleString()} ~ {new Date(box.closeAt).toLocaleString()}
+                            {isLeftover || shopOnly
+                                ? box.shopOpenAt && `${new Date(box.shopOpenAt).toLocaleString()} 起`
+                                : `${new Date(box.openAt).toLocaleString()} ~ ${new Date(box.closeAt).toLocaleString()}`}
                         </span>
                     </div>
                 ) : (
@@ -696,7 +709,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                 )}
                 {notYet && (
                     <div className="bg-sky-50 border border-sky-200 text-sky-800 p-4 rounded-xl text-center space-y-1">
-                        <p className="font-bold">⏰ 此卡盒尚未開放預購</p>
+                        <p className="font-bold">⏰ 此卡盒尚未開放{shopOnly ? '' : '預購'}</p>
                         {box && <p className="text-sm">{new Date(box.openAt).toLocaleString()} 開放，屆時卡表會自動出現</p>}
                     </div>
                 )}
@@ -709,27 +722,25 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                     <>
                                         <strong>預購已截單，店長正在開盒配卡。</strong>
                                         <br />
-                                        這段期間不能下單、取消或申請退卡。公布配卡後，有剩的卡開放<strong>現貨加購</strong>（先搶先得），配到的卡可以申請退卡（到價格定版當天 23:59）。
+                                        這段期間不能下單、取消或申請退卡。公布配卡後，配到的卡可以申請退卡（到價格定版當天 23:59）；價格定版後，有剩的卡由店長公布<strong>現貨</strong>（先搶先得）。
                                     </>
                                 )
-                              : '此卡盒目前不在預購期間，僅能檢視。'}
+                              : box.allocatedAt
+                                ? '配卡已公布，配到的卡請到「我的訂單」查看、結帳；店長公布現貨時，買得到的卡會出現在這裡。'
+                                : '此卡盒目前不在預購期間，僅能檢視。'}
                     </div>
                 )}
                 {isLeftover && !box?.leftoverClosedAt && (
                     <div className="bg-orange-50 border border-orange-300 text-orange-800 text-sm px-3 py-2 rounded-lg space-y-0.5">
                         <p>
-                            配卡已公布・以下是<strong>現貨</strong>，先搶先得，買到即配到
+                            以下是<strong>現貨</strong>，先搶先得，買到即配到，送出後就能到「我的訂單」結帳
                         </p>
-                        {isPriceLocked && (
-                            <p className="text-xs text-orange-900 font-bold">
-                                ⚠️ 價格已定版，購買現貨恕不開放線上申請退卡（無反悔期）。
-                            </p>
-                        )}
+                        <p className="text-xs text-orange-900 font-bold">⚠️ 現貨買了不能自己退卡（無反悔期），有問題請聯絡店長。</p>
                     </div>
                 )}
                 {isLeftover && box?.leftoverClosedAt && (
                     <div className="bg-gray-100 border border-gray-300 text-gray-700 text-sm px-3 py-2 rounded-lg">
-                        配卡已公布・<strong>現貨已停止群內加購</strong>。
+                        <strong>現貨已停止販售</strong>。
                     </div>
                 )}
                 {live && me?.status !== 'APPROVED' && <MemberNotice me={me} />}
@@ -741,7 +752,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         className="flex items-center justify-between gap-2 bg-blue-50 border border-blue-200 text-blue-800 p-3 rounded-xl"
                     >
                         <span className="text-sm">
-                            🛒 這盒你已訂購 <strong>{tickets.length}</strong> 張
+                            🛒 這盒你已{isLeftover ? '買現貨' : '訂購'} <strong>{tickets.length}</strong> 張
                             <span className="text-xs text-blue-600">
                                 （號碼牌 {[...new Set(tickets.map((t) => t.ticketNo))].map((n) => `#${n}`).join('、')}）
                             </span>
@@ -750,6 +761,15 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                     </Link>
                 )}
 
+                {/* 現貨期間：預購配到的卡在我的訂單（上面的入口只算現貨） */}
+                {isLeftover && (live?.preorderQty ?? 0) > 0 && (
+                    <Link href={orderUrl} className="flex items-center justify-between gap-2 bg-white border border-gray-200 text-gray-700 p-3 rounded-xl text-sm">
+                        <span>
+                            📦 預購的卡 <strong>{live?.preorderQty}</strong> 張在「我的訂單」
+                        </span>
+                        <span className="shrink-0 text-xs font-bold">查看 →</span>
+                    </Link>
+                )}
                 {/* 卡表與下單區（尚未開放不顯示） */}
                 {!notYet && (
                 <div className="space-y-4">
@@ -778,7 +798,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                 ? '沒有已選的卡片。'
                                 : isLeftover
                                   ? box?.leftoverClosedAt
-                                      ? '現貨已停止群內加購。'
+                                      ? '現貨已停止販售。'
                                       : '目前沒有現貨。'
                                   : '此卡盒尚未建立卡片。'}
                         </p>

@@ -2,7 +2,7 @@ import { getBoxPhase, msUntilNextPhaseChange } from '@/lib/box/box-status'
 
 // 大廳分區：依群友現在能做什麼分組，越前面越急、能下單的機會越大
 // - 預購中：截單時間近的排前面（提醒快截單）
-// - 剩卡加購、配卡中：維持傳入順序（發售日新到舊）
+// - 現貨（群內現貨開放中）、配卡中：維持傳入順序（發售日新到舊）
 // - 配卡中：已截單、還沒公布配卡，暫停下單（截單後不再開放加購）
 // 其他狀態（準備中、封存、SETTLED…）不放進任何區塊；大廳查詢本來就只撈 OPEN / ALLOCATING（lib/box/catalog.ts），
 // 這裡再擋一次，避免以後啟用 SETTLED（整盒販售）時被誤標成「配卡中」
@@ -12,18 +12,18 @@ export type LobbySectionKey = 'OPEN' | 'LEFTOVER' | 'PAUSED'
 
 export const LOBBY_SECTIONS: { key: LobbySectionKey; title: string; short: string; dot: string }[] = [
     { key: 'OPEN', title: '預購中', short: '預購', dot: 'bg-emerald-500' },
-    { key: 'LEFTOVER', title: '現貨加購', short: '現貨', dot: 'bg-orange-500' },
+    { key: 'LEFTOVER', title: '🛍️ 現貨', short: '現貨', dot: 'bg-orange-500' },
     { key: 'PAUSED', title: '已截單・店長配卡中', short: '配卡中', dot: 'bg-gray-400' },
 ]
 
-type SectionBox = { status: string; openAt: string; closeAt: string; allocatedAt: string | null }
+type SectionBox = { status: string; openAt: string; closeAt: string; allocatedAt: string | null; shopOpenAt?: string | null }
 
 export function groupLobbyBoxes<T extends SectionBox>(boxes: T[], now: Date) {
     const groups: Record<LobbySectionKey, T[]> = { OPEN: [], LEFTOVER: [], PAUSED: [] }
     for (const box of boxes) {
         const phase = getBoxPhase(box, now)
         if (phase === 'OPEN' || phase === 'LEFTOVER') groups[phase].push(box)
-        else if (phase === 'CLOSED' || box.status === 'ALLOCATING') groups.PAUSED.push(box)
+        else if (phase === 'CLOSED') groups.PAUSED.push(box)
     }
     groups.OPEN.sort((a, b) => new Date(a.closeAt).getTime() - new Date(b.closeAt).getTime())
     return LOBBY_SECTIONS.map((s) => ({ ...s, boxes: groups[s.key] })).filter((s) => s.boxes.length > 0)

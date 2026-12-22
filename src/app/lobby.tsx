@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { isNotYetOpen } from '@/lib/box/box-status'
 import { isAdmin, isStaff } from '@/lib/core/roles'
-import { lobbyStatus, summarizeTodo, type MyOrderRow, type ProgressTone } from '@/lib/order/my-todo'
+import { lobbyStatus, needsCheckout, summarizeTodo, type MyOrderRow, type ProgressTone } from '@/lib/order/my-todo'
 import PlayerNav from './_components/player-nav'
 import { loadMeResult, type Me } from '@/lib/core/me'
 import type { LobbyBox } from '@/lib/box/catalog'
@@ -13,7 +13,7 @@ import { closingSoonText, groupLobbyBoxes, msUntilLobbyRefresh, type LobbySectio
 import { useRouter } from 'next/navigation'
 import { useRefreshOnReturn } from './_components/use-refresh-on-return'
 
-// 卡盒依群友能做什麼分區（預購 / 剩卡加購 / 配卡中），有兩區以上時標題列有快速跳轉
+// 卡盒依群友能做什麼分區（預購 / 現貨 / 配卡中），有兩區以上時標題列有快速跳轉
 // 說明、我的訂單、後台在底部導覽（player-nav）；已核准的會員資料與登出在「我的訂單」
 
 // 大廳：卡盒列表由伺服器預先渲染並快取（page.tsx），打開就看得到
@@ -32,7 +32,7 @@ async function loadMyOrders(): Promise<{ ok: boolean; rows: Record<string, MyOrd
         const orders: MyOrderRow[] = data.orders
         return {
             ok: true,
-            rows: Object.fromEntries(orders.filter((o) => o.orderedQty > 0).map((o) => [o.box.code, o])),
+            rows: lobbyRows(orders),
             actionBoxes: summarizeTodo(orders).actionBoxes,
         }
     } catch (e) {
@@ -41,7 +41,17 @@ async function loadMyOrders(): Promise<{ ok: boolean; rows: Record<string, MyOrd
     }
 }
 
-// 剩卡加購卡盒的剩餘張數（即時）：{ 卡盒代號: { total, byRarity } }
+// 每盒一列「我的狀態」：同一盒有預購和群內現貨訂單時，要動手（待結帳）的那張優先，其次是前面的（預購）
+function lobbyRows(orders: MyOrderRow[]) {
+    const rows: Record<string, MyOrderRow> = {}
+    for (const o of orders) {
+        if (o.orderedQty === 0) continue
+        const cur = rows[o.box.code]
+        if (!cur || (!needsCheckout(cur) && needsCheckout(o))) rows[o.box.code] = o
+    }
+    return rows
+}
+// 現貨區卡盒的剩餘張數（群內現貨，即時）：{ 卡盒代號: { total, byRarity } }
 type LeftoverInfo = Record<string, { total: number; byRarity: [string, number][] }>
 async function loadLeftovers(): Promise<LeftoverInfo> {
     try {
@@ -114,7 +124,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
             }
             setReady(true)
         })
-        if (boxes.some((b) => b.allocatedAt && !b.leftoverClosedAt)) {
+        if (boxes.some((b) => b.shopOpenAt)) {
             loadLeftovers().then((l) => {
                 if (!ignore) setLeftovers(l)
             })
@@ -161,7 +171,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
             <header ref={headerRef} className="bg-white border-b border-gray-200 px-4 pt-4 pb-3 sticky top-0 z-10 typing-static">
                 <div className="max-w-md mx-auto">
                     <h1 className="text-lg font-black scroll-line">遊戲王群組團購大廳</h1>
-                    <p className="text-xs text-gray-600 scroll-line">選擇卡盒預購・配卡公布後可買現貨</p>
+                    <p className="text-xs text-gray-600 scroll-line">選擇卡盒預購，或直接買現貨</p>
                     {sections.length > 1 && (
                         <nav className="flex gap-2 mt-3 overflow-x-auto" aria-label="跳到分區">
                             {sections.map((s) => (
@@ -235,7 +245,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                           className: soon ? 'bg-red-100 text-red-700' : 'bg-emerald-50 text-emerald-700',
                                       }
                                     : isLeftover
-                                      ? { text: '已配卡・現貨加購', className: 'bg-orange-100 text-orange-800' }
+                                      ? { text: '現貨・先搶先得', className: 'bg-orange-100 text-orange-800' }
                                       : { text: '已截單・店長配卡中', className: 'bg-gray-100 text-gray-600' }
                                 return (
                                     <div key={box.id} className="bg-white p-4 rounded-2xl shadow-sm space-y-3">
@@ -286,7 +296,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                                               : 'border-2 border-emerald-700 text-emerald-700 hover:bg-emerald-50'
                                                     }`}
                                                 >
-                                                    {emptyLeftover ? '查看卡盒' : isLeftover ? '進入現貨加購' : isPaused ? '進入卡盒' : '進入預購'}
+                                                    {emptyLeftover ? '查看卡盒' : isLeftover ? '進入現貨' : isPaused ? '進入卡盒' : '進入預購'}
                                                 </Link>
                                             )
                                         })()}

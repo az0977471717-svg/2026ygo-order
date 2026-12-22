@@ -63,6 +63,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             if ((await tx.sale.count({ where: { boxId: box.id, kind: 'PREORDER' } })) > 0) {
                 throw new BoxConflict('這盒已經開過單卡預購了（一盒只開一次）；剩下的卡和手上現貨在「露天・庫存」上露天')
             }
+            // 群內現貨開著（含預約）時不能開預購：同一張卡預購與現貨並存是之後的第 3 步
+            if ((await tx.sale.count({ where: { boxId: box.id, kind: 'SHOP', status: 'OPEN', leftoverClosedAt: null } })) > 0) {
+                throw new BoxConflict('這盒的群內現貨開放中（或已預約公布），請先到「庫存」頁停止群內現貨再開預購')
+            }
             const skus = await tx.cardSku.findMany({ where: { card: { boxId: box.id } }, select: { id: true, rutenPrice: true, rutenImageUrl: true } })
             if (skus.length === 0) throw new BoxConflict('卡盒還沒有卡片，請先匯入卡表')
             const boxSkuIds = new Set(skus.map((s) => s.id))

@@ -74,16 +74,18 @@ export async function runConcurrency({ api, must, q, check, login, key, sleep, s
     await must('admin', 'PUT', `/api/admin/boxes/${X}/prices`, { items: [{ skuId: skuA, price: 100 }, { skuId: skuB, price: 100 }] })
     await must('admin', 'POST', `/api/admin/boxes/${X}/allocation`, {})
     await must('admin', 'POST', `/api/admin/boxes/${X}/price-lock`, { lock: true })
-    // ---------- 大廳剩卡數（快取 3 秒）：買剩卡後立刻更新 ----------
+    // 定版後開群內現貨，剩卡在群內現貨賣
+    await must('admin', 'POST', `/api/admin/boxes/${X}/shop`, { action: 'open', openAt: null })
+    // ---------- 大廳剩卡數（快取 3 秒）：買現貨後立刻更新 ----------
     const lobbyTotal = async () => (await must('J', 'GET', '/api/lobby/leftovers')).leftovers?.[X]?.total
     const t1 = await lobbyTotal()
     await login('K', `測同K${stamp}`, 'PLAYER')
-    await must('K', 'POST', '/api/order', { boxId, items: [{ skuId: skuB, qty: 1 }], submissionKey: key() })
+    await must('K', 'POST', '/api/order', { boxId, items: [{ skuId: skuB, qty: 1 }], prices: { [skuB]: 100 }, submissionKey: key() })
     const t2 = await lobbyTotal()
     check(`${T}：大廳剩卡`, '買剩卡後大廳剩卡數立刻減少（不用等快取過期）', t1 === 2 && t2 === 1, `買前 ${t1}、買後 ${t2}`)
     // 剩最後一張 A：群友加購和店長撥給露天同時按，只會成功一個，還能賣不會小於 0
     const [buy, allot] = await Promise.all([
-        api('K', 'POST', '/api/order', { boxId, items: [{ skuId: skuA, qty: 1 }], submissionKey: key() }),
+        api('K', 'POST', '/api/order', { boxId, items: [{ skuId: skuA, qty: 1 }], prices: { [skuA]: 100 }, submissionKey: key() }),
         op('admin', 'allot', skuA, 1),
     ])
     const okCount = [buy.data?.success, allot.data?.success].filter(Boolean).length

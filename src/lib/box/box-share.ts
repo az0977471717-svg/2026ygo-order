@@ -17,6 +17,7 @@ type ShareBox = {
     closeAt: string
     allocatedAt: string | null
     leftoverClosedAt: string | null
+    shopOpenAt?: string | null // 群內現貨公布時間（卡表快取帶的；預購結束後看群內現貨）
     cachedAt: string
     cards: { imageUrl: string | null }[]
 }
@@ -45,9 +46,11 @@ export function boxShareInfo(box: ShareBox, r2PublicBase: string | undefined) {
             ? `預購中，${formatTaipei(box.closeAt)} 截單，點進來選卡`
             : phase === 'CLOSED'
               ? '已截單，店長配卡中，公布後可以看配到的卡'
-              : phase === 'LEFTOVER' && !box.leftoverClosedAt
-                ? '配卡已公布，現貨加購中（先搶先得）'
-                : '配卡已公布，點進來看這盒的卡表'
+              : phase === 'LEFTOVER'
+                ? '現貨販售中（先搶先得），點進來選卡'
+                : box.allocatedAt
+                  ? '配卡已公布，點進來看這盒的卡表'
+                  : '點進來看這盒的卡表'
     const base = r2PublicBase ? `${r2PublicBase.replace(/\/+$/, '')}/` : null
     const image = (base && box.cards.find((c) => c.imageUrl?.startsWith(base))?.imageUrl) || DEFAULT_OG_IMAGE
     return { title, description, image }

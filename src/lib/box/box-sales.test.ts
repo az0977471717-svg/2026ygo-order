@@ -54,7 +54,7 @@ describe('一盒的販售', () => {
         const s2 = stock()
         const box = { sales: [s1, p, s2] }
         expect(sortedActive(box).map((s) => s.id)).toEqual([p.id, s2.id, s1.id])
-        expect(boxChips(box, now).map((c) => c.label)).toEqual(['現貨加購', '露天上架中', '露天上架中'])
+        expect(boxChips(box, now).map((c) => c.label)).toEqual(['已配卡', '露天上架中', '露天上架中'])
         expect(canStartPreorder(box)).toBe(false)
     })
 

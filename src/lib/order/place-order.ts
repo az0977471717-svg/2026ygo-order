@@ -94,6 +94,8 @@ export async function placeOrder(input: {
         }
         if (!isBoxOrderable(sale, undefined, { byAdmin })) throw new OrderConflict('此卡盒目前不開放下單')
         if (leftoverOnly && phase !== 'LEFTOVER') throw new OrderConflict('公布配卡後才能代加現貨')
+        // 預購自己的剩卡群友不能買了（2026-12 改由群內現貨賣，lib/shop/place-shop-order）；只剩管理員代加，2c 改到群內現貨
+        if (phase === 'LEFTOVER' && !byAdmin) throw new OrderConflict('現貨改成群內現貨販售，請重新整理')
         const isLeftover = phase === 'LEFTOVER'
         const skuIds = [...new Set(items.map((i) => i.skuId))]
 
@@ -207,8 +209,8 @@ export async function placeOrder(input: {
     }
 }
 
-// 找同一個 key 先前成功的送出；key 屬於別人、別的卡盒或內容不同時拒絕（前端換了內容一定會換 key，不同代表有問題）
-async function findSubmission(
+// 找同一個 key 先前成功的送出（群內現貨下單也用，lib/shop/place-shop-order）；key 屬於別人、別的卡盒或內容不同時拒絕（前端換了內容一定會換 key，不同代表有問題）
+export async function findSubmission(
     db: Prisma.TransactionClient | typeof prisma,
     key: string,
     expected: { userId: string; saleId: number; itemsKey: string }
@@ -237,6 +239,6 @@ async function findSubmission(
     }
 }
 
-function isUniqueViolation(error: unknown) {
+export function isUniqueViolation(error: unknown) {
     return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'
 }

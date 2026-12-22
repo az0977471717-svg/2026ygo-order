@@ -17,6 +17,7 @@ import AdjustmentsSection, { type Adjustment, type Checkout } from './adjustment
 import CheckedOutSummary from './checked-out-summary'
 import MissedSection from './missed-section'
 import { CheckoutBar, MultiReturnBar } from './checkout-bar'
+import ShopOrders from './shop-orders'
 import { useRefreshOnReturn } from '@/app/_components/use-refresh-on-return'
 
 // 我的訂單（單一卡盒）：明細與費用合併在同一張表，一張卡（同稀有度）一行
@@ -33,6 +34,8 @@ import { useRefreshOnReturn } from '@/app/_components/use-refresh-on-return'
 
 type LoadResult = {
     box: OrderBox | null
+    // 沒有預購、只有群內現貨的盒子：只有盒名，畫面只放現貨訂單
+    shopOnly?: { code: string; name: string } | null
     tickets: OrderTicket[]
     checkout: Checkout
     adjustments: Adjustment[]
@@ -50,7 +53,8 @@ async function loadOrder(code: string): Promise<LoadResult> {
         if (data.success) {
             return {
                 box: data.box,
-                tickets: data.tickets,
+                shopOnly: data.shopOnly ?? null,
+                tickets: data.tickets ?? [],
                 checkout: data.checkout,
                 adjustments: data.adjustments,
                 qtyChanges: data.qtyChanges ?? [],
@@ -132,6 +136,32 @@ export default function MyOrder() {
     if (!data) return <div className="p-8 text-center text-gray-500">載入訂單中...</div>
 
     const { box, tickets, checkout, adjustments, qtyChanges, priceChanges, error } = data
+    if (!error && data.shopOnly) {
+        return (
+            <main className="min-h-screen bg-gray-100 pb-8 text-gray-800">
+                <header className="bg-white border-b border-gray-200 sticky top-0 z-10 typing-static">
+                    <div className="max-w-md mx-auto px-4 pt-3 pb-3">
+                        <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                            <Link href="/orders" className="flex items-center gap-1 text-gray-600 hover:text-gray-800 py-1.5 pr-2">
+                                <ChevronLeftIcon size={16} />
+                                我的訂單
+                            </Link>
+                            <Link href="/" className="flex items-center gap-1 text-gray-600 hover:text-gray-800 py-1.5 pl-2">
+                                <HomeIcon size={16} />
+                                大廳
+                            </Link>
+                        </div>
+                        <h1 className="text-lg font-black leading-snug scroll-line">{data.shopOnly.name}</h1>
+                        <p className="text-xs text-gray-600 mt-0.5 scroll-line">盒號 {data.shopOnly.code}</p>
+                    </div>
+                </header>
+                <div className="max-w-md mx-auto p-4 space-y-4">
+                    {me?.status !== 'APPROVED' && <MemberNotice me={me} />}
+                    <ShopOrders code={data.shopOnly.code} approved={me?.status === 'APPROVED'} />
+                </div>
+            </main>
+        )
+    }
     if (error || !box) {
         return (
             <div className="p-8 text-center space-y-4">
@@ -150,8 +180,8 @@ export default function MyOrder() {
     // 已結帳、沒有剩卡待補結帳：底部不放固定列（沒有按鈕可按），改在頁面裡放已結帳小結
     const checkedOutOnly = !!checkout && !supplement
 
-    // 下單入口：預購或開放中的剩卡加購期間才顯示（群內停售後不顯示）
-    const orderMoreLabel = phase === 'OPEN' ? '預購' : phase === 'LEFTOVER' && !box.leftoverClosedAt ? '現貨加購' : null
+    // 下單入口：預購期間才顯示；現貨的入口在下方「現貨訂單」（群內現貨開放中才有）
+    const orderMoreLabel = phase === 'OPEN' ? '預購' : null
 
     const handleConfirmRefund = async (a: Adjustment) => {
         if (busy) return
@@ -549,6 +579,7 @@ export default function MyOrder() {
                 {checkedOutOnly && <CheckedOutSummary checkoutTotal={checkout?.checkoutTotal ?? bill.total} paidConfirmedAt={checkout?.paidConfirmedAt ?? null} adjustments={adjustments} />}
                 <AdjustmentsSection adjustments={adjustments} checkout={checkout} busy={busy} onConfirmRefund={handleConfirmRefund} />
                 <MissedSection groups={missedGroups} qtyChanges={qtyChanges} />
+                <ShopOrders code={box.code} approved={approved} />
 
                 <p className="text-[10px] text-gray-400 px-1">
                     {isArchived

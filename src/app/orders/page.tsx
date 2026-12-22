@@ -93,7 +93,7 @@ function HistorySection() {
                 ) : rows && rows.length === 0 ? (
                     <p className="text-center text-xs text-gray-500 py-3">還沒有已結束的卡盒。</p>
                 ) : (
-                    rows?.map((o) => <OrderCard key={o.box.code} o={o} />)
+                    rows?.map((o) => <OrderCard key={o.orderId ?? o.box.code} o={o} />)
                 ))}
         </section>
     )
@@ -105,7 +105,6 @@ function OrderCard({ o }: { o: MyOrderRow }) {
     const checkout = needsCheckout(o)
     return (
         <Link
-            key={o.box.code}
             href={`/orders/${encodeURIComponent(o.box.code)}`}
             className="block bg-white p-4 rounded-2xl shadow-sm space-y-2 hover:ring-2 hover:ring-emerald-200"
         >
@@ -115,14 +114,17 @@ function OrderCard({ o }: { o: MyOrderRow }) {
             </div>
             <div className="flex items-end justify-between gap-3">
                 <div className="min-w-0">
-                    <h3 className="font-bold truncate">{o.box.name}</h3>
+                    <h3 className="font-bold truncate">
+                        {o.box.name}
+                        {o.kind === 'SHOP' && <span className="ml-1.5 text-xs font-bold text-orange-700">現貨 #{o.round}</span>}
+                    </h3>
                     <p className="text-xs text-gray-600 mt-0.5">
                         {o.orderedQty === 0 ? (
                             '卡已全部退回'
                         ) : (
                             <>
-                                訂 {o.orderedQty} 張
-                                {o.allocatedQty !== null && `・配到 ${o.allocatedQty} 張`}
+                                {o.kind === 'SHOP' ? `買 ${o.orderedQty} 張` : `訂 ${o.orderedQty} 張`}
+                                {o.allocatedQty !== null && o.kind !== 'SHOP' && `・配到 ${o.allocatedQty} 張`}
                                 ・{o.ticketNos.map((n) => `#${n}`).join('、')}
                             </>
                         )}
@@ -376,7 +378,7 @@ export default function OrdersPage() {
                                 </Link>
                             </div>
                         ) : (
-                            shown.map((o) => <OrderCard key={o.box.code} o={o} />)
+                            shown.map((o) => <OrderCard key={o.orderId ?? o.box.code} o={o} />)
                         )}
                         {!filter && <HistorySection />}
                     </>

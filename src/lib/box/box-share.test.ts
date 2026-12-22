@@ -33,11 +33,10 @@ describe('boxShareInfo', () => {
         expect(boxShareInfo(box({ openAt: '2026-12-22T00:00:00.000Z' }), R2)).toBeNull()
     })
 
-    it('截單、現貨加購、現貨加購關閉各自的說明', () => {
+    it('截單、群內現貨開放中、公布配卡後沒開現貨各自的說明', () => {
+        const allocated = { status: 'ALLOCATING', allocatedAt: '2026-12-26T00:00:00.000Z' }
         expect(boxShareInfo(box({ cachedAt: '2026-12-26T00:00:00.000Z' }), R2)?.description).toMatch('店長配卡中')
-        expect(boxShareInfo(box({ status: 'ALLOCATING', allocatedAt: '2026-12-26T00:00:00.000Z' }), R2)?.description).toMatch('現貨加購中')
-        expect(
-            boxShareInfo(box({ status: 'ALLOCATING', allocatedAt: '2026-12-26T00:00:00.000Z', leftoverClosedAt: '2026-12-27T00:00:00.000Z' }), R2)?.description
-        ).toBe('配卡已公布，點進來看這盒的卡表')
+        expect(boxShareInfo(box({ ...allocated, shopOpenAt: '2026-12-20T00:00:00.000Z' }), R2)?.description).toMatch('現貨販售中')
+        expect(boxShareInfo(box({ ...allocated, shopOpenAt: null }), R2)?.description).toBe('配卡已公布，點進來看這盒的卡表')
     })
 })

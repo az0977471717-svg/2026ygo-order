@@ -7,7 +7,6 @@ import { useParams, useSearchParams } from 'next/navigation'
 import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, basePrice, buildTitle, exportImage, formulaPrice, photoSummary, sharedRefCards, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
 import { defaultRutenCategory, isItemMode, isSingleVariant } from '@/lib/box/category'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
-import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
 import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, rutenApi, saveSettings, type Preview, type PreviewItem } from './export-helpers'
 import { ExportQtyDialog, InventoryDialog, InventoryPanel, type StockItem } from './inventory-ops'
 import { ShopCard } from './shop-card'
@@ -460,10 +459,7 @@ export default function RutenExport() {
                 )}
                 {!history && <ShopCard code={code} admin={admin} />}
                 {!history && <InventoryPanel items={stockItems} itemMode={itemMode} readOnly={false} onOpen={(item, op) => setStockOp({ item, op })} api={api} onSaved={afterStockOp} />}
-                {/* 開團的卡盒：群內現貨加購開關（管理員） */}
-                {!history && admin && preorder?.allocatedAt && preorder.status !== 'ARCHIVED' && (
-                    <LeftoverSaleToggle code={preview.box.code} closedAt={preorder.leftoverClosedAt} onChange={async () => setPreview(await loadPreview(api))} />
-                )}
+
                 {preview.prefilledCount > 0 && (
                     <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs p-3 rounded-lg space-y-1">
                         <p>

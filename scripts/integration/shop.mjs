@@ -1,7 +1,7 @@
 // 整合測試：群內現貨（kind = SHOP）後台，用獨立的測試盒 ZSHPxxxx（沒有預購的周邊式卡盒）
 // 2a：公布、預約、停止的狀態；現貨價防覆蓋；群內已賣從還能賣扣掉；有預購沒公布配卡時不能開
-// （群友下單、結帳等在 2b 補）
-export async function runShop({ api, must, q, check, jars, stamp }) {
+// 2b：群友端：卡盒頁與大廳的現貨、下單核對價格、同一張沒結帳的訂單繼續加、結帳後再買開新的一張、停止後還能結帳、預約公布前看不到也買不了
+export async function runShop({ api, must, q, check, jars, key, stamp }) {
     const X = `ZSHP${stamp}`
     const T = '群內現貨'
     const shopApi = `/api/admin/boxes/${X}/shop`
@@ -55,6 +55,57 @@ export async function runShop({ api, must, q, check, jars, stamp }) {
     const card = await q(`SELECT c.id FROM cards c JOIN card_skus s ON s.card_id = c.id WHERE s.id = $1`, [a])
     const delCard = await api('admin', 'DELETE', `/api/admin/cards/${card[0].id}`)
     check(`${T}：庫存`, '群內現貨賣過的卡不能刪', !delCard.data?.success, `${delCard.status} ${delCard.data?.error ?? ''}`)
+
+    // ---------- 3b 群友買現貨（2b） ----------
+    const boxApi = `/api/box/${X}`
+    await must('admin', 'PATCH', rutenApi, { op: 'restock', skuId: a, qty: 5 }) // 手上 8、群內已賣 2 → 能買 6
+    await must('admin', 'PATCH', rutenApi, { op: 'restock', skuId: b, qty: 2 }) // b 沒有現貨價（周邊要填才賣）
+    const page = await must('A', 'GET', boxApi)
+    check(`${T}：卡盒頁`, '沒有預購的盒子：狀態是 SHOP、現貨開放中；只列有價格的品項', page.box.status === 'SHOP' && page.leftovers?.[a] === 6 && page.leftoverPrices?.[a] === 100 && !(b in (page.leftovers ?? {})), JSON.stringify({ s: page.box.status, l: page.leftovers, p: page.leftoverPrices }))
+    const lobby = await must('A', 'GET', '/api/lobby/leftovers')
+    check(`${T}：大廳`, '大廳現貨區帶剩餘張數', lobby.leftovers?.[X]?.total === 6, JSON.stringify(lobby.leftovers?.[X]))
+    const noPrice = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: a, qty: 1 }], submissionKey: key() })
+    const oldPrice = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: a, qty: 1 }], prices: { [a]: 90 }, submissionKey: key() })
+    check(`${T}：下單`, '沒帶價格回 400；價格跟現在不同回 409 PRICE_CHANGED', noPrice.status === 400 && oldPrice.status === 409 && oldPrice.data?.code === 'PRICE_CHANGED', `${noPrice.status}／${oldPrice.status} ${oldPrice.data?.error}`)
+    const buy1 = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: a, qty: 2 }], prices: { [a]: 100 }, submissionKey: key() })
+    const orderRows = async () => q(`SELECT o.id, o.round, o.checked_out_at, count(t.id) FILTER (WHERE t.status = 'ACTIVE')::int AS n FROM orders o LEFT JOIN order_card_tickets t ON t.order_id = o.id WHERE o.sale_id = $1 AND o.user_id = $2 GROUP BY o.id ORDER BY o.round`, [shopSaleId, jars.A.id])
+    let rows = await orderRows()
+    check(`${T}：下單`, '還沒結帳的那張繼續加（同一張 round 1，共 4 張）', buy1.data?.success && rows.length === 1 && rows[0].n === 4, `${buy1.data?.message ?? buy1.data?.error}；${JSON.stringify(rows)}`)
+    const [{ p: ordered }] = await q(`SELECT min(ordered_price)::int AS p FROM order_card_tickets WHERE order_id = $1`, [rows[0].id])
+    const over = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: a, qty: 5 }], prices: { [a]: 100 }, submissionKey: key() })
+    check(`${T}：下單`, '下單價寫在明細上；買超過能買的張數擋下', ordered === 100 && over.status === 409, `${ordered}／${over.status} ${over.data?.error}`)
+    const nopriceSku = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: b, qty: 1 }], prices: { [b]: 0 }, submissionKey: key() })
+    check(`${T}：下單`, '沒有現貨價的品項買不到', nopriceSku.status === 409, nopriceSku.data?.error)
+    const my = await must('A', 'GET', '/api/my/orders')
+    const myShop = my.orders.find((o) => o.box.code === X && o.kind === 'SHOP')
+    check(`${T}：我的訂單`, '列出現貨訂單、待結帳、金額用下單價', myShop?.round === 1 && myShop.total === 400 && !myShop.checkedOutAt, JSON.stringify(myShop && { r: myShop.round, t: myShop.total }))
+    const mine = await must('A', 'GET', `/api/my/orders/${X}`)
+    const shopList = await must('A', 'GET', `/api/my/orders/${X}/shop`)
+    check(`${T}：我的訂單`, '沒有預購的盒子只回盒名；現貨訂單另外列', mine.box === null && mine.shopOnly?.code === X && shopList.orders.length === 1 && shopList.shopOpen, JSON.stringify({ so: mine.shopOnly, n: shopList.orders.length }))
+    const ckApi = `/api/box/${X}/shop-checkout`
+    const badTotal = await api('A', 'POST', ckApi, { orderId: rows[0].id, expectedTotal: 300 })
+    const otherUser = await api('B', 'POST', ckApi, { orderId: rows[0].id, expectedTotal: 400 })
+    const ck = await api('A', 'POST', ckApi, { orderId: rows[0].id, expectedTotal: 400 })
+    const [{ n: snap }] = await q(`SELECT count(*)::int AS n FROM order_card_tickets WHERE order_id = $1 AND status = 'ACTIVE' AND unit_price_snapshot = 100`, [rows[0].id])
+    check(`${T}：結帳`, '金額不對回 409、別人的訂單 404；結帳把下單價鎖進單價', badTotal.status === 409 && otherUser.status === 404 && ck.data?.success && snap === 4, `${badTotal.status}／${otherUser.status}／${ck.data?.message ?? ck.data?.error}／${snap}`)
+    const buy2 = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: a, qty: 1 }], prices: { [a]: 100 }, submissionKey: key() })
+    rows = await orderRows()
+    check(`${T}：下單`, '結帳後再買開新的一張（round 2）', buy2.data?.success && rows.length === 2 && rows[1].round === 2 && rows[1].n === 1, JSON.stringify(rows))
+    const k = key()
+    const r1 = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: a, qty: 1 }], prices: { [a]: 100 }, submissionKey: k })
+    const r2 = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: a, qty: 1 }], prices: { [a]: 100 }, submissionKey: k })
+    rows = await orderRows()
+    check(`${T}：下單`, '同一個送出編號重送只買一次', r1.data?.success && r2.data?.success && rows[1].n === 2, JSON.stringify(rows))
+    await must('admin', 'POST', shopApi, { action: 'stop' })
+    const stopped = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: a, qty: 1 }], prices: { [a]: 100 }, submissionKey: key() })
+    const ck2 = await api('A', 'POST', ckApi, { orderId: rows[1].id, expectedTotal: 200 })
+    const gone = await api('A', 'GET', boxApi)
+    check(`${T}：停止後`, '停止後買不到、卡盒頁看不到；沒結帳的照樣能結帳', stopped.status !== 200 && ck2.data?.success && gone.status === 404, `${stopped.status}／${ck2.data?.message ?? ck2.data?.error}／${gone.status}`)
+    await must('admin', 'POST', shopApi, { action: 'open', openAt: new Date(Date.now() + 3_600_000).toISOString() })
+    const sch2 = await api('A', 'GET', boxApi)
+    const schBuy = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: a, qty: 1 }], prices: { [a]: 100 }, submissionKey: key() })
+    const schLobby = await must('A', 'GET', '/api/lobby/leftovers')
+    check(`${T}：預約公布`, '公布時間前看不到張數、買不了、大廳不列', sch2.data?.box?.status === 'SHOP' && sch2.data?.leftovers === null && schBuy.status !== 200 && !schLobby.leftovers?.[X], `${sch2.status} ${JSON.stringify(sch2.data?.leftovers)}／${schBuy.status} ${schBuy.data?.error}`)
 
     // ---------- 4 有預購還沒公布配卡：不能開群內現貨 ----------
     await must('admin', 'POST', shopApi, { action: 'stop' })

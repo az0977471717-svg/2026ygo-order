@@ -54,3 +54,44 @@ export function parseShopPrice(raw: unknown): { ok: true; value: number | null }
     const n = Number(raw)
     return Number.isInteger(n) && n >= 0 && n <= MAX_SHOP_PRICE ? { ok: true, value: n } : { ok: false }
 }
+
+// ---------- 群友端（大廳、卡盒頁）看的卡盒時間 ----------
+// 預購的狀態與時間照舊，多帶群內現貨的公布時間 shopOpenAt（開放中或預約中；沒開、已停止為 null）
+// 階段規則在 lib/box/box-status getBoxPhase：預購公布配卡後（或沒有預購）改看群內現貨
+// - 沒有預購（或預購還在準備中）的盒子 status 是 'SHOP'；預購時間用公布時間填（只為了型別，SHOP 不看）
+// - 預購的定版時間：群內現貨開著時一律有值（現貨價已定，卡盒頁顯示「無反悔期」）
+// - 群內現貨開著時，預購自己的群內停售（leftover_closed_at）不再適用，清成 null
+// 沒有預購也沒有群內現貨：群友看不到，回傳 null
+export type PlayerPreorder = {
+    status: string
+    openAt: Date | null
+    closeAt: Date | null
+    allocatedAt: Date | null
+    pricesLockedAt: Date | null
+    leftoverClosedAt: Date | null
+}
+export type PlayerBoxTiming = {
+    status: string
+    openAt: Date
+    closeAt: Date
+    allocatedAt: Date | null
+    pricesLockedAt: Date | null
+    leftoverClosedAt: Date | null
+    shopOpenAt: Date | null
+}
+export function playerBoxTiming(preorder: PlayerPreorder | null, shop: ShopSale | null): PlayerBoxTiming | null {
+    const shopOpenAt = shop && shop.status === 'OPEN' && !shop.leftoverClosedAt && shop.openAt ? shop.openAt : null
+    if (preorder && preorder.status !== 'DRAFT' && preorder.openAt && preorder.closeAt) {
+        const { openAt, closeAt } = preorder
+        return {
+            ...preorder,
+            openAt,
+            closeAt,
+            pricesLockedAt: preorder.pricesLockedAt ?? shopOpenAt,
+            leftoverClosedAt: shopOpenAt ? null : preorder.leftoverClosedAt,
+            shopOpenAt,
+        }
+    }
+    if (!shopOpenAt) return null
+    return { status: 'SHOP', openAt: shopOpenAt, closeAt: shopOpenAt, allocatedAt: null, pricesLockedAt: shopOpenAt, leftoverClosedAt: null, shopOpenAt }
+}

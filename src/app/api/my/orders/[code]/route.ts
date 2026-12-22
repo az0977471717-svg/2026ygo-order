@@ -5,7 +5,7 @@ import { getCurrentUser } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { qtyNoticeSkuIds } from '@/lib/order/my-order-rules'
 
-// 我的訂單（單一卡盒）：只回卡盒基本資料與自己的有效明細，不帶整份卡表
+// 我的訂單（單一卡盒）：只回卡盒基本資料與自己的有效明細（預購），不帶整份卡表；群內現貨訂單在 ./shop
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const user = await getCurrentUser()
@@ -40,6 +40,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             leftoverClosedAt: sale.leftoverClosedAt,
         }
         if (!box || box.status === 'DRAFT') {
+            // 沒有預購、只有群內現貨的盒子（周邊、直接開盒）：只回盒名，現貨訂單另外載入（./shop）
+            const shop = await prisma.sale.findFirst({
+                where: { kind: 'SHOP', status: { not: 'DRAFT' }, box: (await shopSaleWhere(code)).box },
+                select: { box: { select: { code: true, name: true } } },
+            })
+            if (shop) return NextResponse.json({ success: true, box: null, shopOnly: shop.box })
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
         }
 

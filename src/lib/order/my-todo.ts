@@ -10,7 +10,13 @@ import { getBoxPhase } from '@/lib/box/box-status'
 // - 退卡審核中：申請退卡、還沒審核的張數（等管理員審）
 // 群友要動手的（待結帳、待補繳）才算進紅色數字（底部導覽「我的訂單」上的提醒）
 
+// kind：預購或群內現貨（一個群友在同一盒可以有好幾張群內現貨訂單，round 是第幾張）；
+// 群內現貨的 box 時間是下單時間（/api/my/orders），待結帳的判斷跟預購共用
 export type MyOrder = {
+    kind?: 'PREORDER' | 'SHOP'
+    orderId?: number
+    round?: number
+    deliveredAt?: string | null
     box: {
         code: string
         status: string
@@ -65,8 +71,8 @@ export function summarizeTodo(orders: MyOrder[]) {
         charge: orders.reduce((s, o) => s + o.openCharge, 0), // 金額
         refund: orders.reduce((s, o) => s + o.openRefund, 0), // 金額
         returns: orders.reduce((s, o) => s + o.pendingReturns, 0), // 張數
-        // 群友要動手的卡盒數（待結帳或待補繳，同一盒只算一次）
-        actionBoxes: orders.filter((o) => needsCheckout(o) || o.openCharge > 0).length,
+        // 群友要動手的卡盒數（待結帳或待補繳，同一盒只算一次；同一盒的預購與群內現貨訂單算一盒）
+        actionBoxes: new Set(orders.filter((o) => needsCheckout(o) || o.openCharge > 0).map((o) => o.box.code)).size,
     }
 }
 
@@ -83,7 +89,8 @@ export function orderProgress(o: MyOrder, now: Date = new Date()): { text: strin
             ? { text: '現貨待補結帳', tone: 'action' }
             : { text: '現貨等待定價', tone: 'wait' }
     }
-    if (o.checkedOutAt) return { text: '已結帳', tone: 'done' }
+    if (o.checkedOutAt) return { text: o.kind === 'SHOP' && o.deliveredAt ? '已結帳・已交卡' : '已結帳', tone: 'done' }
+    if (o.kind === 'SHOP') return (o.orderedQty ?? 0) > 0 ? { text: '待結帳', tone: 'action' } : { text: '卡已全部退回', tone: 'done' }
     if (o.box.allocatedAt) {
         if (o.allocatedQty === 0) return { text: '沒有配到卡', tone: 'wait' }
         if (o.pendingReturns > 0) return { text: '退卡審核中', tone: 'wait' }
@@ -119,6 +126,7 @@ export function lobbyStatus(o: MyOrderRow, now: Date = new Date()): { text: stri
         }
         return { text: '✅ 已結帳', tone: 'done', link: '查看 →' }
     }
+    if (o.kind === 'SHOP') return { text: `現貨 ${o.orderedQty} 張・待結帳`, tone: 'action', link: '去結帳 →' }
     if (o.box.allocatedAt) {
         const got = o.allocatedQty ?? 0
         if (got === 0) return { text: '這盒沒有配到卡', tone: 'wait', link: '查看 →' }

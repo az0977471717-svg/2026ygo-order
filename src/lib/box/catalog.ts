@@ -2,7 +2,8 @@ import 'server-only'
 
 import { cacheLife, cacheTag, revalidateTag } from 'next/cache'
 import { prisma } from '@/lib/core/prisma'
-import { isNotYetOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
+import { getBoxPhase, isNotYetOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
+import { playerBoxTiming, type PlayerBoxTiming } from '@/lib/shop/shop-rules'
 import { displayCardImage } from '@/lib/box/card-image'
 import { LOBBY_LEFTOVERS_TAG } from '@/lib/order/lobby-leftovers'
 
@@ -34,7 +35,8 @@ export const boxTag = (code: string) => `box:${code}`
 const BOX_CODE_RE = /^[A-Za-z0-9_-]{1,32}$/
 export const isValidBoxCode = (code: string) => BOX_CODE_RE.test(code)
 
-// id：卡盒 id；狀態與時間來自這盒的販售（sales，目前一盒最多一次販售）
+// id：卡盒 id；狀態與時間來自這盒的單卡預購，另帶群內現貨的公布時間（lib/shop/shop-rules playerBoxTiming）
+// 沒有預購、只有群內現貨的盒子 status 是 'SHOP'，openAt / closeAt 是群內現貨的公布時間
 export type LobbyBox = {
     id: number
     code: string
@@ -43,7 +45,8 @@ export type LobbyBox = {
     openAt: string
     closeAt: string
     allocatedAt: string | null
-    leftoverClosedAt: string | null // 群內現貨加購關閉的時間
+    leftoverClosedAt: string | null // 預購的群內停售時間（群內現貨開著時為 null）
+    shopOpenAt: string | null // 群內現貨的公布時間（開放中或預約中）；沒開、已停止為 null
     // 快取當下還沒到開放時間：瀏覽器載入前（預先渲染的畫面）先當作尚未開放不顯示，
     // 載入後改依現在時間判斷，避免尚未開放的卡盒閃一下、也避免伺服器與瀏覽器渲染結果不同
     notYetWhenCached: boolean
@@ -64,57 +67,81 @@ export type BoxCatalog = LobbyBox & {
     }[]
 }
 
-// 販售的狀態與時間
+// 販售的狀態與時間（單卡預購與群內現貨；直接上露天（STOCK）不給群友下單，大廳與卡盒頁都不看）
 const saleFields = {
+    kind: true,
     status: true,
     openAt: true,
     closeAt: true,
     allocatedAt: true,
+    pricesLockedAt: true,
     leftoverClosedAt: true,
 } as const
 
-type SaleTiming = {
+type SaleRow = {
+    kind: string
     status: string
     openAt: Date | null
     closeAt: Date | null
     allocatedAt: Date | null
+    pricesLockedAt: Date | null
     leftoverClosedAt: Date | null
 }
 
-// 沒有開放 / 截單時間的販售（例如直接上露天）不給群友下單，大廳與卡盒頁都不顯示
-const hasTimes = <T extends SaleTiming>(sale: T): sale is T & { openAt: Date; closeAt: Date } => !!sale.openAt && !!sale.closeAt
+// 一盒的預購與群內現貨 → 群友看的時間；群友看不到回傳 null
+const timingOf = (sales: SaleRow[]) =>
+    playerBoxTiming(sales.find((s) => s.kind === 'PREORDER') ?? null, sales.find((s) => s.kind === 'SHOP') ?? null)
 
-function toLobbyBox(box: { id: number; code: string; name: string }, sale: SaleTiming & { openAt: Date; closeAt: Date }, now: Date): LobbyBox {
+function toLobbyBox(box: { id: number; code: string; name: string }, t: PlayerBoxTiming, now: Date): LobbyBox {
     return {
         id: box.id,
         code: box.code,
         name: box.name,
-        status: sale.status,
-        openAt: sale.openAt.toISOString(),
-        closeAt: sale.closeAt.toISOString(),
-        allocatedAt: sale.allocatedAt?.toISOString() ?? null,
-        leftoverClosedAt: sale.leftoverClosedAt?.toISOString() ?? null,
-        notYetWhenCached: isNotYetOpen(sale, now),
+        status: t.status,
+        openAt: t.openAt.toISOString(),
+        closeAt: t.closeAt.toISOString(),
+        allocatedAt: t.allocatedAt?.toISOString() ?? null,
+        leftoverClosedAt: t.leftoverClosedAt?.toISOString() ?? null,
+        shopOpenAt: t.shopOpenAt?.toISOString() ?? null,
+        notYetWhenCached: isNotYetOpen(t, now),
         cachedAt: now.toISOString(),
     }
 }
 
-// 大廳卡盒列表（依發售日新到舊）：只列預購 / 加購中（OPEN）與配卡中 / 剩卡加購（ALLOCATING）的販售；
-// 準備中、已封存、群內剩卡已停售的不顯示，SETTLED（保留給未來整盒販售）啟用前也不顯示
-// （停售後群友只剩看訂單、結帳、退卡，都在「我的訂單」；重新開放加購時後台會清快取，卡盒自動回到大廳）
+// 大廳卡盒列表（依發售日新到舊）：預購中（OPEN）、配卡中（ALLOCATING、還沒公布配卡），與群內現貨開放中或預約中的卡盒
+// 準備中、已封存、公布配卡後沒開群內現貨的不顯示，SETTLED（保留給未來整盒販售）啟用前也不顯示
+// （公布配卡後群友看配卡、退卡、結帳都在「我的訂單」；群內現貨公布、停止時後台會清快取，卡盒自動出現、消失）
 // shopId 用參數傳入：'use cache' 依參數區分快取，不同店家的卡盒不會混在一起
 export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
     'use cache'
     cacheTag(BOXES_TAG)
 
     const sales = await prisma.sale.findMany({
-        where: { box: { shopId }, kind: 'PREORDER', status: { in: ['OPEN', 'ALLOCATING'] }, leftoverClosedAt: null, openAt: { not: null }, closeAt: { not: null } },
+        where: {
+            box: { shopId },
+            OR: [
+                { kind: 'PREORDER', status: { in: ['OPEN', 'ALLOCATING'] }, openAt: { not: null }, closeAt: { not: null } },
+                { kind: 'SHOP', status: 'OPEN', leftoverClosedAt: null, openAt: { not: null } },
+            ],
+        },
         orderBy: [{ box: { releaseDate: 'desc' } }, { id: 'asc' }],
         select: { ...saleFields, box: { select: { id: true, code: true, name: true } } },
     })
     // 快取裡的時間：與快取內容一起存，所有人看到同一份（Cache Components 允許在 'use cache' 內取時間）
     const now = new Date()
-    const result = sales.flatMap(({ box, ...sale }) => (hasTimes(sale) ? [toLobbyBox(box, sale, now)] : []))
+    const byBox = new Map<number, { box: { id: number; code: string; name: string }; sales: SaleRow[] }>()
+    for (const { box, ...sale } of sales) {
+        const entry = byBox.get(box.id) ?? { box, sales: [] }
+        entry.sales.push(sale)
+        byBox.set(box.id, entry)
+    }
+    // 公布配卡後、群內現貨還沒開（階段是其他、也沒有預約）的不列；預約中的留著，時間到大廳自動出現
+    const result = [...byBox.values()].flatMap(({ box, sales }) => {
+        const t = timingOf(sales)
+        if (!t) return []
+        if (getBoxPhase(t, now) === 'OTHER' && !(t.shopOpenAt && t.shopOpenAt > now)) return []
+        return [toLobbyBox(box, t, now)]
+    })
     cacheLife(catalogCacheLife(result, now))
     return result
 }
@@ -132,7 +159,7 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
             code: true,
             name: true,
             officialUrl: true,
-            sales: { where: { kind: 'PREORDER' }, take: 1, select: { id: true, ...saleFields } },
+            sales: { where: { kind: { in: ['PREORDER', 'SHOP'] } }, select: { id: true, ...saleFields } },
             cards: {
                 orderBy: { cardNumber: 'asc' },
                 select: {
@@ -149,19 +176,22 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
             },
         },
     })
-    const sale = box?.sales[0]
-    if (!box || !sale || sale.status === 'DRAFT' || !hasTimes(sale)) {
+    const t = box && timingOf(box.sales)
+    if (!box || !t) {
         cacheLife(CATALOG_CACHE_LIFE)
         return null
     }
     const now = new Date()
-    const lobbyBox = toLobbyBox(box, sale, now)
+    const lobbyBox = toLobbyBox(box, t, now)
     cacheLife(catalogCacheLife([lobbyBox], now))
-    // 只列這次販售有賣的品項（開團時沒勾的卡與稀有度不顯示）；整張卡都沒賣的不列
+    // 預購：只列這次販售有賣的品項（開團時沒勾的卡與稀有度不顯示）；整張卡都沒賣的不列
+    // 群內現貨開著（含預約）：整盒的品項都列，買得到哪些、剩幾張由即時資料決定（/api/box/[code]）
     // 品項的實卡照（card_skus）只拿來決定顯示的圖，不放進回傳的卡表
+    const preorderId = box.sales.find((s) => s.kind === 'PREORDER')?.id ?? null
     const catalogCards = box.cards.flatMap(({ imageUrl, skus, ...c }) => {
         const onSale = skus.flatMap((s) => {
-            return s.saleItems.some((i) => i.saleId === sale.id) ? [{ id: s.id, rarity: s.rarity, rutenImageUrl: s.rutenImageUrl }] : []
+            const listed = t.shopOpenAt !== null || s.saleItems.some((i) => i.saleId === preorderId)
+            return listed ? [{ id: s.id, rarity: s.rarity, rutenImageUrl: s.rutenImageUrl }] : []
         })
         if (onSale.length === 0) return []
         return [
@@ -175,10 +205,16 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
     return { ...lobbyBox, officialUrl: box.officialUrl, cards: catalogCards }
 }
 
-// 預先渲染的卡盒：還能下單的（預購 / 加購 / 剩卡加購）
+// 預先渲染的卡盒：預購進行中、群內現貨開放中的
 export async function getActiveBoxCodes(shopId: string): Promise<string[]> {
     const sales = await prisma.sale.findMany({
-        where: { box: { shopId }, kind: 'PREORDER', status: { in: ['OPEN', 'ALLOCATING'] } },
+        where: {
+            box: { shopId },
+            OR: [
+                { kind: 'PREORDER', status: { in: ['OPEN', 'ALLOCATING'] } },
+                { kind: 'SHOP', status: 'OPEN', leftoverClosedAt: null },
+            ],
+        },
         select: { box: { select: { code: true } } },
     })
     return [...new Set(sales.map((s) => s.box.code))]

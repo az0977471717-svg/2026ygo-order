@@ -27,6 +27,18 @@ export async function runRules({ api, must, q, check, login, jars, key, sleep, s
             [saleId, jars[who].id, sku[k]]
         )
     const leftoverOf = async (k) => (await must('admin', 'GET', `/api/admin/boxes/${R}/leftovers`)).items.find((i) => i.skuId === sku[k])?.qty ?? 0
+    // 定版後的現貨改由群內現貨賣：下單帶畫面上的價格；明細在群內現貨的訂單
+    const shopPrices = async () => (await must('A', 'GET', `/api/box/${R}`)).leftoverPrices ?? {}
+    const shopOrderRaw = async (who, items) => {
+        const prices = await shopPrices()
+        return api(who, 'POST', '/api/order', { boxId, items, prices: Object.fromEntries(items.map((i) => [i.skuId, prices[i.skuId] ?? 0])), submissionKey: key() })
+    }
+    const shopTicketsOf = (who, k) =>
+        q(
+            `SELECT t.id, t.status, t.ordered_price AS price, o.id AS order_id FROM order_card_tickets t JOIN orders o ON o.id = t.order_id JOIN sales s ON s.id = o.sale_id
+             WHERE s.box_id = $1 AND s.kind = 'SHOP' AND o.user_id = $2 AND t.sku_id = $3 ORDER BY t.id`,
+            [boxId, jars[who].id, sku[k]]
+        )
     const T = '規則'
 
     // ---------- 3a 重送同一張單：同一個 submissionKey 同時送兩次、之後再送一次，只建一張號碼牌 ----------
@@ -80,34 +92,38 @@ export async function runRules({ api, must, q, check, login, jars, key, sleep, s
     check(`${T}：超配`, '排隊的 C 沒有被遞補', cP2[0] && !cP2[0].alloc && cP2[0].status === 'ACTIVE')
     check(`${T}：超配`, 'P 的剩卡是 0', leftP === 0, `剩卡 ${leftP}`)
 
-    // ---------- 定版，進入剩卡加購 ----------
+    // ---------- 定版，開群內現貨（定版後才能開） ----------
+    const earlyShop = await api('admin', 'POST', `/api/admin/boxes/${R}/shop`, { action: 'open', openAt: null })
+    check(`${T}：群內現貨`, '定版前不能開群內現貨', earlyShop.status === 409 && /定版/.test(earlyShop.data?.error ?? ''), earlyShop.data?.error)
     await must('admin', 'POST', `/api/admin/boxes/${R}/price-lock`, { lock: true })
+    await must('admin', 'POST', `/api/admin/boxes/${R}/shop`, { action: 'open', openAt: null })
+    const oldWay = await orderRaw('B', [{ skuId: sku.L, qty: 1 }])
+    check(`${T}：群內現貨`, '沒帶價格的舊頁面買現貨擋下（400）', oldWay.status === 400, `${oldWay.status} ${oldWay.data?.error ?? ''}`)
 
-    // ---------- 3b 剩卡只剩 1 張（L），B、C 同時搶：只有一人成功，剩卡不變負數 ----------
-    const race = await Promise.all([orderRaw('B', [{ skuId: sku.L, qty: 1 }]), orderRaw('C', [{ skuId: sku.L, qty: 1 }])])
+    // ---------- 3b 現貨只剩 1 張（L），B、C 同時搶：只有一人成功，還能賣不變負數 ----------
+    const race = await Promise.all([shopOrderRaw('B', [{ skuId: sku.L, qty: 1 }]), shopOrderRaw('C', [{ skuId: sku.L, qty: 1 }])])
     const won = race.filter((r) => r.data?.success).length
-    const [{ n: lAlloc }] = await q(
-        `SELECT count(*)::int AS n FROM order_card_tickets t JOIN orders o ON o.id = t.order_id WHERE o.sale_id = $1 AND t.sku_id = $2 AND t.status = 'ACTIVE' AND t.is_allocated`,
-        [saleId, sku.L]
+    const [{ n: lSold }] = await q(
+        `SELECT count(*)::int AS n FROM order_card_tickets t JOIN orders o ON o.id = t.order_id JOIN sales s ON s.id = o.sale_id WHERE s.box_id = $1 AND s.kind = 'SHOP' AND t.sku_id = $2 AND t.status = 'ACTIVE'`,
+        [boxId, sku.L]
     )
-    const leftL = await leftoverOf('L')
-    check(`${T}：搶剩卡`, '兩人同時搶最後 1 張：1 成功、1 失敗', won === 1 && race.some((r) => r.status === 409), race.map((r) => `${r.status} ${r.data?.error ?? '成功'}`).join('／'))
-    check(`${T}：搶剩卡`, 'L 只配出 1 張、剩卡 0', lAlloc === 1 && leftL === 0, `配出 ${lAlloc}、剩卡 ${leftL}`)
+    const leftL = (await must('A', 'GET', `/api/box/${R}`)).leftovers?.[sku.L] ?? 0
+    check(`${T}：搶現貨`, '兩人同時搶最後 1 張：1 成功、1 失敗', won === 1 && race.some((r) => r.status === 409), race.map((r) => `${r.status} ${r.data?.error ?? '成功'}`).join('／'))
+    check(`${T}：搶現貨`, 'L 只賣出 1 張、卡盒頁不再列', lSold === 1 && leftL === 0, `賣出 ${lSold}、還能買 ${leftL}`)
 
-    // ---------- 5 剩卡加購後：重新公布的原因列出公布後才配到的卡 ----------
+    // ---------- 5 群內現貨賣出後：重新公布擋下 ----------
     const rp3 = await api('admin', 'POST', `/api/admin/boxes/${R}/allocation`, {})
-    check(`${T}：重新公布`, '有剩卡加購後擋下，原因列出公布後才配到', rp3.status === 409 && /公布後才配到/.test(rp3.data?.error ?? ''), rp3.data?.error)
+    check(`${T}：重新公布`, '群內現貨賣出後擋下', rp3.status === 409 && /群內現貨賣出|公布後/.test(rp3.data?.error ?? ''), rp3.data?.error)
 
-    // ---------- 4b 定版後買的剩卡：群友不能申請退卡，店長可以代為退卡 ----------
+    // ---------- 4b 群內現貨買的卡：群友不能申請退卡（店長代為退卡在 2c） ----------
     const winner = race[0].data?.success ? 'B' : 'C'
-    const [wL] = await ticketsOf(winner, 'L')
+    const [wL] = await shopTicketsOf(winner, 'L')
     const selfReturn = await api(winner, 'POST', `/api/box/${R}/return-requests`, { ticketIds: [wL.id] })
-    check(`${T}：定版後剩卡`, '群友申請退卡回 409', selfReturn.status === 409 && /定版後購買/.test(selfReturn.data?.error ?? ''), selfReturn.data?.error)
-    const proxyL = await api('admin', 'POST', `/api/admin/boxes/${R}/proxy-return`, { ticketIds: [wL.id], backfill: false, reason: '整合測試：定版後剩卡代退' })
-    check(`${T}：定版後剩卡`, '店長代為退卡成功', proxyL.data?.success, proxyL.data?.message ?? proxyL.data?.error)
+    check(`${T}：群內現貨`, '群友申請退卡被擋下', selfReturn.status >= 400, `${selfReturn.status} ${selfReturn.data?.error ?? ''}`)
 
-    // ---------- 1 多次改價＋補買剩卡：舊卡的退款不吃新卡 ----------
-    // A 結帳 S $100 → 修正成 80（退 20）→ 行情調整回 90 → A 補買 1 張 S（$90）補結帳 → 修正成 85：只退新那張的 5
+    // ---------- 1 多次改價＋結帳後買現貨：預購的退款不吃現貨、現貨維持下單價 ----------
+    // A 結帳 S $100 → 修正成 80（退 20）→ 行情調整回 90 → A 買 1 張現貨 S（下單價 $90，另一張訂單結帳）→ 修正成 85：
+    // 預購那張已退到 80 不再退；現貨那張是群內現貨的下單價，改群友價不影響（群內現貨沒有補結帳）
     const reprice = (price, kind) => must('admin', 'POST', `/api/admin/boxes/${R}/reprice`, { skuId: sku.S, price, kind, reason: `整合測試 ${kind} ${price}` })
     const priceAdj = () =>
         q(`SELECT a.amount FROM order_adjustments a JOIN orders o ON o.id = a.order_id WHERE o.sale_id = $1 AND o.user_id = $2 AND a.source = 'PRICE_CHANGE' ORDER BY a.id`, [
@@ -117,13 +133,16 @@ export async function runRules({ api, must, q, check, login, jars, key, sleep, s
     await must('A', 'POST', `/api/box/${R}/checkout`, { expectedTotal: 100 })
     await reprice(80, 'CORRECTION')
     await reprice(90, 'MARKET')
-    await must('A', 'POST', '/api/order', { boxId, items: [{ skuId: sku.S, qty: 1 }], submissionKey: key() })
-    await must('A', 'POST', `/api/box/${R}/checkout`, { expectedTotal: 90 })
+    const buyS = await shopOrderRaw('A', [{ skuId: sku.S, qty: 1 }])
+    const [sShop] = await shopTicketsOf('A', 'S')
+    const ckS = await api('A', 'POST', `/api/box/${R}/shop-checkout`, { orderId: sShop?.order_id, expectedTotal: 90 })
     await reprice(85, 'CORRECTION')
     const adj = (await priceAdj()).map((r) => r.amount)
     const sTickets = await ticketsOf('A', 'S')
-    check(`${T}：改價退款`, '兩次修正各記一筆：退 20、退 5', JSON.stringify(adj) === '[-20,-5]', JSON.stringify(adj))
-    check(`${T}：改價退款`, '逐張已退金額：舊卡 20、新卡 5', JSON.stringify(sTickets.map((t) => t.refunded)) === '[20,5]', JSON.stringify(sTickets.map((t) => t.refunded)))
+    const [{ n: shopAdj }] = await q(`SELECT count(*)::int AS n FROM order_adjustments WHERE order_id = $1`, [sShop?.order_id ?? 0])
+    check(`${T}：改價退款`, '結帳後買現貨：下單價 $90、另一張訂單結帳', buyS.data?.success && sShop?.price === 90 && ckS.data?.success, `${buyS.data?.error ?? ''} ${sShop?.price} ${ckS.data?.error ?? ''}`)
+    check(`${T}：改價退款`, '預購只記第一次修正（退 20），現貨訂單沒有調整帳', JSON.stringify(adj) === '[-20]' && shopAdj === 0, `${JSON.stringify(adj)}／現貨 ${shopAdj} 筆`)
+    check(`${T}：改價退款`, '預購那張已退 20', JSON.stringify(sTickets.map((t) => t.refunded)) === '[20]', JSON.stringify(sTickets.map((t) => t.refunded)))
 
     // ---------- 6 助手不能做管理員專屬的事（回 403），可以核准新會員 ----------
     const assistantTries = [

@@ -9,7 +9,6 @@ import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 import { ask, notify } from '@/app/_components/dialog'
 import CardManager from './card-manager'
 import CardImporter from './card-importer'
-import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
 import { WIKI_ORIGIN } from '@/lib/box/wiki-search'
 import { parseOfficialUrl } from '@/lib/box/official-url'
 import OfficialUrlField from '@/app/admin/_components/official-url-field'
@@ -478,7 +477,7 @@ export default function Settings() {
             ? '—'
             : new Date(v).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
     const advancedSummary = [
-        box.status === 'ALLOCATING' && box.allocatedAt && `現貨加購：${box.leftoverClosedAt ? '已停售' : '開放中'}`,
+
         isArchived ? '單卡預購已結束' : '結束這次預購',
     ]
         .filter(Boolean)
@@ -711,23 +710,6 @@ export default function Settings() {
                     open={advancedOpen}
                     onToggle={() => setAdvancedOpen(!advancedOpen)}
                 >
-                {/* 公布配卡後：群內剩卡加購開關（剩卡轉露天時關閉） */}
-                {box.status === 'ALLOCATING' && box.allocatedAt && (
-                    <div id="leftover" className="scroll-mt-32 space-y-2">
-                        <h2 className="font-bold text-sm text-slate-700">🛍️ 群內現貨加購</h2>
-                        <p className="text-xs text-gray-500">
-                            庫存要轉上露天時可以先關閉，避免群內和露天重複賣出同一張卡；之後可以重新開放。管理員代加不受影響。
-                        </p>
-                        <LeftoverSaleToggle
-                            code={code}
-                            closedAt={box.leftoverClosedAt}
-                            onChange={() => {
-                                notifyAdminNavChanged()
-                                void reload()
-                            }}
-                        />
-                    </div>
-                )}
 
                 {/* 結束這次單卡預購（結束的不再恢復） */}
                 <div id="archive" className="scroll-mt-32 space-y-3 pt-3 first:pt-0 border-t first:border-t-0">

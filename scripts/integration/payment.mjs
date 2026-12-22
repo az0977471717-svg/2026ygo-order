@@ -50,13 +50,13 @@ export async function runPayment({ api, must, q, check, login, jars, key, sleep,
         JSON.stringify(bView.qtyChanges)
     )
     await must('admin', 'POST', `/api/admin/boxes/${X}/price-lock`, { lock: true })
-    // 定版後群友卡盒頁才把沒定價的剩卡列為不能買
+    // 剩卡改由群內現貨賣：沒開群內現貨時群友卡盒頁沒有現貨（沒定價的剩卡在群內現貨也不會列出）
     const skus = await must('admin', 'GET', `/api/admin/boxes/${X}/skus`)
     const boxView = await must('A', 'GET', `/api/box/${X}`)
     check(
         `${T}：剩卡沒定價`,
-        '定版不擋；後台回傳沒定價的剩卡 1 項（L），群友卡盒頁同一項不能買',
-        skus.box?.unpricedLeftoverCount === 1 && JSON.stringify(boxView.unpricedLeftovers) === JSON.stringify([sku.L]),
+        '定版不擋；後台回傳沒定價的剩卡 1 項（L），群友卡盒頁沒開群內現貨時不賣現貨',
+        skus.box?.unpricedLeftoverCount === 1 && boxView.leftovers === null,
         `${skus.box?.unpricedLeftoverCount} / ${JSON.stringify(boxView.unpricedLeftovers)}`
     )
 

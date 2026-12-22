@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseOpenAt, parseShopPrice, shopOpenBlock, shopPriceOf, shopState } from './shop-rules'
+import { parseOpenAt, parseShopPrice, playerBoxTiming, shopOpenBlock, shopPriceOf, shopState } from './shop-rules'
 
 const now = new Date('2026-12-22T12:00:00Z')
 const day = 86400000
@@ -47,5 +47,22 @@ describe('現貨價', () => {
         expect(parseShopPrice(0)).toEqual({ ok: true, value: 0 })
         expect(parseShopPrice(-1).ok).toBe(false)
         expect(parseShopPrice(1.5).ok).toBe(false)
+    })
+})
+
+describe('群友端看的卡盒時間', () => {
+    const t = new Date('2026-12-20T12:00:00+08:00')
+    const pre = { status: 'ALLOCATING', openAt: t, closeAt: t, allocatedAt: t, pricesLockedAt: t, leftoverClosedAt: t }
+    const shop = { status: 'OPEN', openAt: t, leftoverClosedAt: null }
+    it('有預購：預購欄位照舊、帶群內現貨公布時間；開著時清掉預購的群內停售', () => {
+        expect(playerBoxTiming(pre, shop)).toMatchObject({ status: 'ALLOCATING', shopOpenAt: t, leftoverClosedAt: null })
+        expect(playerBoxTiming(pre, null)).toMatchObject({ status: 'ALLOCATING', shopOpenAt: null, leftoverClosedAt: t })
+        expect(playerBoxTiming(pre, { ...shop, leftoverClosedAt: t })?.shopOpenAt).toBeNull()
+    })
+    it('沒有預購（或預購準備中）：只有群內現貨開著才看得到', () => {
+        expect(playerBoxTiming(null, shop)).toMatchObject({ status: 'SHOP', openAt: t, shopOpenAt: t })
+        expect(playerBoxTiming({ ...pre, status: 'DRAFT' }, shop)?.status).toBe('SHOP')
+        expect(playerBoxTiming(null, { ...shop, status: 'DRAFT' })).toBeNull()
+        expect(playerBoxTiming(null, null)).toBeNull()
     })
 })

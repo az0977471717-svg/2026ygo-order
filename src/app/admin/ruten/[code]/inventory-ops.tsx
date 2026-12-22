@@ -59,8 +59,8 @@ const OPS: { kind: InventoryOp['kind']; label: string; hint: (s: StockView, unit
                   : `沒建過賣場的建議用下方「導出露天」，會一起產生 CSV${s.leftoverUsable ? '' : `；預購剩卡要等價格定版才能撥`}（${u}）`,
     },
     { kind: 'return', label: '撥回', hint: (s, u) => `在露天 ${s.ruten} ${u}；全部撥回會清掉導出標記` },
-    { kind: 'sold', label: '記露天賣出', hint: () => '露天會自己扣數量，這裡只記到系統' },
-    { kind: 'unsell', label: '更正露天已賣', hint: (s, u) => `已賣 ${s.sold} ${u}；記錯時用，張數回到在露天` },
+    { kind: 'sold', label: '記露天賣出', hint: () => '露天會自己扣數量，這裡只記到系統；在露天賣光會清掉「已上架」，之後可以再導出' },
+    { kind: 'unsell', label: '更正露天已賣', hint: (s, u) => `已賣 ${s.sold} ${u}；記錯時用，張數回到在露天（標回已上架）` },
     { kind: 'restock', label: '補貨 ＋N', hint: () => '手上現貨增加（不是這次預購開出的卡）' },
     { kind: 'deduct', label: '扣減 −N', hint: () => '手上現貨減少；手上現貨與還能賣都不能小於 0' },
 ]

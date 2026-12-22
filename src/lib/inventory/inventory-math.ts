@@ -38,7 +38,9 @@ export const allotLimit = (s: Stock, leftoverUsable = true) =>
 export type InventoryOp = { kind: 'allot' | 'return' | 'sold' | 'unsell' | 'restock' | 'deduct'; qty: number }
 
 export type OpPlan =
-    | { ok: true; next: Pick<Stock, 'onHand' | 'ruten' | 'sold'>; clearExported: boolean }
+    // clearExported：在露天變成 0（全部撥回、或露天賣光已自動下架），清掉導出標記，下次可以再導出 CSV
+    // markExported：更正已賣把卡退回在露天（賣場其實還在），導出標記沒有的話補上
+    | { ok: true; next: Pick<Stock, 'onHand' | 'ruten' | 'sold'>; clearExported: boolean; markExported: boolean }
     | { ok: false; error: string }
 
 // pending：品項在還沒公布配卡的單卡預購裡（預購優先：不能撥給露天）
@@ -83,5 +85,10 @@ export function planInventoryOp(
             next.onHand -= qty
             break
     }
-    return { ok: true, next, clearExported: op.kind === 'return' && next.ruten === 0 }
+    return {
+        ok: true,
+        next,
+        clearExported: (op.kind === 'return' || op.kind === 'sold') && next.ruten === 0,
+        markExported: op.kind === 'unsell',
+    }
 }

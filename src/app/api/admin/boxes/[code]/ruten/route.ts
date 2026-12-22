@@ -417,13 +417,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
             if (!item) throw new BoxConflict('找不到此品項', 400)
             const plan = planInventoryOp(item, { kind, qty }, { pending: item.pending, leftoverUsable: item.leftoverUsable })
             if (!plan.ok) throw new BoxConflict(plan.error)
+            // 導出標記：在露天變 0 清掉；更正已賣退回在露天時沒有標記就補上（賣場其實還在，不能再導出一次）
+            const exportedAt = plan.clearExported ? null : plan.markExported && !item.exportedAt ? new Date() : item.exportedAt
             await tx.cardSku.update({
                 where: { id: skuId },
                 data: {
                     onHandQty: plan.next.onHand,
                     rutenQty: plan.next.ruten,
                     rutenSoldQty: plan.next.sold,
-                    ...(plan.clearExported ? { rutenExportedAt: null } : {}),
+                    ...(exportedAt !== item.exportedAt ? { rutenExportedAt: exportedAt } : {}),
                 },
             })
             await tx.auditLog.create({
@@ -435,10 +437,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
                     actorUserId: auth.user.id,
                     actionType: 'INVENTORY_UPDATE',
                     beforeVal: { onHand: item.onHand, ruten: item.ruten, sold: item.sold, exportedAt: item.exportedAt },
-                    afterVal: { op: kind, qty, ...plan.next, clearExported: plan.clearExported },
+                    afterVal: { op: kind, qty, ...plan.next, exportedAt },
                 },
             })
-            return inventoryView({ ...item, ...plan.next, exportedAt: plan.clearExported ? null : item.exportedAt })
+            return inventoryView({ ...item, ...plan.next, exportedAt })
         })
         revalidateLobbyLeftovers()
         return NextResponse.json({ success: true, stock })

@@ -60,7 +60,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             let images: (string | null)[] = []
             if (merge.length > 0) {
                 const ids = merge.map((m) => m.skuId)
-                images = (await tx.saleItem.findMany({ where: { skuId: { in: ids } }, select: { rutenImageUrl: true } })).map((s) => s.rutenImageUrl)
+                images = (await tx.cardSku.findMany({ where: { id: { in: ids } }, select: { rutenImageUrl: true } })).map((s) => s.rutenImageUrl)
                 // 先確認都還沒人訂，再刪販售品項與品項（外鍵順序）
                 const ordered = await tx.cardSku.count({ where: { id: { in: ids }, tickets: { some: {} } } })
                 if (ordered > 0) throw new BoxConflict('有稀有度剛剛被訂購，請重新整理後再試')

@@ -17,6 +17,7 @@ import { parseExpected, staleItems } from '@/lib/core/stale-values'
 import { StaleValueConflict, skuLabels, staleConflict } from '@/lib/core/stale-conflict'
 import { planStockQty, type StockQtyInput } from '@/lib/ruten/stock-qty'
 import type { Prisma } from '@/generated/prisma/client'
+import { readsHistory, writeSkuRutenPrice } from '@/lib/ruten/sku-ruten'
 
 // 導出露天批量上架（管理員與助手都可以；群內剩卡停售開關另外只有管理員能用）
 // 網址帶 ?sale= 時是指定的那一次販售（上架露天），沒帶是這盒的單卡預購；可以導出的有：
@@ -98,7 +99,9 @@ function refImageOf(url: string | null) {
 }
 
 // db：導出時傳交易（鎖住販售後讀，與調張數、買剩卡依序執行）
-async function loadItems(box: { id: number; name: string; stock: boolean }, db: Prisma.TransactionClient = prisma): Promise<RutenItem[]> {
+async function loadItems(box: { id: number; name: string; stock: boolean; kind: string; status: string }, db: Prisma.TransactionClient = prisma): Promise<RutenItem[]> {
+    // 露天價：已結束的露天上架看當時的副本（sale_items），其他看品項上的那份（card_skus）；實卡照都看品項上的
+    const history = readsHistory(box)
     const leftovers = await getLeftovers(db, box.id)
     const saleItems = await db.saleItem.findMany({
         // 有剩卡的品項，加上導出過的品項（剩卡變 0 時也要提醒到露天調整）；上架露天列出全部品項（張數可以在這頁從 0 改上去）
@@ -106,14 +109,20 @@ async function loadItems(box: { id: number; name: string; stock: boolean }, db: 
         select: {
             referencePrice: true,
             rutenPrice: true,
-            rutenImageUrl: true,
             rutenExportedAt: true,
             rutenExportedQty: true,
-            sku: { select: { id: true, rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true, imageUrl: true } } } },
+            sku: { select: { id: true, rarity: true, rutenPrice: true, rutenImageUrl: true, card: { select: { cardNumber: true, name: true, nameZh: true, imageUrl: true } } } },
         },
     })
     return saleItems
-        .map(({ sku, ...item }) => ({ ...item, id: sku.id, rarity: sku.rarity, card: sku.card }))
+        .map(({ sku, ...item }) => ({
+            ...item,
+            rutenPrice: history ? item.rutenPrice : sku.rutenPrice,
+            rutenImageUrl: sku.rutenImageUrl,
+            id: sku.id,
+            rarity: sku.rarity,
+            card: sku.card,
+        }))
         .map((s) => ({
             skuId: s.id,
             cardNumber: s.card.cardNumber,
@@ -315,13 +324,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         await prisma.$transaction(async (tx) => {
             // 鎖住這次販售，比對與寫入之間不會有人插進來改
             await lockBox(tx, box.id)
-            const current = await tx.saleItem.findMany({ where: { saleId: box.id, skuId: { in: skuIds } }, select: { skuId: true, rutenPrice: true } })
+            const current = (await tx.saleItem.findMany({ where: { saleId: box.id, skuId: { in: skuIds } }, select: { skuId: true, sku: { select: { rutenPrice: true } } } })).map((c) => ({ skuId: c.skuId, rutenPrice: c.sku.rutenPrice }))
             if (current.length !== skuIds.length) throw new BoxConflict('包含不屬於此卡盒的品項', 400)
             const currentPrice = new Map(current.map((c) => [c.skuId, c.rutenPrice]))
             const stale = staleItems(items, currentPrice)
             if (stale.length > 0) throw staleConflict(stale, currentPrice, await skuLabels(tx, stale.map((s) => s.skuId)), (v) => (v === null ? '未指定' : `$${v}`))
             for (const [rutenPrice, ids] of byPrice) {
-                await tx.saleItem.updateMany({ where: { saleId: box.id, skuId: { in: ids } }, data: { rutenPrice } })
+                await writeSkuRutenPrice(tx, box.boxId, ids, rutenPrice)
             }
             await tx.auditLog.create({
                 data: {

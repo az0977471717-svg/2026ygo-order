@@ -158,9 +158,11 @@ export function isBoxImageKey(key: string, boxId: number) {
 
 // 這些網址裡，還被卡圖或露天照片用到的
 async function imageUrlsInUse(urls: string[]) {
-    const [cards, items] = await Promise.all([
+    const [cards, skus, items] = await Promise.all([
         prisma.card.findMany({ where: { imageUrl: { in: urls } }, select: { imageUrl: true } }),
+        prisma.cardSku.findMany({ where: { rutenImageUrl: { in: urls } }, select: { rutenImageUrl: true } }),
+        // sale_items 上的副本（見 lib/ruten/sku-ruten）也算用到，避免刪掉歷史還指著的檔案
         prisma.saleItem.findMany({ where: { rutenImageUrl: { in: urls } }, select: { rutenImageUrl: true } }),
     ])
-    return new Set([...cards.map((c) => c.imageUrl), ...items.map((i) => i.rutenImageUrl)].filter((u): u is string => !!u))
+    return new Set([...cards.map((c) => c.imageUrl), ...skus.map((s) => s.rutenImageUrl), ...items.map((i) => i.rutenImageUrl)].filter((u): u is string => !!u))
 }

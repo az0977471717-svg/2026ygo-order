@@ -4,6 +4,7 @@ import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { RUTEN_IMAGE_MAX_BYTES } from '@/lib/ruten/ruten'
 import { revalidateBox } from '@/lib/box/catalog'
+import { writeSkuRutenImage } from '@/lib/ruten/sku-ruten'
 import {
     R2NotConfigured,
     deleteImagesAfterResponse,
@@ -25,27 +26,16 @@ import {
 
 const CONTENT_TYPE = 'image/jpeg'
 
-// 只找得到這家店的品項；照片存在販售品項上，同一個品項在這盒每一次販售都用同一張（實卡照跟著卡走），以最早的那一次為準
-// 回傳的 id 是品項 id（網址上的 id），saleId 是販售 id
+// 只找得到這家店的品項；實卡照存在品項上（card_skus，一個品項一張，不分哪次販售），販售結束後也能換
+// （純周邊、單卡預購結束後的卡盒都還會繼續賣庫存）
 async function loadSku(idParam: string, shopId: string) {
     const id = Number(idParam)
     if (!Number.isInteger(id)) return null
-    const items = await prisma.saleItem.findMany({
-        where: { skuId: id, sale: { box: { shopId } } },
-        orderBy: { saleId: 'asc' },
-        select: {
-            saleId: true,
-            rutenImageUrl: true,
-            sale: { select: { status: true } },
-            sku: { select: { card: { select: { boxId: true, box: { select: { code: true } } } } } },
-        },
+    return prisma.cardSku.findFirst({
+        where: { id, card: { box: { shopId } } },
+        select: { id: true, rutenImageUrl: true, card: { select: { boxId: true, box: { select: { code: true } } } } },
     })
-    const item = items[0]
-    if (!item) return null
-    const hasActiveSale = items.some((x) => x.sale.status !== 'ARCHIVED')
-    return { id, saleId: item.saleId, rutenImageUrl: item.rutenImageUrl, card: item.sku.card, hasActiveSale }
 }
-
 function errorResponse(error: unknown) {
     if (error instanceof R2NotConfigured) {
         return NextResponse.json({ success: false, error: error.message }, { status: 503 })
@@ -54,7 +44,6 @@ function errorResponse(error: unknown) {
 }
 
 const notFound = () => NextResponse.json({ success: false, error: '找不到此品項' }, { status: 404 })
-const saleEnded = () => NextResponse.json({ success: false, error: '這盒的販售已全部結束，無法更改實卡照' }, { status: 409 })
 
 type Sku = NonNullable<Awaited<ReturnType<typeof loadSku>>>
 
@@ -62,18 +51,11 @@ type Sku = NonNullable<Awaited<ReturnType<typeof loadSku>>>
 // 成功回傳 true；改成功後才清掉 R2 上的舊照片（回應送出後才刪，失敗只記 log，以資料庫為準）
 async function replaceImage(sku: Sku, next: string | null, actorUserId: string, shopId: string) {
     const changed = await prisma.$transaction(async (tx) => {
-        const r = await tx.saleItem.updateMany({
-            where: { saleId: sku.saleId, skuId: sku.id, rutenImageUrl: sku.rutenImageUrl },
-            data: { rutenImageUrl: next },
-        })
-        if (r.count === 0) return false
-        // 這個品項在其他販售（例：單卡預購之後的露天上架）也換成同一張
-        await tx.saleItem.updateMany({ where: { skuId: sku.id, saleId: { not: sku.saleId } }, data: { rutenImageUrl: next } })
+        if (!(await writeSkuRutenImage(tx, sku.id, sku.rutenImageUrl, next))) return false
         await tx.auditLog.create({
             data: {
                 shopId,
                 boxId: sku.card.boxId,
-                saleId: sku.saleId,
                 skuId: sku.id,
                 actorUserId,
                 actionType: 'RUTEN_IMAGE_UPDATE',
@@ -100,7 +82,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
         const sku = await loadSku((await params).id, auth.user.shopId)
         if (!sku) return notFound()
-        if (!sku.hasActiveSale) return saleEnded()
 
         const body = await request.json().catch(() => ({}))
         const size = Number(body?.size)
@@ -133,7 +114,6 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
         const sku = await loadSku((await params).id, auth.user.shopId)
         if (!sku) return notFound()
-        if (!sku.hasActiveSale) return saleEnded()
 
         const body = await request.json().catch(() => ({}))
         const imageUrl = typeof body?.imageUrl === 'string' ? body.imageUrl : ''
@@ -164,7 +144,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
         const sku = await loadSku((await params).id, auth.user.shopId)
         if (!sku) return notFound()
-        if (!sku.hasActiveSale) return saleEnded()
 
         if (sku.rutenImageUrl && !(await replaceImage(sku, null, auth.user.id, auth.user.shopId))) return changedElsewhere()
 

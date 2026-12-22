@@ -61,7 +61,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             const images: string[] = []
             if (removeSku.length > 0) {
                 const ids = removeSku.map((r) => r.skuId)
-                for (const s of await tx.saleItem.findMany({ where: { skuId: { in: ids } }, select: { rutenImageUrl: true } })) {
+                for (const s of await tx.cardSku.findMany({ where: { id: { in: ids } }, select: { rutenImageUrl: true } })) {
                     if (s.rutenImageUrl) images.push(s.rutenImageUrl)
                 }
                 // 販售品項先刪（外鍵順序）；交易中再確認沒人訂

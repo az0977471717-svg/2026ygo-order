@@ -30,7 +30,7 @@ export async function runConcurrency({ api, must, q, check, login, key, sleep, s
     const [b, a2] = [await stockQty(skuB), await stockQty(skuA)]
     check(`${T}：露天張數`, '套用後變負數：整批不存（409）', neg.status === 409 && b === 0 && a2 === 1, `${neg.status} ${neg.data?.error ?? ''}；B ${b}、A ${a2}`)
     // 露天改價：兩人都看到未指定，助手先存 500，店長後存 600 → 409 帶最新露天價，不覆寫
-    const rutenPrice = async (skuId) => (await q(`SELECT ruten_price FROM sale_items WHERE sale_id = $1 AND sku_id = $2`, [stockId, skuId]))[0].ruten_price
+    const rutenPrice = async (skuId) => (await q(`SELECT ruten_price FROM card_skus WHERE id = $1`, [skuId]))[0].ruten_price
     await must('E', 'PUT', ruten, { items: [{ skuId: skuA, rutenPrice: 500, expected: null }] })
     const lateRuten = await api('admin', 'PUT', ruten, { items: [{ skuId: skuA, rutenPrice: 600, expected: null }, { skuId: skuB, rutenPrice: 700, expected: null }] })
     const [ra, rb] = [await rutenPrice(skuA), await rutenPrice(skuB)]

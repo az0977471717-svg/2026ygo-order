@@ -170,7 +170,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             if (toRemove.length > 0) {
                 // 移除的稀有度 / 款式的露天照片：在交易中讀，才不會漏掉剛上傳的照片
                 const removeIds = toRemove.map((s) => s.id)
-                images = (await tx.saleItem.findMany({ where: { skuId: { in: removeIds } }, select: { rutenImageUrl: true } })).map(
+                images = (await tx.cardSku.findMany({ where: { id: { in: removeIds } }, select: { rutenImageUrl: true } })).map(
                     (s) => s.rutenImageUrl
                 )
                 // 交易中再確認一次沒有人訂（周邊另確認進行中上架沒有數量與導出紀錄），避免檢查後剛好變動；販售品項先刪（外鍵順序）

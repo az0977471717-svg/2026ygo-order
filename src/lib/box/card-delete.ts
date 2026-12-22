@@ -39,8 +39,9 @@ export async function deleteUnorderedCards(
             skus: {
                 select: {
                     rarity: true,
-                    // 全部販售品項都要讀出來清 R2 照片；鎖定判斷交給 isItemDeleteLocked 自動排除已結束（ARCHIVED）的上架
-                    saleItems: { select: { rutenImageUrl: true, pulledQty: true, rutenExportedAt: true, sale: { select: { status: true } } } },
+                    rutenImageUrl: true,
+                    // 鎖定判斷交給 isItemDeleteLocked 自動排除已結束（ARCHIVED）的上架；實卡照在品項上（rutenImageUrl）
+                    saleItems: { select: { pulledQty: true, rutenExportedAt: true, sale: { select: { status: true } } } },
                     _count: { select: { tickets: true } },
                 },
             },
@@ -73,6 +74,6 @@ export async function deleteUnorderedCards(
             rarities: c.skus.map((s) => s.rarity),
         })),
         skipped,
-        imageUrls: deletable.flatMap((c) => [c.imageUrl, ...c.skus.flatMap((s) => s.saleItems.map((i) => i.rutenImageUrl))].filter((u): u is string => !!u)),
+        imageUrls: deletable.flatMap((c) => [c.imageUrl, ...c.skus.map((s) => s.rutenImageUrl)].filter((u): u is string => !!u)),
     }
 }

@@ -63,7 +63,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             if (input.kind === 'STOCK' && (await tx.sale.count({ where: { boxId: box.id, kind: 'STOCK', status: { not: 'ARCHIVED' } } })) > 0) {
                 throw new BoxConflict('已經有一次露天上架開著（同時只能一次）；補貨請在那次的露天導出頁加數量，要重開請先結束')
             }
-            const skus = await tx.cardSku.findMany({ where: { card: { boxId: box.id } }, select: { id: true } })
+            const skus = await tx.cardSku.findMany({ where: { card: { boxId: box.id } }, select: { id: true, rutenPrice: true, rutenImageUrl: true } })
             if (skus.length === 0) throw new BoxConflict(itemMode ? '還沒有商品，請先到商品清單新增' : '卡盒還沒有卡片，請先匯入卡表')
             const boxSkuIds = new Set(skus.map((s) => s.id))
             const requested = input.kind === 'PREORDER' ? input.skuIds : input.items.map((i) => i.skuId)
@@ -78,17 +78,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                         : { boxId: box.id, kind: 'STOCK', status: 'DRAFT' },
                 select: { id: true },
             })
-            // 實卡照跟著品項走：依販售建立順序由舊到新讀取，Map 會保留最近一次販售拍過的照片
-            const photos = await tx.saleItem.findMany({
-                where: { sale: { boxId: box.id }, rutenImageUrl: { not: null } },
-                orderBy: { saleId: 'asc' },
-                select: { skuId: true, rutenImageUrl: true },
-            })
-            const photoOf = new Map(photos.map((p) => [p.skuId, p.rutenImageUrl]))
+            // 露天價、實卡照存在品項上（card_skus）；新販售的品項帶一份副本（已結束的露天上架看副本，見 lib/ruten/sku-ruten）
+            const rutenOf = new Map(skus.map((r) => [r.id, { rutenPrice: r.rutenPrice, rutenImageUrl: r.rutenImageUrl }]))
             let afterVal: Prisma.InputJsonObject
             if (input.kind === 'PREORDER') {
                 await tx.saleItem.createMany({
-                    data: input.skuIds.map((skuId) => ({ saleId: created.id, skuId, rutenImageUrl: photoOf.get(skuId) ?? null })),
+                    data: input.skuIds.map((skuId) => ({ saleId: created.id, skuId, ...rutenOf.get(skuId) })),
                 })
                 afterVal = {
                     kind: 'PREORDER',
@@ -101,7 +96,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             } else {
                 const qtyOf = new Map(input.items.map((i) => [i.skuId, i.qty]))
                 await tx.saleItem.createMany({
-                    data: skus.map((s) => ({ saleId: created.id, skuId: s.id, pulledQty: qtyOf.get(s.id) ?? 0, rutenImageUrl: photoOf.get(s.id) ?? null })),
+                    data: skus.map((s) => ({ saleId: created.id, skuId: s.id, pulledQty: qtyOf.get(s.id) ?? 0, ...rutenOf.get(s.id) })),
                 })
                 afterVal = {
                     kind: 'STOCK',

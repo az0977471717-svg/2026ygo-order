@@ -90,6 +90,8 @@ export default function FinancePage() {
     const [players, setPlayers] = useState<{ userId: string; name: string }[]>([])
     const [showForm, setShowForm] = useState(false)
     const [showAllBoxes, setShowAllBoxes] = useState(false)
+    // 各卡盒搜尋（代號／名稱）：有輸入時搜全部卡盒，不只還有事要處理的
+    const [boxQuery, setBoxQuery] = useState('')
     // null = 還沒選：資料載入後依網址 # 或「哪一頁有事」決定（見下方 currentTab）
     const [tab, setTab] = useState<Tab | null>(null)
 
@@ -281,7 +283,12 @@ export default function FinancePage() {
     // 還有事要處理的卡盒：還沒公布配卡、有人待結帳、有未結清的退款 / 補收
     const isActiveBox = (b: BoxSummary) => !b.allocatedAt || b.pendingCheckoutCount > 0 || b.openCount > 0
     const activeBoxes = boxes.filter(isActiveBox)
-    const shownBoxes = showAllBoxes ? boxes : activeBoxes
+    const boxKw = boxQuery.trim().toLowerCase()
+    const shownBoxes = boxKw
+        ? boxes.filter((b) => `${b.code} ${b.name}`.toLowerCase().includes(boxKw))
+        : showAllBoxes
+          ? boxes
+          : activeBoxes
     const hiddenBoxCount = boxes.length - activeBoxes.length
 
     return (
@@ -564,14 +571,25 @@ export default function FinancePage() {
                 <section className="bg-white rounded-xl shadow-sm border border-slate-200">
                     <h2 className="font-bold text-sm text-slate-700 px-4 pt-4 pb-2">
                         📦 各卡盒
-                        {!showAllBoxes && boxes.length > 0 && <span className="ml-1 font-normal text-[11px] text-gray-400">（只列還有事要處理的）</span>}
+                        {!showAllBoxes && !boxKw && boxes.length > 0 && <span className="ml-1 font-normal text-[11px] text-gray-400">（只列還有事要處理的）</span>}
                     </h2>
+                    {boxes.length > 0 && (
+                        <div className="px-4 pb-2">
+                            <input
+                                value={boxQuery}
+                                onChange={(e) => setBoxQuery(e.target.value)}
+                                placeholder="搜尋卡盒代號或名稱（搜全部卡盒）"
+                                aria-label="搜尋卡盒代號或名稱"
+                                className="w-full text-base sm:text-sm border rounded-lg px-3 py-1.5 bg-gray-50"
+                            />
+                        </div>
+                    )}
                     {boxes.length === 0 ? (
                         <p className="text-xs text-gray-400 text-center py-6">還沒有任何訂單。</p>
                     ) : (
                         <div className="divide-y text-xs">
                             {shownBoxes.length === 0 && (
-                                <p className="px-4 py-3 text-gray-400">所有卡盒都已結帳、結清。</p>
+                                <p className="px-4 py-3 text-gray-400">{boxKw ? '沒有符合的卡盒。' : '所有卡盒都已結帳、結清。'}</p>
                             )}
                             {shownBoxes.map((b) => (
                                 <Link
@@ -580,9 +598,13 @@ export default function FinancePage() {
                                     className="block px-4 py-3 space-y-1 hover:bg-slate-50 transition-colors"
                                 >
                                     <div className="flex items-baseline justify-between gap-2">
-                                        <span className="font-bold text-sm truncate">
-                                            {b.code} {b.name}
-                                            {b.kind === 'SHOP' && <span className="ml-1.5 text-[11px] font-bold bg-violet-100 text-violet-800 px-1.5 py-0.5 rounded">群內現貨</span>}
+                                        <span className="flex items-baseline gap-1.5 min-w-0">
+                                            {b.kind === 'SHOP' && (
+                                                <span className="shrink-0 text-[11px] font-bold bg-violet-100 text-violet-800 px-1.5 py-0.5 rounded">群內現貨</span>
+                                            )}
+                                            <span className="font-bold text-sm truncate">
+                                                {b.code} {b.name}
+                                            </span>
                                         </span>
                                         <span className="shrink-0 text-sm font-black text-slate-800">
                                             淨額 {formatPrice(b.net)} <span className="text-gray-400 font-normal">→</span>
@@ -610,7 +632,7 @@ export default function FinancePage() {
                             ))}
                         </div>
                     )}
-                    {hiddenBoxCount > 0 && (
+                    {hiddenBoxCount > 0 && !boxKw && (
                         <button
                             onClick={() => setShowAllBoxes((v) => !v)}
                             className="w-full border-t px-4 py-2 text-xs text-gray-500 hover:bg-gray-50"

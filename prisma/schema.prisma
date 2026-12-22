@@ -150,6 +150,11 @@ model CardSku {
   // 露天資料一個品項一份（不分哪次販售）；已結束的露天上架看的是當時 sale_items 上的副本
   rutenPrice    Int?    @map("ruten_price") // 露天上架價個別指定；null = 依匯出設定的公式從群友價計算
   rutenImageUrl String? @map("ruten_image_url") // 露天主圖：這個稀有度的實卡照片（R2 網址）；導出時放進 images.zip
+  // 一份庫存（lib/inventory）：還能賣 = 預購剩卡 + 手上現貨 − 在露天 − 露天已賣
+  onHandQty       Int       @default(0) @map("on_hand_qty") // 手上現貨：不是預購開出的卡，累計進貨（補貨 +N、扣減 −N；記露天賣出不扣這個）
+  rutenQty        Int       @default(0) @map("ruten_qty") // 在露天：撥給露天、還沒賣也沒撥回的張數
+  rutenSoldQty    Int       @default(0) @map("ruten_sold_qty") // 露天已賣（累計）
+  rutenExportedAt DateTime? @map("ruten_exported_at") // 建過露天賣場（導出過 CSV）的時間；null = 沒建過，導出時預設勾選；全部撥回時清掉
   card      Card              @relation(fields: [cardId], references: [id])
   tickets   OrderCardTicket[]
   saleItems SaleItem[]

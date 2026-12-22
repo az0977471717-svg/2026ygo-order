@@ -51,6 +51,10 @@ describe('庫存操作', () => {
         expect(r).toMatchObject({ ok: false })
         if (!r.ok) expect(r.error).toContain('目前剩餘 0 張，可能和群內撞單')
     })
+    it('預購還沒公布配卡：不能記露天賣出（跟不能導出一致），其他操作不受影響', () => {
+        expect(planInventoryOp(stock({ onHand: 3 }), { kind: 'sold', qty: 1 }, { pending: true })).toMatchObject({ ok: false, error: '這張卡在還沒公布配卡的預購裡，公布配卡後才能記露天賣出' })
+        expect(planInventoryOp(stock({ onHand: 3 }), { kind: 'restock', qty: 1 }, { pending: true })).toMatchObject({ ok: true })
+    })
     it('預購剩卡還沒定版：露天賣出只能記手上現貨那部分', () => {
         expect(planInventoryOp(stock({ leftover: 3, onHand: 1 }), { kind: 'sold', qty: 2 }, { leftoverUsable: false })).toMatchObject({
             ok: false,

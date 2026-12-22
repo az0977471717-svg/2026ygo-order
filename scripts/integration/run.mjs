@@ -290,6 +290,15 @@ try {
         ],
     })
     await must('admin', 'POST', `/api/admin/boxes/${CODE}/price-lock`, { lock: true })
+    // 公布配卡前：填了開出張數也不算進目前剩餘；預購裡的品項不能記露天賣出
+    const preStock = (await must('admin', 'GET', `/api/admin/boxes/${CODE}/ruten`)).items.find((i) => i.skuId === sku.V).stock
+    const preSold = await api('admin', 'PATCH', `/api/admin/boxes/${CODE}/ruten`, { op: 'sold', skuId: sku.V, qty: 1 })
+    check(
+        '露天・庫存',
+        '公布配卡前：開出 99 張也不算進預購剩卡與目前剩餘；記露天賣出擋下',
+        preStock.pending && preStock.leftover === 0 && preStock.available === 0 && preSold.status === 409 && /公布配卡後才能記露天賣出/.test(preSold.data?.error ?? ''),
+        `${JSON.stringify({ l: preStock.leftover, a: preStock.available, p: preStock.pending })}／${preSold.status} ${preSold.data?.error ?? ''}`
+    )
     await goto(pa, `/orders/${CODE}`)
     const early = await text(pa)
     await shot(pa, '3-early-lock')

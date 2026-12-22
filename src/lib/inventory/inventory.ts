@@ -33,9 +33,10 @@ export async function loadInventory(db: Prisma.TransactionClient | typeof prisma
         }),
     ])
     const shop = await shopSoldBySku(db, skus.map((s) => s.id))
+    // 預購剩卡要公布配卡後才算進目前剩餘：公布前填的開出張數還會變（配卡、遞補），不能先拿來賣
     const [leftovers, preorderSkus] = preorder
         ? await Promise.all([
-              getLeftovers(db, preorder.id, skuIds),
+              preorder.allocatedAt ? getLeftovers(db, preorder.id, skuIds) : Promise.resolve(new Map<number, number>()),
               db.saleItem.findMany({ where: { saleId: preorder.id, ...(skuIds ? { skuId: { in: skuIds } } : {}) }, select: { skuId: true } }),
           ])
         : [new Map<number, number>(), []]

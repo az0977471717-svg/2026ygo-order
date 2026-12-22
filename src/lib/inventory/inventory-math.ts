@@ -53,10 +53,11 @@ export type OpPlan = { ok: true; next: Pick<Stock, 'onHand' | 'sold' | 'listed'>
 export const COLLISION_HINT = '可能和群內撞單：要取消群內那張，請到群內現貨訂單「代為退卡」後再記露天賣出；手上其實還有的話先補貨'
 
 // exported：品項有導出標記；leftoverUsable：預購剩卡能不能賣（公布配卡、價格定版後才可以；沒有預購的品項不影響）
+// pending：品項在還沒公布配卡的預購裡（預購優先：不能記露天賣出，跟不能導出一致）
 export function planInventoryOp(
     s: Stock,
     op: InventoryOp,
-    { exported = false, leftoverUsable = true }: { exported?: boolean; leftoverUsable?: boolean } = {}
+    { exported = false, leftoverUsable = true, pending = false }: { exported?: boolean; leftoverUsable?: boolean; pending?: boolean } = {}
 ): OpPlan {
     const { qty } = op
     if (needsQty(op.kind) && (!Number.isInteger(qty) || qty < 1 || qty > MAX_STOCK_QTY)) {
@@ -66,6 +67,7 @@ export function planInventoryOp(
     const next = { onHand: s.onHand, sold: s.sold, listed: s.listed }
     switch (op.kind) {
         case 'sold': {
+            if (pending) return fail('這張卡在還沒公布配卡的預購裡，公布配卡後才能記露天賣出')
             const limit = sellLimit(s, leftoverUsable)
             if (qty > limit) {
                 const left = Math.max(0, available(s))

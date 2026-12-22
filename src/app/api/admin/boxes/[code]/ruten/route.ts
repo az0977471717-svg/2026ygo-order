@@ -432,7 +432,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
             const { preorder, items } = await loadInventory(tx, box.id, [skuId])
             const item = items.get(skuId)
             if (!item) throw new BoxConflict('找不到此品項', 400)
-            const plan = planInventoryOp(item, { kind, qty }, { exported: !!item.exportedAt, leftoverUsable: item.leftoverUsable })
+            const plan = planInventoryOp(item, { kind, qty }, { exported: !!item.exportedAt, leftoverUsable: item.leftoverUsable, pending: item.pending })
             if (!plan.ok) throw new BoxConflict(plan.error)
             // 導出張數歸 0（露天賣光、已調整成 0、清除）：賣場已下架，清掉導出時間
             const exportedAt = plan.clearExported ? null : item.exportedAt

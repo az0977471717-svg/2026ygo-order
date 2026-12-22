@@ -39,6 +39,7 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString('zh-TW', { m
 function limitOf(kind: InventoryOp['kind'], s: StockView) {
     switch (kind) {
         case 'sold':
+            if (s.pending) return 0
             return sellLimit({ leftover: s.leftover, onHand: s.onHand, sold: s.sold, shop: s.shop, listed: s.listed }, s.leftoverUsable)
         case 'unsell':
             return s.sold
@@ -53,12 +54,22 @@ function limitOf(kind: InventoryOp['kind'], s: StockView) {
     }
 }
 
+// 能不能選這個操作：有上限的看上限；露天賣出剩 0 也能選（會說明撞單），預購還沒公布配卡不行
+const usable = (kind: InventoryOp['kind'], s: StockView) => limitOf(kind, s) > 0 || (kind === 'sold' && !s.pending)
+// 指定的操作能用就用，否則依序選第一個能用的（⋯ 進來：更正露天賣出 → 清除導出標記 → 露天賣出 → 補貨）
+function firstUsable(s: StockView, initialOp?: InventoryOp['kind']): InventoryOp['kind'] {
+    if (initialOp && usable(initialOp, s)) return initialOp
+    return (['unsell', 'unlist', 'sold', 'restock', 'deduct'] as const).find((k) => usable(k, s)) ?? 'restock'
+}
+
 const OPS: { kind: InventoryOp['kind']; label: string; hint: (s: StockView, unit: string) => string }[] = [
     {
         kind: 'sold',
         label: '露天賣出',
         hint: (s, u) =>
-            `目前剩餘${s.exportedAt ? '和露天掛的' : ''}一起扣；剩 0 ${u}還要記，可能是和群內撞單${s.leftoverUsable ? '' : '（預購剩卡要等價格定版才能賣）'}`,
+            s.pending
+                ? '預購還沒公布配卡，預購裡的卡先不能記露天賣出'
+                : `目前剩餘${s.exportedAt ? '和露天掛的' : ''}一起扣；剩 0 ${u}還要記，可能是和群內撞單${s.leftoverUsable ? '' : '（預購剩卡要等價格定版才能賣）'}`,
     },
     { kind: 'restock', label: '補貨 ＋N', hint: () => '手上現貨增加（不是這次預購開出的卡）' },
     { kind: 'deduct', label: '扣減 −N', hint: () => '手上現貨減少；手上現貨與目前剩餘都不能小於 0' },
@@ -83,13 +94,16 @@ export function InventoryDialog({
 }) {
     const unit = itemMode ? '件' : '張'
     const s = item.stock
-    const [kind, setKind] = useState<InventoryOp['kind']>(initialOp ?? (s.available > 0 ? 'sold' : 'restock'))
+    // 一開始選的操作：指定的能用就用，不能用（例如手上現貨 0 時的扣減）就選第一個能用的
+    const [kind, setKind] = useState<InventoryOp['kind']>(() => firstUsable(s, initialOp))
     const [qty, setQty] = useState('1')
     const [busy, setBusy] = useState(false)
     const limit = limitOf(kind, s)
     const withQty = needsQty(kind)
     const n = withQty ? Number(qty) : 0
-    const valid = withQty ? Number.isInteger(n) && n >= 1 && n <= limit : limit > 0
+    // 露天賣出剩 0 張（沒在預購裡）仍可送出：伺服器回撞單的處理說明
+    const soldAtZero = kind === 'sold' && limit === 0 && !s.pending
+    const valid = withQty ? Number.isInteger(n) && n >= 1 && (n <= limit || soldAtZero) : limit > 0
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose()
@@ -146,8 +160,8 @@ export function InventoryDialog({
                 <div className="space-y-1">
                     {OPS.map((op) => {
                         const max = limitOf(op.kind, s)
-                        // 露天賣出剩 0 時仍可以選：送出後伺服器會說明撞單怎麼處理
-                        const off = max === 0 && op.kind !== 'sold'
+                        // 露天賣出剩 0 時仍可以選：送出後伺服器會說明撞單怎麼處理（預購還沒公布配卡除外）
+                        const off = max === 0 && (op.kind !== 'sold' || s.pending)
                         return (
                             <label
                                 key={op.kind}
@@ -188,7 +202,7 @@ export function InventoryDialog({
                         </span>
                     </div>
                 )}
-                {kind === 'sold' && limit === 0 ? (
+                {soldAtZero ? (
                     <p className="text-xs text-amber-700">目前剩餘 0 {unit}：可能和群內撞單，送出後會說明怎麼處理</p>
                 ) : (
                     withQty && qty !== '' && !valid && <p className="text-xs text-amber-700">{limit === 0 ? '這個操作現在不能做' : `請填 1 ~ ${limit} 的整數`}</p>
@@ -200,7 +214,7 @@ export function InventoryDialog({
                     <button
                         type="button"
                         onClick={() => void submit()}
-                        disabled={busy || (!valid && !(kind === 'sold' && limit === 0))}
+                        disabled={busy || !valid}
                         className="flex-1 bg-sky-600 text-white py-2.5 rounded-lg font-bold text-sm disabled:opacity-40"
                     >
                         {busy ? '處理中...' : '確定'}
@@ -489,7 +503,7 @@ export function InventoryPanel({
                                             </button>
                                             <button
                                                 type="button"
-                                                onClick={() => onOpen(i, 'deduct')}
+                                                onClick={() => onOpen(i)}
                                                 disabled={busy}
                                                 className="ml-auto rounded-lg border px-3 py-2 text-xs text-slate-700 disabled:opacity-40"
                                                 aria-label={`${itemLabel(i, itemMode)} 的其他操作（扣減、更正露天賣出、清除導出標記）`}

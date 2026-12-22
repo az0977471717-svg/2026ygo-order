@@ -129,7 +129,7 @@ export default function VariantPicker({
                                         disabled={!!row.locked}
                                         title={
                                             row.locked
-                                                ? '這個款式有現貨或撥給過露天，不能移除。導出後其實沒有上傳到露天的話，到露天・庫存把那項全部撥回。'
+                                                ? '這個款式有現貨或上過露天，不能移除。導出後其實沒有上傳到露天的話，到露天・庫存「清除導出標記」。'
                                                 : value.length === 1
                                                   ? '清空名稱（回到只有一種）'
                                                   : '移除這個款式'

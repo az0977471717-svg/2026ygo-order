@@ -20,10 +20,10 @@ import { useIsAdmin } from '@/app/admin/_components/use-role'
 import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import type { InventoryOp } from '@/lib/inventory/inventory-math'
 
-// 露天／庫存：一個卡盒一份庫存（每個品項：預購剩卡＋手上現貨−在露天−露天已賣＝還能賣），導出露天批量上架 ruten_auction_new.csv
-// - 庫存區（inventory-ops）：每個品項的張數，點 ⋯ 追加撥出、撥回、記露天賣出、更正已賣、補貨、扣減
-// - 導出就是撥出：勾選沒建過賣場的品項，導出前確認每項撥幾張，伺服器記成「在露天」並回傳 CSV；群內現貨加購能買的同步變少，兩邊不會重複賣
-//   已上架的品項不再導出（會重複刊登），要多放幾張用「追加撥出」；全部撥回會清掉導出標記
+// 露天／庫存：一個卡盒一份庫存、群內與露天共用（每個品項：預購剩卡＋手上現貨−露天已賣−群內已賣＝目前剩餘），導出露天批量上架 ruten_auction_new.csv
+// - 庫存區（inventory-ops）：每個品項的張數，露天賣出 −1／賣出 N、補貨；⋯ 裡扣減、更正露天賣出、清除導出標記；群友買走後提醒去露天調整數量
+// - 導出：勾選品項，導出前確認每項導出幾張（預設 = 目前剩餘），伺服器記下導出時間與導出張數並回傳 CSV；不扣目前剩餘，群內照樣買得到
+//   導出過的品項預設不勾（重導會在露天重複刊登），要重導自己勾；露天賣場下架了用「清除導出標記」
 // - 網址帶 ?sale=：已結束的舊「上架露天」，只能看當時的張數與露天價
 // - 批次設定露天價：依稀有度一次填入露天價（只填進輸入框，按「儲存露天價」才生效）
 // - 開出張數還有一鍵預填、沒確認的品項時提醒（張數可能比手上的卡多，上架後會超賣），導出前再確認一次
@@ -50,7 +50,7 @@ export default function RutenExport() {
     // 個別露天價的草稿：'' = 清除（改回公式）
     const [drafts, setDrafts] = useState<Record<number, string>>({})
     const [busy, setBusy] = useState(false)
-    // 庫存操作視窗（哪個品項、預設選哪個操作）與導出前的撥出張數視窗
+    // 庫存操作視窗（哪個品項、預設選哪個操作）與導出前的導出張數視窗
     const [stockOp, setStockOp] = useState<{ item: StockItem; op?: InventoryOp['kind'] } | null>(null)
     const [qtyDialog, setQtyDialog] = useState(false)
     // 有剩卡但還沒設露天價時，導出前的三選一視窗（去填價格 / 略過照樣導出 / 取消）
@@ -102,7 +102,7 @@ export default function RutenExport() {
         return () => window.clearTimeout(timer)
     }, [settings, invalid, preview?.box])
 
-    // 伺服器回傳整盒每個品項（庫存區可以補貨）；導出預覽只列能撥的或已上架的
+    // 伺服器回傳整盒每個品項（庫存區可以補貨）；導出預覽只列有剩的或導出過的
     const allItems: PreviewItem[] = preview?.items ?? []
     const history = !!preview?.box?.history
     const stockItems = allItems.filter((i): i is StockItem => !!i.stock)
@@ -120,10 +120,10 @@ export default function RutenExport() {
         const v = overrideValue(i)
         return v !== '' ? Number(v) : formulaOf(i)
     }
-    // 可以導出：沒建過賣場、還能撥、有價格（已上架的要多放用「追加撥出」，再導出會重複刊登）
-    const canExport = (i: RutenItem) => !history && !i.exportedAt && i.qty > 0 && finalOf(i) !== null
+    // 可以導出：有剩、有價格；導出過的也可以重導（預設不勾，見 isPicked）
+    const canExport = (i: RutenItem) => !history && i.qty > 0 && finalOf(i) !== null
     const exportable = items.filter(canExport)
-    // 能撥、但沒有露天價（也算不出公式價）的：不會導出，導出前提醒、可以一項一項跳過去填
+    // 有剩、沒導出過、但沒有露天價（也算不出公式價）的：不會導出，導出前提醒、可以一項一項跳過去填
     const noPrice = history ? [] : items.filter((i) => !i.exportedAt && i.qty > 0 && finalOf(i) === null)
     const [fixingPrice, setFixingPrice] = useState(false)
     const dirty = Object.keys(drafts).length > 0
@@ -154,7 +154,8 @@ export default function RutenExport() {
         setFixingPrice(true)
         jump.jump(target.skuId)
     }
-    const isPicked = (i: RutenItem) => canExport(i) && (picked[i.skuId] ?? true)
+    // 預設勾沒導出過的；導出過的預設不勾（重導會在露天重複刊登），要重導自己勾
+    const isPicked = (i: RutenItem) => canExport(i) && (picked[i.skuId] ?? !i.exportedAt)
     const selected = exportable.filter(isPicked)
     const totalQty = selected.reduce((sum, i) => sum + i.qty, 0)
     // 圖片：沒有實卡照的用參考圖（photoSummary），兩種都沒有的才算沒照片
@@ -175,7 +176,7 @@ export default function RutenExport() {
         })
     }
 
-    // 庫存操作存好後：重新載入（能撥的張數、導出標記都可能變了），露天價草稿保留
+    // 庫存操作存好後：重新載入（目前剩餘、導出標記都可能變了），露天價草稿保留
     const afterStockOp = async () => {
         setStockOp(null)
         setPicked({})
@@ -297,11 +298,11 @@ export default function RutenExport() {
         ) {
             return
         }
-        // 最後確認每項撥幾張（預設 = 能撥的全部），按導出才送出
+        // 最後確認每項導出幾張（預設 = 目前剩餘），按導出才送出
         setQtyDialog(true)
     }
 
-    // qty：每項撥給露天的張數（導出就是撥出）
+    // qty：每項導出的張數（記成導出張數，不扣目前剩餘）
     const handleExport = async (qty: Map<number, number>) => {
         setQtyDialog(false)
         saveSettings(settings, preview?.box)
@@ -362,7 +363,7 @@ export default function RutenExport() {
                     `到露天「批量新登商品」分別選擇 CSV${zip ? ' 和 ZIP' : ''} 上傳。` +
                     (zip ? '\n沒看到 ZIP 下載的話，按頁面下方的「再下載圖片 ZIP」。' : '') +
                     (replaced > 0
-                        ? `\n\n⚠️ 有 ${replaced} 列含有 Big5 無法表示的字（例如表情符號、部分日文），已變成「?」。可以改用 UTF-8 編碼，在庫存區把這些品項全部撥回後再導出一次，或調整範本。`
+                        ? `\n\n⚠️ 有 ${replaced} 列含有 Big5 無法表示的字（例如表情符號、部分日文），已變成「?」。可以改用 UTF-8 編碼，勾選這些品項再導出一次（在露天刪掉舊的賣場），或調整範本。`
                         : '')
             )
 
@@ -379,7 +380,7 @@ export default function RutenExport() {
             console.error(e)
             await notify(
                 serverExported
-                    ? '品項已記為已導出，但下載檔案時發生錯誤。請重新整理頁面，若沒有拿到檔案，在庫存區把這些品項全部撥回後再導出。'
+                    ? '品項已記為已導出，但下載檔案時發生錯誤。請重新整理頁面，若沒有拿到檔案，勾選這些品項再導出一次。'
                     : '匯出請求失敗，請確認網路狀態'
             )
         } finally {
@@ -409,7 +410,7 @@ export default function RutenExport() {
           : `勾選 ${selected.length} 項・${totalQty} ${unit}${missingPhotos > 0 ? `・${missingPhotos} 項沒照片` : ''}${
                 dirty ? `・${Object.keys(drafts).length} 項露天價未儲存` : ''
             }`
-    // 預購還沒公布配卡：預購裡的品項先不能撥；公布了但還沒定版：預購剩卡先不能撥（手上現貨可以）
+    // 預購還沒公布配卡：預購裡的品項先不能導出；公布了但還沒定版：預購剩卡先不能賣（手上現貨可以）
     const pendingCount = stockItems.filter((i) => i.stock.pending).length
     const waitLock = !!preorder?.allocatedAt && !preorder.pricesLockedAt && preorder.status !== 'ARCHIVED'
 
@@ -417,7 +418,7 @@ export default function RutenExport() {
         <main className={`min-h-screen bg-gray-100 text-gray-800 ${hideBottomBar ? 'pb-6' : lastCsv || lastZip ? 'pb-36' : 'pb-28'}`}>
             <AdminHeader
                 title="📦 庫存"
-                subtitle={history ? '已結束的露天上架' : `可導出 ${exportable.length} 項・在露天 ${stockItems.reduce((n, i) => n + i.stock.ruten, 0)} ${unit}`}
+                subtitle={history ? '已結束的露天上架' : `剩 ${stockItems.reduce((n, i) => n + i.stock.available, 0)} ${unit}・露天掛 ${stockItems.reduce((n, i) => n + i.stock.listed, 0)} ${unit}`}
                 backHref={adminHome(code)}
             />
 
@@ -449,11 +450,11 @@ export default function RutenExport() {
                 ) : (
                     <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
                         <p>
-                            這盒的{itemMode ? '商品' : '卡'}一個品項一份庫存：{preorder ? '預購剩卡和' : ''}手上現貨一起算「還能賣」。
-                            導出就是撥給露天，群內現貨加購能買的會同步變少，兩邊不會重複賣出。
+                            這盒的{itemMode ? '商品' : '卡'}群內與露天共用同一份「目前剩餘」（{preorder ? '預購剩卡＋' : ''}手上現貨−已賣出）。
+                            露天賣掉時記得在庫存區按「露天賣出 −1」；群友買走後露天掛的比剩的多，會提醒你去露天調整數量。
                         </p>
-                        {pendingCount > 0 && <p>・預購還沒公布配卡：預購裡的 {pendingCount} 個品項先不能撥給露天。</p>}
-                        {waitLock && <p>・價格還沒定版：預購剩卡要等定版才能撥，現在只能撥手上現貨。</p>}
+                        {pendingCount > 0 && <p>・預購還沒公布配卡：預購裡的 {pendingCount} 個品項先不能導出。</p>}
+                        {waitLock && <p>・價格還沒定版：預購剩卡要等定版才能賣，現在只能賣手上現貨。</p>}
                         {!preorder && <p>・沒有群友價，露天價請在下方逐項填寫，或用「批次設定露天價」一次填入。</p>}
                     </div>
                 )}
@@ -598,7 +599,7 @@ export default function RutenExport() {
                                     onPick={(checked) => setPicked((p) => ({ ...p, [i.skuId]: checked }))}
                                     onOpenPhoto={() => photo.openPicker(i)}
                                     onRemovePhoto={() => photo.remove(i, itemModeFlag)}
-                                    onOpenStock={i.stock ? () => setStockOp({ item: i as StockItem, op: 'allot' }) : undefined}
+                                    onOpenStock={i.stock ? () => setStockOp({ item: i as StockItem, op: 'sold' }) : undefined}
                                     onPriceChange={(v) => setDraftPrice(i, v)}
                                     onPriceFocus={jump.keepInputVisible}
                                 />
@@ -713,11 +714,11 @@ export default function RutenExport() {
                 </div>
             )}
 
-            {/* 導出前確認每項撥幾張 */}
+            {/* 導出前確認每項導出幾張 */}
             {qtyDialog && (
                 <ExportQtyDialog items={selected.filter((i): i is StockItem => !!(i as PreviewItem).stock)} itemMode={itemMode} onConfirm={(q) => void handleExport(q)} onCancel={() => setQtyDialog(false)} />
             )}
-            {/* 庫存操作：追加撥出、撥回、記露天賣出、更正已賣、補貨、扣減 */}
+            {/* 庫存操作：露天賣出、更正露天賣出、補貨、扣減、清除導出標記 */}
             {stockOp && (
                 <InventoryDialog item={stockOp.item} api={api} itemMode={itemMode} initialOp={stockOp.op} onDone={() => void afterStockOp()} onClose={() => setStockOp(null)} />
             )}

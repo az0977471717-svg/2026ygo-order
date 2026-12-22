@@ -44,8 +44,8 @@ export async function loadPreview(api: string): Promise<Preview> {
         return data.success
             ? {
                   box: data.box,
-                  // 已上架的品項：導出標記旁顯示現在在露天幾張
-                  items: (data.items as PreviewItem[]).map((i) => (i.stock ? { ...i, exportedQty: i.stock.ruten } : i)),
+                  // 導出過的品項：導出標記旁顯示露天上掛幾張（導出張數；露天賣出同步扣）
+                  items: (data.items as PreviewItem[]).map((i) => (i.stock ? { ...i, exportedQty: i.stock.exportedAt ? i.stock.listed : null } : i)),
                   prefilledCount: data.prefilledCount ?? 0,
                   error: '',
               }

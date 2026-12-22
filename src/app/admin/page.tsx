@@ -310,7 +310,7 @@ export default function AdminPage() {
                                         <PreorderCard key={s.id} box={box} stats={stats} admin={admin} />
                                     ))}
 
-                                {/* 庫存：一盒一份庫存，群內現貨（公布、停止、現貨價）與露天（導出、追加撥出、記賣出、補手上現貨）都在這頁 */}
+                                {/* 庫存：一盒一份庫存，群內現貨（公布、停止、現貨價）與露天（導出、露天賣出、補手上現貨）都在這頁 */}
                                 <InventoryCard code={box.code} stock={box.stock ?? EMPTY_STOCK} itemMode={isItemMode(box)} shop={active.find((s) => s.kind === 'SHOP') ?? null} />
                                 {/* 群內現貨訂單：代加、交卡、收款、代為退卡 */}
                                 {active.some((s) => s.kind === 'SHOP') && (
@@ -436,10 +436,24 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
     )
 }
 
-// 庫存的一列：群內現貨狀態，加上在露天、露天已賣、手上現貨合計，點進庫存頁（群內現貨、導出露天、追加撥出、記賣出、補手上現貨）
+// 庫存的一列：群內現貨狀態，加上目前剩餘、露天已賣（共用池，另外查 inventory-summary）；有要去露天調整數量的品項就提醒
+// 點進庫存頁（群內現貨、導出露天、露天賣出、補手上現貨）
+type InventorySummary = { available: number; sold: number; shop: number; listed: number; adjustItems: number }
 function InventoryCard({ code, stock, itemMode, shop }: { code: string; stock: BoxStock; itemMode: boolean; shop: SaleSummary | null }) {
     const unit = itemMode ? '件' : '張'
-    const empty = stock.ruten === 0 && stock.sold === 0 && stock.onHand === 0
+    const [summary, setSummary] = useState<{ code: string; data: InventorySummary } | null>(null)
+    useEffect(() => {
+        let ignore = false
+        fetch(`/api/admin/boxes/${encodeURIComponent(code)}/inventory-summary`)
+            .then((r) => r.json())
+            .then((d) => !ignore && d.success && setSummary({ code, data: d.summary }))
+            .catch(() => {})
+        return () => {
+            ignore = true
+        }
+    }, [code])
+    const sum = summary?.code === code ? summary.data : null
+    const empty = sum ? sum.available === 0 && sum.sold === 0 && sum.shop === 0 && sum.listed === 0 : stock.ruten === 0 && stock.sold === 0 && stock.onHand === 0
     return (
         <Link
             href={`/admin/ruten/${encodeURIComponent(code)}`}
@@ -461,8 +475,14 @@ function InventoryCard({ code, stock, itemMode, shop }: { code: string; stock: B
                         itemMode ? '還沒有現貨。手上有貨的話，進來補手上現貨、導出露天。' : '還沒有現貨。預購配完的剩卡、手上的現貨都在這裡上露天。'
                     ) : (
                         <>
-                            在露天 <strong>{stock.ruten}</strong> {unit}・露天已賣 <strong>{stock.sold}</strong> {unit}・手上現貨 <strong>{stock.onHand}</strong> {unit}
-                            {stock.listedItems > 0 && <span className="text-gray-400">（{stock.listedItems} 項上架中）</span>}
+                            剩 <strong>{sum ? sum.available : '…'}</strong> {unit}・露天已賣 <strong>{stock.sold}</strong> {unit}
+                            {sum && sum.shop > 0 && (
+                                <>
+                                    ・群內已賣 <strong>{sum.shop}</strong> {unit}
+                                </>
+                            )}
+                            {stock.listedItems > 0 && <span className="text-gray-400">（{stock.listedItems} 項掛在露天）</span>}
+                            {sum && sum.adjustItems > 0 && <span className="block text-amber-700 font-bold">⚠️ {sum.adjustItems} 項露天要調整數量</span>}
                         </>
                     )}
                 </span>

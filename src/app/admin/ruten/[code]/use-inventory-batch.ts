@@ -6,10 +6,10 @@ import { RESTOCK_MAX } from '@/lib/inventory/inventory-batch'
 import { MAX_SHOP_PRICE } from '@/lib/shop/shop-rules'
 import type { StockItem } from './inventory-ops'
 
-// 庫存區的批次模式：批次全部撥回（勾選在露天的品項）、批次補貨（整表填 +N，最後按一次儲存）、設定現貨價（整表填價格）
+// 庫存區的批次模式：批次清除導出標記（勾選導出過的品項）、批次補貨（整表填 +N，最後按一次儲存）、設定現貨價（整表填價格）
 // 補貨帶送出編號（requestId）：伺服器看到同一編號已存過就不再加；張數一改就換新編號，網路斷線後重送不會加兩次
 
-export type BatchMode = 'return' | 'restock' | 'price' | null
+export type BatchMode = 'unlist' | 'restock' | 'price' | null
 
 // 現貨價草稿：只送有改的品項；空白 = 清掉（沿用群友價）
 export function parsePriceDrafts(drafts: Record<number, string>, items: { skuId: number; shopPrice?: number | null }[]) {
@@ -51,13 +51,13 @@ export function useInventoryBatch({ api, items, unit, onSaved }: { api: string; 
     const [requestId, setRequestId] = useState('')
     const [saving, setSaving] = useState(false)
 
-    const pickedItems = items.filter((i) => picked[i.skuId] && i.stock.ruten > 0)
-    const returnTotal = pickedItems.reduce((n, i) => n + i.stock.ruten, 0)
+    const pickedItems = items.filter((i) => picked[i.skuId] && !!i.stock.exportedAt)
+    const unlistTotal = pickedItems.reduce((n, i) => n + i.stock.listed, 0)
     const restock = parseRestockDrafts(drafts)
     const prices = parsePriceDrafts(mode === 'price' ? drafts : {}, items)
     const dirty =
-        mode === 'return' ? pickedItems.length > 0 : mode === 'restock' ? Object.values(drafts).some((v) => v.trim()) : mode === 'price' ? prices.changed.length > 0 || prices.invalid > 0 : false
-    const leaveText = mode === 'return' ? '放棄這次勾選的撥回？' : mode === 'price' ? '放棄這次改的現貨價？' : '放棄這次填的補貨張數？'
+        mode === 'unlist' ? pickedItems.length > 0 : mode === 'restock' ? Object.values(drafts).some((v) => v.trim()) : mode === 'price' ? prices.changed.length > 0 || prices.invalid > 0 : false
+    const leaveText = mode === 'unlist' ? '放棄這次勾選的清除導出標記？' : mode === 'price' ? '放棄這次改的現貨價？' : '放棄這次填的補貨張數？'
 
     // 有勾選或填了張數還沒存：離開頁面先確認
     useEffect(() => {
@@ -112,11 +112,11 @@ export function useInventoryBatch({ api, items, unit, onSaved }: { api: string; 
 
     const submit = async () => {
         if (saving) return
-        if (mode === 'return') {
+        if (mode === 'unlist') {
             if (pickedItems.length === 0) return
             const ok = await ask(
-                `撥回 ${pickedItems.length} 項共 ${returnTotal} ${unit}？這些品項的導出標記會清掉，之後可以重新導出。\n網站只改帳，露天上的賣場要自己到露天後台下架或改數量。`,
-                { confirmText: '撥回' }
+                `清除 ${pickedItems.length} 項的導出標記（露天掛 ${unlistTotal} ${unit}）？目前剩餘不變，之後導出會預設勾選。\n網站只改帳，露天上的賣場要自己到露天後台下架。`,
+                { confirmText: '清除' }
             )
             if (!ok) return
         } else if (mode === 'restock') {
@@ -130,11 +130,11 @@ export function useInventoryBatch({ api, items, unit, onSaved }: { api: string; 
             const data =
                 mode === 'price'
                     ? await sendPrices(prices.changed)
-                    : mode === 'return'
-                    ? await send({ op: 'return', items: pickedItems.map((i) => ({ skuId: i.skuId, qty: i.stock.ruten })) })
+                    : mode === 'unlist'
+                    ? await send({ op: 'unlist', items: pickedItems.map((i) => ({ skuId: i.skuId })) })
                     : await send({ op: 'restock', items: restock.items, requestId })
             if (!data.success) {
-                await notify(({ return: '撥回失敗：', restock: '補貨失敗：', price: '現貨價沒有儲存：' } as const)[mode] + (data.error ?? ''))
+                await notify(({ unlist: '清除失敗：', restock: '補貨失敗：', price: '現貨價沒有儲存：' } as const)[mode] + (data.error ?? ''))
                 await onSaved() // 重新載入現在的張數；勾選與草稿保留
                 return
             }
@@ -150,5 +150,5 @@ export function useInventoryBatch({ api, items, unit, onSaved }: { api: string; 
         }
     }
 
-    return { mode, enter, exit, picked, toggle, toggleAll, pickedItems, returnTotal, drafts, setDraft, restock, prices, saving, submit }
+    return { mode, enter, exit, picked, toggle, toggleAll, pickedItems, unlistTotal, drafts, setDraft, restock, prices, saving, submit }
 }

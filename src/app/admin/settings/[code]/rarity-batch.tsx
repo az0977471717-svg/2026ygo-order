@@ -14,9 +14,9 @@ import type { RarityDeletePlan, RarityRenamePlan } from '@/lib/box/rarity-rename
 const LIST_MAX = 10
 const listText = (items: string[]) => items.slice(0, LIST_MAX).join('\n') + (items.length > LIST_MAX ? `\n…等 ${items.length} 張` : '')
 const losesText = (loses: string[]) => (loses.length > 0 ? `（會一起刪掉：${loses.join('、')}）` : '')
-// 略過的卡為什麼不能動：有人訂（幾筆）、撥給過露天（在露天或露天已賣）
+// 略過的卡為什麼不能動：有人訂（幾筆）、上過露天（導出張數或露天已賣）
 const blockedText = (b: { cardNumber: string; tickets: number; ruten?: boolean }) =>
-    `${b.cardNumber}（${[b.tickets > 0 && `${b.tickets} 筆`, b.ruten && '撥給過露天'].filter(Boolean).join('・')}）`
+    `${b.cardNumber}（${[b.tickets > 0 && `${b.tickets} 筆`, b.ruten && '上過露天'].filter(Boolean).join('・')}）`
 
 export default function RarityBatch({
     code,
@@ -75,7 +75,7 @@ export default function RarityBatch({
             if (plan.rename.length + plan.merge.length === 0) {
                 return void (await notify(
                     plan.blocked.length > 0
-                        ? `沒有可以修改的卡：這 ${plan.blocked.length} 張已經有「${target}」，而且「${from}」已經有人訂或撥給過露天，不能合併，請手動處理。\n\n${listText(plan.blocked.map(blockedText))}`
+                        ? `沒有可以修改的卡：這 ${plan.blocked.length} 張已經有「${target}」，而且「${from}」已經有人訂或上過露天，不能合併，請手動處理。\n\n${listText(plan.blocked.map(blockedText))}`
                         : `已選的卡沒有「${from}」。`,
                     { title: '無法修改' }
                 ))
@@ -102,7 +102,7 @@ export default function RarityBatch({
             }
             if (plan.blocked.length > 0) {
                 parts.push(
-                    `這 ${plan.blocked.length} 張已經有「${target}」，但「${from}」已經有人訂或撥給過露天，不能合併，會略過（請手動處理）：\n` +
+                    `這 ${plan.blocked.length} 張已經有「${target}」，但「${from}」已經有人訂或上過露天，不能合併，會略過（請手動處理）：\n` +
                         listText(plan.blocked.map(blockedText))
                 )
             }
@@ -126,7 +126,7 @@ export default function RarityBatch({
             if (plan.removeSku.length + plan.deleteCard.length === 0) {
                 return void (await notify(
                     plan.blocked.length > 0
-                        ? `沒有可以刪除的：這 ${plan.blocked.length} 張的「${from}」已經有人訂過（保留號碼牌紀錄）或撥給過露天（露天・庫存要先撥回、已賣出的保留紀錄）。\n\n${listText(plan.blocked.map(blockedText))}`
+                        ? `沒有可以刪除的：這 ${plan.blocked.length} 張的「${from}」已經有人訂過（保留號碼牌紀錄）或上過露天（露天・庫存要先清除導出標記、已賣出的保留紀錄）。\n\n${listText(plan.blocked.map(blockedText))}`
                         : `已選的卡沒有「${from}」。`,
                     { title: '無法刪除' }
                 ))
@@ -144,7 +144,7 @@ export default function RarityBatch({
             }
             if (plan.blocked.length > 0) {
                 parts.push(
-                    `・略過 ${plan.blocked.length} 張：「${from}」已經有人訂過（保留號碼牌紀錄）或撥給過露天：\n` +
+                    `・略過 ${plan.blocked.length} 張：「${from}」已經有人訂過（保留號碼牌紀錄）或上過露天：\n` +
                         listText(plan.blocked.map(blockedText))
                 )
             }

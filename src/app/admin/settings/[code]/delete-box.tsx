@@ -4,7 +4,7 @@
 // - 只是卡表匯錯：引導到卡片管理清空重匯，不用刪型錄
 // - 沒有訂單：輸入代號（周邊型錄輸入名稱）確認後刪
 // - 有訂單、沒定版沒結帳：列出會一起刪掉的群友與號碼牌；先下載訂單資料或勾「不需要保留」，再勾「了解會一起消失」才能刪
-// - 已定版＋有訂單、有人結帳、有未結清補退款、或撥給過露天（needsForceDelete）：建議封存；
+// - 已定版＋有訂單、有人結帳、有未結清補退款、或上過露天（needsForceDelete）：建議封存；
 //   測試資料可以展開「仍要永久刪除」強制刪除（只限管理員）：紅框列出完整影響，有訂單時一定要先下載 CSV，
 //   填原因＋輸入代號＋勾選確認才解鎖；被安全閥擋下（未結清補退款、已結帳超過 3 位）時只說明原因、不給刪
 // 展開就查 delete-preview（沒有訂單、只有露天張數的型錄也要看到警告）
@@ -129,7 +129,7 @@ export default function DeleteBox(p: Props) {
                                     summary.priceLocked && summary.orders > 0 && '已定版、有群友訂單',
                                     summary.checkedOutPlayers > 0 && `有 ${summary.checkedOutPlayers} 位群友結帳`,
                                     summary.openAdjustments > 0 && `有 ${summary.openAdjustments} 筆退款／補收沒結清`,
-                                    summary.rutenItems > 0 && `有 ${summary.rutenItems} 個品項撥給過露天`,
+                                    summary.rutenItems > 0 && `有 ${summary.rutenItems} 個品項上過露天`,
                                 ]
                                     .filter(Boolean)
                                     .join('、')}
@@ -170,7 +170,7 @@ export default function DeleteBox(p: Props) {
                                                         已結帳 {summary.checkedOutPlayers} 位・共 {money(summary.checkedOutTotal)}
                                                     </li>
                                                     <li>
-                                                        在露天 {summary.rutenQty} {unit}・露天已賣 {summary.rutenSoldQty} {unit}
+                                                        露天掛著 {summary.rutenListedQty} {unit}・露天已賣 {summary.rutenSoldQty} {unit}
                                                     </li>
                                                     <li>補退款 {summary.adjustments} 筆（都已結清）</li>
                                                 </ul>

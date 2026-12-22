@@ -140,7 +140,7 @@ export default function AdminShopOrders() {
         const { order, line, qty } = returning
         const r = reason.trim()
         if (!r) return void notify('請填寫原因（例如：12/23 LINE 告知，已同意）', { title: '代為退卡' })
-        const ok = await ask(`替「${order.name}」退掉 ${line.cardNumber} ${line.name}（${line.rarity}）${qty} 張？\n\n卡回到庫存（還能賣），不遞補。`, {
+        const ok = await ask(`替「${order.name}」退掉 ${line.cardNumber} ${line.name}（${line.rarity}）${qty} 張？\n\n卡回到庫存（目前剩餘），不遞補。`, {
             title: '代為退卡',
             confirmText: '退卡',
             danger: true,

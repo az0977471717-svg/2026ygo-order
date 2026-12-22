@@ -475,7 +475,7 @@ export default function CardManager({
                 </label>
                 {lockedRarities.length > 0 && (
                     <p className="sm:col-span-2 text-[10px] text-amber-700">
-                        標 ★ 的 {lockedRarities.join('、')} 有現貨或撥給過露天，不能移除（可以直接改名）。導出後其實沒有上傳到露天的話，到露天・庫存把那項全部撥回。
+                        標 ★ 的 {lockedRarities.join('、')} 有現貨或上過露天，不能移除（可以直接改名）。導出後其實沒有上傳到露天的話，到露天・庫存「清除導出標記」。
                     </p>
                 )}
             </div>
@@ -663,7 +663,7 @@ export default function CardManager({
 
                             <p className="text-[10px] text-gray-400">
                                 {itemMode
-                                    ? `共 ${cards.length} 項商品${kw || filter !== 'all' || activeRarity ? `，符合 ${list.length} 項` : ''}。有現貨或撥給過露天的款式以 ★ 標示，不能移除或刪除（若導出後其實沒有上傳到露天，才可到露天導出頁清除導出標記）。`
+                                    ? `共 ${cards.length} 項商品${kw || filter !== 'all' || activeRarity ? `，符合 ${list.length} 項` : ''}。有現貨或上過露天的款式以 ★ 標示，不能移除或刪除（若導出後其實沒有上傳到露天，到露天・庫存「清除導出標記」）。`
                                     : `共 ${cards.length} 張卡${kw || filter !== 'all' || activeRarity ? `，符合 ${list.length} 張` : ''}。有人訂過的稀有度以 ★ 標示，不能移除；有訂購紀錄的卡不能刪除。`}
                             </p>
 
@@ -842,11 +842,11 @@ export default function CardManager({
                                             {/* 周邊被擋住刪除時直接寫原因（手機看不到 title），並給露天導出頁的路 */}
                                             {itemMode && used && !isEditing && (
                                                 <p className="text-[11px] text-slate-500 pl-7">
-                                                    🔒 撥給過露天，不能刪除。沒上傳到露天的話，到
+                                                    🔒 上過露天，不能刪除。沒上傳到露天的話，到
                                                     <Link href={`/admin/ruten/${encodeURIComponent(code)}`} className="underline font-bold text-sky-700 mx-0.5">
                                                         露天・庫存
                                                     </Link>
-                                                    把那項全部撥回；露天已賣出的會保留紀錄。
+                                                    把那項「清除導出標記」；露天已賣出的會保留紀錄。
                                                 </p>
                                             )}
                                             {images.activeId === c.id && (

@@ -219,7 +219,7 @@ export default function Opening() {
                 })
                 return false
             }
-            // 調低後還能賣會小於 0（卡撥給露天或已在露天賣出）：整批沒存，可以直接到露天・庫存撥回
+            // 調低後目前剩餘會小於 0（卡已在露天或群內現貨賣出）：整批沒存，可以到露天・庫存查看
             if (typeof data.error === 'string' && data.error.startsWith('以下品項不能調低')) {
                 const go = await ask(`${data.error.replaceAll('。', '。\n')}\n\n這次的張數都沒有存，輸入還在。`, {
                     title: '開出張數不能調低',

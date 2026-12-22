@@ -43,7 +43,7 @@ export default function ItemRow({
     onPick: (checked: boolean) => void
     onOpenPhoto: () => void
     onRemovePhoto: () => void
-    onOpenStock?: () => void // 已上架的品項：開庫存操作（追加撥出、撥回、記賣出）
+    onOpenStock?: () => void // 已導出的品項：開庫存操作（露天賣出、更正、清除導出標記）
     onPriceChange: (value: string) => void
     onPriceFocus: (el: HTMLElement) => void
 }) {
@@ -149,13 +149,13 @@ export default function ItemRow({
                     {i.exportedAt && (
                         <span className="inline-flex items-center gap-1 text-[10px] text-sky-700">
                             <span>
-                                {readOnly ? '已導出' : '已上架'} {shortDate(i.exportedAt)}・{readOnly ? '' : '在露天 '}
+                                {shortDate(i.exportedAt)} 已導出・{readOnly ? '' : '露天掛 '}
                                 {i.exportedQty ?? '?'}
                                 {itemMode ? '件' : '張'}
                             </span>
                             {!readOnly && onOpenStock && (
                                 <button onClick={onOpenStock} disabled={busy} className="underline text-sky-700 px-1 py-0.5 disabled:opacity-40">
-                                    追加／撥回⋯
+                                    露天賣出⋯
                                 </button>
                             )}
                         </span>
@@ -179,8 +179,8 @@ export default function ItemRow({
                             changed ? 'bg-amber-50 border-amber-300' : value !== '' ? 'bg-orange-50 border-orange-200' : 'bg-gray-50'
                         }`}
                     />
-                    {/* 已上架的品項不再導出（追加撥出在「追加／撥回⋯」）：不顯示可撥張數，避免看成要再上一次 */}
-                    <span className="w-10 text-right font-bold">{i.exportedAt && !readOnly ? '' : `× ${i.qty}`}</span>
+                    {/* 導出過的預設不勾（重導會重複刊登）；勾了就照目前剩餘重導 */}
+                    <span className="w-10 text-right font-bold">× {i.qty}</span>
                 </div>
             </div>
         </div>

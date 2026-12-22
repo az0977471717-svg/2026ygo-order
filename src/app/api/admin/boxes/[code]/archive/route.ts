@@ -56,11 +56,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 }                after = { status: 'ARCHIVED', statusBeforeArchive: latest.status }
             } else {
                 if (latest.status !== 'ARCHIVED') throw new BoxConflict('這次販售沒有結束')
-                // 露天上架同時只能有一次進行中：恢復前確認這盒沒有另一次露天上架正在進行
-                if (box.kind === 'STOCK') {
-                    const others = await tx.sale.count({ where: { boxId: box.boxId, kind: 'STOCK', status: { not: 'ARCHIVED' }, id: { not: box.id } } })
-                    if (others > 0) throw new BoxConflict('這盒已經有另一次露天上架正在進行，不能恢復這一次')
-                }
+                // 舊的露天上架已經併進品項上的庫存（scripts/migrate-inventory.mjs），恢復會把張數算兩次
+                if (box.kind === 'STOCK') throw new BoxConflict('舊的露天上架已經併進「露天・庫存」，不能恢復；要再上露天請在露天・庫存補手上現貨')
                 // 舊資料沒有記錄封存前狀態時：已公布配卡 → 剩卡加購，否則 → 依時間判斷的預購 / 加購
                 const restored = latest.statusBeforeArchive ?? (latest.allocatedAt ? 'ALLOCATING' : 'OPEN')
                 after = { status: restored, statusBeforeArchive: null }

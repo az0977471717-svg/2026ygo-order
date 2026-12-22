@@ -440,23 +440,42 @@ try {
     check('已結帳小結', '底部沒有固定的已結帳列', !done.bar)
     check('已結帳小結', '頁面有結帳時金額與待結清的退款', done.t.includes('結帳時金額') && done.t.includes('還有退款待結清'))
 
-    // ---------- 露天導出：鎖住販售後讀剩卡、寫導出張數；同時兩台導出不互相蓋掉 ----------
-    // Y：A 退卡核准、沒人排隊 → 剩卡 1 張
+    // ---------- 露天・庫存：導出就是撥出（鎖卡盒）；同時兩台導出只成功一次；撥出後群內買不到、不能調低、不能重新公布 ----------
+    // Y：A 退卡核准、沒人排隊 → 預購剩卡 1 張
+    const rutenApi = `/api/admin/boxes/${CODE}/ruten`
+    const skuStock = async (id) => (await q(`SELECT ruten_qty AS ruten, ruten_sold_qty AS sold, ruten_exported_at AS "exportedAt" FROM card_skus WHERE id = $1`, [id]))[0]
     const exportOnce = () =>
-        fetch(`${BASE_URL}/api/admin/boxes/${CODE}/ruten`, {
+        fetch(`${BASE_URL}${rutenApi}`, {
             method: 'POST',
             headers: { cookie: jars.admin.cookie, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ skuIds: [sku.Y] }),
+            body: JSON.stringify({ items: [{ skuId: sku.Y, qty: 1 }] }),
         })
     const both = await Promise.all([exportOnce(), exportOnce()])
-    check('露天導出', '同時兩台導出都成功', both.every((r) => r.status === 200), both.map((r) => r.status).join(', '))
-    const [ry] = await q(`SELECT ruten_exported_qty AS qty FROM sale_items WHERE sale_id = $1 AND sku_id = $2`, [saleId, sku.Y])
-    check('露天導出', '導出張數記為剩卡張數 1', ry?.qty === 1, `ruten_exported_qty = ${ry?.qty}`)
+    const exStatus = both.map((r) => r.status).sort()
+    check('露天・庫存', '同時兩台導出：一台成功、另一台擋下（不會重複刊登）', exStatus[0] === 200 && exStatus[1] === 409, exStatus.join(', '))
+    const y1 = await skuStock(sku.Y)
+    check('露天・庫存', '導出撥給露天 1 張並留導出標記', y1.ruten === 1 && !!y1.exportedAt, JSON.stringify(y1))
     const [exLogs] = await q(`SELECT count(*)::int AS n FROM audit_logs WHERE sale_id = $1 AND action_type = 'RUTEN_EXPORT'`, [saleId])
-    check('露天導出', '兩次導出各記一筆操作紀錄', exLogs.n === 2, `${exLogs.n} 筆`)
-    const adj = await api('admin', 'PATCH', `/api/admin/boxes/${CODE}/ruten`, { qtyAdjusted: [sku.Y] })
-    const [adjLog] = await q(`SELECT count(*)::int AS n FROM audit_logs WHERE sale_id = $1 AND action_type = 'RUTEN_QTY_ADJUSTED'`, [saleId])
-    check('露天導出', '標記已調張數成功並記一筆紀錄', adj.data?.success && adjLog.n === 1, adj.data?.error ?? `${adjLog.n} 筆`)
+    check('露天・庫存', '導出記一筆操作紀錄', exLogs.n === 1, `${exLogs.n} 筆`)
+    const buyY = await api('A', 'POST', '/api/order', { boxId, items: [{ skuId: sku.Y, qty: 1 }], submissionKey: key() })
+    check('露天・庫存', '撥給露天的卡群內現貨加購買不到', !buyY.data?.success, buyY.data?.error ?? '')
+    const lowerY = await api('admin', 'PUT', `/api/admin/boxes/${CODE}/allocation`, { items: [{ skuId: sku.Y, pulledQty: 0, expected: 1 }], reason: '整合測試：撥給露天後調低' })
+    check('露天・庫存', '撥給露天後調低開出張數擋下，提示先撥回', lowerY.status === 409 && /撥回 1 張/.test(lowerY.data?.error ?? ''), lowerY.data?.error)
+    const repub = await api('admin', 'POST', `/api/admin/boxes/${CODE}/allocation`, {})
+    // 這盒已有人結帳，會先被「已結帳」擋下；「撥給露天」這個理由由 lib/order/republish-rules 的單元測試涵蓋
+    check('露天・庫存', '撥給露天後重新公布配卡被擋下', !repub.data?.success, `HTTP ${repub.status} ${repub.data?.error ?? ''}`)
+    const opY = (kind) => must('admin', 'PATCH', rutenApi, { op: kind, skuId: sku.Y, qty: 1 })
+    await opY('sold')
+    const y2 = await skuStock(sku.Y)
+    check('露天・庫存', '記露天賣出：在露天賣光清掉導出標記', y2.ruten === 0 && y2.sold === 1 && !y2.exportedAt, JSON.stringify(y2))
+    await opY('unsell')
+    const y3 = await skuStock(sku.Y)
+    check('露天・庫存', '更正已賣：退回在露天並補上導出標記', y3.ruten === 1 && y3.sold === 0 && !!y3.exportedAt, JSON.stringify(y3))
+    await opY('return')
+    const y4 = await skuStock(sku.Y)
+    check('露天・庫存', '全部撥回清掉導出標記，群內又買得到', y4.ruten === 0 && !y4.exportedAt, JSON.stringify(y4))
+    // 撥回後再撥出 1 張留著，封存後還能操作（下面驗證）
+    await opY('allot')
     const dup = await api('admin', 'PUT', `/api/admin/boxes/${CODE}/prices`, { items: [{ skuId: sku.X, price: 100 }, { skuId: sku.X, price: 1 }] })
     check('防呆', '同一個品項重複出現時擋下', dup.status === 400, dup.data?.error)
 
@@ -500,10 +519,9 @@ try {
     check('封存與準備中', '已封存不能解除定版', !unlock.data?.success && /已封存/.test(unlock.data?.error ?? ''), unlock.data?.error)
     const relink = await api('admin', 'POST', `/api/admin/boxes/${CODE}/pick-links`, { groups: 1 })
     check('封存與準備中', '已封存不能重新產生分卡連結', !relink.data?.success && /已封存/.test(relink.data?.error ?? ''), relink.data?.error)
-    const adjArch = await api('admin', 'PATCH', `/api/admin/boxes/${CODE}/ruten`, { clearExported: [sku.Y] })
-    check('封存與準備中', '已封存不能清除露天導出標記', adjArch.status === 409, adjArch.data?.error)
-    const exArch = await api('admin', 'POST', `/api/admin/boxes/${CODE}/ruten`, { skuIds: [sku.Y] })
-    check('封存與準備中', '已封存不能導出露天', exArch.status === 409, exArch.data?.error)
+    // 預購封存後，庫存照樣能撥回、記賣出（剩卡、現貨還在店長手上）
+    const archOp = await api('admin', 'PATCH', rutenApi, { op: 'return', skuId: sku.Y, qty: 1 })
+    check('封存與準備中', '封存後還能從露天撥回', archOp.data?.success && (await skuStock(sku.Y)).ruten === 0, archOp.data?.error ?? '')
     const old = await fetch(`${BASE_URL}/api/pick/${token}`)
     check('封存與準備中', '舊的分卡連結仍可使用', old.status === 200, `HTTP ${old.status}`)
     await goto(pm, `/admin/bills/${CODE}`)

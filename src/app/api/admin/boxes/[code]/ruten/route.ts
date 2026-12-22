@@ -52,6 +52,18 @@ async function findHistory(code: string, saleId: number | null) {
 
 const readOnly = () => NextResponse.json({ success: false, error: '這次露天上架已經結束，只能查看' }, { status: 409 })
 
+// ?sale= 只給已結束的舊露天上架（唯讀）；帶了卻不是（格式不對、別的販售）一律 404，不會退回成現在的庫存
+async function routeSale(request: Request, code: string) {
+    if (!new URL(request.url).searchParams.has('sale')) return { live: true as const }
+    const history = await findHistory(code, saleIdParam(request))
+    return history ? { history } : { error: NextResponse.json({ success: false, error: '找不到這次露天上架' }, { status: 404 }) }
+}
+// 改資料的請求：帶 ?sale= 的不是 404 就是唯讀
+async function blockSale(request: Request, code: string) {
+    const r = await routeSale(request, code)
+    return 'live' in r ? null : 'error' in r ? r.error : readOnly()
+}
+
 // 品項 id 陣列；格式不對或空陣列回傳 null
 function parseSkuIds(value: unknown): number[] | null {
     if (!Array.isArray(value) || value.length === 0) return null
@@ -157,7 +169,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         if ('error' in auth) return auth.error
         const code = (await params).code
 
-        const history = await findHistory(code, saleIdParam(request))
+        const routed = await routeSale(request, code)
+        if ('error' in routed) return routed.error
+        const history = 'history' in routed ? routed.history : null
         if (history) {
             return NextResponse.json({
                 success: true,
@@ -200,7 +214,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         const auth = await requireStaff()
         if ('error' in auth) return auth.error
         const code = (await params).code
-        if (await findHistory(code, saleIdParam(request))) return readOnly()
+        const blocked = await blockSale(request, code)
+        if (blocked) return blocked
 
         const body = await request.json().catch(() => ({}))
         // items: [{ skuId, qty }]；舊版頁面只送 skuIds（張數 = 能撥的全部）
@@ -322,7 +337,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         const auth = await requireStaff()
         if ('error' in auth) return auth.error
         const code = (await params).code
-        if (await findHistory(code, saleIdParam(request))) return readOnly()
+        const blocked = await blockSale(request, code)
+        if (blocked) return blocked
 
         const body = await request.json().catch(() => ({}))
         if (!Array.isArray(body?.items) || body.items.length === 0) {
@@ -398,7 +414,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const auth = await requireStaff()
         if ('error' in auth) return auth.error
         const code = (await params).code
-        if (await findHistory(code, saleIdParam(request))) return readOnly()
+        const blocked = await blockSale(request, code)
+        if (blocked) return blocked
 
         const body = await request.json().catch(() => ({}))
         const kind = body?.op as InventoryOp['kind']

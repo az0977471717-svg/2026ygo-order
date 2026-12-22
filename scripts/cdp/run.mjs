@@ -4,7 +4,7 @@
 // 安全閥（見 safety.mjs）：只打 localhost:3100、.env 資料庫不能等於正式站／朋友站、只碰 Z 開頭的測試卡盒
 // 網路隔離：非本機請求一律擋下；R2 的 PUT 回假的 200、讀圖回固定小圖，不會真的上傳或下載 R2
 // 已知不驗：照片上傳後伺服器向 R2 確認檔案存在（PUT /api/admin/skus/[id]/ruten-image）由腳本攔下回成功，不寫資料庫
-// 副作用：導出露天會把測試卡盒的品項記為已導出並寫操作紀錄（測試庫、Z 開頭卡盒）
+// 副作用：導出露天會寫操作紀錄（測試庫、Z 開頭卡盒）；撥給露天的張數最後會全部撥回
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -367,14 +367,15 @@ async function setViewport(page, vp) {
 }
 
 // 找 Z 開頭測試卡盒的露天頁：優先「有剩卡又有價格、沒結束」可導出的；沒有就退而求其次找沒結束、有品項的（只測上傳）
-// 每個卡盒試預購剩卡（不帶 sale）與每一次上架露天（?sale=id）
+// 一盒一份庫存：只看現在的露天・庫存（不帶 sale）
 async function pickBox(page) {
     const ruten = async (code, sale) => {
         const r = await getJson(page, `/api/admin/boxes/${encodeURIComponent(code)}/ruten${sale ? `?sale=${sale}` : ''}`)
-        if (!r.data?.success || r.data.box?.ended) return null
+        if (!r.data?.success || r.data.box?.history) return null
         const items = r.data.items ?? []
         if (!items.length) return null
-        return { code, sale, exportable: items.some((i) => i.qty > 0 && (i.groupPrice !== null || i.rutenPrice !== null)) }
+        // 可導出：還能撥、沒建過賣場（已上架的不能再導出）、有價格
+        return { code, sale, exportable: items.some((i) => i.qty > 0 && !i.exportedAt && (i.groupPrice !== null || i.rutenPrice !== null)) }
     }
     if (argBox) {
         if (!/^Z/i.test(argBox)) throw new Error('--box 只接受 Z 開頭的測試卡盒')
@@ -383,7 +384,8 @@ async function pickBox(page) {
     const list = await getJson(page, '/api/admin/boxes')
     let fallback = null
     for (const b of (list.data?.boxes ?? []).filter((b) => /^Z/.test(b.code)).slice(0, 30)) {
-        for (const sale of [null, ...(b.sales ?? []).filter((s) => s.kind !== 'PREORDER').map((s) => String(s.id))]) {
+        // 露天・庫存一盒一頁（?sale= 只剩已結束的舊露天上架，只能看）
+        for (const sale of [null]) {
             const hit = await ruten(b.code, sale)
             if (hit?.exportable) return hit
             fallback ??= hit
@@ -520,11 +522,17 @@ function parseCsv(text) {
     return rows.filter((r) => r.some((x) => x !== ''))
 }
 
+// 這次導出勾了幾項（新版送 items，舊版送 skuIds）
+const exportCount = () => (net.exportReq?.items ?? net.exportReq?.skuIds ?? []).length
+
 async function testExport(page, browser) {
     where = '露天導出'
     const cdp = await browser.target().createCDPSession()
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dlDir, eventsEnabled: true })
-    // 勾選全部可導出的品項（含之前導出過的），讓重跑也有東西可導
+    // 露天・庫存區有出來
+    const invText = await page.evaluate(() => document.body.innerText)
+    add('露天・庫存區', invText.includes('📦 庫存') && invText.includes('還能賣') ? 'PASS' : 'FAIL', '庫存區與還能賣欄')
+    // 勾選全部可導出的品項（已上架的不能勾；導出後會全部撥回，重跑也有東西可導）
     await page.$$eval('input[type=checkbox][aria-label^="導出 "]', (els) => els.forEach((e) => !e.checked && !e.disabled && e.click()))
     const exportBtn = await page.evaluateHandle(() => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('導出露天')))
     if (!exportBtn.asElement() || (await exportBtn.evaluate((b) => b.disabled))) return add('露天導出 CSV＋ZIP', 'SKIP', '導出按鈕不能按（沒有可導出品項或已結束）')
@@ -541,6 +549,8 @@ async function testExport(page, browser) {
             if (d.startsWith('DANGER')) { aborted = '遇到危險確認，已取消'; break }
             if (d.startsWith('通知') && /失敗|錯誤|請勾選/.test(d)) { aborted = short(d, 100); break }
         }
+        // 導出前的撥出張數視窗（不是 ask/notify）：照預設張數按「導出（N 張）」
+        if (!net.exportReq) await page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => /^導出（/.test(b.textContent.trim()))?.click())
         const expectZip = (net.exportReq?.photoSkuIds?.length ?? 0) > 0
         const done = fs.existsSync(csvPath) && (!expectZip || fs.existsSync(zipPath)) && !fs.readdirSync(dlDir).some((f) => f.endsWith('.crdownload'))
         if (done) break
@@ -550,6 +560,17 @@ async function testExport(page, browser) {
     if (aborted) return add('露天導出 CSV＋ZIP', 'FAIL', `${aborted}｜${file}`)
     if (!net.exportRes) return add('露天導出 CSV＋ZIP', 'FAIL', `沒有送出導出請求（逾時）｜${file}`)
     if (net.exportRes.status !== 200) return add('露天導出 CSV＋ZIP', 'FAIL', `導出 API HTTP ${net.exportRes.status}｜${file}`)
+    // 收尾：導出就是撥給露天；把這次撥出的全部撥回（導出標記一起清掉），測試庫重跑也有東西可導
+    const undo = await page.evaluate(async (items) => {
+        const api = `/api/admin/boxes/${location.pathname.split('/')[3]}/ruten`
+        let ok = 0
+        for (const { skuId, qty } of items) {
+            const r = await fetch(api, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'return', skuId, qty }) })
+            if (r.ok) ok++
+        }
+        return ok
+    }, net.exportReq?.items ?? [])
+    add('露天導出：撥出後撥回', undo === (net.exportReq?.items ?? []).length ? 'PASS' : 'FAIL', `撥回 ${undo} / ${(net.exportReq?.items ?? []).length} 項`)
     if (!fs.existsSync(csvPath)) return add('露天導出 CSV＋ZIP', 'FAIL', `沒有下載到 CSV｜${file}`)
 
     // CSV：編碼、欄位、列數
@@ -562,9 +583,9 @@ async function testExport(page, browser) {
     if (imgCol < 0) problems.push('CSV 找不到「圖片1」欄')
     if (data.some((r) => r.length !== header.length)) problems.push('有列的欄位數和標題不同')
     if (data.length === 0) problems.push('CSV 沒有資料列')
-    if (data.length > (net.exportReq?.skuIds?.length ?? 0)) problems.push('CSV 列數多於勾選品項')
+    if (data.length > (exportCount() ?? 0)) problems.push('CSV 列數多於勾選品項')
     if (header.some((h) => h.includes('\uFFFD'))) problems.push('標題有亂碼')
-    add('露天導出：CSV 格式', problems.length ? 'FAIL' : 'PASS', `${big5 ? 'Big5' : 'UTF-8'}、${header.length} 欄、${data.length} 列（勾選 ${net.exportReq?.skuIds?.length ?? 0}）${problems.length ? '｜' + problems.join('、') : ''}`)
+    add('露天導出：CSV 格式', problems.length ? 'FAIL' : 'PASS', `${big5 ? 'Big5' : 'UTF-8'}、${header.length} 欄、${data.length} 列（勾選 ${exportCount() ?? 0}）${problems.length ? '｜' + problems.join('、') : ''}`)
 
     // ZIP：檔名和 CSV「圖片1」對得上
     const photoCount = net.exportReq?.photoSkuIds?.length ?? 0

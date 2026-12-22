@@ -148,15 +148,22 @@ export async function runRules({ api, must, q, check, login, jars, key, sleep, s
     check(`${T}：?sale=`, '?sale=undefined 封存回 404，單卡預購沒被封存', badArchive.status === 404 && preStatus !== 'ARCHIVED', `${badArchive.status}；預購狀態 ${preStatus}`)
     check(`${T}：?sale=`, '?sale=abc 導出露天回 404', badRuten.status === 404, `${badRuten.status} ${badRuten.data?.error ?? ''}`)
 
-    // ---------- 6 露天上架同時只能一次：結束舊的、開新的，再恢復舊的 → 409 ----------
-    const stock = () => must('admin', 'POST', `/api/admin/boxes/${R}/sales`, { kind: 'STOCK', items: [{ skuId: sku.K, qty: 1 }] })
-    const stockIds = async () => (await q(`SELECT id FROM sales WHERE box_id = $1 AND kind = 'STOCK' ORDER BY id`, [boxId])).map((r) => r.id)
-    await stock()
-    const [s1] = await stockIds()
-    await must('admin', 'POST', `/api/admin/boxes/${R}/archive?sale=${s1}`, { archive: true })
-    await stock()
-    const restore = await api('admin', 'POST', `/api/admin/boxes/${R}/archive?sale=${s1}`, { archive: false })
-    check(`${T}：露天上架`, '已有另一次進行中時，恢復舊的露天上架回 409', restore.status === 409, restore.data?.error)
+    // ---------- 6 舊的露天上架：不能再建立、不能恢復；歷史頁看當時的露天價與張數，不是現在的 ----------
+    const newStock = await api('admin', 'POST', `/api/admin/boxes/${R}/sales`, { kind: 'STOCK', items: [{ skuId: sku.K, qty: 1 }] })
+    check(`${T}：露天上架`, '不能再建立上架露天（改到露天・庫存）', newStock.status === 400 && /露天・庫存/.test(newStock.data?.error ?? ''), newStock.data?.error)
+    // 模擬搬移前的舊資料：一次已結束的露天上架，當時露天價 111、手上 2 張
+    const [{ id: oldStock }] = await q(`INSERT INTO sales (box_id, kind, status, status_before_archive) VALUES ($1, 'STOCK', 'ARCHIVED', 'DRAFT') RETURNING id`, [boxId])
+    await q(`INSERT INTO sale_items (sale_id, sku_id, pulled_qty, ruten_price) VALUES ($1, $2, 2, 111)`, [oldStock, sku.K])
+    await must('admin', 'PUT', `/api/admin/boxes/${R}/ruten`, { items: [{ skuId: sku.K, rutenPrice: 222 }] })
+    const hist = await must('admin', 'GET', `/api/admin/boxes/${R}/ruten?sale=${oldStock}`)
+    const hk = hist.items?.find((i) => i.skuId === sku.K)
+    check(`${T}：露天上架`, '已結束的露天上架看當時的露天價（111），現在改成 222 不影響', hist.box?.history === true && hk?.rutenPrice === 111, `history ${hist.box?.history}；露天價 ${hk?.rutenPrice}、張數 ${hk?.qty}`)
+    const live = await must('admin', 'GET', `/api/admin/boxes/${R}/ruten`)
+    check(`${T}：露天上架`, '現在的露天・庫存看品項上的露天價 222', live.items?.find((i) => i.skuId === sku.K)?.rutenPrice === 222)
+    const histOp = await api('admin', 'PATCH', `/api/admin/boxes/${R}/ruten?sale=${oldStock}`, { op: 'restock', skuId: sku.K, qty: 1 })
+    check(`${T}：露天上架`, '已結束的露天上架只能看（改庫存 409）', histOp.status === 409, histOp.data?.error)
+    const restore = await api('admin', 'POST', `/api/admin/boxes/${R}/archive?sale=${oldStock}`, { archive: false })
+    check(`${T}：露天上架`, '舊的露天上架不能恢復（已併進露天・庫存）', restore.status === 409, restore.data?.error)
 
     console.log(`規則測試盒 ${R}（販售 ${saleId}）`)
     return R

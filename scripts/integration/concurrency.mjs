@@ -1,5 +1,5 @@
 // 整合測試：多人同時編輯與我的訂單範圍（純 API），用獨立的測試盒 ZCONxxxx
-// 1 露天手上張數：兩人同時從 3 按 − 存成 2 → 結果 1；套用後變負數整批不存
+// 1 露天・庫存：兩人同時扣減不互相蓋掉、搶最後一張撥給露天只成功一個；群內現貨加購與撥給露天搶最後一張也只成功一個
 // 2 開盒配卡：兩人都看到未填，先存的生效，後存的回 409 並帶最新張數
 // 3 我的訂單：結束且結清的盒子不在預設清單，在 ?history=1
 export async function runConcurrency({ api, must, q, check, login, key, sleep, stamp }) {
@@ -13,29 +13,29 @@ export async function runConcurrency({ api, must, q, check, login, key, sleep, s
     const skuA = rows.find((r) => r.num === `${X}-001`).id
     const skuB = rows.find((r) => r.num === `${X}-002`).id
 
-    // ---------- 1 露天手上張數 ----------
-    await must('admin', 'POST', `/api/admin/boxes/${X}/sales`, { kind: 'STOCK', items: [{ skuId: skuA, qty: 3 }, { skuId: skuB, qty: 1 }] })
-    const [{ id: stockId }] = await q(`SELECT s.id FROM sales s JOIN boxes b ON b.id = s.box_id WHERE b.code = $1 AND s.kind = 'STOCK'`, [X])
-    const stockQty = async (skuId) => (await q(`SELECT pulled_qty FROM sale_items WHERE sale_id = $1 AND sku_id = $2`, [stockId, skuId]))[0].pulled_qty
-    const ruten = `/api/admin/boxes/${X}/ruten?sale=${stockId}`
-    const both = await Promise.all([
-        api('admin', 'PATCH', ruten, { setQty: [{ skuId: skuA, from: 3, qty: 2 }], soldOnRuten: false }),
-        api('E', 'PATCH', ruten, { setQty: [{ skuId: skuA, from: 3, qty: 2 }], soldOnRuten: false }),
-    ])
-    const a = await stockQty(skuA)
-    check(`${T}：露天張數`, '兩人同時從 3 按 − 存成 2，結果是 1', both.every((r) => r.data?.success) && a === 1, `張數 ${a}；${both.map((r) => r.data?.message ?? r.data?.error ?? '成功').join('／')}`)
-    check(`${T}：露天張數`, '後存的人收到「其他人剛調過」提示', both.some((r) => /其他人剛調過/.test(r.data?.message ?? '')))
-    await must('admin', 'PATCH', ruten, { setQty: [{ skuId: skuB, from: 1, qty: 0 }], soldOnRuten: false })
-    const neg = await api('E', 'PATCH', ruten, { setQty: [{ skuId: skuB, from: 1, qty: 0 }, { skuId: skuA, from: 1, qty: 2 }], soldOnRuten: false })
-    const [b, a2] = [await stockQty(skuB), await stockQty(skuA)]
-    check(`${T}：露天張數`, '套用後變負數：整批不存（409）', neg.status === 409 && b === 0 && a2 === 1, `${neg.status} ${neg.data?.error ?? ''}；B ${b}、A ${a2}`)
+    // ---------- 1 露天・庫存：每個庫存操作先鎖卡盒，同時操作依序執行 ----------
+    const ruten = `/api/admin/boxes/${X}/ruten`
+    const stockOf = async (skuId) => (await q(`SELECT on_hand_qty AS "onHand", ruten_qty AS ruten FROM card_skus WHERE id = $1`, [skuId]))[0]
+    const op = (who, kind, skuId, qty) => api(who, 'PATCH', ruten, { op: kind, skuId, qty })
+    await must('admin', 'PATCH', ruten, { op: 'restock', skuId: skuA, qty: 3 })
+    const both = await Promise.all([op('admin', 'deduct', skuA, 1), op('E', 'deduct', skuA, 1)])
+    const a = await stockOf(skuA)
+    check(`${T}：露天・庫存`, '兩人同時從 3 張各扣 1，結果是 1（不會互相蓋掉）', both.every((r) => r.data?.success) && a.onHand === 1, `手上 ${a.onHand}；${both.map((r) => r.data?.error ?? '成功').join('／')}`)
+    const race = await Promise.all([op('admin', 'allot', skuA, 1), op('E', 'allot', skuA, 1)])
+    const a2 = await stockOf(skuA)
+    const st = race.map((r) => r.status).sort()
+    check(`${T}：露天・庫存`, '搶最後一張撥給露天：一個成功、一個擋下', st[0] === 200 && st[1] === 409 && a2.ruten === 1, `${st.join('、')}；在露天 ${a2.ruten}`)
+    const over = await op('admin', 'deduct', skuA, 1)
+    check(`${T}：露天・庫存`, '都撥給露天了：扣減手上現貨擋下（還能賣不能小於 0）', over.status === 409 && (await stockOf(skuA)).onHand === 1, `${over.status} ${over.data?.error ?? ''}`)
+    // 收回來，後面的預購從 0 開始
+    await must('admin', 'PATCH', ruten, { op: 'return', skuId: skuA, qty: 1 })
+    await must('admin', 'PATCH', ruten, { op: 'deduct', skuId: skuA, qty: 1 })
     // 露天改價：兩人都看到未指定，助手先存 500，店長後存 600 → 409 帶最新露天價，不覆寫
     const rutenPrice = async (skuId) => (await q(`SELECT ruten_price FROM card_skus WHERE id = $1`, [skuId]))[0].ruten_price
     await must('E', 'PUT', ruten, { items: [{ skuId: skuA, rutenPrice: 500, expected: null }] })
     const lateRuten = await api('admin', 'PUT', ruten, { items: [{ skuId: skuA, rutenPrice: 600, expected: null }, { skuId: skuB, rutenPrice: 700, expected: null }] })
     const [ra, rb] = [await rutenPrice(skuA), await rutenPrice(skuB)]
     check(`${T}：露天改價`, '對方先存了，後存的回 409 並帶最新露天價、整批不存', lateRuten.status === 409 && lateRuten.data?.conflicts?.[0]?.value === 500 && ra === 500 && rb === null, `${lateRuten.status} ${lateRuten.data?.error ?? ''}；A ${ra}、B ${rb}`)
-    await must('admin', 'POST', `/api/admin/boxes/${X}/archive?sale=${stockId}`, { archive: true })
 
     // ---------- 2 開盒配卡：先存的生效，後存的回 409 ----------
     await must('admin', 'POST', `/api/admin/boxes/${X}/sales`, {
@@ -81,6 +81,14 @@ export async function runConcurrency({ api, must, q, check, login, key, sleep, s
     await must('K', 'POST', '/api/order', { boxId, items: [{ skuId: skuB, qty: 1 }], submissionKey: key() })
     const t2 = await lobbyTotal()
     check(`${T}：大廳剩卡`, '買剩卡後大廳剩卡數立刻減少（不用等快取過期）', t1 === 2 && t2 === 1, `買前 ${t1}、買後 ${t2}`)
+    // 剩最後一張 A：群友加購和店長撥給露天同時按，只會成功一個，還能賣不會小於 0
+    const [buy, allot] = await Promise.all([
+        api('K', 'POST', '/api/order', { boxId, items: [{ skuId: skuA, qty: 1 }], submissionKey: key() }),
+        op('admin', 'allot', skuA, 1),
+    ])
+    const okCount = [buy.data?.success, allot.data?.success].filter(Boolean).length
+    const t3 = await lobbyTotal()
+    check(`${T}：一份庫存`, '群內加購與撥給露天搶最後一張：只成功一個', okCount === 1 && (t3 ?? 0) === 0, `加購 ${buy.status}、撥出 ${allot.status}；大廳剩 ${t3}`)
 
     const has = (r) => (r.orders ?? []).some((o) => o.box.code === X)
     const before = await must('J', 'GET', '/api/my/orders')

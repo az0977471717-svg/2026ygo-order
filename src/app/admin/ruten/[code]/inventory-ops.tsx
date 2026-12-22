@@ -18,6 +18,7 @@ export type StockView = {
     onHand: number
     ruten: number
     sold: number
+    shop: number // 群內現貨已賣
     available: number
     inPreorder: boolean
     pending: boolean
@@ -32,7 +33,7 @@ const itemLabel = (i: RutenItem, itemMode: boolean) => `${i.cardNumber}${itemMod
 
 // 每種操作最多幾張（0 = 不能做）
 function limitOf(kind: InventoryOp['kind'], s: StockView) {
-    const raw = { leftover: s.leftover, onHand: s.onHand, ruten: s.ruten, sold: s.sold }
+    const raw = { leftover: s.leftover, onHand: s.onHand, ruten: s.ruten, sold: s.sold, shop: s.shop }
     switch (kind) {
         case 'allot':
             return s.pending ? 0 : allotLimit(raw, s.leftoverUsable)
@@ -216,9 +217,10 @@ export function InventoryPanel({
     const shown = items.filter(
         (i) =>
             matches(i) &&
-            (batch.mode === 'return' ? i.stock.ruten > 0 : batch.mode === 'restock' || all || q || hasStock(i.stock))
+            (batch.mode === 'return' ? i.stock.ruten > 0 : batch.mode === 'restock' || batch.mode === 'price' || all || q || hasStock(i.stock))
     )
     const anyOnRuten = items.some((i) => i.stock.ruten > 0)
+    const anyShop = items.some((i) => i.stock.shop > 0)
     const allShownPicked = shown.length > 0 && shown.every((i) => batch.picked[i.skuId])
     const sum = (f: (s: StockView) => number) => items.reduce((n, i) => n + f(i.stock), 0)
     const anyPreorder = items.some((i) => i.stock.inPreorder)
@@ -241,6 +243,9 @@ export function InventoryPanel({
                         <button type="button" onClick={() => void batch.enter('restock')} className="border rounded-lg px-2.5 py-1.5 text-xs text-slate-700">
                             批次補貨
                         </button>
+                        <button type="button" onClick={() => void batch.enter('price')} className="border rounded-lg px-2.5 py-1.5 text-xs text-slate-700">
+                            設定現貨價
+                        </button>
                     </div>
                 )}
             </div>
@@ -248,7 +253,9 @@ export function InventoryPanel({
                 <p className="text-xs bg-sky-50 text-sky-900 rounded-lg px-3 py-2">
                     {batch.mode === 'return'
                         ? `批次撥回：勾選要從露天收回的品項（每項全部撥回，導出標記一起清掉）。`
-                        : `批次補貨：在要補的品項填張數（1 ~ 999），最後按一次儲存。要扣減請用一般模式那一列的 ⋯。`}
+                        : batch.mode === 'price'
+                          ? `設定現貨價：群友在群內現貨買的價格。空白 = 沿用群友價（灰字）${itemMode ? '；周邊沒有群友價，要填了才賣' : ''}。改價只影響之後的下單，也會成為露天公式的基準價。`
+                          : `批次補貨：在要補的品項填張數（1 ~ 999），最後按一次儲存。要扣減請用一般模式那一列的 ⋯。`}
                 </p>
             )}
             <div className="flex flex-wrap gap-2 text-xs">
@@ -256,6 +263,7 @@ export function InventoryPanel({
                     ['還能賣', sum((s) => s.available)],
                     ['在露天', sum((s) => s.ruten)],
                     ['露天已賣', sum((s) => s.sold)],
+                    ...(anyShop ? [['群內已賣', sum((s) => s.shop)] as const] : []),
                     ['手上現貨', sum((s) => s.onHand)],
                 ].map(([label, v]) => (
                     <span key={label} className="bg-gray-100 rounded-lg px-2.5 py-1">
@@ -301,8 +309,9 @@ export function InventoryPanel({
                                 <th className="text-right font-normal">手上現貨</th>
                                 <th className="text-right font-normal">在露天</th>
                                 <th className="text-right font-normal">露天已賣</th>
+                                {anyShop && <th className="text-right font-normal">群內已賣</th>}
                                 <th className="text-right font-normal">還能賣</th>
-                                <th className="text-right font-normal">{batch.mode === 'restock' ? '補' : ''}</th>
+                                <th className="text-right font-normal">{batch.mode === 'restock' ? '補' : batch.mode === 'price' ? '現貨價' : ''}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -319,14 +328,26 @@ export function InventoryPanel({
                                         <span className="font-medium">{itemLabel(i, itemMode)}</span>
                                         <span className="block text-[10px] text-gray-400 truncate max-w-[12rem]">{i.name}</span>
                                         {i.stock.pending && <span className="inline-block mt-0.5 rounded-full bg-amber-100 text-amber-800 px-1.5 text-[10px]">預購還沒公布配卡</span>}
+                                        {batch.mode !== 'price' && <ShopPriceText item={i} />}
                                     </td>
                                     {anyPreorder && <td className="text-right tabular-nums">{i.stock.inPreorder ? i.stock.leftover : '—'}</td>}
                                     <td className="text-right tabular-nums">{add ? `${i.stock.onHand} → ${i.stock.onHand + add}` : i.stock.onHand}</td>
                                     <td className="text-right tabular-nums">{i.stock.ruten}</td>
                                     <td className="text-right tabular-nums">{i.stock.sold}</td>
+                                    {anyShop && <td className="text-right tabular-nums">{i.stock.shop}</td>}
                                     <td className="text-right tabular-nums font-bold text-sm">{add ? `${i.stock.available} → ${i.stock.available + add}` : i.stock.available}</td>
                                     <td className="text-right pl-2">
-                                        {batch.mode === 'restock' ? (
+                                        {batch.mode === 'price' ? (
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={batch.drafts[i.skuId] ?? ''}
+                                                onChange={(e) => batch.setDraft(i.skuId, e.target.value)}
+                                                placeholder={i.groupPrice === null ? '未定' : String(i.groupPrice)}
+                                                aria-label={`現貨價 ${itemLabel(i, itemMode)}`}
+                                                className="w-20 border rounded-lg px-2 py-1.5 text-right text-base sm:text-xs placeholder:text-gray-300"
+                                            />
+                                        ) : batch.mode === 'restock' ? (
                                             <input
                                                 type="text"
                                                 inputMode="numeric"
@@ -353,14 +374,18 @@ export function InventoryPanel({
                 </div>
             )}
             <p className="text-[10px] text-gray-400">
-                還能賣 ＝ {anyPreorder ? '預購剩卡 ＋ ' : ''}手上現貨 − 在露天 − 露天已賣（{unit}）。撥給露天後，群內現貨加購能買的會同步變少。
+                還能賣 ＝ {anyPreorder ? '預購剩卡 ＋ ' : ''}手上現貨 − 在露天 − 露天已賣 − 群內已賣（{unit}）。群內現貨和露天共用這份庫存：撥給露天的群內就買不到。
             </p>
             {batch.mode && (
                 <div className="sticky bottom-0 -mx-4 px-4 py-2.5 bg-white border-t border-slate-200 flex items-center justify-between gap-2">
                     <span className="text-xs text-gray-700">
                         {batch.mode === 'return'
                             ? `已勾 ${batch.pickedItems.length} 項，共 ${batch.returnTotal} ${unit}`
-                            : batch.restock.invalid > 0
+                            : batch.mode === 'price'
+                              ? batch.prices.invalid > 0
+                                  ? `有 ${batch.prices.invalid} 格價格不對（要 0 以上的整數，空白 = 沿用群友價）`
+                                  : `改了 ${batch.prices.changed.length} 項`
+                              : batch.restock.invalid > 0
                               ? `有 ${batch.restock.invalid} 格張數不對（要 1 ~ 999 的整數）`
                               : `補 ${batch.restock.items.length} 項，共 ${batch.restock.total} ${unit}`}
                     </span>
@@ -371,7 +396,14 @@ export function InventoryPanel({
                         <button
                             type="button"
                             onClick={() => void batch.submit()}
-                            disabled={batch.saving || (batch.mode === 'return' ? batch.pickedItems.length === 0 : batch.restock.items.length === 0 || batch.restock.invalid > 0)}
+                            disabled={
+                                batch.saving ||
+                                (batch.mode === 'return'
+                                    ? batch.pickedItems.length === 0
+                                    : batch.mode === 'price'
+                                      ? batch.prices.changed.length === 0 || batch.prices.invalid > 0
+                                      : batch.restock.items.length === 0 || batch.restock.invalid > 0)
+                            }
                             className="rounded-lg px-3 py-2 text-sm font-bold bg-slate-800 text-white disabled:opacity-40"
                         >
                             {batch.saving ? '儲存中…' : batch.mode === 'return' ? '撥回' : '儲存'}
@@ -381,6 +413,13 @@ export function InventoryPanel({
             )}
         </section>
     )
+}
+
+// 群內現貨價（品項名稱下的小字）：有現貨價用現貨價；沒有沿用群友價；都沒有就是群內現貨不賣
+function ShopPriceText({ item }: { item: StockItem }) {
+    if (item.shopPrice != null) return <span className="block text-[10px] text-violet-700">現貨價 ${item.shopPrice}</span>
+    if (item.groupPrice !== null) return <span className="block text-[10px] text-gray-400">現貨價沿用群友價 ${item.groupPrice}</span>
+    return <span className="block text-[10px] text-amber-700">沒有現貨價（群內現貨不賣）</span>
 }
 
 // 導出前確認每項撥出幾張（預設 = 能撥的全部）；導出就是撥出

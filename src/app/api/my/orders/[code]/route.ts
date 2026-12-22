@@ -44,7 +44,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         }
 
         const order = await prisma.order.findUnique({
-            where: { saleId_userId: { saleId: box.id, userId: user.id } },
+            where: { saleId_userId_round: { saleId: box.id, userId: user.id, round: 1 } },
             select: {
                 checkedOutAt: true,
                 checkoutTotal: true,

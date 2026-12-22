@@ -1,15 +1,17 @@
 // 後台以卡盒（型錄）為中心：一盒的販售整理成「進行中」與「紀錄」、清單分頁、狀態標籤
 // 前台與後台共用的純函式（瀏覽器端也會用，不可 import prisma）；規則見 box-sales.test.ts
 // - 單卡預購（kind = PREORDER）：一盒最多一次，卡盒發售前開
-// - 上架露天（kind = STOCK）：同時只能開一次（補貨在那次加張數），結束後可以再開；可以跟單卡預購同時進行
+// - 群內現貨（kind = SHOP）：一盒最多一個、不設期限、不結束（停止後可以再開；規則見 lib/shop/shop-rules）
+// - 上架露天（kind = STOCK）：舊資料，已併進露天・庫存，搬移後都已結束
 // - 結束（status = ARCHIVED）的販售列入紀錄；其他都算進行中（包含還沒公開的單卡預購）
 
 import { getBoxStatusBadge } from './box-status'
 import { isItemMode } from './category'
+import { SHOP_STATE_LABELS, shopState } from '@/lib/shop/shop-rules'
 
 export type SaleSummary = {
     id: number
-    kind: string // PREORDER | STOCK
+    kind: string // PREORDER | SHOP | STOCK
     status: string
     openAt: string | null
     closeAt: string | null
@@ -33,15 +35,20 @@ export type BoxSales = { sales: SaleSummary[]; stock?: BoxStock }
 export const isEnded = (s: Pick<SaleSummary, 'status'>) => s.status === 'ARCHIVED'
 export const preorderOf = (box: BoxSales) => box.sales.find((s) => s.kind === 'PREORDER') ?? null
 export const activeSales = (box: BoxSales) => box.sales.filter((s) => !isEnded(s))
-// 進行中的排前面：單卡預購 → 上架露天（新到舊）
-export const sortedActive = (box: BoxSales) =>
-    activeSales(box).sort((a, b) => Number(a.kind !== 'PREORDER') - Number(b.kind !== 'PREORDER') || b.id - a.id)
+// 進行中的排前面：單卡預購 → 群內現貨 → 上架露天（新到舊）
+const KIND_ORDER: Record<string, number> = { PREORDER: 0, SHOP: 1 }
+const kindOrder = (s: Pick<SaleSummary, 'kind'>) => KIND_ORDER[s.kind] ?? 2
+export const sortedActive = (box: BoxSales) => activeSales(box).sort((a, b) => kindOrder(a) - kindOrder(b) || b.id - a.id)
+
+// 群內現貨的狀態（準備中、預約公布、開放中、已停止）
+const shopStateOf = (s: SaleSummary, now = new Date()) =>
+    shopState({ status: s.status, openAt: s.openAt ? new Date(s.openAt) : null, leftoverClosedAt: s.leftoverClosedAt ? new Date(s.leftoverClosedAt) : null }, now)
 // 紀錄：結束的販售，新到舊
 export const endedSales = (box: BoxSales) => box.sales.filter(isEnded).sort((a, b) => b.id - a.id)
-// 販賣中：群友或露天現在買得到：單卡預購已公開（還沒結束）、有卡在露天、或手上現貨還有能賣的；還沒公開的單卡預購不算
+// 販賣中：群友或露天現在買得到：單卡預購已公開（還沒結束）、群內現貨開放中或預約公布、有卡在露天、或手上現貨還有能賣的；還沒公開的單卡預購不算
 // （舊的上架露天進行中也算，搬移後都會結束）
 export const isSelling = (box: BoxSales) =>
-    activeSales(box).some((s) => s.kind === 'STOCK' || s.status !== 'DRAFT') || (box.stock?.ruten ?? 0) > 0 || (box.stock?.handFree ?? 0) > 0
+    activeSales(box).some((s) => (s.kind === 'SHOP' ? ['OPEN', 'SCHEDULED'].includes(shopStateOf(s)) : s.kind === 'STOCK' || s.status !== 'DRAFT')) || (box.stock?.ruten ?? 0) > 0 || (box.stock?.handFree ?? 0) > 0
 // 單卡預購一盒只開一次：周邊商品不開放單卡預購；開過（不論結束沒有）就不能再開
 export const canStartPreorder = (box: BoxSales & { mode?: string }) => !isItemMode(box) && preorderOf(box) === null
 // 進行中的露天上架（同時只能一次）；沒有回傳 null
@@ -60,7 +67,7 @@ export function leftoverRutenMissing(s: Pick<SaleSummary, 'allocatedAt' | 'price
 export const exportSummary = (s: Pick<SaleSummary, 'exportedItems' | 'exportedQty'>, unit = '張') =>
     s.exportedItems > 0 ? `導出過 ${s.exportedItems} 項・${s.exportedQty} ${unit}` : '沒導出過'
 
-export const saleTitle = (s: Pick<SaleSummary, 'kind'>) => (s.kind === 'STOCK' ? '露天上架' : '單卡預購')
+export const saleTitle = (s: Pick<SaleSummary, 'kind'>) => (s.kind === 'STOCK' ? '露天上架' : s.kind === 'SHOP' ? '群內現貨' : '單卡預購')
 
 type Chip = { label: string; className: string; stripe: string }
 const STOCK_CHIP: Chip = { label: '露天上架中', className: 'bg-sky-100 text-sky-800', stripe: 'bg-sky-500' }
@@ -71,6 +78,11 @@ const IDLE_CHIP: Chip ={ label: '沒在賣', className: 'bg-gray-100 text-gray-7
 export function saleChip(s: SaleSummary, now: Date = new Date()): Chip {
     if (isEnded(s)) return { label: '已結束', className: 'bg-gray-100 text-gray-700', stripe: 'bg-gray-300' }
     if (s.kind === 'STOCK') return STOCK_CHIP
+    if (s.kind === 'SHOP') {
+        const st = shopStateOf(s, now)
+        const on = st === 'OPEN' || st === 'SCHEDULED'
+        return { label: `群內現貨${SHOP_STATE_LABELS[st]}`, className: on ? 'bg-violet-100 text-violet-800' : 'bg-gray-100 text-gray-700', stripe: on ? 'bg-violet-500' : 'bg-gray-300' }
+    }
     const badge = getBoxStatusBadge(s, now, { forAdmin: true })
     // 單卡預購還沒公開：寫清楚是哪一種販售的準備中
     return s.status === 'DRAFT' ? { ...badge, label: '單卡預購準備中' } : badge

@@ -101,6 +101,7 @@ async function loadLiveItems(box: LiveBox, db: Prisma.TransactionClient | typeof
             rarity: true,
             rutenPrice: true,
             rutenImageUrl: true,
+            shopPrice: true,
             card: { select: cardSelect },
             saleItems: preorder ? { where: { saleId: preorder.id }, select: { referencePrice: true, pulledQtyPrefilled: true } } : false,
         },
@@ -110,6 +111,7 @@ async function loadLiveItems(box: LiveBox, db: Prisma.TransactionClient | typeof
         const pre = s.saleItems?.[0]
         return {
             ...toRutenItem(box.name, s.id, s.rarity, s.card, { groupPrice: pre?.referencePrice ?? null, rutenPrice: s.rutenPrice, rutenImageUrl: s.rutenImageUrl }),
+            shopPrice: s.shopPrice,
             qty: inv.pending ? 0 : allotLimit(inv, inv.leftoverUsable),
             exportedAt: inv.exportedAt?.toISOString() ?? null,
             exportedQty: null,
@@ -267,7 +269,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 const qty = wanted.get(i.skuId) ?? i.qty
                 const s = i.stock
                 const plan = planInventoryOp(
-                    { leftover: s.leftover, onHand: s.onHand, ruten: s.ruten, sold: s.sold },
+                    { leftover: s.leftover, onHand: s.onHand, ruten: s.ruten, sold: s.sold, shop: s.shop },
                     { kind: 'allot', qty },
                     { pending: s.pending, leftoverUsable: s.leftoverUsable }
                 )

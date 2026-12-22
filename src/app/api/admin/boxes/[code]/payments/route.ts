@@ -93,7 +93,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
             if (!isAdmin(auth.user)) return NextResponse.json({ success: false, error: '只有管理員可以取消收款' }, { status: 403 })
             const ok = await prisma.$transaction(async (tx) => {
                 const o = await tx.order.findUnique({
-                    where: { saleId_userId: { saleId: sale.id, userId } },
+                    where: { saleId_userId_round: { saleId: sale.id, userId, round: 1 } },
                     select: { id: true, paidConfirmedAt: true, paidConfirmedBy: true, checkoutTotal: true },
                 })
                 if (!o?.paidConfirmedAt) return false

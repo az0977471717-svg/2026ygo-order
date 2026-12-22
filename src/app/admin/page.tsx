@@ -10,7 +10,7 @@ import BoxList, { rememberBox, type BoxSummary } from '@/app/admin/_components/b
 import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress, { buildProgress } from '@/app/admin/_components/box-progress'
 import { getPlayerAccess } from '@/lib/box/box-status'
-import { EMPTY_STOCK, canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type BoxStock } from '@/lib/box/box-sales'
+import { EMPTY_STOCK, canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type BoxStock, type SaleSummary } from '@/lib/box/box-sales'
 import { categoryLabel, isItemMode } from '@/lib/box/category'
 
 // 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與一次露天上架（規則見 lib/box/box-sales）
@@ -310,8 +310,8 @@ export default function AdminPage() {
                                         <PreorderCard key={s.id} box={box} stats={stats} admin={admin} />
                                     ))}
 
-                                {/* 露天・庫存：一盒一份庫存，導出露天、追加撥出、記賣出、補手上現貨都在這頁 */}
-                                <InventoryCard code={box.code} stock={box.stock ?? EMPTY_STOCK} itemMode={isItemMode(box)} />
+                                {/* 庫存：一盒一份庫存，群內現貨（公布、停止、現貨價）與露天（導出、追加撥出、記賣出、補手上現貨）都在這頁 */}
+                                <InventoryCard code={box.code} stock={box.stock ?? EMPTY_STOCK} itemMode={isItemMode(box)} shop={active.find((s) => s.kind === 'SHOP') ?? null} />
 
                                 {/* 賣這盒（單卡預購，一盒一次）：沒在賣時大按鈕；周邊商品沒有單卡預購，直接在露天・庫存補現貨 */}
                                 {admin && canStartPreorder(box) && <SellButtons code={box.code} big={!active.some((s) => s.kind === 'PREORDER')} />}
@@ -426,8 +426,8 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
     )
 }
 
-// 露天・庫存的一列：在露天、露天已賣、手上現貨合計，點進露天・庫存頁（導出露天、追加撥出、記賣出、補手上現貨）
-function InventoryCard({ code, stock, itemMode }: { code: string; stock: BoxStock; itemMode: boolean }) {
+// 庫存的一列：群內現貨狀態，加上在露天、露天已賣、手上現貨合計，點進庫存頁（群內現貨、導出露天、追加撥出、記賣出、補手上現貨）
+function InventoryCard({ code, stock, itemMode, shop }: { code: string; stock: BoxStock; itemMode: boolean; shop: SaleSummary | null }) {
     const unit = itemMode ? '件' : '張'
     const empty = stock.ruten === 0 && stock.sold === 0 && stock.onHand === 0
     return (
@@ -439,7 +439,13 @@ function InventoryCard({ code, stock, itemMode }: { code: string; stock: BoxStoc
                 🛒
             </span>
             <span className="flex-1 min-w-0">
-                <span className="block font-black text-slate-800">露天・庫存</span>
+                <span className="flex flex-wrap items-center gap-1.5 font-black text-slate-800">
+                    庫存
+                    {shop && (() => {
+                        const chip = saleChip(shop)
+                        return <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${chip.className}`}>{chip.label}</span>
+                    })()}
+                </span>
                 <span className="block text-xs text-gray-600">
                     {empty ? (
                         itemMode ? '還沒有現貨。手上有貨的話，進來補手上現貨、導出露天。' : '還沒有現貨。預購配完的剩卡、手上的現貨都在這裡上露天。'

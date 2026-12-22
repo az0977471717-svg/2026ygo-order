@@ -3,7 +3,7 @@
 //   npm run integration:clean -- --dry-run          列出會刪哪些卡盒，不動資料庫
 //   npm run integration:clean -- --yes              正式刪除
 //   加 --keep N 保留最近 N 次整合測試的卡盒（預設 2，0 = 全刪）
-// - 只認整合測試建的代號：ZINT、ZDRF、ZRUL、ZDIS、ZPAY、ZCON、ZRAR、ZPRV ＋ 4 碼執行編號；手動建的 Z 開頭卡盒（ZCUT、ZWIZ…）不動
+// - 只認整合測試建的代號：ZINT、ZDRF、ZRUL、ZDIS、ZPAY、ZCON、ZRAR、ZPRV、ZSHP ＋ 4 碼執行編號；手動建的 Z 開頭卡盒（ZCUT、ZWIZ…）不動
 // - 同一次執行的卡盒共用執行編號，以執行為單位保留最近 N 次
 // - 盒子底下的販售、品項、訂單、號碼牌、選卡連結、操作紀錄一起刪；全部在一個交易裡，出錯整批退回
 // - 只讀 .env：和 .env.prod、.env.friend 同一個資料庫主機或沒開 TEST_LOGIN 就拒絕執行（見 scripts/cdp/safety.mjs）
@@ -13,7 +13,7 @@ import { parseEnv } from 'node:util'
 import pg from 'pg'
 import { checkSafety } from '../cdp/safety.mjs'
 
-const PREFIXES = ['ZINT', 'ZDRF', 'ZRUL', 'ZDIS', 'ZPAY', 'ZCON', 'ZRAR', 'ZPRV']
+const PREFIXES = ['ZINT', 'ZDRF', 'ZRUL', 'ZDIS', 'ZPAY', 'ZCON', 'ZRAR', 'ZPRV', 'ZSHP']
 const CODE_RE = new RegExp(`^(${PREFIXES.join('|')})([0-9A-Z]{4})$`)
 
 const args = process.argv.slice(2)

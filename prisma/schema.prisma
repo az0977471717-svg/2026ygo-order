@@ -84,16 +84,16 @@ model Box {
 model Sale {
   id                  Int        @id @default(autoincrement())
   boxId               Int        @map("box_id")
-  kind                String     @default("PREORDER") // PREORDER 開團預購；STOCK 現貨（不開團、直接上露天，沒有預購時間）
+  kind                String     @default("PREORDER") // PREORDER 開團預購；SHOP 群內現貨（一盒最多一個、不設期限，賣庫存的還能賣）；STOCK 舊的露天上架（已併進露天・庫存，只剩唯讀歷史）
   status              String     @default("DRAFT") // DRAFT, OPEN, ALLOCATING, SETTLED, ARCHIVED
   statusBeforeArchive String?    @map("status_before_archive") // 封存前的狀態，重新開團時恢復；未封存為 null
-  openAt              DateTime?  @map("open_at") // 預購開放時間；現貨沒有；開團（公開）前必須填
+  openAt              DateTime?  @map("open_at") // 預購開放時間；群內現貨的公布時間（可預約）；開團（公開）前必須填
   closeAt             DateTime?  @map("close_at") // 截單時間；同上
   boxPrice            Int?       @map("box_price") // 保留給整盒販售
   allocatedAt         DateTime?  @map("allocated_at") // 公布配卡結果的時間；有值時玩家才看得到配卡結果
   ticketSeq           Int        @default(0) @map("ticket_seq") // 已發出的最大號碼牌；每次送出預購 +1
   pricesLockedAt      DateTime?  @map("prices_locked_at") // 價格定版時間；定版後玩家才能結帳，管理員改價需走「定版後改價」
-  leftoverClosedAt    DateTime?  @map("leftover_closed_at") // 群內剩卡加購關閉的時間（例如剩卡轉上露天）；null = 開放。管理員代加不受影響
+  leftoverClosedAt    DateTime?  @map("leftover_closed_at") // 預購：群內剩卡加購關閉的時間（舊流程）；群內現貨：停止的時間（null = 沒停止）。管理員代加不受影響
   createdAt           DateTime   @default(now()) @map("created_at")
   box                 Box        @relation(fields: [boxId], references: [id])
   items               SaleItem[]
@@ -144,20 +144,21 @@ model Card {
 // 4. 品項（卡片 × 稀有度）：型錄，只記稀有度；價格、開出張數等販售資料在 sale_items
 //    號碼牌掛在品項上，屬於哪次販售由訂單（orders.sale_id）決定
 model CardSku {
-  id        Int               @id @default(autoincrement())
-  cardId    Int               @map("card_id")
-  rarity    String // N, R, SR, UR, SER, QCSER
+  id              Int               @id @default(autoincrement())
+  cardId          Int               @map("card_id")
+  rarity          String // N, R, SR, UR, SER, QCSER
   // 露天資料一個品項一份（不分哪次販售）；已結束的露天上架看的是當時 sale_items 上的副本
-  rutenPrice    Int?    @map("ruten_price") // 露天上架價個別指定；null = 依匯出設定的公式從群友價計算
-  rutenImageUrl String? @map("ruten_image_url") // 露天主圖：這個稀有度的實卡照片（R2 網址）；導出時放進 images.zip
-  // 一份庫存（lib/inventory）：還能賣 = 預購剩卡 + 手上現貨 − 在露天 − 露天已賣
-  onHandQty       Int       @default(0) @map("on_hand_qty") // 手上現貨：不是預購開出的卡，累計進貨（補貨 +N、扣減 −N；記露天賣出不扣這個）
-  rutenQty        Int       @default(0) @map("ruten_qty") // 在露天：撥給露天、還沒賣也沒撥回的張數
-  rutenSoldQty    Int       @default(0) @map("ruten_sold_qty") // 露天已賣（累計）
-  rutenExportedAt DateTime? @map("ruten_exported_at") // 建過露天賣場（導出過 CSV）的時間；null = 沒建過，導出時預設勾選；全部撥回時清掉
-  card      Card              @relation(fields: [cardId], references: [id])
-  tickets   OrderCardTicket[]
-  saleItems SaleItem[]
+  rutenPrice      Int?              @map("ruten_price") // 露天上架價個別指定；null = 依匯出設定的公式從群友價計算
+  rutenImageUrl   String?           @map("ruten_image_url") // 露天主圖：這個稀有度的實卡照片（R2 網址）；導出時放進 images.zip
+  // 一份庫存（lib/inventory）：還能賣 = 預購剩卡 + 手上現貨 − 在露天 − 露天已賣 − 群內現貨已賣（群內現貨已賣用明細算，不另外存）
+  onHandQty       Int               @default(0) @map("on_hand_qty") // 手上現貨：不是預購開出的卡，累計進貨（補貨 +N、扣減 −N；記露天賣出不扣這個）
+  rutenQty        Int               @default(0) @map("ruten_qty") // 在露天：撥給露天、還沒賣也沒撥回的張數
+  rutenSoldQty    Int               @default(0) @map("ruten_sold_qty") // 露天已賣（累計）
+  rutenExportedAt DateTime?         @map("ruten_exported_at") // 建過露天賣場（導出過 CSV）的時間；null = 沒建過，導出時預設勾選；全部撥回時清掉
+  shopPrice       Int?              @map("shop_price") // 群內現貨價；null = 沿用預購的群友價（沒有預購的品項要填了才賣）；改價只影響之後的下單
+  card            Card              @relation(fields: [cardId], references: [id])
+  tickets         OrderCardTicket[]
+  saleItems       SaleItem[]
 
   @@unique([cardId, rarity])
   @@map("card_skus")
@@ -178,13 +179,15 @@ model Order {
   checkoutTotal        Int?              @map("checkout_total") // 結帳當下確認的單卡總額
   paidConfirmedAt      DateTime?         @map("paid_confirmed_at") // 店長（或助手）確認收到結帳金額（checkout_total）的時間；系統不經手金流，只記錄確認；補結帳另由補收（order_adjustments）確認
   paidConfirmedBy      String?           @map("paid_confirmed_by") // 確認收款的人（users.id）
+  round                Int               @default(1) // 群友在這次販售的第幾張訂單：預購固定 1；群內現貨結帳後再買開新的一張（+1）
+  deliveredAt          DateTime?         @map("delivered_at") // 店長標記已交卡的時間（群內現貨用）；null = 還沒交
   sale                 Sale              @relation(fields: [saleId], references: [id])
   user                 User              @relation(fields: [userId], references: [id])
   tickets              OrderCardTicket[]
   adjustments          OrderAdjustment[]
   submissions          OrderSubmission[]
 
-  @@unique([saleId, userId])
+  @@unique([saleId, userId, round])
   // 只用 userId 查（我的訂單、會員資料）：上面的 (saleId, userId) 唯一索引用不到
   @@index([userId])
   @@map("orders")
@@ -219,6 +222,7 @@ model OrderCardTicket {
   isAllocated       Boolean   @default(false) @map("is_allocated")
   allocatedAt       DateTime? @map("allocated_at") // 配到的時間（公布配卡、買剩卡 / 代加、退卡遞補）；分卡分組判斷「後來加的」用；舊資料為 null
   unitPriceSnapshot Int?      @map("unit_price_snapshot") // 結帳時鎖定的單價；null = 尚未結帳
+  orderedPrice      Int?      @map("ordered_price") // 群內現貨下單當下的單價（結帳時複製到 unit_price_snapshot）；預購為 null
   refundedAmount    Int       @default(0) @map("refunded_amount") // 定版後修正價格已退給這張的累計金額（PRICE_CHANGE）；有效價 = 結帳單價 − 這個
   createdAt         DateTime  @default(now()) @map("created_at")
   cancelledAt       DateTime? @map("cancelled_at")

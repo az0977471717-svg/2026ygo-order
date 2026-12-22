@@ -17,6 +17,7 @@ import { runDisable } from './disable.mjs'
 import { runConcurrency } from './concurrency.mjs'
 import { runPrivacy } from './privacy.mjs'
 import { runRarity } from './rarity.mjs'
+import { runShop } from './shop.mjs'
 import { runPayment } from './payment.mjs'
 
 checkSafety()
@@ -37,6 +38,7 @@ let DISABLE = null
 let CONCURRENCY = null
 let PRIVACY = null
 let RARITY = null
+let SHOP = null
 let PAYMENT = null
 const check = (step, name, ok, note = '') => {
     results.push({ step, name, ok: !!ok, note })
@@ -583,13 +585,15 @@ try {
 
     // ---------- 重新匯入不加回稀有度、勾選範圍批次改名／刪除稀有度（純 API，另一盒 ZRARxxxx，見 rarity.mjs） ----------
     RARITY = await runRarity({ api, must, q, check, key, stamp })
+// ---------- 群內現貨後台（另一盒 ZSHPxxxx，見 shop.mjs） ----------
+SHOP = await runShop({ api, must, q, check, jars, key, stamp })
 
     // ---------- 確認收款、代結帳、調低張數要不要填原因（純 API，另一盒 ZPAYxxxx，見 payment.mjs） ----------
     PAYMENT = await runPayment({ api, must, q, check, login, jars, key, sleep, stamp })
 } catch (e) {
     check('!', '腳本中斷', false, e.message)
 } finally {
-    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, PAYMENT, results }, null, 2))
+    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, SHOP, PAYMENT, results }, null, 2))
     const fail = results.filter((r) => !r.ok).length
     console.log(`\n共 ${results.length} 項，失敗 ${fail} 項；截圖在 ${outDir}`)
     await browser.close()

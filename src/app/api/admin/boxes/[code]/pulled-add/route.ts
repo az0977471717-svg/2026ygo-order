@@ -4,7 +4,7 @@ import { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
-import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { BoxConflict, lockSaleInBox } from '@/lib/core/box-lock'
 import { fillAfterIncrease } from '@/lib/order/leftover'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { parseAppendRequestId } from '@/lib/box/append-request'
@@ -61,7 +61,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
 
         const result = await prisma.$transaction(async (tx) => {
             // 鎖住卡盒：與公布配卡、剩卡加購、退卡遞補依序執行
-            const current = await lockBox(tx, found.id)
+            const current = await lockSaleInBox(tx, found.id, found.boxId)
             if (!current) throw new BoxConflict('找不到此卡盒')
             if (current.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，不能再加開出張數')
 

@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
 import { revalidateBox } from '@/lib/box/catalog'
-import { BoxConflict, lockBox } from '@/lib/core/box-lock'
+import { BoxConflict, lockSaleInBox } from '@/lib/core/box-lock'
 import { groupIdsBy } from '@/lib/core/group-ids'
 import { fillAfterIncrease } from '@/lib/order/leftover'
 import { loadInventory, type InventoryItem } from '@/lib/inventory/inventory'
@@ -40,9 +40,13 @@ async function shortMessage(tx: Prisma.TransactionClient, short: InventoryItem[]
     const lines = short.map((s) => {
         const lack = -available(s)
         const back = Math.min(lack, s.ruten)
+        // 撥不回來的：先算群內現貨賣掉的（可以代為退卡收回），剩下的是露天已賣
+        const shop = Math.min(lack - back, s.shop)
+        const gone = lack - back - shop
         const parts = [
             back > 0 && `先到露天／庫存頁撥回 ${back} 張`,
-            lack > back && `${back > 0 ? '另外 ' : ''}${lack - back} 張已在露天賣出、無法撥回（要處理瑕疵卡，請先代為退卡選「不遞補」再調低）`,
+            shop > 0 && `${back > 0 ? '另外 ' : ''}${shop} 張已在群內現貨賣出（要收回請先代為退卡）`,
+            gone > 0 && `${back + shop > 0 ? '另外 ' : ''}${gone} 張已在露天賣出、無法撥回（要處理瑕疵卡，請先代為退卡選「不遞補」再調低）`,
         ].filter(Boolean)
         return `${label(s.skuId)}：調低後還能賣會變成 ${available(s)}，${parts.join('；')}`
     })
@@ -106,7 +110,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
 
         const { decreased, promotedCount } = await prisma.$transaction(async (tx) => {
             // 鎖住卡盒：與公布配卡、剩卡加購依序執行，「是否已公布」與原本的張數都以交易內讀到的為準
-            const current = await lockBox(tx, found.id)
+            const current = await lockSaleInBox(tx, found.id, found.boxId)
             if (!current) throw new BoxConflict('找不到此卡盒')
             if (current.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，無法修改配卡')
 
@@ -259,7 +263,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         // 避免檢查完到寫入之間有人結帳（結帳也會先鎖卡盒，會等公布完成後才進行）
         const { demand, allocated, revokedLinks } = await prisma.$transaction(
             async (tx) => {
-                const current = await lockBox(tx, found.id)
+                const current = await lockSaleInBox(tx, found.id, found.boxId)
                 if (!current) throw new BoxConflict('找不到此卡盒')
                 // 公布會把狀態改成配卡中，封存的卡盒不能公布（否則等於偷偷重新開團）
                 if (current.status === 'ARCHIVED') throw new BoxConflict('這盒的單卡預購已結束，無法修改配卡')
@@ -279,7 +283,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                         tx.orderCardTicket.count({ where: pendingReturnWhere(found.id) }),
                         tx.orderCardTicket.count({ where: { status: 'CANCELLED', cancelledAt: { gt: since }, order: { saleId: found.id } } }),
                         tx.orderCardTicket.count({ where: { status: 'ACTIVE', isAllocated: true, allocatedAt: { gt: since }, order: { saleId: found.id } } }),
-                        tx.cardSku.count({ where: { saleItems: { some: { saleId: found.id } }, OR: [{ rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } }),
+                        tx.cardSku.count({ where: { saleItems: { some: { saleId: found.id } }, OR: [{ rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }, { tickets: { some: { status: 'ACTIVE', order: { sale: { kind: 'SHOP' } } } } }] } }),
                     ])
                     const blocked = republishBlock({ published: true, pendingReturns, returnedAfterPublish, addedAfterPublish, rutenItems })
                     if (blocked) throw new BoxConflict(blocked)

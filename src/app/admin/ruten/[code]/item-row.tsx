@@ -103,7 +103,8 @@ export default function ItemRow({
                     {/* 標題完整顯示：單行、太長時左右滑動（不截成 ...） */}
                     <span className="block scroll-line font-bold text-slate-900">{title || '（名稱為空）'}</span>
                     <span className="block scroll-line text-[11px] text-gray-500">
-                        {!itemMode && <>群友價 {i.groupPrice === null ? '未定價' : formatPrice(i.groupPrice)}・</>}
+                        {/* 露天公式的基準價：有現貨價用現貨價，沒有用群友價 */}
+                    {i.shopPrice != null ? <>現貨價 {formatPrice(i.shopPrice)}・</> : !itemMode && <>群友價 {i.groupPrice === null ? '未定價' : formatPrice(i.groupPrice)}・</>}
                         料號 {buildRutenItemCode(i, { boxCode, itemMode })}
                         {!i.rutenImageUrl && !i.refImageUrl && i.qty > 0 && <span className="text-amber-600">・沒有圖</span>}
                     </span>

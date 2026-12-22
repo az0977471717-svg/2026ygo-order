@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/core/prisma'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { EMPTY_STOCK, type BoxStock, type SaleSummary } from './box-sales'
+import { shopSoldBySku } from '@/lib/inventory/shop-sold'
 
 // 後台卡盒清單（後台首頁、卡盒功能頁頁首的切換卡盒共用；格式見 admin/_components/box-list 的 BoxSummary）
 // 每盒帶上所有販售（單卡預購、每一次露天上架，見 lib/box/box-sales）與待審核退卡數
@@ -71,9 +72,11 @@ async function summarize(rows: Row[], shopId: string) {
         // 庫存：有手上現貨、在露天或露天已賣的品項
         prisma.cardSku.findMany({
             where: { card: { boxId: { in: rows.map((b) => b.id) } }, OR: [{ onHandQty: { gt: 0 } }, { rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] },
-            select: { onHandQty: true, rutenQty: true, rutenSoldQty: true, card: { select: { boxId: true } } },
+            select: { id: true, onHandQty: true, rutenQty: true, rutenSoldQty: true, card: { select: { boxId: true } } },
         }),
     ])
+    // 群內現貨賣掉的也從手上現貨扣（跟露天一樣先用手上現貨）
+    const shopSold = await shopSoldBySku(prisma, skuRows.map((s) => s.id))
     const stockByBox = new Map<number, BoxStock>()
     for (const s of skuRows) {
         const t = stockByBox.get(s.card.boxId) ?? { ...EMPTY_STOCK }
@@ -81,7 +84,7 @@ async function summarize(rows: Row[], shopId: string) {
         t.sold += s.rutenSoldQty
         t.onHand += s.onHandQty
         if (s.rutenQty > 0) t.listedItems += 1
-        t.handFree += Math.max(0, s.onHandQty - s.rutenQty - s.rutenSoldQty)
+        t.handFree += Math.max(0, s.onHandQty - s.rutenQty - s.rutenSoldQty - (shopSold.get(s.id) ?? 0))
         stockByBox.set(s.card.boxId, t)
     }
     const qtyOf = new Map(qtyRows.map((r) => [r.saleId, r._sum.pulledQty ?? 0]))

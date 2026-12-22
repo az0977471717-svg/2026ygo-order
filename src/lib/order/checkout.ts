@@ -32,7 +32,7 @@ export async function checkoutInTx(
         if (!current.pricesLockedAt) return { error: '店長還沒定版價格，定版後才能結帳', status: 409 }
 
         const found = await tx.order.findUnique({
-            where: { saleId_userId: { saleId: sale.id, userId } },
+            where: { saleId_userId_round: { saleId: sale.id, userId, round: 1 } },
             include: {
                 tickets: {
                     where: { status: 'ACTIVE', isAllocated: true },

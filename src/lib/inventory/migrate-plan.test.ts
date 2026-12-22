@@ -17,7 +17,7 @@ describe('planSkuMigration', () => {
     it('兩邊都導出過：各自夾值後相加，標出來，導出時間取較晚的；還能賣不會小於 0', () => {
         const p = planSkuMigration({ stock: [{ hand: 2, exportedAt: t1, exportedQty: 5 }], preorder: [{ left: 1, exportedAt: t2, exportedQty: 1 }] })
         expect(p).toEqual({ onHand: 2, ruten: 3, fromStock: 2, fromPreorder: 1, exportedAt: t2, both: true })
-        expect(available({ leftover: 1, onHand: p.onHand, ruten: p.ruten, sold: 0 })).toBe(0)
+        expect(available({ leftover: 1, onHand: p.onHand, ruten: p.ruten, sold: 0, shop: 0 })).toBe(0)
     })
     it('導出過但已經賣光（現在 0 張）：不留導出標記，之後可以再導出', () => {
         expect(planSkuMigration({ stock: [{ hand: 0, exportedAt: t1, exportedQty: 2 }], preorder: [{ left: 0, exportedAt: t2, exportedQty: 1 }] })).toMatchObject({

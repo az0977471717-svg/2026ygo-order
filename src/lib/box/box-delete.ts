@@ -49,9 +49,11 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
         tx.sale.count({ where: { boxId, pricesLockedAt: { not: null } } }),
         tx.cardSku.count({ where: { card: { boxId }, OR: [{ rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } }),
     ])
+    // 群內現貨一人可能有好幾張訂單：名單只列一次
+    const buyers = [...new Map(orders.map((o) => [o.user.id, o.user])).values()]
     return {
-        players: orders.map((o) => nameOf(o.user)),
-        playerIds: orders.map((o) => o.user.id),
+        players: buyers.map(nameOf),
+        playerIds: buyers.map((u) => u.id),
         orders: orders.length,
         tickets,
         activeTickets,

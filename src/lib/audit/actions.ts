@@ -81,6 +81,9 @@ export const ACTIONS: Record<string, ActionInfo> = {
     RUTEN_IMAGE_UPDATE: { label: '更新露天照片', category: 'RUTEN' },
     INVENTORY_UPDATE: { label: '調整庫存', category: 'RUTEN' },
     INVENTORY_BATCH: { label: '批次調整庫存', category: 'RUTEN' },
+    SHOP_OPEN: { label: '公布群內現貨', category: 'BOX' },
+    SHOP_STOP: { label: '停止群內現貨', category: 'BOX' },
+    SHOP_PRICE_UPDATE: { label: '設定現貨價', category: 'BOX' },
 
     USER_UPDATE: { label: '修改會員', category: 'MEMBERS' },
     USER_DELETE: { label: '刪除會員', category: 'MEMBERS' },
@@ -271,6 +274,11 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return `${num(after.rows) ?? 0} 項、${num(after.qty) ?? 0} 張`
         case 'STOCK_QTY_UPDATE':
             return `改了 ${Array.isArray(after.items) ? after.items.length : 0} 個品項的張數`
+        case 'SHOP_OPEN':
+            return after.scheduled === true && str(after.openAt) ? `預約 ${new Date(String(after.openAt)).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}` : '立即公布'
+        case 'SHOP_STOP':
+            return before.state === 'SCHEDULED' ? '取消預約' : ''
+        case 'SHOP_PRICE_UPDATE':
         case 'RUTEN_PRICE_UPDATE':
             return `${Array.isArray(after.items) ? after.items.length : 0} 個品項`
         case 'CARD_IMAGE_UPDATE':

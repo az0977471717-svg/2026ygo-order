@@ -285,7 +285,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                 name: true,
                 releaseDate: true,
                 mode: true,
-                sales: { orderBy: { id: 'asc' }, take: 1, select: { id: true, openAt: true, closeAt: true, status: true } },
+                // 預購的時間與狀態（刪除擋不擋看預購；群內現貨有訂單時由訂單摘要擋下）
+                sales: { where: { kind: 'PREORDER' }, take: 1, select: { id: true, openAt: true, closeAt: true, status: true } },
             },
         })
         if (!found) {

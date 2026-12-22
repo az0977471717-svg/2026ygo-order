@@ -1,22 +1,26 @@
 // 一份庫存的計算（純函式，有單元測試；資料由 lib/inventory 從資料庫讀出來再交給這裡）
 //
-// 一個品項只有一份庫存，三個出口：預購（配卡）、露天（撥出）、群內現貨（剩下的）
+// 一個品項只有一份庫存，三個出口：預購（配卡）、露天（撥出）、群內現貨（群友買走）
 // - 預購剩卡（leftover）：照 lib/order/leftover 的算法（開出 − 已配 − 留給排隊），已扣掉群內現貨加購
 // - 手上現貨（onHand）：不是預購開出的卡，累計進貨；記露天賣出不扣這個
 // - 在露天（ruten）：撥給露天、還沒賣也沒撥回
 // - 露天已賣（sold）：累計
+// - 群內現貨已賣（shop）：群內現貨販售（kind = SHOP）裡有效的明細張數；店長代為退卡就回到還能賣
 //
-// 還能賣 ＝ 預購剩卡 ＋ 手上現貨 − 在露天 − 露天已賣
-// 露天先用手上現貨，不夠才用到預購剩卡：露天用掉的預購剩卡 ＝ max(0, 在露天 ＋ 露天已賣 − 手上現貨)
+// 還能賣 ＝ 預購剩卡 ＋ 手上現貨 − 在露天 − 露天已賣 − 群內現貨已賣
+// 用掉的（out）＝ 在露天 ＋ 露天已賣 ＋ 群內現貨已賣；先用手上現貨，不夠才用到預購剩卡：用掉的預購剩卡 ＝ max(0, out − 手上現貨)
 
 import { MAX_STOCK_QTY } from '@/lib/sale/sale-input'
 
-export type Stock = { leftover: number; onHand: number; ruten: number; sold: number }
+export type Stock = { leftover: number; onHand: number; ruten: number; sold: number; shop: number }
 
-export const available = (s: Stock) => s.leftover + s.onHand - s.ruten - s.sold
+// 從庫存拿走的：撥給露天、露天賣掉、群內現貨賣掉
+export const used = (s: Stock) => s.ruten + s.sold + s.shop
 
-// 露天用掉的預購剩卡：遞補、群內現貨加購都要扣掉這幾張（已經撥給露天的卡不能再給群友）
-export const rutenFromLeftover = (s: Stock) => Math.max(0, s.ruten + s.sold - s.onHand)
+export const available = (s: Stock) => s.leftover + s.onHand - used(s)
+
+// 露天與群內現貨用掉的預購剩卡：遞補、預購的現貨加購都要扣掉這幾張（已經撥給露天、群友買走的卡不能再給別人）
+export const leftoverUsed = (s: Stock) => Math.max(0, used(s) - s.onHand)
 
 // 第 1 步群內現貨加購（只賣預購剩卡）最多能買幾張：不超過預購剩卡，也不超過還能賣
 // （等同預購剩卡扣掉露天用掉的那幾張）
@@ -27,7 +31,7 @@ export const maxDeduct = (s: Stock) => Math.max(0, Math.min(s.onHand, available(
 
 // 最多能撥給露天幾張：預購剩卡要等公布配卡、價格定版才能撥（露天價從群友價算，定版前還會變），沒定版時只能撥手上現貨那部分
 export const allotLimit = (s: Stock, leftoverUsable = true) =>
-    Math.max(0, leftoverUsable ? available(s) : Math.min(available(s), s.onHand - s.ruten - s.sold))
+    Math.max(0, leftoverUsable ? available(s) : Math.min(available(s), s.onHand - used(s)))
 
 // 庫存操作
 // - allot：撥給露天（導出 CSV 或追加撥出）；最多撥還能賣的張數

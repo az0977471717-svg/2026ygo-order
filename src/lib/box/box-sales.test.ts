@@ -160,3 +160,20 @@ describe('一份庫存：販賣中與標籤看品項上的張數', () => {
         expect(boxChips(withStock({}), now).map((c) => c.label)).toEqual(['沒在賣'])
     })
 })
+
+describe('群內現貨（SHOP）', () => {
+    const shop = (over: Partial<SaleSummary> = {}) => sale({ kind: 'SHOP', status: 'OPEN', closeAt: null, openAt: '2026-12-01T00:00:00+08:00', ...over })
+    it('開放中、預約公布算販賣中；準備中、已停止不算', () => {
+        expect(isSelling({ sales: [shop()] })).toBe(true)
+        expect(isSelling({ sales: [shop({ openAt: '2026-12-25T00:00:00+08:00' })] })).toBe(true)
+        expect(isSelling({ sales: [shop({ status: 'DRAFT', openAt: null })] })).toBe(false)
+        expect(isSelling({ sales: [shop({ leftoverClosedAt: '2026-12-05T00:00:00+08:00' })] })).toBe(false)
+    })
+    it('標籤寫群內現貨的狀態；排在單卡預購後面', () => {
+        expect(boxChips({ sales: [shop()] }, now).map((c) => c.label)).toEqual(['群內現貨開放中'])
+        expect(boxChips({ sales: [shop({ leftoverClosedAt: '2026-12-05T00:00:00+08:00' })] }, now).map((c) => c.label)).toEqual(['群內現貨已停止'])
+        const s = shop()
+        const p = sale()
+        expect(sortedActive({ sales: [s, p] }).map((x) => x.kind)).toEqual(['PREORDER', 'SHOP'])
+    })
+})

@@ -146,6 +146,7 @@ export type RutenItem = {
     rarity: string
     boxName: string
     groupPrice: number | null // 群友價（後台定價）
+    shopPrice?: number | null // 群內現貨價（品項上）；露天公式的基準價 = 現貨價 ?? 群友價（basePrice）
     rutenPrice: number | null // 個別指定的露天價；null = 用公式
     qty: number
     rutenImageUrl: string | null // 露天主圖（這個稀有度的實卡照片）；null = 沒有照片，「圖片1」留空，之後到露天後台補
@@ -168,8 +169,11 @@ export function formulaPrice(groupPrice: number | null, s: RutenSettings): numbe
 }
 
 // 實際上架價：個別指定優先，否則用公式
-export function finalRutenPrice(item: Pick<RutenItem, 'groupPrice' | 'rutenPrice'>, s: RutenSettings) {
-    return item.rutenPrice ?? formulaPrice(item.groupPrice, s)
+// 露天公式的基準價：調過現貨價（或周邊只有現貨價）就用現貨價，沒有就用群友價
+export const basePrice = (item: Pick<RutenItem, 'groupPrice' | 'shopPrice'>) => item.shopPrice ?? item.groupPrice
+
+export function finalRutenPrice(item: Pick<RutenItem, 'groupPrice' | 'shopPrice' | 'rutenPrice'>, s: RutenSettings) {
+    return item.rutenPrice ?? formulaPrice(basePrice(item), s)
 }
 
 // 物品名稱與物品說明範本可用的變數：{卡名} 有中文名用中文名、沒有用日文名；{日文名} 固定用日文官方卡名

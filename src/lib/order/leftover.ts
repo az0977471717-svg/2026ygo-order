@@ -3,7 +3,8 @@ import 'server-only'
 import type { Prisma, PrismaClient } from '@/generated/prisma/client'
 import { activeBuyerInSaleWhere } from '@/lib/members/disabled-where'
 import { leftoverQty, pickBackfill, queueRoom, remainingReleased, type ReleaseEvent } from '@/lib/order/leftover-math'
-import { rutenFromLeftover } from '@/lib/inventory/inventory-math'
+import { leftoverUsed } from '@/lib/inventory/inventory-math'
+import { shopSoldBySku } from '@/lib/inventory/shop-sold'
 
 // 剩卡：公布配卡後，開出張數比「已配到 + 還有機會遞補的排隊」多出來的張數
 // 例：開出 5 張、配到 3 張、沒有人排隊 → 剩 2 張，開放玩家先搶先得（剩卡加購）
@@ -126,7 +127,7 @@ export async function fillAfterIncrease(tx: Prisma.TransactionClient, saleId: nu
     const skuIds = [...added].filter(([, n]) => n > 0).map(([id]) => id)
     const promoted: { skuId: number; ticketIds: number[] }[] = []
     if (skuIds.length === 0) return promoted
-    const [skus, allocated, returned, released, stock] = await Promise.all([
+    const [skus, allocated, returned, released, stock, shop] = await Promise.all([
         tx.saleItem.findMany({ where: { saleId, skuId: { in: skuIds } }, select: { skuId: true, pulledQty: true } }),
         tx.orderCardTicket.groupBy({
             by: ['skuId'],
@@ -136,10 +137,11 @@ export async function fillAfterIncrease(tx: Prisma.TransactionClient, saleId: nu
         returnedUsersBySku(tx, saleId, skuIds),
         releasedBySku(tx, saleId),
         tx.cardSku.findMany({ where: { id: { in: skuIds } }, select: { id: true, onHandQty: true, rutenQty: true, rutenSoldQty: true } }),
+        shopSoldBySku(tx, skuIds),
     ])
     const pulled = new Map(skus.map((s) => [s.skuId, s.pulledQty ?? 0]))
-    // 撥給露天用掉的預購剩卡（露天先用手上現貨）
-    const rutenUsed = new Map(stock.map((s) => [s.id, rutenFromLeftover({ leftover: 0, onHand: s.onHandQty, ruten: s.rutenQty, sold: s.rutenSoldQty })]))
+    // 撥給露天、群內現貨賣掉用掉的預購剩卡（先用手上現貨）
+    const rutenUsed = new Map(stock.map((s) => [s.id, leftoverUsed({ leftover: 0, onHand: s.onHandQty, ruten: s.rutenQty, sold: s.rutenSoldQty, shop: shop.get(s.id) ?? 0 })]))
     const allocatedCount = new Map(allocated.map((a) => [a.skuId, a._count._all]))
     const take = new Map<number, number>()
     for (const skuId of skuIds) {

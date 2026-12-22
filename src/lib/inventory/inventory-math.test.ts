@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { allotLimit, available, groupBuyable, maxDeduct, planInventoryOp, rutenFromLeftover, type Stock } from './inventory-math'
+import { allotLimit, available, groupBuyable, maxDeduct, planInventoryOp, leftoverUsed, type Stock } from './inventory-math'
 
-const stock = (s: Partial<Stock> = {}): Stock => ({ leftover: 0, onHand: 0, ruten: 0, sold: 0, ...s })
+const stock = (s: Partial<Stock> = {}): Stock => ({ leftover: 0, onHand: 0, ruten: 0, sold: 0, shop: 0, ...s })
 
 describe('還能賣與露天用掉的預購剩卡', () => {
     it('還能賣 = 預購剩卡 + 手上現貨 − 在露天 − 露天已賣', () => {
         expect(available(stock({ leftover: 4, onHand: 2, ruten: 4, sold: 1 }))).toBe(1)
     })
     it('露天先用手上現貨，不夠才用到預購剩卡', () => {
-        expect(rutenFromLeftover(stock({ leftover: 4, onHand: 2, ruten: 1 }))).toBe(0)
-        expect(rutenFromLeftover(stock({ leftover: 4, onHand: 2, ruten: 4, sold: 1 }))).toBe(3)
+        expect(leftoverUsed(stock({ leftover: 4, onHand: 2, ruten: 1 }))).toBe(0)
+        expect(leftoverUsed(stock({ leftover: 4, onHand: 2, ruten: 4, sold: 1 }))).toBe(3)
     })
     it('群內現貨加購不超過預購剩卡，也不超過還能賣', () => {
         // 手上現貨夠露天用：群友可以買全部預購剩卡
@@ -20,6 +20,16 @@ describe('還能賣與露天用掉的預購剩卡', () => {
         expect(groupBuyable(stock({ onHand: 5 }))).toBe(0)
         // 資料不一致時不會變負數
         expect(groupBuyable(stock({ leftover: 1, ruten: 3 }))).toBe(0)
+    })
+    it('群內現貨已賣跟露天一樣從還能賣扣掉，也先用手上現貨', () => {
+        const s = stock({ leftover: 3, onHand: 2, ruten: 1, shop: 3 })
+        expect(available(s)).toBe(1)
+        expect(leftoverUsed(s)).toBe(2)
+        // 已經被群內現貨買走的卡：撥給露天、扣減手上現貨都不能超過剩下的
+        expect(allotLimit(s)).toBe(1)
+        expect(maxDeduct(stock({ onHand: 4, shop: 3 }))).toBe(1)
+        // 預購剩卡還不能撥時，只能撥手上現貨扣掉已用掉的
+        expect(allotLimit(stock({ leftover: 5, onHand: 4, shop: 3 }), false)).toBe(1)
     })
     it('扣減手上現貨最多 min(手上現貨, 還能賣)', () => {
         expect(maxDeduct(stock({ leftover: 3, onHand: 2 }))).toBe(2)

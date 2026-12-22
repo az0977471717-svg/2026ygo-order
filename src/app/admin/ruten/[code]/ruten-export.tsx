@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
-import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, buildTitle, exportImage, formulaPrice, photoSummary, sharedRefCards, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
+import { DEFAULT_RUTEN_SETTINGS, MAX_RUTEN_PRICE, basePrice, buildTitle, exportImage, formulaPrice, photoSummary, sharedRefCards, validateRutenSettings, type RutenItem, type RutenSettings } from '@/lib/ruten/ruten'
 import { defaultRutenCategory, isItemMode, isSingleVariant } from '@/lib/box/category'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
 import LeftoverSaleToggle from '@/app/admin/_components/leftover-sale-toggle'
 import { IMAGES_ZIP_NAME, buildImagesZip, downloadBlob, loadPreview, readSettings, rutenApi, saveSettings, type Preview, type PreviewItem } from './export-helpers'
 import { ExportQtyDialog, InventoryDialog, InventoryPanel, type StockItem } from './inventory-ops'
+import { ShopCard } from './shop-card'
 import { ListingSettingsSection, PriceFormulaSection } from './settings-sections'
 import BatchPricePanel from './batch-price-panel'
 import JumpBar from './jump-bar'
@@ -109,7 +110,7 @@ export default function RutenExport() {
     const items = history ? allItems : allItems.filter((i) => i.qty > 0 || i.exportedAt)
     const preorder = preview?.box?.preorder ?? null
     // 公式設定有誤時先不算公式價，避免顯示錯誤的數字
-    const formulaOf = (i: RutenItem) => (invalid ? null : formulaPrice(i.groupPrice, settings))
+    const formulaOf = (i: RutenItem) => (invalid ? null : formulaPrice(basePrice(i), settings))
     const overrideValue = (i: RutenItem) => drafts[i.skuId] ?? (i.rutenPrice === null ? '' : String(i.rutenPrice))
     const draftError = Object.values(drafts).some((v) => {
         if (v === '') return false
@@ -394,7 +395,7 @@ export default function RutenExport() {
     if (preview.error || !preview.box) {
         return (
             <main className="min-h-screen bg-gray-100 text-gray-800">
-                <AdminHeader title="🛒 露天・庫存" backHref={adminHome(code)} />
+                <AdminHeader title="📦 庫存" backHref={adminHome(code)} />
                 <p className="p-8 text-center text-gray-500">{preview.error || '找不到此卡盒'}</p>
             </main>
         )
@@ -416,7 +417,7 @@ export default function RutenExport() {
     return (
         <main className={`min-h-screen bg-gray-100 text-gray-800 ${hideBottomBar ? 'pb-6' : lastCsv || lastZip ? 'pb-36' : 'pb-28'}`}>
             <AdminHeader
-                title="🛒 露天・庫存"
+                title="📦 庫存"
                 subtitle={history ? '已結束的露天上架' : `可導出 ${exportable.length} 項・在露天 ${stockItems.reduce((n, i) => n + i.stock.ruten, 0)} ${unit}`}
                 backHref={adminHome(code)}
             />
@@ -457,6 +458,7 @@ export default function RutenExport() {
                         {!preorder && <p>・沒有群友價，露天價請在下方逐項填寫，或用「批次設定露天價」一次填入。</p>}
                     </div>
                 )}
+                {!history && <ShopCard code={code} admin={admin} />}
                 {!history && <InventoryPanel items={stockItems} itemMode={itemMode} readOnly={false} onOpen={(item, op) => setStockOp({ item, op })} api={api} onSaved={afterStockOp} />}
                 {/* 開團的卡盒：群內現貨加購開關（管理員） */}
                 {!history && admin && preorder?.allocatedAt && preorder.status !== 'ARCHIVED' && (

@@ -31,7 +31,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
         if (!box) return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })
 
         const order = await prisma.order.findUnique({
-            where: { saleId_userId: { saleId: box.id, userId } },
+            where: { saleId_userId_round: { saleId: box.id, userId, round: 1 } },
             select: {
                 checkedOutAt: true,
                 tickets: {

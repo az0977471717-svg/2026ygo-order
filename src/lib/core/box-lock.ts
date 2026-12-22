@@ -45,6 +45,14 @@ export async function lockBoxCatalog(tx: Prisma.TransactionClient, boxId: number
     return true
 }
 
+// 會動到庫存（還能賣）的販售操作用這個：先鎖卡盒和它所有的販售（lockBoxCatalog），再回傳這次販售的最新狀態
+// 預購和群內現貨是同一盒的兩列販售，只鎖其中一列擋不住另一邊：調低開出張數、追加開盒、重新公布、群內現貨下單、
+// 庫存操作都走這裡，一律先鎖卡盒，彼此依序執行、不會超賣，鎖的順序也一致（卡盒 → 販售），不會互等
+export async function lockSaleInBox(tx: Prisma.TransactionClient, saleId: number, boxId: number): Promise<LockedBox | null> {
+    if (!(await lockBoxCatalog(tx, boxId))) return null
+    return lockBox(tx, saleId)
+}
+
 // 交易中的商業規則錯誤：拋出後交易回滾，訊息直接回給使用者（預設 409，輸入有誤時用 400）
 export class BoxConflict extends UserFacingError {
     constructor(

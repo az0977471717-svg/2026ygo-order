@@ -154,7 +154,7 @@ export async function placeOrder(input: {
 
             // upsert 避免同一玩家同時送出時撞到 (saleId, userId) 唯一鍵
             const order = await tx.order.upsert({
-                where: { saleId_userId: { saleId: sale.id, userId } },
+                where: { saleId_userId_round: { saleId: sale.id, userId, round: 1 } },
                 update: {},
                 create: { saleId: sale.id, userId },
             })

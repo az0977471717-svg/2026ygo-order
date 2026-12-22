@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { getCurrentUser } from '@/lib/core/current-user'
 import { getBoxPhase } from '@/lib/box/box-status'
-import { getLeftovers } from '@/lib/order/leftover'
+import { sellableLeftovers } from '@/lib/inventory/inventory'
 import { isValidBoxCode } from '@/lib/box/catalog'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -46,7 +46,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                       select: { skuId: true, ticketNo: true },
                   })
                 : [],
-            getBoxPhase(box) === 'LEFTOVER' ? (box.leftoverClosedAt ? new Map<number, number>() : getLeftovers(prisma, box.id)) : null,
+            getBoxPhase(box) === 'LEFTOVER' ? (box.leftoverClosedAt ? new Map<number, number>() : sellableLeftovers(prisma, box.id)) : null,
         ])
 
         const leftoverSaleItems =

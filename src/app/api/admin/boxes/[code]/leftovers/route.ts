@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
 import { shopSaleWhere } from '@/lib/core/shop'
-import { getLeftovers } from '@/lib/order/leftover'
+import { sellableLeftovers } from '@/lib/inventory/inventory'
 import { cardName } from '@/lib/box/display-name'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -21,7 +21,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
         if (!box.allocatedAt) return NextResponse.json({ success: false, error: '尚未公布配卡結果' }, { status: 409 })
         if (box.status === 'ARCHIVED') return NextResponse.json({ success: false, error: '這盒的單卡預購已結束' }, { status: 409 })
 
-        const leftovers = await getLeftovers(prisma, box.id)
+        const leftovers = await sellableLeftovers(prisma, box.id)
         const skuIds = [...leftovers.entries()].filter(([, qty]) => qty > 0).map(([skuId]) => skuId)
         if (skuIds.length === 0) {
             return NextResponse.json({ success: true, items: [] })

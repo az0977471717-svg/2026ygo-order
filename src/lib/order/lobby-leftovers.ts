@@ -4,7 +4,7 @@ import { cacheLife, cacheTag, revalidateTag } from 'next/cache'
 import { prisma } from '@/lib/core/prisma'
 import { getBoxPhase } from '@/lib/box/box-status'
 import { rarityRank } from '@/lib/box/rarity'
-import { getLeftovers } from '@/lib/order/leftover'
+import { sellableLeftovers } from '@/lib/inventory/inventory'
 
 // 大廳「剩卡加購」卡盒的剩餘張數，快取 3 秒（/api/lobby/leftovers）
 // - 開搶時幾十人同時進大廳，3 秒內共用同一份，不會每人都跑一次剩卡計算（每盒約 5 次查詢）
@@ -30,7 +30,7 @@ export async function getLobbyLeftovers(shopId: string): Promise<LobbyLeftovers>
         sales
             .filter((s) => getBoxPhase(s) === 'LEFTOVER')
             .map(async (s) => {
-                const leftovers = await getLeftovers(prisma, s.id)
+                const leftovers = await sellableLeftovers(prisma, s.id)
                 const skuIds = [...leftovers].filter(([, n]) => n > 0).map(([id]) => id)
                 if (skuIds.length === 0) {
                     result[s.box.code] = { total: 0, byRarity: [] }

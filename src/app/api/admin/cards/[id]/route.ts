@@ -37,6 +37,8 @@ async function loadCard(idParam: string, shopId: string) {
                 select: {
                     id: true,
                     rarity: true,
+                    rutenQty: true,
+                    rutenSoldQty: true,
                     saleItems: {
                         where: { sale: { status: { not: 'ARCHIVED' } } },
                         select: { pulledQty: true, rutenExportedAt: true },
@@ -136,6 +138,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                     { status: 409 }
                 )
             }
+            // 撥給過露天（在露天或露天已賣大於 0）：露天上還有賣場或要留賣出紀錄（卡盒與周邊都一樣）
+            const blockedByStock = toRemove.filter((s) => s.rutenQty > 0 || s.rutenSoldQty > 0)
+            if (blockedByStock.length > 0) {
+                return NextResponse.json(
+                    {
+                        success: false,
+                        error: `${blockedByStock.map((s) => s.rarity).join('、')} 撥給過露天，不能移除。還在露天的請先到露天／庫存頁撥回；露天已賣出的會保留紀錄。`,
+                    },
+                    { status: 409 }
+                )
+            }
             if (itemMode) {
                 const blockedByRuten = toRemove.filter((s) => hasRutenActivity(s.saleItems))
                 if (blockedByRuten.length > 0) {
@@ -176,6 +189,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
                 // 交易中再確認一次沒有人訂（周邊另確認進行中上架沒有數量與導出紀錄），避免檢查後剛好變動；販售品項先刪（外鍵順序）
                 if ((await tx.cardSku.count({ where: { id: { in: removeIds }, tickets: { some: {} } } })) > 0) {
                     throw new BoxConflict('有品項剛剛被訂購，請重新整理', 409)
+                }
+                if ((await tx.cardSku.count({ where: { id: { in: removeIds }, OR: [{ rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } })) > 0) {
+                    throw new BoxConflict('有品項剛剛撥給露天，請重新整理', 409)
                 }
                 if (
                     itemMode &&

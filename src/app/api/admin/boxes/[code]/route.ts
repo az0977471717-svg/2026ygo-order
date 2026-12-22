@@ -308,7 +308,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
             // 鎖住卡盒和它每次販售（下單、定版也鎖販售列），交易中再檢查一次，避免檢查後剛好有人下單或按了定版
             await lockBoxCatalog(tx, box.id)
             const summary = await summarizeBoxOrders(tx, shopId, box.id)
-            const reason = boxDeleteBlock({ orders: summary.orders, priceLocked: summary.priceLocked, withOrders })
+            const reason = boxDeleteBlock({ orders: summary.orders, priceLocked: summary.priceLocked, withOrders, rutenItems: summary.rutenItems })
             if (reason) return { blocked: reason }
             const result = await deleteBoxCascade(tx, box.id)
             await tx.auditLog.create({

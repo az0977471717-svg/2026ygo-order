@@ -46,6 +46,18 @@ describe('queueRoom：開出張數增加時可以補給排隊的張數', () => {
     })
 })
 
+describe('queueRoom：扣掉撥給露天用掉的預購剩卡', () => {
+    it('露天拿的是指定不遞補的卡：空位不變（例 1：開出 5、配 2、指定不遞補 1、露天用掉 1）', () => {
+        expect(queueRoom({ pulled: 5, allocated: 2, released: 1, rutenUsed: 1 })).toBe(2)
+    })
+    it('露天用掉的超過指定不遞補：超過的部分不能再配給排隊', () => {
+        expect(queueRoom({ pulled: 5, allocated: 2, released: 1, rutenUsed: 2 })).toBe(1)
+        expect(queueRoom({ pulled: 5, allocated: 2, released: 0, rutenUsed: 2 })).toBe(1)
+    })
+    it('不會變負數', () => {
+        expect(queueRoom({ pulled: 3, allocated: 3, released: 0, rutenUsed: 2 })).toBe(0)
+    })
+})
 describe('remainingReleased：重播操作紀錄', () => {
     it('代退不遞補 → 那張在露天賣掉、調低開出張數 1 → 再追加開盒 1：空位給排隊的群友', () => {
         // 開 2 張、2 人配到；代退 A 不遞補（剩卡 1 張留著）→ 調低 2→1 → 追加 1 張（開出 2）

@@ -3,7 +3,7 @@ import 'server-only'
 import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
 import { getLeftovers } from '@/lib/order/leftover'
-import { available, type Stock } from './inventory-math'
+import { available, groupBuyable, type Stock } from './inventory-math'
 
 // 一份庫存：從資料庫讀出每個品項的張數，交給 inventory-math 計算（規則見那個檔案）
 // 預購剩卡來自這盒的單卡預購（一盒最多一次）；周邊、沒開預購的盒沒有預購剩卡
@@ -59,14 +59,30 @@ export async function loadInventory(db: Prisma.TransactionClient | typeof prisma
     return { preorder: preorder as InventoryPreorder | null, items }
 }
 
-// 給畫面用的數字
+// 群內現貨加購（含店長代加、大廳與卡盒頁顯示）能買的張數：預購剩卡扣掉撥給露天用掉的，也不超過還能賣
+// 跟 getLeftovers 一樣回傳 品項 → 張數；交易裡要先鎖住這次販售（下單）或卡盒（庫存操作），兩邊依序執行才不會超賣
+export async function sellableLeftovers(db: Prisma.TransactionClient | typeof prisma, saleId: number, skuIds?: number[]) {
+    const leftovers = await getLeftovers(db, saleId, skuIds)
+    if (leftovers.size === 0) return leftovers
+    const skus = await db.cardSku.findMany({
+        where: { id: { in: [...leftovers.keys()] } },
+        select: { id: true, onHandQty: true, rutenQty: true, rutenSoldQty: true },
+    })
+    const result = new Map<number, number>()
+    for (const s of skus) {
+        result.set(s.id, groupBuyable({ leftover: leftovers.get(s.id) ?? 0, onHand: s.onHandQty, ruten: s.rutenQty, sold: s.rutenSoldQty }))
+    }
+    return result
+}
+
+// 給畫面用的數字（還能賣不顯示負數：停用會員重新核准等少見情況可能瞬間小於 0，調低開出張數的防呆仍看原始值）
 export const inventoryView = (i: InventoryItem) => ({
     skuId: i.skuId,
     leftover: i.leftover,
     onHand: i.onHand,
     ruten: i.ruten,
     sold: i.sold,
-    available: available(i),
+    available: Math.max(0, available(i)),
     inPreorder: i.inPreorder,
     pending: i.pending,
     leftoverUsable: i.leftoverUsable,

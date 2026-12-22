@@ -8,6 +8,9 @@ import { revalidateBox } from '@/lib/box/catalog'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { groupIdsBy } from '@/lib/core/group-ids'
 import { fillAfterIncrease } from '@/lib/order/leftover'
+import { loadInventory, type InventoryItem } from '@/lib/inventory/inventory'
+import { available } from '@/lib/inventory/inventory-math'
+import type { Prisma } from '@/generated/prisma/client'
 import { activeBuyerInSaleWhere } from '@/lib/members/disabled-where'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -24,6 +27,28 @@ class PulledConflict extends BoxConflict {
 }
 const MAX_REASON = 200
 
+// 調低開出張數被擋下的提示：差額先從在露天撥回；在露天不夠的部分是露天已賣，撥不回來
+async function shortMessage(tx: Prisma.TransactionClient, short: InventoryItem[]) {
+    const names = await tx.cardSku.findMany({
+        where: { id: { in: short.map((s) => s.skuId) } },
+        select: { id: true, rarity: true, card: { select: { cardNumber: true } } },
+    })
+    const label = (skuId: number) => {
+        const n = names.find((x) => x.id === skuId)
+        return n ? `${n.card.cardNumber} ${n.rarity}` : `#${skuId}`
+    }
+    const lines = short.map((s) => {
+        const lack = -available(s)
+        const back = Math.min(lack, s.ruten)
+        const parts = [
+            back > 0 && `先到露天／庫存頁撥回 ${back} 張`,
+            lack > back && `另外 ${lack - back} 張已在露天賣出、無法撥回（要處理瑕疵卡，請先代為退卡選「不遞補」再調低）`,
+        ].filter(Boolean)
+        return `${label(s.skuId)}：調低後還能賣會變成 ${available(s)}，${parts.join('；')}`
+    })
+    return `以下品項不能調低：${lines.join('。')}`
+}
+
 // 儲存開盒實際開出張數（可多次儲存）
 // body: { items: [{ skuId: number, pulledQty: number | null, prefilled?: boolean }], reason?: string }
 // prefilled：這個張數是一鍵預填的、還沒確認（開盒配卡頁標黃色，露天導出前提醒）；手動填或確認後送 false
@@ -35,6 +60,8 @@ const MAX_REASON = 200
 // 調到比已配張數還少（超配）是允許的：之後代為退卡只補缺口（lib/returns），調回來也只補「開出 − 已配」的空位
 // 公布配卡後調高開出張數：增加的卡先依號碼牌補給還在排隊的群友（與追加開盒相同，lib/order/leftover fillAfterIncrease），
 // 剩下的才變剩卡；有補到人時記一筆 PULLED_QTY_INCREASE_FILL
+// 調低後這盒的庫存（lib/inventory）不能變負數：撥給露天、露天已賣的卡已經不在手上，差額要先從露天撥回
+
 export async function PUT(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireStaff()
@@ -159,6 +186,18 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
                     })),
                 })
             }
+            // 調低後這盒的庫存不能變負數（撥給露天、露天已賣的卡已經不在手上）：寫完重算，小於 0 就整批不存
+            // 在交易裡重算：公布後調低會抵掉指定不遞補（PULLED_QTY_DECREASE 紀錄剛寫入），剩卡照最新規則算
+            const lowered = items.filter(({ skuId, pulledQty }) => {
+                const old = before.get(skuId) ?? null
+                return old !== null && (pulledQty === null || pulledQty < old)
+            })
+            if (lowered.length > 0) {
+                const { items: stock } = await loadInventory(tx, found.boxId, lowered.map((l) => l.skuId))
+                const short = [...stock.values()].filter((s) => available(s) < 0)
+                if (short.length > 0) throw new BoxConflict(await shortMessage(tx, short))
+            }
+
             // 公布後調高：增加的卡先補給排隊的群友
             const increased = current.allocatedAt
                 ? new Map(
@@ -236,12 +275,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                 // 公布後已有退卡、遞補、剩卡購買等變動：重排會打亂，不給重新公布（lib/order/republish-rules）
                 if (current.allocatedAt) {
                     const since = current.allocatedAt
-                    const [pendingReturns, returnedAfterPublish, addedAfterPublish] = await Promise.all([
+                    const [pendingReturns, returnedAfterPublish, addedAfterPublish, rutenItems] = await Promise.all([
                         tx.orderCardTicket.count({ where: pendingReturnWhere(found.id) }),
                         tx.orderCardTicket.count({ where: { status: 'CANCELLED', cancelledAt: { gt: since }, order: { saleId: found.id } } }),
                         tx.orderCardTicket.count({ where: { status: 'ACTIVE', isAllocated: true, allocatedAt: { gt: since }, order: { saleId: found.id } } }),
+                        tx.cardSku.count({ where: { saleItems: { some: { saleId: found.id } }, OR: [{ rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } }),
                     ])
-                    const blocked = republishBlock({ published: true, pendingReturns, returnedAfterPublish, addedAfterPublish })
+                    const blocked = republishBlock({ published: true, pendingReturns, returnedAfterPublish, addedAfterPublish, rutenItems })
                     if (blocked) throw new BoxConflict(blocked)
                 }
 

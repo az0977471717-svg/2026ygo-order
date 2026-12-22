@@ -4,7 +4,7 @@ import { getCurrentShopId } from '@/lib/core/shop'
 import { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
 import { getBoxPhase, isBoxOrderable, type BoxPhase } from '@/lib/box/box-status'
-import { getLeftovers } from '@/lib/order/leftover'
+import { sellableLeftovers } from '@/lib/inventory/inventory'
 import { lockBox } from '@/lib/core/box-lock'
 import { submissionItemsKey } from '@/lib/order/submission'
 import type { OrderItem } from '@/lib/order/order-items'
@@ -143,7 +143,7 @@ export async function placeOrder(input: {
                     const unpriced = skuIds.length - priced
                     if (unpriced > 0) throw new OrderConflict('有品項尚未定價，等店長定價後才能購買，請重新整理')
                 }
-                const leftovers = await getLeftovers(tx, sale.id, skuIds)
+                const leftovers = await sellableLeftovers(tx, sale.id, skuIds)
                 for (const { skuId, qty } of items) {
                     const left = leftovers.get(skuId) ?? 0
                     if (qty > left) {

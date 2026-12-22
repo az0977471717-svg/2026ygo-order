@@ -4,7 +4,8 @@
 // - 公布後退掉的卡（核准退卡、代為退卡）：重排可能把退過卡的人的另一張配回去
 // - 公布後才配到的卡（遞補、剩卡加購 / 代加、調高張數補給排隊）：重排可能把別人已買到的剩卡搶走
 // 公布後要調張數用「儲存張數」（調低填原因、調高自動補給排隊）或「追加開盒」，不需要重新公布
-export type RepublishFacts = { published: boolean; pendingReturns: number; returnedAfterPublish: number; addedAfterPublish: number }
+// rutenItems：有撥給露天（在露天或露天已賣）的預購品項數；重排可能把已經撥給露天的剩卡配給群友
+export type RepublishFacts = { published: boolean; pendingReturns: number; returnedAfterPublish: number; addedAfterPublish: number; rutenItems?: number }
 
 export function republishBlock(f: RepublishFacts): string | null {
     if (!f.published) return null
@@ -12,6 +13,7 @@ export function republishBlock(f: RepublishFacts): string | null {
         f.pendingReturns > 0 && `${f.pendingReturns} 筆退卡申請待審核`,
         f.returnedAfterPublish > 0 && `${f.returnedAfterPublish} 張卡在公布後退掉了`,
         f.addedAfterPublish > 0 && `${f.addedAfterPublish} 張卡是公布後才配到的（遞補、現貨加購、調高張數）`,
+        (f.rutenItems ?? 0) > 0 && `${f.rutenItems} 個品項已經撥給露天`,
     ].filter(Boolean)
     if (reasons.length === 0) return null
     return `公布後已經有變動（${reasons.join('、')}），重新公布會打亂這些結果，不能重新公布。要調整張數請用「儲存張數」或「追加開盒」。`

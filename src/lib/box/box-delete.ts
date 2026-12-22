@@ -18,10 +18,15 @@ export type BoxOrderSummary = {
     pendingReturns: number // 待審核的退卡申請
     adjustments: number // 補退款（定版後改價、手動調整）
     priceLocked: boolean // 任何一次販售已價格定版
+    rutenItems: number // 撥給過露天的品項數（在露天或露天已賣大於 0）
 }
 
 // 回傳擋下的原因；null = 可以刪
-export function boxDeleteBlock(s: { orders: number; priceLocked: boolean; withOrders: boolean }): string | null {
+// rutenItems：撥給過露天（在露天或露天已賣大於 0）的品項數，有就不能刪（露天上還有賣場、或要留賣出紀錄）
+export function boxDeleteBlock(s: { orders: number; priceLocked: boolean; withOrders: boolean; rutenItems?: number }): string | null {
+    if ((s.rutenItems ?? 0) > 0) {
+        return `有 ${s.rutenItems} 個品項撥給過露天，不能刪除。還在露天的請先到露天／庫存頁撥回；露天已賣出的會保留紀錄，不再賣了請保留這個型錄。`
+    }
     if (s.orders === 0) return null
     if (s.priceLocked) return `已有 ${s.orders} 位群友下過單，而且價格已定版，不能刪除；不再賣了請封存這盒。`
     if (!s.withOrders) return `已有 ${s.orders} 位群友下過單，要連同訂單一起刪除，請勾選確認後再刪。`
@@ -31,7 +36,7 @@ export function boxDeleteBlock(s: { orders: number; priceLocked: boolean; withOr
 const nameOf = (u: { lineDisplayName: string; memberships: { groupNickname: string | null }[] }) => u.memberships[0]?.groupNickname?.trim() || u.lineDisplayName
 
 export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number): Promise<BoxOrderSummary> {
-    const [orders, tickets, activeTickets, pendingReturns, adjustments, locked] = await Promise.all([
+    const [orders, tickets, activeTickets, pendingReturns, adjustments, locked, rutenItems] = await Promise.all([
         tx.order.findMany({
             where: { sale: { boxId } },
             orderBy: { id: 'asc' },
@@ -42,6 +47,7 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
         tx.orderCardTicket.count({ where: { order: { sale: { boxId } }, returnRequestedAt: { not: null } } }),
         tx.orderAdjustment.count({ where: { order: { sale: { boxId } } } }),
         tx.sale.count({ where: { boxId, pricesLockedAt: { not: null } } }),
+        tx.cardSku.count({ where: { card: { boxId }, OR: [{ rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } }),
     ])
     return {
         players: orders.map((o) => nameOf(o.user)),
@@ -52,6 +58,7 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
         pendingReturns,
         adjustments,
         priceLocked: locked > 0,
+        rutenItems,
     }
 }
 

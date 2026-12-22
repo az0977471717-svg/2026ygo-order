@@ -1,7 +1,9 @@
 // 刪除整個型錄（卡盒 / 周邊型錄）的規則與資料處理（設定頁最下面「刪除這個型錄」，API：DELETE /api/admin/boxes/[code]）
 // - 沒有訂單：照舊直接刪
 // - 有訂單、還沒定版：要明確勾「連同訂單一起刪除」（withOrders）才刪；刪前可下載這盒的訂單資料 CSV
-// - 有訂單、已定版（任何一次販售按過價格定版）：不能刪，只能封存（帳已經算出來，群友可能已結帳）
+// - 有訂單、已定版（任何一次販售按過價格定版）、有人結帳過（純群內現貨的盒沒有定版）、有未結清的補退款，或撥給過露天：
+//   一般刪除擋下，只能封存；管理員可以走「強制刪除」（force + 原因，給測試資料用），但有兩個安全閥（forceDeleteBlock）：
+//   還有未結清的退款／補收、已結帳超過 FORCE_DELETE_MAX_CHECKED_OUT 位群友（可能是正式團）一律擋下
 // - 一起刪：訂單、每次送出、號碼牌（含退卡申請）、補退款、分卡連結、販售品項、販售、品項、卡片、卡盒；操作紀錄保留
 // 純函式（boxDeleteBlock、ordersCsvRows）放這裡加測試；資料庫的部分接 Prisma 交易
 
@@ -12,23 +14,56 @@ type Tx = Prisma.TransactionClient
 export type BoxOrderSummary = {
     players: string[] // 下過單的群友（店內暱稱，沒有用 LINE 名稱）：只給刪除前的確認畫面看
     playerIds: string[] // 同上的會員 id：操作紀錄只存 id（清除個資後就查不到名字）
-    orders: number // 訂單數（一位群友一筆）
+    orders: number // 下過單的群友數（預購＋群內現貨好幾張訂單的同一人只算一位）
     tickets: number // 號碼牌（含已取消）
     activeTickets: number
     pendingReturns: number // 待審核的退卡申請
     adjustments: number // 補退款（定版後改價、手動調整）
     priceLocked: boolean // 任何一次販售已價格定版
     rutenItems: number // 撥給過露天的品項數（在露天或露天已賣大於 0）
+    rutenQty: number // 在露天張數合計
+    rutenSoldQty: number // 露天已賣張數合計
+    checkedOutPlayers: number // 已結帳的群友數（預購與群內現貨合起來、依人去重）
+    checkedOutTotal: number // 結帳金額合計
+    openAdjustments: number // 還沒結清的退款／補收
+}
+
+// 強制刪除的安全閥：已結帳超過這麼多位群友就不給刪（可能是正式團，真的要刪請用本機腳本）；刻意寫死、不做成設定
+export const FORCE_DELETE_MAX_CHECKED_OUT = 3
+
+type DeleteFacts = {
+    orders: number
+    priceLocked: boolean
+    rutenItems?: number
+    checkedOutPlayers?: number
+    openAdjustments?: number
+}
+
+// 一般刪除擋下、要走強制刪除的情況：撥給過露天，或有訂單而且（已定版／有人結帳／有未結清補退款）
+export function needsForceDelete(s: DeleteFacts): boolean {
+    if ((s.rutenItems ?? 0) > 0) return true
+    return s.orders > 0 && (s.priceLocked || (s.checkedOutPlayers ?? 0) > 0 || (s.openAdjustments ?? 0) > 0)
+}
+
+// 強制刪除的安全閥：回傳擋下原因；null = 可以強制刪
+export function forceDeleteBlock(s: { checkedOutPlayers: number; openAdjustments: number }): string | null {
+    if (s.openAdjustments > 0) return `還有 ${s.openAdjustments} 筆退款／補收沒結清，不能刪除；請先到財務頁結清。`
+    if (s.checkedOutPlayers > FORCE_DELETE_MAX_CHECKED_OUT) {
+        return `已有 ${s.checkedOutPlayers} 位群友結帳（超過 ${FORCE_DELETE_MAX_CHECKED_OUT} 位，可能是正式團），不能刪除；不再賣了請封存這盒。`
+    }
+    return null
 }
 
 // 回傳擋下的原因；null = 可以刪
 // rutenItems：撥給過露天（在露天或露天已賣大於 0）的品項數，有就不能刪（露天上還有賣場、或要留賣出紀錄）
-export function boxDeleteBlock(s: { orders: number; priceLocked: boolean; withOrders: boolean; rutenItems?: number }): string | null {
+export function boxDeleteBlock(s: DeleteFacts & { withOrders: boolean }): string | null {
     if ((s.rutenItems ?? 0) > 0) {
         return `有 ${s.rutenItems} 個品項撥給過露天，不能刪除。還在露天的請先到露天／庫存頁撥回；露天已賣出的會保留紀錄，不再賣了請保留這個型錄。`
     }
     if (s.orders === 0) return null
     if (s.priceLocked) return `已有 ${s.orders} 位群友下過單，而且價格已定版，不能刪除；不再賣了請封存這盒。`
+    if ((s.checkedOutPlayers ?? 0) > 0) return `已有 ${s.checkedOutPlayers} 位群友結帳，不能刪除；不再賣了請封存這盒。`
+    if ((s.openAdjustments ?? 0) > 0) return `還有 ${s.openAdjustments} 筆退款／補收沒結清，不能刪除；不再賣了請封存這盒。`
     if (!s.withOrders) return `已有 ${s.orders} 位群友下過單，要連同訂單一起刪除，請勾選確認後再刪。`
     return null
 }
@@ -36,11 +71,15 @@ export function boxDeleteBlock(s: { orders: number; priceLocked: boolean; withOr
 const nameOf = (u: { lineDisplayName: string; memberships: { groupNickname: string | null }[] }) => u.memberships[0]?.groupNickname?.trim() || u.lineDisplayName
 
 export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number): Promise<BoxOrderSummary> {
-    const [orders, tickets, activeTickets, pendingReturns, adjustments, locked, rutenItems] = await Promise.all([
+    const [orders, tickets, activeTickets, pendingReturns, adjustments, locked, rutenItems, ruten, openAdjustments] = await Promise.all([
         tx.order.findMany({
             where: { sale: { boxId } },
             orderBy: { id: 'asc' },
-            select: { user: { select: { id: true, lineDisplayName: true, memberships: { where: { shopId }, select: { groupNickname: true } } } } },
+            select: {
+                checkedOutAt: true,
+                checkoutTotal: true,
+                user: { select: { id: true, lineDisplayName: true, memberships: { where: { shopId }, select: { groupNickname: true } } } },
+            },
         }),
         tx.orderCardTicket.count({ where: { order: { sale: { boxId } } } }),
         tx.orderCardTicket.count({ where: { order: { sale: { boxId } }, status: 'ACTIVE' } }),
@@ -48,13 +87,21 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
         tx.orderAdjustment.count({ where: { order: { sale: { boxId } } } }),
         tx.sale.count({ where: { boxId, pricesLockedAt: { not: null } } }),
         tx.cardSku.count({ where: { card: { boxId }, OR: [{ rutenQty: { gt: 0 } }, { rutenSoldQty: { gt: 0 } }] } }),
+        tx.cardSku.aggregate({ where: { card: { boxId } }, _sum: { rutenQty: true, rutenSoldQty: true } }),
+        tx.orderAdjustment.count({ where: { order: { sale: { boxId } }, status: 'OPEN' } }),
     ])
-    // 群內現貨一人可能有好幾張訂單：名單只列一次
+    // 群內現貨一人可能有好幾張訂單（預購＋好幾輪現貨）：名單、人數都依人去重
     const buyers = [...new Map(orders.map((o) => [o.user.id, o.user])).values()]
+    const checkedOut = orders.filter((o) => o.checkedOutAt)
     return {
         players: buyers.map(nameOf),
         playerIds: buyers.map((u) => u.id),
-        orders: orders.length,
+        orders: buyers.length,
+        rutenQty: ruten._sum.rutenQty ?? 0,
+        rutenSoldQty: ruten._sum.rutenSoldQty ?? 0,
+        checkedOutPlayers: new Set(checkedOut.map((o) => o.user.id)).size,
+        checkedOutTotal: checkedOut.reduce((s, o) => s + (o.checkoutTotal ?? 0), 0),
+        openAdjustments,
         tickets,
         activeTickets,
         pendingReturns,
@@ -66,6 +113,8 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
 
 export type OrderCsvTicket = {
     player: string
+    sale: string // 預購／群內現貨 #N
+    orderedPrice: number | null // 群內現貨下單價（預購沒有）
     cardNumber: string
     cardName: string
     rarity: string
@@ -82,12 +131,14 @@ const taipei = (d: Date) =>
 // 訂單資料 CSV：一張號碼牌一列（交給 lib/audit/csv 的 toCsv 加 BOM、跳脫）
 export function ordersCsvRows(tickets: readonly OrderCsvTicket[]): unknown[][] {
     return [
-        ['群友暱稱', '卡號', '卡名', '稀有度', '單價', '狀態', '退卡狀態', '下單時間'],
+        ['群友暱稱', '販售', '卡號', '卡名', '稀有度', '下單價', '單價', '狀態', '退卡狀態', '下單時間'],
         ...tickets.map((t) => [
             t.player,
+            t.sale,
             t.cardNumber,
             t.cardName,
             t.rarity,
+            t.orderedPrice ?? '',
             t.unitPrice ?? '',
             t.status === 'CANCELLED' ? '已取消' : t.allocated ? '有效（已配到）' : '有效',
             t.returnRequestedAt ? '申請退卡中' : '',
@@ -104,14 +155,23 @@ export async function loadOrderCsvTickets(shopId: string, boxId: number, db: Tx)
             status: true,
             isAllocated: true,
             unitPriceSnapshot: true,
+            orderedPrice: true,
             returnRequestedAt: true,
             createdAt: true,
             sku: { select: { rarity: true, card: { select: { cardNumber: true, name: true, nameZh: true } } } },
-            order: { select: { user: { select: { lineDisplayName: true, memberships: { where: { shopId }, select: { groupNickname: true } } } } } },
+            order: {
+                select: {
+                    round: true,
+                    sale: { select: { kind: true } },
+                    user: { select: { lineDisplayName: true, memberships: { where: { shopId }, select: { groupNickname: true } } } },
+                },
+            },
         },
     })
     return rows.map((r) => ({
         player: nameOf(r.order.user),
+        sale: r.order.sale.kind === 'SHOP' ? `群內現貨 #${r.order.round}` : '預購',
+        orderedPrice: r.orderedPrice,
         cardNumber: r.sku.card.cardNumber,
         cardName: r.sku.card.nameZh || r.sku.card.name,
         rarity: r.sku.rarity,

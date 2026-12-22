@@ -15,7 +15,7 @@ import OfficialUrlField from '@/app/admin/_components/official-url-field'
 import { busyHeaders } from '@/app/admin/_components/box-task'
 import { busyWho, lastSeenText, taskLabel, type BusyInfo } from '@/lib/box/box-busy-rules'
 import { hasWikiImport, isItemMode } from '@/lib/box/category'
-import DeleteBox from './delete-box'
+import DeleteBox, { type DeleteRequest } from './delete-box'
 import WrongImportHint from './wrong-import-hint'
 import { BOX_BUSY_POLL_MS, pollWhileVisible } from '@/lib/core/timing'
 
@@ -434,13 +434,22 @@ export default function Settings() {
         setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
     }
 
-    const handleDelete = async (confirm: string, withOrders: boolean) => {
+    const handleDelete = async ({ confirm, withOrders, force, reason }: DeleteRequest) => {
+        // 強制刪除（測試資料）：再確認一次，帶上原因
+        if (force) {
+            const sure = await ask(`確定強制永久刪除「${box?.name ?? code}」？\n\n原因：${reason}\n\n卡片、訂單、帳與庫存紀錄都會刪除，無法復原。`, {
+                title: '強制永久刪除',
+                confirmText: '永久刪除',
+                danger: true,
+            })
+            if (!sure) return
+        }
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}`, {
                     method: 'DELETE',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ...(isItemMode(box) ? { confirmName: confirm } : { confirmCode: confirm }), withOrders }),
+                    body: JSON.stringify({ ...(isItemMode(box) ? { confirmName: confirm } : { confirmCode: confirm }), withOrders, ...(force ? { force: true, reason } : {}) }),
                 }),
             '刪除失敗'
         )

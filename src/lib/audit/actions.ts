@@ -177,7 +177,9 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
                 : Array.isArray(o.players)
                   ? o.players.map(String)
                   : []
-            const base = `${str(before.code) ?? ''} ${str(before.name) ?? ''}`.trim()
+            // 強制刪除（測試資料）：前面標「強制刪除：原因」
+            const forced = before.force === true ? `強制刪除：${str(before.reason) ?? ''}・` : ''
+            const base = `${forced}${str(before.code) ?? ''} ${str(before.name) ?? ''}`.trim()
             return players.length > 0
                 ? `${base}（連同 ${players.length} 位群友的訂單、${num(o.tickets) ?? 0} 張號碼牌：${players.slice(0, 10).join('、')}${players.length > 10 ? '…' : ''}）`
                 : base

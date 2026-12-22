@@ -20,6 +20,7 @@ import { runRarity } from './rarity.mjs'
 import { runShop } from './shop.mjs'
 import { runShopExtra } from './shop-extra.mjs'
 import { runPayment } from './payment.mjs'
+import { runForceDelete } from './force-delete.mjs'
 
 checkSafety()
 // 測試登入密碼可用環境變數蓋過 .env（對 next start 的正式建置跑時用，正式模式一定要密碼）
@@ -42,6 +43,7 @@ let RARITY = null
 let SHOP = null
 let SHOP_EXTRA = null
 let PAYMENT = null
+let FORCE_DELETE = null
 const check = (step, name, ok, note = '') => {
     results.push({ step, name, ok: !!ok, note })
     console.log(`${ok ? 'PASS' : 'FAIL'} [${step}] ${name}${note ? '：' + note : ''}`)
@@ -616,10 +618,13 @@ SHOP = await runShop({ api, must, q, check, jars, key, stamp })
 
     // ---------- 確認收款、代結帳、調低張數要不要填原因（純 API，另一盒 ZPAYxxxx，見 payment.mjs） ----------
     PAYMENT = await runPayment({ api, must, q, check, login, jars, key, sleep, stamp })
+
+    // ---------- 強制刪除型錄（測試資料；純 API，另四盒 ZFDL、ZFDM、ZFDN、ZFDP，見 force-delete.mjs） ----------
+    FORCE_DELETE = await runForceDelete({ api, must, q, check, jars, key, sleep, stamp, pm, goto, shot, text })
 } catch (e) {
     check('!', '腳本中斷', false, e.message)
 } finally {
-    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, SHOP, SHOP_EXTRA, PAYMENT, results }, null, 2))
+    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, SHOP, SHOP_EXTRA, PAYMENT, FORCE_DELETE, results }, null, 2))
     const fail = results.filter((r) => !r.ok).length
     console.log(`\n共 ${results.length} 項，失敗 ${fail} 項；截圖在 ${outDir}`)
     await browser.close()

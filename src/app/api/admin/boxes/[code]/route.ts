@@ -1,6 +1,7 @@
 import { blockIfBusy } from '@/lib/box/box-busy'
 import { isItemMode } from '@/lib/box/category'
-import { boxDeleteBlock, deleteBoxCascade, summarizeBoxOrders } from '@/lib/box/box-delete'
+import { boxDeleteBlock, deleteBoxCascade, forceDeleteBlock, needsForceDelete, summarizeBoxOrders } from '@/lib/box/box-delete'
+import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 import { getCurrentShopId, shopBoxWhere, shopSaleWhere } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
@@ -268,6 +269,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
 // 刪除卡盒（給建錯卡盒用）：只限從來沒有人下過單的卡盒，連卡片與品項一起刪除
 // body: { confirmCode } 需與卡盒代號相同，避免誤刪
 // 有訂單（就算全部取消）的卡盒不能刪除，請改用「結束這次預購」，保留號碼牌與帳務紀錄
+// 強制刪除（給測試資料用，只限管理員）：body 帶 force: true 與 reason；只給一般刪除會擋下的型錄（lib/box/box-delete needsForceDelete），
+// 兩個安全閥（forceDeleteBlock）：有未結清的退款／補收、已結帳超過 3 位群友一律擋下；原因與影響摘要寫進操作紀錄
 export async function DELETE(request: Request, { params }: { params: Promise<{ code: string }> }) {
     try {
         const auth = await requireAdmin()
@@ -305,13 +308,24 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
         const box = { ...boxInfo, openAt: sale?.openAt ?? null, closeAt: sale?.closeAt ?? null, status: sale?.status ?? null }
 
         const withOrders = body?.withOrders === true
+        const force = body?.force === true
+        const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
+        if (force && !reason) return NextResponse.json({ success: false, error: '強制刪除要填寫原因' }, { status: 400 })
+        if (reason.length > 200) return NextResponse.json({ success: false, error: '原因限 200 字' }, { status: 400 })
         const shopId = await getCurrentShopId()
         const deleted = await prisma.$transaction(async (tx) => {
             // 鎖住卡盒和它每次販售（下單、定版也鎖販售列），交易中再檢查一次，避免檢查後剛好有人下單或按了定版
             await lockBoxCatalog(tx, box.id)
             const summary = await summarizeBoxOrders(tx, shopId, box.id)
-            const reason = boxDeleteBlock({ orders: summary.orders, priceLocked: summary.priceLocked, withOrders, rutenItems: summary.rutenItems })
-            if (reason) return { blocked: reason }
+            if (force) {
+                // 一般刪除就能刪的型錄不走強制，避免繞過「連同訂單一起刪除」的確認
+                if (!needsForceDelete(summary)) return { blocked: '這個型錄不用強制刪除，請用一般刪除', status: 400 }
+                const valve = forceDeleteBlock(summary)
+                if (valve) return { blocked: valve, status: 409 }
+            } else {
+                const why = boxDeleteBlock({ ...summary, withOrders })
+                if (why) return { blocked: why, status: 409 }
+            }
             const result = await deleteBoxCascade(tx, box.id)
             await tx.auditLog.create({
                 data: {
@@ -329,21 +343,32 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
                         ...(summary.orders > 0
                             ? { orders: { playerIds: summary.playerIds, count: summary.orders, tickets: summary.tickets, activeTickets: summary.activeTickets, pendingReturns: summary.pendingReturns, adjustments: summary.adjustments } }
                             : {}),
+                        ...(force
+                            ? {
+                                  force: true,
+                                  reason,
+                                  checkedOutPlayers: summary.checkedOutPlayers,
+                                  checkedOutTotal: summary.checkedOutTotal,
+                                  rutenQty: summary.rutenQty,
+                                  rutenSoldQty: summary.rutenSoldQty,
+                              }
+                            : {}),
                     },
                 },
             })
             return { cards: result.cards, orders: summary.orders, imageUrls: result.imageUrls }
         })
         if ('blocked' in deleted) {
-            return NextResponse.json({ success: false, error: deleted.blocked }, { status: 409 })
+            return NextResponse.json({ success: false, error: deleted.blocked }, { status: deleted.status })
         }
 
         deleteImagesAfterResponse(deleted.imageUrls, found.id)
-        // 立即過期：不能讓大廳在背景重新產生前繼續顯示已刪除的卡盒（點進去會 404）
+        // 立即過期：不能讓大廳在背景重新產生前繼續顯示已刪除的卡盒（點進去會 404）；大廳現貨區的張數也一起更新
         revalidateBox(code, true)
+        revalidateLobbyLeftovers()
         return NextResponse.json({
             success: true,
-            message: `已刪除${itemMode ? `周邊型錄「${found.name}」` : `型錄 ${code}`}（${deleted.cards} ${itemMode ? '項商品' : '張卡'}${deleted.orders > 0 ? `，連同 ${deleted.orders} 位群友的訂單` : ''}）`,
+            message: `已${force ? '強制' : ''}刪除${itemMode ? `周邊型錄「${found.name}」` : `型錄 ${code}`}（${deleted.cards} ${itemMode ? '項商品' : '張卡'}${deleted.orders > 0 ? `，連同 ${deleted.orders} 位群友的訂單` : ''}）`,
         })
     } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })

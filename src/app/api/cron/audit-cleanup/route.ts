@@ -4,6 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { SYSTEM_ACTOR } from '@/lib/audit/actions'
 import { KEEP_ACTIONS, cleanupCutoff, retentionDays } from '@/lib/audit/retention'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { pingHealthcheck } from '@/lib/core/healthcheck'
 
 // 定期清除過期的操作紀錄：Vercel Cron 每天呼叫一次（vercel.json）
 // - 只接受帶正確 CRON_SECRET 的請求（Vercel 會自動帶 Authorization: Bearer <CRON_SECRET>）；沒設定時一律拒絕
@@ -59,6 +60,8 @@ export async function GET(request: Request) {
             where: { createdAt: { lt: new Date(now.getTime() - SUBMISSION_KEEP_DAYS * 24 * 60 * 60 * 1000) } },
         })
 
+        await pingHealthcheck(process.env.HEALTHCHECK_CRON_URL, 'ok')
+
         return NextResponse.json({
             success: true,
             retentionDays: days,
@@ -68,6 +71,8 @@ export async function GET(request: Request) {
             oldSubmissions: submissions.count,
         })
     } catch (error) {
-        return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })
+        const message = serverErrorMessage(error)
+        await pingHealthcheck(process.env.HEALTHCHECK_CRON_URL, 'fail')
+        return NextResponse.json({ success: false, error: message }, { status: 500 })
     }
 }

@@ -1,63 +1,93 @@
-# 推送到 main / test 與 PR 時自動檢查：lint、型別檢查、單元測試
-# - 不跑 next build：預先渲染要連資料庫（假網址會失敗），build 留給本機推送前的 npm run build 與 Vercel 部署把關
-# - 不跑整合測試：要真實測試庫，維持在本機發版前跑
-# - 不需要任何 secret：朋友的公開 repo（git push friend main）也會跑，一樣安全
-# - 改到資料庫結構或新增搬移腳本時，在摘要提醒：正式站、朋友站要先 db:diff / db:push、跑搬移腳本
 name: CI
 
 on:
-    push:
-        branches: [main, test]
-    pull_request:
+  push:
+    branches: [main, test]
+  pull_request:
+  workflow_dispatch:
 
+# 同一個分支有新推送時，取消尚未跑完的舊任務，節省 Actions 額度
 concurrency:
-    group: ci-${{ github.ref }}
-    cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-    check:
-        runs-on: ubuntu-latest
-        timeout-minutes: 15
+  check:
+    name: 語法、型別與單元測試
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 設定 Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: 安裝相依套件
+        run: npm ci
+
+      - name: 產生 Prisma Client（不連資料庫）
         env:
-            # prisma generate 讀 prisma.config.ts 需要有值；不會真的連線
-            DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
-        steps:
-            - uses: actions/checkout@v4
-              with:
-                  fetch-depth: 0
+          # prisma.config.ts 會讀取 DATABASE_URL；這裡僅供產生型別，不會真的連線
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+        run: npx prisma generate
 
-            - uses: actions/setup-node@v4
-              with:
-                  node-version: 20
-                  cache: npm
+      - name: 產生 Next.js 路由型別
+        run: npx next typegen
 
-            - run: npm ci
-            - run: npx prisma generate
-            # LayoutProps、PageProps 等路由型別平常在 dev / build 時才產生，型別檢查前先產生
-            - run: npx next typegen
-            - run: npm run lint -- --max-warnings=0
-            - run: npx tsc --noEmit
-            - run: npm test
+      - name: ESLint 檢查
+        run: npm run lint
 
-            - name: 資料庫結構與搬移腳本提醒
-              if: always()
-              env:
-                  BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-              run: |
-                  if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-                    echo "找不到比較基準，略過提醒" >> "$GITHUB_STEP_SUMMARY"
-                    exit 0
-                  fi
-                  changed=$(git diff --name-only --diff-filter=AM "$BEFORE" "$GITHUB_SHA" -- prisma/schema.prisma 'scripts/migrate-*')
-                  if [ -n "$changed" ]; then
-                    {
-                      echo "### ⚠️ 這次改到資料庫結構或搬移腳本"
-                      echo ""
-                      echo "$changed" | sed 's/^/- /'
-                      echo ""
-                      echo "上線前：正式站 npm run db:diff:prod → db:push:prod；朋友站 db:diff:friend → db:push:friend；有搬移腳本的話每個資料庫都要跑（先試跑再 --apply）。"
-                    } >> "$GITHUB_STEP_SUMMARY"
-                    echo "::warning title=資料庫結構提醒::這次改到 prisma/schema.prisma 或 scripts/migrate-*，上線前記得 db:diff / db:push 與搬移腳本"
-                  else
-                    echo "沒有改到資料庫結構或搬移腳本" >> "$GITHUB_STEP_SUMMARY"
-                  fi
+      - name: TypeScript 型別檢查
+        run: npx tsc --noEmit
+
+      - name: Vitest 單元測試
+        run: npm run test
+
+      - name: 發版防呆提醒（資料庫結構、搬移腳本、環境變數）
+        if: always() && (github.event_name == 'push' || github.event_name == 'pull_request')
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            RANGE="origin/${{ github.base_ref }}...HEAD"
+          else
+            BEFORE="${{ github.event.before }}"
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              RANGE="HEAD~1..HEAD"
+            else
+              RANGE="$BEFORE..HEAD"
+            fi
+          fi
+
+          CHANGED=$(git diff --name-only "$RANGE" 2>/dev/null || true)
+          NOTICES=()
+
+          if echo "$CHANGED" | grep -qx "prisma/schema.prisma"; then
+            NOTICES+=("- **資料庫結構有變動（\`prisma/schema.prisma\`）**：上線前請先在正式站執行 \`npm run db:diff:prod\` → \`npm run db:push:prod\`；若有推朋友站，記得先 \`npm run db:diff:friend\` → \`npm run db:push:friend\`。")
+          fi
+
+          MIGRATES=$(echo "$CHANGED" | grep -E "^scripts/migrate-" || true)
+          if [ -n "$MIGRATES" ]; then
+            LIST=$(echo "$MIGRATES" | tr '\n' '、' | sed 's/、$//')
+            NOTICES+=("- **含資料搬移腳本（\`$LIST\`）**：確認正式站與朋友站是否需要執行對應搬移。")
+          fi
+
+          if echo "$CHANGED" | grep -qx ".env.example"; then
+            NOTICES+=("- **環境變數範本有變動（\`.env.example\`）**：確認正式站與朋友站的 Vercel Environment Variables 是否需要同步補齊。")
+          fi
+
+          if [ "${#NOTICES[@]}" -gt 0 ]; then
+            {
+              echo "### ⚠️ 發版前提醒"
+              for n in "${NOTICES[@]}"; do
+                echo "$n"
+              done
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

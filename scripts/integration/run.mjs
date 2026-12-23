@@ -22,6 +22,7 @@ import { runShopExtra } from './shop-extra.mjs'
 import { runPayment } from './payment.mjs'
 import { runForceDelete } from './force-delete.mjs'
 import { runRutenPool } from './ruten-pool.mjs'
+import { runBoxPreorder } from './box-preorder.mjs'
 
 checkSafety()
 // 測試登入密碼可用環境變數蓋過 .env（對 next start 的正式建置跑時用，正式模式一定要密碼）
@@ -46,6 +47,7 @@ let SHOP_EXTRA = null
 let PAYMENT = null
 let FORCE_DELETE = null
 let RUTEN_POOL = null
+let BOX_PREORDER = null
 const check = (step, name, ok, note = '') => {
     results.push({ step, name, ok: !!ok, note })
     console.log(`${ok ? 'PASS' : 'FAIL'} [${step}] ${name}${note ? '：' + note : ''}`)
@@ -649,10 +651,13 @@ SHOP = await runShop({ api, must, q, check, jars, key, stamp })
 
     // ---------- 露天・庫存共用池（純 API，另一盒 ZRPL，見 ruten-pool.mjs） ----------
     RUTEN_POOL = await runRutenPool({ api, must, q, check, jars, key, stamp })
+
+    // ---------- 整盒預購：開團、隱私、喊單、砍單配盒、遞補、停用、結帳、財務（純 API，另一盒 ZBOX，見 box-preorder.mjs） ----------
+    BOX_PREORDER = await runBoxPreorder({ api, must, q, check, login, jars, stamp })
 } catch (e) {
     check('!', '腳本中斷', false, e.message)
 } finally {
-    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, SHOP, SHOP_EXTRA, PAYMENT, FORCE_DELETE, RUTEN_POOL, results }, null, 2))
+    fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ CODE, DRAFT, RULES, DISABLE, CONCURRENCY, PRIVACY, RARITY, SHOP, SHOP_EXTRA, PAYMENT, FORCE_DELETE, RUTEN_POOL, BOX_PREORDER, results }, null, 2))
     const fail = results.filter((r) => !r.ok).length
     console.log(`\n共 ${results.length} 項，失敗 ${fail} 項；截圖在 ${outDir}`)
     await browser.close()

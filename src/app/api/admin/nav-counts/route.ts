@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
+import { isAdmin } from '@/lib/core/roles'
 import { loadAdminBox } from '@/lib/box/admin-boxes'
 import { pendingReturnWhere } from '@/lib/returns/returns'
 import { serverErrorMessage } from '@/lib/core/api-error'
@@ -21,9 +22,10 @@ export async function GET(request: Request) {
         const preorder = box?.sales.find((s) => s.kind === 'PREORDER')
         const [pendingMembers, openAdjustments, pendingReturns, stale] = await Promise.all([
             prisma.shopMember.count({ where: { shopId, status: 'PENDING' } }),
-            prisma.orderAdjustment.count({ where: { status: 'OPEN', order: { sale: { box: { shopId } } } } }),
+            // 整盒預購的退款／補收只有管理員看得到（財務頁同樣不列給助手）
+            prisma.orderAdjustment.count({ where: { status: 'OPEN', order: { sale: { box: { shopId }, ...(isAdmin(auth.user) ? {} : { kind: { not: 'BOX_PREORDER' } }) } } } }),
             preorder ? prisma.orderCardTicket.count({ where: pendingReturnWhere(preorder.id) }) : Promise.resolve(0),
-            code ? Promise.resolve(null) : countStale(shopId),
+            code ? Promise.resolve(null) : countStale(shopId, new Date(), { admin: isAdmin(auth.user) }),
         ])
         return NextResponse.json({ success: true, pendingMembers, openAdjustments, pendingReturns, stale, box })
     } catch (error: unknown) {

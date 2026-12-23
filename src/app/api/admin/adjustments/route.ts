@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
+import { isAdmin } from '@/lib/core/roles'
 import { MAX_PRICE } from '@/lib/order/bill'
 import { memberDisplayName } from '@/lib/box/display-name'
 import { serverErrorMessage } from '@/lib/core/api-error'
@@ -44,7 +45,8 @@ export async function GET(request: Request) {
 
         const shopId = await getCurrentShopId()
         const where: Prisma.OrderAdjustmentWhereInput = { status }
-        const orderWhere: Prisma.OrderWhereInput = { sale: { box: boxCode ? { shopId, code: boxCode } : { shopId } } }
+        // 助手看不到整盒預購的退款／補收（金額會透露專屬價，lib/box-preorder/private）
+        const orderWhere: Prisma.OrderWhereInput = { sale: { box: boxCode ? { shopId, code: boxCode } : { shopId }, ...(isAdmin(auth.user) ? {} : { kind: { not: 'BOX_PREORDER' } }) } }
         if (closed) {
             const q = sp.get('q')?.trim()
             if (q) {

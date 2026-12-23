@@ -8,6 +8,7 @@ export type UnpaidRow = {
     boxCode: string
     boxName: string
     shopRound?: number | null // 群內現貨第幾張訂單（預購沒有）
+    wholeBox?: boolean // 整盒預購（只有管理員看得到），跟同一盒的單卡分開一組
     qty: number
     amount: number
     unpricedQty: number // 還沒定價、沒算進 amount 的張數
@@ -18,6 +19,7 @@ export type UnpaidRow = {
 
 export type UnpaidBox = {
     boxCode: string
+    wholeBox?: boolean
     boxName: string
     rows: UnpaidRow[]
     qty: number
@@ -33,13 +35,14 @@ export const countPeople = (rows: { userId: string }[]) => new Set(rows.map((r) 
 export function groupUnpaidByBox(rows: UnpaidRow[]): UnpaidBox[] {
     const map = new Map<string, UnpaidBox>()
     for (const r of rows) {
-        const g = map.get(r.boxCode) ?? { boxCode: r.boxCode, boxName: r.boxName, rows: [], qty: 0, amount: 0, unpricedQty: 0, maxDays: 0 }
+        const key = r.wholeBox ? `${r.boxCode}#box` : r.boxCode
+        const g = map.get(key) ?? { boxCode: r.boxCode, wholeBox: r.wholeBox, boxName: r.boxName, rows: [], qty: 0, amount: 0, unpricedQty: 0, maxDays: 0 }
         g.rows.push(r)
         g.qty += r.qty
         g.amount += r.amount
         g.unpricedQty += r.unpricedQty
         g.maxDays = Math.max(g.maxDays, r.days)
-        map.set(r.boxCode, g)
+        map.set(key, g)
     }
     const groups = [...map.values()]
     for (const g of groups) g.rows.sort((a, b) => b.days - a.days)
@@ -48,11 +51,11 @@ export function groupUnpaidByBox(rows: UnpaidRow[]): UnpaidBox[] {
 
 // pending：從沒按過結帳的人；supplement：已結帳、但之後買的剩卡還沒補結帳的人（分開列，避免已結帳的人以為系統出錯）
 export function reminderMessage(
-    box: { boxCode: string; boxName: string },
+    box: { boxCode: string; boxName: string; wholeBox?: boolean },
     names: { pending: string[]; supplement: string[] },
     ordersUrl: string
 ): string {
-    const lines = [`【${box.boxCode} ${box.boxName}】配卡已定版，麻煩到系統確認並結帳 🙏`]
+    const lines = [`【${box.boxCode} ${box.boxName}】${box.wholeBox ? '已到貨' : '配卡已定版'}，麻煩到系統確認並結帳 🙏`]
     if (names.pending.length > 0) lines.push(`還沒按結帳：${names.pending.join('、')}`)
     if (names.supplement.length > 0) lines.push(`現貨待補結帳：${names.supplement.join('、')}`)
     lines.push(`👉 ${ordersUrl}`)

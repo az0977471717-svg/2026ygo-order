@@ -28,7 +28,7 @@ type Tab = 'remind' | 'adjust' | 'boxes' | 'closed'
 type BoxSummary = {
     code: string
     name: string
-    kind: 'PREORDER' | 'SHOP' // 群內現貨另外一列，以訂單計
+    kind: 'PREORDER' | 'SHOP' | 'BOX_PREORDER' // 群內現貨另外一列，以訂單計；整盒預購只有管理員看得到
     status: string
     allocatedAt: string | null
     pricesLockedAt: string | null
@@ -386,7 +386,7 @@ export default function FinancePage() {
                                     <span>卡盒</span>
                                     <select value={form.boxCode} onChange={(e) => chooseBox(e.target.value)} className={field}>
                                         <option value="">請選擇</option>
-                                        {boxes.filter((b) => b.kind !== 'SHOP').map((b) => (
+                                        {boxes.filter((b) => b.kind === 'PREORDER').map((b) => (
                                             <option key={b.code} value={b.code}>
                                                 {b.code} {b.name}
                                             </option>
@@ -594,13 +594,22 @@ export default function FinancePage() {
                             {shownBoxes.map((b) => (
                                 <Link
                                     key={`${b.code}:${b.kind}`}
-                                    href={b.kind === 'SHOP' ? `/admin/shop-orders/${encodeURIComponent(b.code)}` : `/admin/bills/${encodeURIComponent(b.code)}`}
+                                    href={
+                                        b.kind === 'SHOP'
+                                            ? `/admin/shop-orders/${encodeURIComponent(b.code)}`
+                                            : b.kind === 'BOX_PREORDER'
+                                              ? `/admin/box-preorder/${encodeURIComponent(b.code)}`
+                                              : `/admin/bills/${encodeURIComponent(b.code)}`
+                                    }
                                     className="block px-4 py-3 space-y-1 hover:bg-slate-50 transition-colors"
                                 >
                                     <div className="flex items-baseline justify-between gap-2">
                                         <span className="flex items-baseline gap-1.5 min-w-0">
                                             {b.kind === 'SHOP' && (
                                                 <span className="shrink-0 text-[11px] font-bold bg-violet-100 text-violet-800 px-1.5 py-0.5 rounded">群內現貨</span>
+                                            )}
+                                            {b.kind === 'BOX_PREORDER' && (
+                                                <span className="shrink-0 text-[11px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">🔒 整盒預購</span>
                                             )}
                                             <span className="font-bold text-sm truncate">
                                                 {b.code} {b.name}
@@ -623,7 +632,7 @@ export default function FinancePage() {
                                                 {!b.pricesLockedAt && '（尚未定版）'}
                                             </span>
                                         ) : (
-                                            <span>尚未公布配卡</span>
+                                            <span>{b.kind === 'BOX_PREORDER' ? '尚未公布到貨' : '尚未公布配卡'}</span>
                                         )}
                                         {b.openRefund > 0 && <span className="text-emerald-700">待退款 {formatPrice(b.openRefund)}</span>}
                                         {b.openCharge > 0 && <span className="text-red-600">待補收 {formatPrice(b.openCharge)}</span>}

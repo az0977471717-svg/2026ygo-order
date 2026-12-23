@@ -2,6 +2,7 @@ import { getCurrentShopId } from '@/lib/core/shop'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
+import { isAdmin } from '@/lib/core/roles'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
 // 管理員結清一筆調整  body: { note }
@@ -17,7 +18,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         if (!Number.isInteger(id)) return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
 
         const adj = await prisma.orderAdjustment.findUnique({
-            where: { id, order: { sale: { box: { shopId: auth.user.shopId } } } },
+            // 整盒預購的退款／補收只有管理員能處理（金額會透露專屬價）
+            where: { id, order: { sale: { box: { shopId: auth.user.shopId }, ...(isAdmin(auth.user) ? {} : { kind: { not: 'BOX_PREORDER' } }) } } },
             select: { id: true, amount: true, status: true, order: { select: { saleId: true, userId: true, sale: { select: { boxId: true } } } } },
         })
         if (!adj) return NextResponse.json({ success: false, error: '找不到此筆調整' }, { status: 404 })

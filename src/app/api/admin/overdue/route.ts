@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireStaff } from '@/lib/core/current-user'
+import { isAdmin } from '@/lib/core/roles'
 import { findDisabledUnpaid, findStale } from '@/lib/order/overdue'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -8,7 +9,9 @@ export async function GET() {
     try {
         const auth = await requireStaff()
         if ('error' in auth) return auth.error
-        const [stale, disabledUnpaid] = await Promise.all([findStale(auth.user.shopId), findDisabledUnpaid(auth.user.shopId)])
+        // 整盒預購的金額只給管理員（lib/order/overdue）
+        const opts = { admin: isAdmin(auth.user) }
+        const [stale, disabledUnpaid] = await Promise.all([findStale(auth.user.shopId, new Date(), opts), findDisabledUnpaid(auth.user.shopId, opts)])
         return NextResponse.json({ success: true, ...stale, disabledUnpaid })
     } catch (error: unknown) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })

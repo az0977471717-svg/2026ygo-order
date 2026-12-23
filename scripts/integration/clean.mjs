@@ -13,7 +13,7 @@ import { parseEnv } from 'node:util'
 import pg from 'pg'
 import { checkSafety } from '../cdp/safety.mjs'
 
-const PREFIXES = ['ZINT', 'ZDRF', 'ZRUL', 'ZDIS', 'ZPAY', 'ZCON', 'ZRAR', 'ZPRV', 'ZSHP', 'ZSHX', 'ZSHZ', 'ZFDL', 'ZFDM', 'ZFDN', 'ZFDP', 'ZRPL']
+const PREFIXES = ['ZINT', 'ZDRF', 'ZRUL', 'ZDIS', 'ZPAY', 'ZCON', 'ZRAR', 'ZPRV', 'ZSHP', 'ZSHX', 'ZSHZ', 'ZFDL', 'ZFDM', 'ZFDN', 'ZFDP', 'ZRPL', 'ZBOX']
 const CODE_RE = new RegExp(`^(${PREFIXES.join('|')})([0-9A-Z]{4})$`)
 
 const args = process.argv.slice(2)
@@ -65,11 +65,15 @@ try {
         const counts = [
             await del('操作紀錄', `DELETE FROM audit_logs WHERE box_id = ANY($1) OR sale_id IN (${S}) OR sku_id IN (${K})`),
             await del('號碼牌', `DELETE FROM order_card_tickets WHERE order_id IN (${O}) OR sku_id IN (${K})`),
+            await del('整盒號碼牌', `DELETE FROM box_tickets WHERE order_id IN (${O})`),
+            await del('整盒單價覆寫', `DELETE FROM order_private WHERE order_id IN (${O})`),
             await del('送出紀錄', `DELETE FROM order_submissions WHERE order_id IN (${O})`),
             await del('訂單調整', `DELETE FROM order_adjustments WHERE order_id IN (${O})`),
             await del('訂單', `DELETE FROM orders WHERE sale_id IN (${S})`),
             await del('選卡連結', `DELETE FROM pick_links WHERE sale_id IN (${S})`),
             await del('販售品項', `DELETE FROM sale_items WHERE sale_id IN (${S}) OR sku_id IN (${K})`),
+            await del('湊盒階梯', `DELETE FROM sale_box_tiers WHERE sale_id IN (${S})`),
+            await del('整盒成本價', `DELETE FROM sale_private WHERE sale_id IN (${S})`),
             await del('販售', `DELETE FROM sales WHERE box_id = ANY($1)`),
             await del('品項', `DELETE FROM card_skus WHERE id IN (${K})`),
             await del('卡片', `DELETE FROM cards WHERE box_id = ANY($1)`),

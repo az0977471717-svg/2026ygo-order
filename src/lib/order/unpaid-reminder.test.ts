@@ -45,4 +45,10 @@ describe('reminderMessage', () => {
             '【IMPH 不朽鳳凰】配卡已定版，麻煩到系統確認並結帳 🙏\n現貨待補結帳：阿德\n👉 u'
         )
     })
+
+    it('整盒預購寫已到貨', () => {
+        expect(reminderMessage({ ...box, boxName: '不朽鳳凰（整盒）', wholeBox: true }, { pending: ['小明'], supplement: [] }, 'u')).toBe(
+            '【IMPH 不朽鳳凰（整盒）】已到貨，麻煩到系統確認並結帳 🙏\n還沒按結帳：小明\n👉 u'
+        )
+    })
 })

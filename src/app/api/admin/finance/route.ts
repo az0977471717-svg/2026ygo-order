@@ -3,6 +3,9 @@ import { prisma } from '@/lib/core/prisma'
 import { requireStaff } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { loadPrices } from '@/lib/sale/sale'
+import { isAdmin } from '@/lib/core/roles'
+import { currentGroupPrice, groupTotal, boxSaleSelect } from '@/lib/box-preorder/box-preorder'
+import { unitPricesFor } from '@/lib/box-preorder/private'
 
 // 財務總覽（各卡盒）
 // - 已結帳：人數與結帳金額合計
@@ -11,13 +14,16 @@ import { loadPrices } from '@/lib/sale/sale'
 // - 調整：退款（我們欠玩家）、補收（玩家欠我們），分未結清 / 已結清
 // - 淨額 = 結帳金額 + 所有調整（退款為負）；全部結清後就是這盒實際收到的錢
 // 群內現貨另外一列（kind = SHOP）：以訂單計（一個人可能有好幾張），待結帳金額用下單價，不用等定版
+// 整盒預購（kind = BOX_PREORDER）只給管理員：金額含專屬價，助手看了總額能反推成本價，所以助手的回應整列不放
+//   待結帳 = 公布到貨後配到、還沒結帳的訂單（配到盒數 × 有效單價）
 export async function GET() {
     try {
         const auth = await requireStaff()
         if ('error' in auth) return auth.error
 
         const shopId = auth.user.shopId
-        const [boxes, checkout, pending, adjustments] = await Promise.all([
+        const admin = isAdmin(auth.user)
+        const [allBoxes, checkout, pending, adjustments] = await Promise.all([
             // 每次販售一列（目前一盒一次販售，畫面上仍是一盒一列）
             prisma.sale.findMany({
                 where: { box: { shopId }, orders: { some: {} } },
@@ -45,6 +51,20 @@ export async function GET() {
             }),
         ])
 
+        const boxes = admin ? allBoxes : allBoxes.filter((b) => b.kind !== 'BOX_PREORDER')
+        // 整盒預購的待結帳（只有管理員）
+        const boxPendingBy = new Map<number, { users: number; total: number }>()
+        if (admin) {
+            for (const b of allBoxes.filter((x) => x.kind === 'BOX_PREORDER' && x.allocatedAt)) {
+                const sale = await prisma.sale.findUniqueOrThrow({ where: { id: b.id }, select: boxSaleSelect })
+                const orders = await prisma.order.findMany({
+                    where: { saleId: b.id, checkedOutAt: null, boxTickets: { some: { status: 'ACTIVE', isAllocated: true } } },
+                    select: { id: true, userId: true, _count: { select: { boxTickets: { where: { status: 'ACTIVE', isAllocated: true } } } } },
+                })
+                const prices = await unitPricesFor(prisma, { saleId: b.id, shopId, groupPrice: currentGroupPrice(sale, sale.boxFinalPrice === null ? await groupTotal(prisma, b.id, shopId) : 0), orders })
+                boxPendingBy.set(b.id, { users: orders.length, total: orders.reduce((s, o) => s + o._count.boxTickets * prices.get(o.id)!.price, 0) })
+            }
+        }
         // 待結帳的卡用目前的群友價（在販售品項上），一次查完
         const priceOf = await loadPrices(
             prisma,
@@ -81,6 +101,24 @@ export async function GET() {
                 const a = adjBy.get(b.id) ?? { openRefund: 0, openCharge: 0, closedNet: 0, openCount: 0 }
                 const checkedOutTotal = c?._sum.checkoutTotal ?? 0
                 const shop = b.kind === 'SHOP'
+                if (b.kind === 'BOX_PREORDER') {
+                    const p = boxPendingBy.get(b.id) ?? { users: 0, total: 0 }
+                    return {
+                        code: b.box.code,
+                        name: b.box.name,
+                        kind: 'BOX_PREORDER',
+                        status: b.status,
+                        allocatedAt: b.allocatedAt,
+                        pricesLockedAt: b.pricesLockedAt,
+                        checkedOutCount: c?._count._all ?? 0,
+                        checkedOutTotal,
+                        pendingCheckoutCount: p.users,
+                        pendingCheckoutTotal: p.total,
+                        pendingUnpricedQty: 0,
+                        ...a,
+                        net: checkedOutTotal + a.closedNet - a.openRefund + a.openCharge,
+                    }
+                }
                 return {
                     code: b.box.code,
                     name: b.box.name,

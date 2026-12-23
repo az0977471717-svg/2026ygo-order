@@ -152,7 +152,8 @@ model CardSku {
   rutenImageUrl   String?           @map("ruten_image_url") // 露天主圖：這個稀有度的實卡照片（R2 網址）；導出時放進 images.zip
   // 一份庫存、共用池（lib/inventory）：目前剩餘 = 預購剩卡 + 手上現貨 − 露天已賣 − 群內現貨已賣（群內現貨已賣用明細算，不另外存）
   // 群內與露天共用同一份剩餘：露天賣出由店長手動記（−N），群友買走後剩餘小於導出張數時提醒去露天下修
-  onHandQty       Int               @default(0) @map("on_hand_qty") // 手上現貨：不是預購開出的卡，累計進貨（補貨 +N、扣減 −N；記露天賣出不扣這個）
+  onHandQty       Int               @default(0) @map("on_hand_qty") // 手上現貨：不是預購開出的卡，累計進貨（補貨 +N；扣減先扣這個，不夠的記成剩卡損耗；記露天賣出不扣這個）
+  leftoverLostQty Int               @default(0) @map("leftover_lost_qty") // 剩卡損耗：扣減超過手上現貨的部分（開盒剩卡壞了、遺失），從庫存扣；開出張數不動
   rutenQty        Int               @default(0) @map("ruten_qty") // 停用（2026-12 改共用池）：舊的「在露天」張數，已由 scripts/migrate-ruten-pool.mjs 搬到 ruten_listed_qty 並清成 0；保留欄位不刪
   rutenListedQty  Int               @default(0) @map("ruten_listed_qty") // 導出張數：露天賣場上目前掛的張數（導出時記下；露天賣出同步扣；「已調整」設成目前剩餘）；不從剩餘扣
   rutenSoldQty    Int               @default(0) @map("ruten_sold_qty") // 露天已賣（累計）

@@ -9,21 +9,25 @@ export type LeavePrompt = { title: string; message: string; confirmText?: string
 // prompt：每次換頁時才呼叫，回傳 null = 這時候不用問（例：露天導出中、照片上傳中）
 type Guard = { prompt: () => LeavePrompt | null; onLeave?: () => void }
 
-// 目前進行中的保護（同一時間頁面上只會有一個長時間操作）；給不是連結的換頁（例：頁首「切換型錄」）用 confirmLeave 先問
-let current: Guard | null = null
+// 目前進行中的保護：同一頁可能同時有好幾個（例：露天・庫存頁的露天價草稿＋批次補貨），各自登記、各自移除，
+// 一個結束不會把另一個的保護清掉；給不是連結的換頁（例：頁首「切換型錄」）用 confirmLeave 先問
+const guards = new Set<Guard>()
 
-// 要用 router.push 換頁的按鈕先呼叫：沒有進行中的操作直接回 true；有的話先問，確定才 onLeave() 並回 true
+// 要用 router.push 換頁的按鈕先呼叫：沒有要問的直接回 true；有的話用第一個要問的保護問，確定才全部 onLeave() 並回 true
 export async function confirmLeave(): Promise<boolean> {
-    const g = current
-    const p = g?.prompt() ?? null
-    if (!g || !p) return true
+    let p: LeavePrompt | null = null
+    for (const g of guards) {
+        p = g.prompt()
+        if (p) break
+    }
+    if (!p) return true
     const ok = await ask(p.message, {
         title: p.title,
         confirmText: p.confirmText ?? '停止並離開',
         cancelText: p.cancelText ?? '留在這頁',
         danger: true,
     })
-    if (ok) g.onLeave?.()
+    if (ok) for (const g of [...guards]) g.onLeave?.()
     return ok
 }
 
@@ -55,7 +59,7 @@ export function useLeaveGuard(active: boolean, prompt: (() => LeavePrompt) | nul
                 latest.current.onLeave?.()
             },
         }
-        current = guard
+        guards.add(guard)
         const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault()
         const onClick = async (e: MouseEvent) => {
             if (!guard.prompt()) return
@@ -71,7 +75,7 @@ export function useLeaveGuard(active: boolean, prompt: (() => LeavePrompt) | nul
         window.addEventListener('beforeunload', onBeforeUnload)
         document.addEventListener('click', onClick, true)
         return () => {
-            if (current === guard) current = null
+            guards.delete(guard)
             window.removeEventListener('beforeunload', onBeforeUnload)
             document.removeEventListener('click', onClick, true)
         }

@@ -39,14 +39,16 @@ async function shortMessage(tx: Prisma.TransactionClient, short: InventoryItem[]
     }
     const lines = short.map((s) => {
         const lack = -available(s)
-        // 先算群內現貨賣掉的（可以代為退卡收回），剩下的是露天已賣
+        // 先算群內現貨賣掉的（可以代為退卡收回），再算扣減過的（剩卡損耗），剩下的是露天已賣
         const shop = Math.min(lack, s.shop)
-        const gone = lack - shop
+        const lost = Math.min(lack - shop, s.lost)
+        const gone = lack - shop - lost
         const parts = [
             shop > 0 && `${shop} 張已在群內現貨賣出（要收回請先代為退卡）`,
-            gone > 0 && `${shop > 0 ? '另外 ' : ''}${gone} 張已在露天賣出、收不回來（要處理瑕疵卡，請先代為退卡選「不遞補」再調低）`,
+            lost > 0 && `${lost} 張已在庫存扣減過（壞了、遺失），不用再調低開出張數`,
+            gone > 0 && `${shop + lost > 0 ? '另外 ' : ''}${gone} 張已在露天賣出、收不回來（要處理瑕疵卡，請先代為退卡選「不遞補」再調低）`,
         ].filter(Boolean)
-        return `${label(s.skuId)}：調低後目前剩餘會變成 ${available(s)}，${parts.join('；')}`
+        return `${label(s.skuId)}：調低後庫存會變成 ${available(s)}，${parts.join('；')}`
     })
     return `以下品項不能調低：${lines.join('。')}`
 }
@@ -281,7 +283,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
                         tx.orderCardTicket.count({ where: pendingReturnWhere(found.id) }),
                         tx.orderCardTicket.count({ where: { status: 'CANCELLED', cancelledAt: { gt: since }, order: { saleId: found.id } } }),
                         tx.orderCardTicket.count({ where: { status: 'ACTIVE', isAllocated: true, allocatedAt: { gt: since }, order: { saleId: found.id } } }),
-                        tx.cardSku.count({ where: { saleItems: { some: { saleId: found.id } }, OR: [{ rutenSoldQty: { gt: 0 } }, { tickets: { some: { status: 'ACTIVE', order: { sale: { kind: 'SHOP' } } } } }] } }),
+                        tx.cardSku.count({ where: { saleItems: { some: { saleId: found.id } }, OR: [{ rutenSoldQty: { gt: 0 } }, { leftoverLostQty: { gt: 0 } }, { tickets: { some: { status: 'ACTIVE', order: { sale: { kind: 'SHOP' } } } } }] } }),
                     ])
                     const blocked = republishBlock({ published: true, pendingReturns, returnedAfterPublish, addedAfterPublish, rutenItems })
                     if (blocked) throw new BoxConflict(blocked)

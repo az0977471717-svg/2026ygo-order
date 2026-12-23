@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ask, notify } from '@/app/_components/dialog'
+import { useLeaveGuard } from '@/app/admin/_components/use-leave-guard'
 import { RESTOCK_MAX } from '@/lib/inventory/inventory-batch'
 import { MAX_SHOP_PRICE } from '@/lib/shop/shop-rules'
 import type { StockItem } from './inventory-ops'
@@ -59,13 +60,8 @@ export function useInventoryBatch({ api, items, unit, onSaved }: { api: string; 
         mode === 'unlist' ? pickedItems.length > 0 : mode === 'restock' ? Object.values(drafts).some((v) => v.trim()) : mode === 'price' ? prices.changed.length > 0 || prices.invalid > 0 : false
     const leaveText = mode === 'unlist' ? '放棄這次勾選的清除導出標記？' : mode === 'price' ? '放棄這次改的現貨價？' : '放棄這次填的補貨張數？'
 
-    // 有勾選或填了張數還沒存：離開頁面先確認
-    useEffect(() => {
-        if (!dirty) return
-        const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-        window.addEventListener('beforeunload', warn)
-        return () => window.removeEventListener('beforeunload', warn)
-    }, [dirty])
+    // 有勾選或填了張數還沒存：離開頁面（含點頁首切頁）先確認，跟開盒頁、露天價草稿一致
+    useLeaveGuard(dirty, () => ({ title: '尚未儲存變更', message: leaveText, confirmText: '放棄並離開' }))
 
     const reset = () => {
         setMode(null)
@@ -115,7 +111,7 @@ export function useInventoryBatch({ api, items, unit, onSaved }: { api: string; 
         if (mode === 'unlist') {
             if (pickedItems.length === 0) return
             const ok = await ask(
-                `清除 ${pickedItems.length} 項的導出標記（露天掛 ${unlistTotal} ${unit}）？目前剩餘不變，之後導出會預設勾選。\n網站只改帳，露天上的賣場要自己到露天後台下架。`,
+                `清除 ${pickedItems.length} 項的導出標記（露天掛 ${unlistTotal} ${unit}）？庫存不變，之後導出會預設勾選。\n網站只改帳，露天上的賣場要自己到露天後台下架。`,
                 { confirmText: '清除' }
             )
             if (!ok) return

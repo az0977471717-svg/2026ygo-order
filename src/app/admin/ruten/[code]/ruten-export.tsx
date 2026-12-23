@@ -418,7 +418,7 @@ export default function RutenExport() {
         <main className={`min-h-screen bg-gray-100 text-gray-800 ${hideBottomBar ? 'pb-6' : lastCsv || lastZip ? 'pb-36' : 'pb-28'}`}>
             <AdminHeader
                 title="📦 庫存"
-                subtitle={history ? '已結束的露天上架' : `剩 ${stockItems.reduce((n, i) => n + i.stock.available, 0)} ${unit}・露天掛 ${stockItems.reduce((n, i) => n + i.stock.listed, 0)} ${unit}`}
+                subtitle={history ? '已結束的露天上架' : `庫存 ${stockItems.reduce((n, i) => n + i.stock.available, 0)} ${unit}・露天掛 ${stockItems.reduce((n, i) => n + i.stock.listed, 0)} ${unit}`}
                 backHref={adminHome(code)}
             />
 
@@ -450,16 +450,16 @@ export default function RutenExport() {
                 ) : (
                     <div className="bg-sky-50 border border-sky-200 text-sky-900 text-xs p-3 rounded-lg space-y-1">
                         <p>
-                            這盒的{itemMode ? '商品' : '卡'}群內與露天共用同一份「目前剩餘」（{preorder ? '預購剩卡＋' : ''}手上現貨−已賣出）。
-                            露天賣掉時記得在庫存區按「露天賣出 −1」；群友買走後露天掛的比剩的多，會提醒你去露天調整數量。
+                            這盒的{itemMode ? '商品' : '卡'}群內與露天共用同一份庫存{preorder ? '（開盒剩卡公布配卡後自動進來，加上另外補貨的）' : ''}。
+                            露天賣掉時記得在庫存區按「露天賣出 −1」；群友買走後露天掛的比庫存多，會提醒你去露天調整數量。
                         </p>
                         {pendingCount > 0 && <p>・預購還沒公布配卡：預購裡的 {pendingCount} 個品項先不能導出。</p>}
-                        {waitLock && <p>・價格還沒定版：預購剩卡要等定版才能賣，現在只能賣手上現貨。</p>}
+                        {waitLock && <p>・價格還沒定版：開盒剩卡要等定版才能賣，現在只能賣另外補貨的卡。</p>}
                         {!preorder && <p>・沒有群友價，露天價請在下方逐項填寫，或用「批次設定露天價」一次填入。</p>}
                     </div>
                 )}
                 {!history && <ShopCard code={code} admin={admin} />}
-                {!history && <InventoryPanel items={stockItems} itemMode={itemMode} readOnly={false} onOpen={(item, op) => setStockOp({ item, op })} api={api} onSaved={afterStockOp} />}
+                {!history && <InventoryPanel items={stockItems} itemMode={itemMode} readOnly={false} priceFinal={!preorder || !!preorder.pricesLockedAt || preorder.status === 'ARCHIVED'} onOpen={(item, op) => setStockOp({ item, op })} api={api} onSaved={afterStockOp} />}
 
                 {preview.prefilledCount > 0 && (
                     <div className="bg-amber-50 border border-amber-300 text-amber-900 text-xs p-3 rounded-lg space-y-1">

@@ -497,7 +497,7 @@ try {
     check('露天・庫存', '每次導出各記一筆操作紀錄', exLogs.n === 2, `${exLogs.n} 筆`)
     const yItem = async () => (await must('admin', 'GET', rutenApi)).items.find((i) => i.skuId === sku.Y)
     const yv1 = await yItem()
-    check('露天・庫存', '導出不扣目前剩餘', yv1.stock.available === 1 && yv1.stock.listed === 1 && !yv1.stock.needsAdjust, JSON.stringify(yv1.stock))
+    check('露天・庫存', '導出不扣庫存', yv1.stock.available === 1 && yv1.stock.listed === 1 && !yv1.stock.needsAdjust, JSON.stringify(yv1.stock))
     const opY = (kind, qty = 1) => must('admin', 'PATCH', rutenApi, { op: kind, skuId: sku.Y, ...(qty ? { qty } : {}) })
     await opY('sold')
     const y2 = await skuStock(sku.Y)
@@ -514,6 +514,21 @@ try {
     await opY('unlist', 0)
     const y4 = await skuStock(sku.Y)
     check('露天・庫存', '清除導出標記：導出張數歸 0、清掉導出時間', y4.listed === 0 && !y4.exportedAt, JSON.stringify(y4))
+
+    // 扣減可以扣到開盒剩卡（記成剩卡損耗，開出張數不動）；調低開出張數的防呆把損耗算進去；操作紀錄記庫存前後與原因
+    const yv2 = await yItem()
+    const ded = await api('admin', 'PATCH', rutenApi, { op: 'deduct', skuId: sku.Y, qty: yv2.stock.available, reason: '損壞' })
+    const [yLost] = await q(`SELECT on_hand_qty AS "onHand", leftover_lost_qty AS lost FROM card_skus WHERE id = $1`, [sku.Y])
+    const [dedLog] = await q(`SELECT after_val AS a, before_val AS b FROM audit_logs WHERE sku_id = $1 AND action_type = 'INVENTORY_UPDATE' ORDER BY id DESC LIMIT 1`, [sku.Y])
+    check(
+        '露天・庫存',
+        '扣減開盒剩卡：手上現貨 0 也能扣，記成剩卡損耗、庫存歸 0；操作紀錄有原因與庫存前後',
+        ded.data?.success && ded.data.stock.available === 0 && yLost.onHand === 0 && yLost.lost === yv2.stock.available && dedLog.a.reason === '損壞' && dedLog.b.available === yv2.stock.available && dedLog.a.available === 0,
+        `${ded.status} ${ded.data?.error ?? ''}；${JSON.stringify(yLost)}；${JSON.stringify(dedLog?.a)}`
+    )
+    const lowerLost = await api('admin', 'PUT', `/api/admin/boxes/${CODE}/allocation`, { items: [{ skuId: sku.Y, pulledQty: 0, expected: 1 }], reason: '整合測試：扣減後調低' })
+    check('露天・庫存', '扣減過再調低開出張數擋下，說明已在庫存扣減過', lowerLost.status === 409 && /庫存扣減過/.test(lowerLost.data?.error ?? ''), lowerLost.data?.error)
+    await q(`UPDATE card_skus SET leftover_lost_qty = 0 WHERE id = $1`, [sku.Y]) // 還原給後面的測試
 
     // ---------- 露天・庫存批次：整批驗證通過才寫、只記一筆紀錄；批次清除導出標記；補貨送出編號防重送 ----------
     const batchLogs = async () => (await q(`SELECT count(*)::int AS n FROM audit_logs WHERE box_id = $1 AND action_type = 'INVENTORY_BATCH'`, [boxId]))[0].n

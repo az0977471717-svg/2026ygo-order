@@ -26,7 +26,7 @@ export async function runConcurrency({ api, must, q, check, login, key, sleep, s
     const st = race.map((r) => r.status).sort()
     check(`${T}：露天・庫存`, '兩人同時記露天賣出最後一張：一個成功、一個擋下（撞單提示）', st[0] === 200 && st[1] === 409 && a2.sold === 1 && race.some((r) => /撞單/.test(r.data?.error ?? '')), `${st.join('、')}；露天已賣 ${a2.sold}`)
     const over = await op('admin', 'deduct', skuA, 1)
-    check(`${T}：露天・庫存`, '都賣掉了：扣減手上現貨擋下（目前剩餘不能小於 0）', over.status === 409 && (await stockOf(skuA)).onHand === 1, `${over.status} ${over.data?.error ?? ''}`)
+    check(`${T}：露天・庫存`, '都賣掉了：扣減擋下（庫存不能小於 0）', over.status === 409 && (await stockOf(skuA)).onHand === 1, `${over.status} ${over.data?.error ?? ''}`)
     // 更正回來再扣掉，後面的預購從 0 開始
     await must('admin', 'PATCH', ruten, { op: 'unsell', skuId: skuA, qty: 1 })
     await must('admin', 'PATCH', ruten, { op: 'deduct', skuId: skuA, qty: 1 })

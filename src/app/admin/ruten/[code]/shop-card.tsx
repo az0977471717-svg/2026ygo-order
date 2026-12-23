@@ -112,7 +112,7 @@ export function ShopCard({ code, admin, onChanged }: { code: string; admin: bool
                 )}
             </div>
             <p className="text-xs text-gray-600">
-                群友從這盒的「目前剩餘」直接買（跟露天共用），不設期限，店長想停再停。現貨價在下面庫存區「設定現貨價」：沒填沿用群友價
+                群友從這盒的庫存直接買（跟露天共用），不設期限，店長想停再停。現貨價在下面庫存區「設定現貨價」：沒填沿用群友價
                 {info.hasPreorder ? '' : '（這盒沒有預購，要填了才賣）'}。
             </p>
             {state !== 'DRAFT' && (

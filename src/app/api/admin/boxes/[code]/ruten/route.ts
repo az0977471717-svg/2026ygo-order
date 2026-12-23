@@ -16,7 +16,7 @@ import { StaleValueConflict, skuLabels, staleConflict } from '@/lib/core/stale-c
 import type { Prisma } from '@/generated/prisma/client'
 import { writeSkuRutenPrice } from '@/lib/ruten/sku-ruten'
 import { inventoryView, loadInventory, type InventoryItem } from '@/lib/inventory/inventory'
-import { INVENTORY_OPS, needsQty, planExport, planInventoryOp, sellLimit, type InventoryOp } from '@/lib/inventory/inventory-math'
+import { available, INVENTORY_OPS, needsQty, planExport, planInventoryOp, sellLimit, type InventoryOp } from '@/lib/inventory/inventory-math'
 import { BATCH_KINDS, BATCH_LABELS, batchAuditAfter, parseBatchItems, planBatch, type BatchCurrent, type BatchKind } from '@/lib/inventory/inventory-batch'
 import { parseAppendRequestId } from '@/lib/box/append-request'
 import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
@@ -422,6 +422,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
         const skuId = Number(body?.skuId)
         const qty = INVENTORY_OPS.includes(kind) && needsQty(kind) ? Number(body?.qty) : 0
         if (!INVENTORY_OPS.includes(kind) || !Number.isInteger(skuId)) return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
+        // 扣減原因（選填，例如損壞、遺失、自用）：只記在操作紀錄
+        const reason = kind === 'deduct' && typeof body?.reason === 'string' ? body.reason.trim().slice(0, 50) : ''
 
         const found = await findLiveBox(code)
         if ('error' in found) return found.error
@@ -440,6 +442,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
                 where: { id: skuId },
                 data: {
                     onHandQty: plan.next.onHand,
+                    leftoverLostQty: plan.next.lost,
                     rutenListedQty: plan.next.listed,
                     rutenSoldQty: plan.next.sold,
                     ...(exportedAt !== item.exportedAt ? { rutenExportedAt: exportedAt } : {}),
@@ -453,8 +456,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
                     skuId,
                     actorUserId: auth.user.id,
                     actionType: 'INVENTORY_UPDATE',
-                    beforeVal: { onHand: item.onHand, listed: item.listed, sold: item.sold, exportedAt: item.exportedAt },
-                    afterVal: { op: kind, ...(needsQty(kind) ? { qty } : {}), ...plan.next, exportedAt },
+                    // available：操作前後的庫存（操作紀錄顯示「庫存 a → b」）
+                    beforeVal: { onHand: item.onHand, lost: item.lost, listed: item.listed, sold: item.sold, exportedAt: item.exportedAt, available: Math.max(0, available(item)) },
+                    afterVal: {
+                        op: kind,
+                        ...(needsQty(kind) ? { qty } : {}),
+                        ...plan.next,
+                        exportedAt,
+                        available: Math.max(0, available({ ...item, ...plan.next })),
+                        ...(reason ? { reason } : {}),
+                    },
                 },
             })
             return inventoryView({ ...item, ...plan.next, exportedAt })

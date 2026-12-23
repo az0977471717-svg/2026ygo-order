@@ -18,11 +18,12 @@ export type StockView = {
     skuId: number
     leftover: number
     onHand: number
+    lost: number // 剩卡損耗（扣減超過手上現貨的部分）
     sold: number
     shop: number // 群內現貨已賣
     listed: number // 導出張數（露天上掛的）
-    available: number // 目前剩餘
-    needsAdjust: boolean // 目前剩餘比導出張數少：要去露天下修
+    available: number // 庫存（畫面只叫庫存；不分預購剩卡、手上現貨）
+    needsAdjust: boolean // 庫存比導出張數少：要去露天下修
     inPreorder: boolean
     pending: boolean
     leftoverUsable: boolean
@@ -40,13 +41,13 @@ function limitOf(kind: InventoryOp['kind'], s: StockView) {
     switch (kind) {
         case 'sold':
             if (s.pending) return 0
-            return sellLimit({ leftover: s.leftover, onHand: s.onHand, sold: s.sold, shop: s.shop, listed: s.listed }, s.leftoverUsable)
+            return sellLimit({ leftover: s.leftover, onHand: s.onHand, lost: s.lost, sold: s.sold, shop: s.shop, listed: s.listed }, s.leftoverUsable)
         case 'unsell':
             return s.sold
         case 'restock':
             return Math.max(0, MAX_STOCK_QTY - s.onHand)
         case 'deduct':
-            return Math.max(0, Math.min(s.onHand, s.available))
+            return s.available
         case 'adjusted':
             return s.needsAdjust ? 1 : 0
         case 'unlist':
@@ -62,6 +63,8 @@ function firstUsable(s: StockView, initialOp?: InventoryOp['kind']): InventoryOp
     return (['unsell', 'unlist', 'sold', 'restock', 'deduct'] as const).find((k) => usable(k, s)) ?? 'restock'
 }
 
+const DEDUCT_REASONS = ['損壞', '遺失', '自用']
+
 const OPS: { kind: InventoryOp['kind']; label: string; hint: (s: StockView, unit: string) => string }[] = [
     {
         kind: 'sold',
@@ -69,12 +72,16 @@ const OPS: { kind: InventoryOp['kind']; label: string; hint: (s: StockView, unit
         hint: (s, u) =>
             s.pending
                 ? '預購還沒公布配卡，預購裡的卡先不能記露天賣出'
-                : `目前剩餘${s.exportedAt ? '和露天掛的' : ''}一起扣；剩 0 ${u}還要記，可能是和群內撞單${s.leftoverUsable ? '' : '（預購剩卡要等價格定版才能賣）'}`,
+                : `庫存${s.exportedAt ? '和露天掛的' : ''}一起扣；庫存 0 ${u}還要記，可能是和群內撞單${s.leftoverUsable ? '' : '（開盒剩卡要等價格定版才能賣）'}`,
     },
-    { kind: 'restock', label: '補貨 ＋N', hint: () => '手上現貨增加（不是這次預購開出的卡）' },
-    { kind: 'deduct', label: '扣減 −N', hint: () => '手上現貨減少；手上現貨與目前剩餘都不能小於 0' },
-    { kind: 'unsell', label: '更正露天賣出', hint: (s, u) => `已賣 ${s.sold} ${u}；記錯時用，目前剩餘加回${s.exportedAt ? '，露天掛的也加回' : ''}` },
-    { kind: 'unlist', label: '清除導出標記', hint: () => '露天賣場下架了、或下載後沒真的上傳；目前剩餘不變，之後導出會預設勾選' },
+    {
+        kind: 'restock',
+        label: '補貨 ＋N',
+        hint: (s) => (s.inPreorder ? '庫存增加。開盒開出的卡公布配卡後會自動進庫存，這裡只補盒子以外另外收的卡' : '庫存增加（另外收來的卡）'),
+    },
+    { kind: 'deduct', label: '扣減 −N', hint: (s) => (s.available > 0 ? '庫存減少（壞了、遺失、自用）' : '庫存 0，沒有可以扣的') },
+    { kind: 'unsell', label: '更正露天賣出', hint: (s, u) => `已賣 ${s.sold} ${u}；記錯時用，庫存加回${s.exportedAt ? '，露天掛的也加回' : ''}` },
+    { kind: 'unlist', label: '清除導出標記', hint: () => '露天賣場下架了、或下載後沒真的上傳；庫存不變，之後導出會預設勾選' },
 ]
 
 export function InventoryDialog({
@@ -98,6 +105,7 @@ export function InventoryDialog({
     const [kind, setKind] = useState<InventoryOp['kind']>(() => firstUsable(s, initialOp))
     const [qty, setQty] = useState('1')
     const [busy, setBusy] = useState(false)
+    const [reason, setReason] = useState('') // 扣減原因（選填）
     const limit = limitOf(kind, s)
     const withQty = needsQty(kind)
     const n = withQty ? Number(qty) : 0
@@ -118,7 +126,7 @@ export function InventoryDialog({
             const data = await fetch(api, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ op: kind, skuId: item.skuId, ...(withQty ? { qty: n } : {}) }),
+                body: JSON.stringify({ op: kind, skuId: item.skuId, ...(withQty ? { qty: n } : {}), ...(kind === 'deduct' && reason.trim() ? { reason: reason.trim() } : {}) }),
             }).then((r) => r.json())
             if (!data.success) throw new Error(data.error)
             onDone(data.stock)
@@ -130,12 +138,13 @@ export function InventoryDialog({
     }
 
     const nums: [string, number][] = [
-        ...(s.inPreorder ? [['預購剩卡', s.leftover] as [string, number]] : []),
-        ['手上現貨', s.onHand],
+        ['庫存', s.available],
         ['露天已賣', s.sold],
         ['群內已賣', s.shop],
-        ['目前剩餘', s.available],
     ]
+    // 送出後庫存會變成幾張（有張數的操作才顯示）
+    const delta = !withQty || !valid || soldAtZero ? null : kind === 'sold' || kind === 'deduct' ? -n : n
+    const after = delta === null ? null : Math.max(0, s.available + delta)
 
     return (
         <div className="fixed inset-0 z-30 bg-black/40 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true">
@@ -149,11 +158,11 @@ export function InventoryDialog({
                         </p>
                     )}
                 </div>
-                <div className={`grid ${nums.length === 5 ? 'grid-cols-5' : 'grid-cols-4'} gap-1 text-center text-[11px] bg-gray-50 rounded-lg p-2`}>
+                <div className="grid grid-cols-3 gap-1 text-center text-[11px] bg-gray-50 rounded-lg p-2">
                     {nums.map(([label, v]) => (
                         <div key={label}>
                             <div className="text-gray-500">{label}</div>
-                            <div className={`text-base font-bold ${label === '目前剩餘' ? 'text-slate-900' : 'text-slate-600'}`}>{v}</div>
+                            <div className={`text-base font-bold ${label === '庫存' ? 'text-slate-900' : 'text-slate-600'}`}>{v}</div>
                         </div>
                     ))}
                 </div>
@@ -202,10 +211,47 @@ export function InventoryDialog({
                         </span>
                     </div>
                 )}
+                {after !== null && (
+                    <p className="text-sm text-slate-700 text-right">
+                        庫存 {s.available} → <b className="tabular-nums">{after}</b> {unit}
+                    </p>
+                )}
+                {kind === 'deduct' && after !== null && s.listed > after && (
+                    <p className="text-xs text-sky-800 bg-sky-50 rounded-lg px-3 py-2">
+                        露天掛 {s.listed} {unit}，扣完會比庫存多，記得去露天調整數量。
+                    </p>
+                )}
+                {kind === 'deduct' && limit > 0 && (
+                    <div className="space-y-1">
+                        <div className="flex items-center gap-1.5 text-xs">
+                            <span className="text-gray-600">原因（選填）</span>
+                            {DEDUCT_REASONS.map((r) => (
+                                <button
+                                    key={r}
+                                    type="button"
+                                    onClick={() => setReason(r)}
+                                    className={`px-2 py-1 rounded-full border ${reason === r ? 'border-sky-500 bg-sky-50 text-sky-800' : 'border-gray-300 text-gray-600'}`}
+                                >
+                                    {r}
+                                </button>
+                            ))}
+                        </div>
+                        <input
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            maxLength={50}
+                            placeholder="例：卡角折到"
+                            aria-label="扣減原因"
+                            className="w-full text-sm border rounded-lg px-3 py-2 bg-gray-50"
+                        />
+                    </div>
+                )}
                 {soldAtZero ? (
-                    <p className="text-xs text-amber-700">目前剩餘 0 {unit}：可能和群內撞單，送出後會說明怎麼處理</p>
+                    <p className="text-xs text-amber-700">庫存 0 {unit}：可能和群內撞單，送出後會說明怎麼處理</p>
                 ) : (
-                    withQty && qty !== '' && !valid && <p className="text-xs text-amber-700">{limit === 0 ? '這個操作現在不能做' : `請填 1 ~ ${limit} 的整數`}</p>
+                    withQty &&
+                    qty !== '' &&
+                    !valid && <p className="text-xs text-amber-700">{limit === 0 ? '這個操作現在不能做' : `最多只能${kind === 'deduct' ? '扣' : '填'} ${limit} ${unit}`}</p>
                 )}
                 <div className="flex gap-2">
                     <button type="button" onClick={onClose} disabled={busy} className="flex-1 border border-slate-300 text-slate-700 py-2.5 rounded-lg font-bold text-sm">
@@ -230,6 +276,7 @@ export function InventoryPanel({
     items,
     itemMode,
     readOnly,
+    priceFinal = true,
     onOpen,
     api,
     onSaved,
@@ -237,6 +284,7 @@ export function InventoryPanel({
     items: StockItem[]
     itemMode: boolean
     readOnly: boolean
+    priceFinal?: boolean // 群友價已定版（或沒有預購）：沿用群友價的品項不用提醒「定版前可能變動」
     onOpen: (item: StockItem, op?: InventoryOp['kind']) => void
     api: string
     onSaved: () => Promise<void>
@@ -296,7 +344,7 @@ export function InventoryPanel({
             const st = data.stock as StockView
             showToast(
                 op === 'sold'
-                    ? `${itemLabel(i, itemMode)} 露天賣出 1 ${unit}，目前剩餘 ${st.available} ${unit}`
+                    ? `${itemLabel(i, itemMode)} 露天賣出 1 ${unit}，庫存 ${st.available} ${unit}`
                     : `${itemLabel(i, itemMode)} 已調整：露天掛 ${st.listed} ${unit}`
             )
             await onSaved()
@@ -338,28 +386,27 @@ export function InventoryPanel({
             {batch.mode && (
                 <p className="text-xs bg-sky-50 text-sky-900 rounded-lg px-3 py-2">
                     {batch.mode === 'unlist'
-                        ? `批次清除導出標記：勾選露天賣場已下架（或下載後沒真的上傳）的品項。目前剩餘不變，之後導出會預設勾選。`
+                        ? `批次清除導出標記：勾選露天賣場已下架（或下載後沒真的上傳）的品項。庫存不變，之後導出會預設勾選。`
                         : batch.mode === 'price'
                           ? `設定現貨價：群友在群內現貨買的價格。空白 = 沿用群友價（灰字）${itemMode ? '；周邊沒有群友價，要填了才賣' : ''}。改價只影響之後的下單，也會成為露天公式的基準價。`
-                          : `批次補貨：在要補的品項填張數（1 ~ 999），最後按一次儲存。要扣減請用一般模式那一列的 ⋯。`}
+                          : `批次補貨：在要補的品項填張數（1 ~ 999），最後按一次儲存。要扣減請用一般模式那一列的 ⋯。${anyPreorder ? '這盒再開盒要補給排隊群友，請用開盒配卡的「追加開盒」；這裡只補另外收的卡。' : ''}`}
                 </p>
             )}
             <div className="flex flex-wrap gap-2 text-xs">
                 {[
-                    ['目前剩餘', sum((s) => s.available)],
-                    ['露天掛', sum((s) => s.listed)],
+                    ['庫存', sum((s) => s.available)],
                     ['露天已賣', sum((s) => s.sold)],
                     ...(anyShop ? [['群內已賣', sum((s) => s.shop)] as const] : []),
-                    ['手上現貨', sum((s) => s.onHand)],
+                    ['露天掛', sum((s) => s.listed)],
                 ].map(([label, v]) => (
-                    <span key={label} className="bg-gray-100 rounded-lg px-2.5 py-1">
-                        {label} <b className="text-sm">{v}</b>
+                    <span key={label} className={`rounded-lg px-2.5 py-1 ${label === '庫存' ? 'bg-slate-800 text-white' : 'bg-gray-100'}`}>
+                        {label} <b className={label === '庫存' ? 'text-base' : 'text-sm'}>{v}</b>
                     </span>
                 ))}
             </div>
             {adjustCount > 0 && !batch.mode && (
                 <div className="flex items-center justify-between gap-2 text-xs bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-3 py-2">
-                    <span>⚠️ {adjustCount} 項露天要調整數量（群友買走後，露天掛的比剩的多）</span>
+                    <span>⚠️ {adjustCount} 項露天要調整數量（群友買走後，露天掛的比庫存多）</span>
                     <button type="button" onClick={() => setAdjustOnly((v) => !v)} className="shrink-0 underline font-bold">
                         {adjustOnly ? '看全部' : '只看這些'}
                     </button>
@@ -390,7 +437,7 @@ export function InventoryPanel({
             </div>
             {shown.length === 0 ? (
                 <p className="text-xs text-gray-400 text-center py-4">
-                    {items.length === 0 ? '型錄裡還沒有品項。' : `目前沒有庫存。手上有現貨的話，勾「列出全部」或搜尋品項，按那一列的「＋補貨」。`}
+                    {items.length === 0 ? '型錄裡還沒有品項。' : `目前沒有庫存。另外收到卡的話，勾「列出全部」或搜尋品項，按那一列的「＋補貨」。`}
                 </p>
             ) : (
                 <ul className="space-y-2">
@@ -398,12 +445,8 @@ export function InventoryPanel({
                         const s = i.stock
                         const add = batch.mode === 'restock' ? parseRestockDrafts({ [i.skuId]: batch.drafts[i.skuId] ?? '' }).total : 0
                         const busy = sending.has(i.skuId)
-                        const details = [
-                            ...(s.inPreorder ? [`預購剩卡 ${s.leftover}`] : []),
-                            `手上現貨 ${add ? `${s.onHand} → ${s.onHand + add}` : s.onHand}`,
-                            `露天已賣 ${s.sold}`,
-                            ...(s.shop > 0 ? [`群內已賣 ${s.shop}`] : []),
-                        ]
+                        // 進了庫存不分來源（開盒剩卡、補貨），只列已賣
+                        const details = [`露天已賣 ${s.sold}`, ...(anyShop ? [`群內已賣 ${s.shop}`] : [])]
                         return (
                             <li key={i.skuId} className={`rounded-lg border px-3 py-2 space-y-1.5 ${s.needsAdjust ? 'border-amber-300' : 'border-slate-200'}`}>
                                 <div className="flex items-start gap-2">
@@ -420,11 +463,28 @@ export function InventoryPanel({
                                         <span className="font-medium text-sm">{itemLabel(i, itemMode)}</span>
                                         <span className="block text-[11px] text-gray-400 truncate">{i.name}</span>
                                         {s.pending && <span className="inline-block mt-0.5 rounded-full bg-amber-100 text-amber-800 px-1.5 text-[10px]">預購還沒公布配卡</span>}
-                                        {batch.mode !== 'price' && <ShopPriceText item={i} />}
+                                        {batch.mode !== 'price' && (
+                                            <ShopPriceText
+                                                item={i}
+                                                priceFinal={priceFinal}
+                                                onSetPrice={
+                                                    readOnly
+                                                        ? undefined
+                                                        : () => {
+                                                              setQuery(i.cardNumber)
+                                                              void batch.enter('price')
+                                                          }
+                                                }
+                                            />
+                                        )}
                                     </div>
                                     <div className="text-right shrink-0">
                                         <div className="text-xs text-gray-500">
-                                            剩 <b className="text-lg text-slate-900 tabular-nums">{add ? `${s.available} → ${s.available + add}` : s.available}</b> {unit}
+                                            庫存{' '}
+                                            <b className={`text-lg tabular-nums ${s.available > 0 || add ? 'text-slate-900' : 'text-gray-400'}`}>
+                                                {add ? `${s.available} → ${s.available + add}` : s.available}
+                                            </b>{' '}
+                                            {unit}
                                         </div>
                                         {s.exportedAt && (
                                             <div className="text-[11px] text-sky-700">
@@ -434,10 +494,11 @@ export function InventoryPanel({
                                     </div>
                                 </div>
                                 <p className="text-[11px] text-gray-500">{details.join('・')}</p>
+                                {s.pending && <p className="text-[11px] text-sky-800">ℹ 開盒剩卡公布配卡後才會加進庫存</p>}
                                 {s.needsAdjust && !batch.mode && (
                                     <div className="flex items-center justify-between gap-2 text-[11px] bg-amber-50 text-amber-900 rounded-lg px-2 py-1.5">
                                         <span>
-                                            ⚠️ 剩 {s.available} {unit}、露天上掛 {s.listed}：記得去露天調整數量
+                                            ⚠️ 記得去露天調整數量（露天掛 {s.listed}、庫存 {s.available}）
                                         </span>
                                         {!readOnly && (
                                             <button
@@ -519,7 +580,7 @@ export function InventoryPanel({
                 </ul>
             )}
             <p className="text-[10px] text-gray-400">
-                目前剩餘 ＝ {anyPreorder ? '預購剩卡 ＋ ' : ''}手上現貨 − 露天已賣 − 群內已賣（{unit}）。群內和露天共用這份剩餘：露天掛著不扣，露天賣掉時記得按「露天賣出」。
+                庫存 ＝ {anyPreorder ? '開盒剩卡（公布配卡後自動進來）＋ ' : ''}補貨 − 扣減 − 已賣出（{unit}）。群內和露天共用這份庫存：露天掛著不扣，露天賣掉時記得按「露天賣出」。
             </p>
             {batch.mode && (
                 <div className="sticky bottom-0 -mx-4 px-4 py-2.5 bg-white border-t border-slate-200 flex items-center justify-between gap-2">
@@ -565,11 +626,27 @@ export function InventoryPanel({
     )
 }
 
-// 群內現貨價（品項名稱下的小字）：有現貨價用現貨價；沒有沿用群友價；都沒有就是群內現貨不賣
-function ShopPriceText({ item }: { item: StockItem }) {
+// 群內現貨價（品項名稱下的小字）：有現貨價用現貨價；沒有沿用群友價（定版前提醒還會變）；
+// 都沒有：群內買不到，也沒有露天價的話導出會略過，給「設定現貨價」直接跳過去填
+function ShopPriceText({ item, priceFinal, onSetPrice }: { item: StockItem; priceFinal: boolean; onSetPrice?: () => void }) {
     if (item.shopPrice != null) return <span className="block text-[10px] text-violet-700">現貨價 ${item.shopPrice}</span>
-    if (item.groupPrice !== null) return <span className="block text-[10px] text-gray-400">現貨價沿用群友價 ${item.groupPrice}</span>
-    return <span className="block text-[10px] text-amber-700">沒有現貨價（群內現貨不賣）</span>
+    if (item.groupPrice !== null)
+        return (
+            <span className="block text-[10px] text-gray-400">
+                現貨價沿用群友價 ${item.groupPrice}
+                {priceFinal ? '' : '（定版前可能變動）'}
+            </span>
+        )
+    return (
+        <span className="block text-[11px] text-amber-700">
+            ⚠ 沒有現貨價：群內買不到{item.rutenPrice === null ? '、導出露天會略過' : ''}
+            {onSetPrice && (
+                <button type="button" onClick={onSetPrice} className="ml-1.5 underline font-bold">
+                    設定現貨價
+                </button>
+            )}
+        </span>
+    )
 }
 
 // 導出前確認每項導出幾張（預設 = 目前剩餘）；導出只記導出張數，不扣目前剩餘
@@ -595,7 +672,7 @@ export function ExportQtyDialog({
             <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5 space-y-3 max-h-[90vh] flex flex-col">
                 <div>
                     <h2 className="font-bold text-slate-800">導出露天 {items.length} 項</h2>
-                    <p className="text-xs text-gray-500">導出只記下導出張數（露天上掛幾{unit}），不扣目前剩餘，群內照樣買得到。</p>
+                    <p className="text-xs text-gray-500">導出只記下導出張數（露天上掛幾{unit}），不扣庫存，群內照樣買得到。</p>
                 </div>
                 {reExport > 0 && (
                     <p className="text-xs bg-amber-50 text-amber-900 rounded-lg p-2">
@@ -608,7 +685,7 @@ export function ExportQtyDialog({
                             <span className="min-w-0">
                                 <span className="block truncate">{itemLabel(i, itemMode)}</span>
                                 <span className="text-[11px] text-gray-500">
-                                    目前剩餘 {i.qty} {unit}
+                                    庫存 {i.qty} {unit}
                                     {i.stock.exportedAt && `・${shortDate(i.stock.exportedAt)} 導出過`}
                                 </span>
                             </span>
@@ -626,7 +703,7 @@ export function ExportQtyDialog({
                     ))}
                 </div>
                 <p className="text-[11px] text-gray-500 bg-gray-50 rounded-lg p-2">下載後沒有真的上傳到露天？之後在庫存區那一列按 ⋯「清除導出標記」。</p>
-                {bad && <p className="text-xs text-amber-700">每項要填 1 到目前剩餘之間的整數</p>}
+                {bad && <p className="text-xs text-amber-700">每項要填 1 到庫存之間的整數</p>}
                 <div className="flex gap-2">
                     <button type="button" onClick={onCancel} className="flex-1 border border-slate-300 text-slate-700 py-2.5 rounded-lg font-bold text-sm">
                         取消

@@ -213,7 +213,7 @@ export async function POST(request: Request, { params }: Ctx) {
             const count = await prisma.$transaction((tx) => shopReturnInTx(tx, sale, ids, { reason, actorUserId: auth.user.id }))
             // 退回的卡回到還能賣：大廳現貨張數立刻更新
             revalidateLobbyLeftovers()
-            return NextResponse.json({ success: true, message: `已代為退卡 ${count} 張，卡回到庫存（目前剩餘）。` })
+            return NextResponse.json({ success: true, message: `已代為退卡 ${count} 張，卡回到庫存。` })
         }
 
         const orderId = Number(body?.orderId)

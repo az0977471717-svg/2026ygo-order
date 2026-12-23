@@ -102,3 +102,6 @@ export function appendSummary(rows: SkuRow[], items: { skuId: number; add: numbe
     }
     return { lines, more, promoteMax }
 }
+
+// 公布後調低開出張數時的提醒：開出張數是開盒事實，只用來更正數錯；剩卡壞了、遺失要到露天・庫存扣減（記成剩卡損耗）
+export const LOST_HINT = '調低開出張數是更正開盒數錯；如果只是剩卡壞了或遺失，請到「露天・庫存」按扣減，不用改開出張數。'

@@ -1,4 +1,5 @@
 import type { AppendMode } from './use-append-mode'
+import { LOST_HINT } from './opening-rules'
 
 // 開盒配卡頁底部操作列
 // - 已結束：不顯示操作列
@@ -8,6 +9,7 @@ import type { AppendMode } from './use-append-mode'
 export default function BottomBar({
     append,
     decreasedCount,
+    loweredCount = 0,
     saving,
     dirty,
     dirtyCount = 0,
@@ -22,6 +24,7 @@ export default function BottomBar({
 }: {
     append: AppendMode
     decreasedCount: number
+    loweredCount?: number // 公布後調低開出張數的品項數（不管有沒有人排隊）：提醒剩卡壞了要到庫存扣減
     saving: boolean
     dirty: boolean
     dirtyCount?: number // 改了幾項還沒存（含按「✓ 正確」的），顯示在儲存鈕上
@@ -40,6 +43,7 @@ export default function BottomBar({
 
     return (
         <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-3 typing-hidden">
+            {loweredCount > 0 && !append.active && <p className="max-w-md mx-auto mb-1 text-xs text-slate-600 text-center">{LOST_HINT}</p>}
             {decreasedCount > 0 && !append.active && (
                 <p className="max-w-md mx-auto mb-2 text-xs font-bold text-amber-800 text-center">
                     ⚠️ 調低的品項中有 {decreasedCount} 項有群友在排隊，按儲存後會請你填寫原因

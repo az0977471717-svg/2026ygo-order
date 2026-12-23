@@ -13,7 +13,7 @@ export function republishBlock(f: RepublishFacts): string | null {
         f.pendingReturns > 0 && `${f.pendingReturns} 筆退卡申請待審核`,
         f.returnedAfterPublish > 0 && `${f.returnedAfterPublish} 張卡在公布後退掉了`,
         f.addedAfterPublish > 0 && `${f.addedAfterPublish} 張卡是公布後才配到的（遞補、現貨加購、調高張數）`,
-        (f.rutenItems ?? 0) > 0 && `${f.rutenItems} 個品項已經在露天或群內現貨賣出`,
+        (f.rutenItems ?? 0) > 0 && `${f.rutenItems} 個品項已經在露天或群內現貨賣出、或在庫存扣減過`,
     ].filter(Boolean)
     if (reasons.length === 0) return null
     return `公布後已經有變動（${reasons.join('、')}），重新公布會打亂這些結果，不能重新公布。要調整張數請用「儲存張數」或「追加開盒」。`

@@ -29,7 +29,7 @@ export async function loadInventory(db: Prisma.TransactionClient | typeof prisma
         }),
         db.cardSku.findMany({
             where: { card: { boxId }, ...(skuIds ? { id: { in: skuIds } } : {}) },
-            select: { id: true, onHandQty: true, rutenListedQty: true, rutenSoldQty: true, rutenExportedAt: true },
+            select: { id: true, onHandQty: true, leftoverLostQty: true, rutenListedQty: true, rutenSoldQty: true, rutenExportedAt: true },
         }),
     ])
     const shop = await shopSoldBySku(db, skus.map((s) => s.id))
@@ -51,6 +51,7 @@ export async function loadInventory(db: Prisma.TransactionClient | typeof prisma
             skuId: s.id,
             leftover: leftovers.get(s.id) ?? 0,
             onHand: s.onHandQty,
+            lost: s.leftoverLostQty,
             sold: s.rutenSoldQty,
             shop: shop.get(s.id) ?? 0,
             listed: s.rutenListedQty,
@@ -69,13 +70,13 @@ export async function sellableLeftovers(db: Prisma.TransactionClient | typeof pr
     const leftovers = await getLeftovers(db, saleId, skuIds)
     if (leftovers.size === 0) return leftovers
     const [skus, shop] = await Promise.all([
-        db.cardSku.findMany({ where: { id: { in: [...leftovers.keys()] } }, select: { id: true, onHandQty: true, rutenListedQty: true, rutenSoldQty: true } }),
+        db.cardSku.findMany({ where: { id: { in: [...leftovers.keys()] } }, select: { id: true, onHandQty: true, leftoverLostQty: true, rutenListedQty: true, rutenSoldQty: true } }),
         shopSoldBySku(db, [...leftovers.keys()]),
     ])
     const result = new Map<number, number>()
     // 只放還有的品項（跟 getLeftovers 一樣）：0 張的品項不列
     for (const s of skus) {
-        const qty = groupBuyable({ leftover: leftovers.get(s.id) ?? 0, onHand: s.onHandQty, sold: s.rutenSoldQty, shop: shop.get(s.id) ?? 0, listed: s.rutenListedQty })
+        const qty = groupBuyable({ leftover: leftovers.get(s.id) ?? 0, onHand: s.onHandQty, lost: s.leftoverLostQty, sold: s.rutenSoldQty, shop: shop.get(s.id) ?? 0, listed: s.rutenListedQty })
         if (qty > 0) result.set(s.id, qty)
     }
     return result
@@ -87,6 +88,7 @@ export const inventoryView = (i: InventoryItem) => ({
     skuId: i.skuId,
     leftover: i.leftover,
     onHand: i.onHand,
+    lost: i.lost,
     sold: i.sold,
     shop: i.shop,
     listed: i.listed,

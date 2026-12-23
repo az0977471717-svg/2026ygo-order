@@ -531,7 +531,7 @@ async function testExport(page, browser) {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dlDir, eventsEnabled: true })
     // 露天・庫存區有出來
     const invText = await page.evaluate(() => document.body.innerText)
-    add('露天・庫存區', invText.includes('📦 庫存') && invText.includes('目前剩餘') ? 'PASS' : 'FAIL', '庫存區與目前剩餘')
+    add('露天・庫存區', invText.includes('📦 庫存') && invText.includes('露天已賣') && !invText.includes('目前剩餘') && !invText.includes('手上現貨') ? 'PASS' : 'FAIL', '庫存區只講庫存（不出現目前剩餘、手上現貨）')
     // 批次補貨模式：進去截圖、按取消（不送出）
     const clickText = (t) => page.evaluate((t) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === t && !x.disabled); b?.click(); return !!b }, t)
     if (await clickText('批次補貨')) {

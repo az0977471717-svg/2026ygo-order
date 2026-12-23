@@ -472,10 +472,10 @@ function InventoryCard({ code, stock, itemMode, shop }: { code: string; stock: B
                 </span>
                 <span className="block text-xs text-gray-600">
                     {empty ? (
-                        itemMode ? '還沒有現貨。手上有貨的話，進來補手上現貨、導出露天。' : '還沒有現貨。預購配完的剩卡、手上的現貨都在這裡上露天。'
+                        itemMode ? '還沒有庫存。手上有貨的話，進來補貨、導出露天。' : '還沒有庫存。開盒配完的剩卡、另外補貨的卡都在這裡上露天。'
                     ) : (
                         <>
-                            剩 <strong>{sum ? sum.available : '…'}</strong> {unit}・露天已賣 <strong>{stock.sold}</strong> {unit}
+                            庫存 <strong>{sum ? sum.available : '…'}</strong> {unit}・露天已賣 <strong>{stock.sold}</strong> {unit}
                             {sum && sum.shop > 0 && (
                                 <>
                                     ・群內已賣 <strong>{sum.shop}</strong> {unit}

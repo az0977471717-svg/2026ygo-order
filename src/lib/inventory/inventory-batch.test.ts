@@ -4,7 +4,7 @@ import { batchAuditAfter, parseBatchItems, planBatch, type BatchCurrent } from '
 const at = new Date('2026-12-20T00:00:00Z')
 const cur = (skuId: number, s: Partial<BatchCurrent>): [number, BatchCurrent] => [
     skuId,
-    { leftover: 0, onHand: 0, sold: 0, shop: 0, listed: 0, exportedAt: null, label: `X-${skuId}`, ...s },
+    { leftover: 0, onHand: 0, lost: 0, sold: 0, shop: 0, listed: 0, exportedAt: null, label: `X-${skuId}`, ...s },
 ]
 
 describe('parseBatchItems', () => {

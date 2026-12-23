@@ -69,16 +69,19 @@ export function summarizeError(error: unknown, explicitCode?: string | null): Er
 }
 
 function taipeiTime(date: Date): string {
-    return date.toLocaleString('zh-TW', {
-        timeZone: 'Asia/Taipei',
-        hour12: false,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-    })
+    // Linux 新版 Node ICU 的 zh-TW 在日期與時間間可能輸出窄空白（U+2009），統一轉成一般空白以跨平台一致
+    return date
+        .toLocaleString('zh-TW', {
+            timeZone: 'Asia/Taipei',
+            hour12: false,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+        })
+        .replace(/\s+/g, ' ')
 }
 
 // 組成 Discord 通知文字（不含任何個資，控制在 Discord 2000 字限制內）

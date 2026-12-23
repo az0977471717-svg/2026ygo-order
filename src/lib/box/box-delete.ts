@@ -4,7 +4,7 @@
 // - 有訂單、已定版（任何一次販售按過價格定版）、有人結帳過（純群內現貨的盒沒有定版）、有未結清的補退款，或上過露天（導出張數或露天已賣）：
 //   一般刪除擋下，只能封存；管理員可以走「強制刪除」（force + 原因，給測試資料用），但有兩個安全閥（forceDeleteBlock）：
 //   還有未結清的退款／補收、已結帳超過 FORCE_DELETE_MAX_CHECKED_OUT 位群友（可能是正式團）一律擋下
-// - 一起刪：訂單、每次送出、號碼牌（含退卡申請）、補退款、分卡連結、販售品項、販售、品項、卡片、卡盒；操作紀錄保留
+// - 一起刪：訂單、每次送出、號碼牌（含退卡申請、整盒號碼牌）、補退款、分卡連結、販售品項、整盒階梯與機密（成本價、覆寫）、販售、品項、卡片、卡盒；操作紀錄保留
 // 純函式（boxDeleteBlock、ordersCsvRows）放這裡加測試；資料庫的部分接 Prisma 交易
 
 import type { Prisma } from '@/generated/prisma/client'
@@ -15,7 +15,7 @@ export type BoxOrderSummary = {
     players: string[] // 下過單的群友（店內暱稱，沒有用 LINE 名稱）：只給刪除前的確認畫面看
     playerIds: string[] // 同上的會員 id：操作紀錄只存 id（清除個資後就查不到名字）
     orders: number // 下過單的群友數（預購＋群內現貨好幾張訂單的同一人只算一位）
-    tickets: number // 號碼牌（含已取消）
+    tickets: number // 號碼牌（含已取消；單卡與整盒合計）
     activeTickets: number
     pendingReturns: number // 待審核的退卡申請
     adjustments: number // 補退款（定版後改價、手動調整）
@@ -71,7 +71,7 @@ export function boxDeleteBlock(s: DeleteFacts & { withOrders: boolean }): string
 const nameOf = (u: { lineDisplayName: string; memberships: { groupNickname: string | null }[] }) => u.memberships[0]?.groupNickname?.trim() || u.lineDisplayName
 
 export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number): Promise<BoxOrderSummary> {
-    const [orders, tickets, activeTickets, pendingReturns, adjustments, locked, rutenItems, ruten, openAdjustments] = await Promise.all([
+    const [orders, cardTickets, activeCardTickets, boxTickets, activeBoxTickets, pendingReturns, adjustments, locked, rutenItems, ruten, openAdjustments] = await Promise.all([
         tx.order.findMany({
             where: { sale: { boxId } },
             orderBy: { id: 'asc' },
@@ -83,6 +83,8 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
         }),
         tx.orderCardTicket.count({ where: { order: { sale: { boxId } } } }),
         tx.orderCardTicket.count({ where: { order: { sale: { boxId } }, status: 'ACTIVE' } }),
+        tx.boxTicket.count({ where: { order: { sale: { boxId } } } }),
+        tx.boxTicket.count({ where: { order: { sale: { boxId } }, status: 'ACTIVE' } }),
         tx.orderCardTicket.count({ where: { order: { sale: { boxId } }, returnRequestedAt: { not: null } } }),
         tx.orderAdjustment.count({ where: { order: { sale: { boxId } } } }),
         tx.sale.count({ where: { boxId, pricesLockedAt: { not: null } } }),
@@ -102,8 +104,8 @@ export async function summarizeBoxOrders(tx: Tx, shopId: string, boxId: number):
         checkedOutPlayers: new Set(checkedOut.map((o) => o.user.id)).size,
         checkedOutTotal: checkedOut.reduce((s, o) => s + (o.checkoutTotal ?? 0), 0),
         openAdjustments,
-        tickets,
-        activeTickets,
+        tickets: cardTickets + boxTickets,
+        activeTickets: activeCardTickets + activeBoxTickets,
         pendingReturns,
         adjustments,
         priceLocked: locked > 0,
@@ -168,7 +170,31 @@ export async function loadOrderCsvTickets(shopId: string, boxId: number, db: Tx)
             },
         },
     })
-    return rows.map((r) => ({
+    // 整盒預購：一張整盒號碼牌一列（單價是結帳時鎖定的每盒價；這支只有管理員能下載）
+    const boxRows = await db.boxTicket.findMany({
+        where: { order: { sale: { boxId } } },
+        orderBy: [{ orderId: 'asc' }, { ticketNo: 'asc' }, { id: 'asc' }],
+        select: {
+            status: true,
+            isAllocated: true,
+            createdAt: true,
+            order: { select: { boxUnitPriceSnapshot: true, user: { select: { lineDisplayName: true, memberships: { where: { shopId }, select: { groupNickname: true } } } } } },
+        },
+    })
+    const boxCsv: OrderCsvTicket[] = boxRows.map((r) => ({
+        player: nameOf(r.order.user),
+        sale: '整盒預購',
+        orderedPrice: null,
+        cardNumber: '整盒',
+        cardName: '',
+        rarity: '',
+        unitPrice: r.order.boxUnitPriceSnapshot,
+        status: r.status,
+        allocated: r.isAllocated,
+        returnRequestedAt: null,
+        createdAt: r.createdAt,
+    }))
+    return [...rows.map((r) => ({
         player: nameOf(r.order.user),
         sale: r.order.sale.kind === 'SHOP' ? `群內現貨 #${r.order.round}` : '預購',
         orderedPrice: r.orderedPrice,
@@ -180,7 +206,7 @@ export async function loadOrderCsvTickets(shopId: string, boxId: number, db: Tx)
         allocated: r.isAllocated,
         returnRequestedAt: r.returnRequestedAt,
         createdAt: r.createdAt,
-    }))
+    })), ...boxCsv]
 }
 
 // 依外鍵順序刪掉這盒的所有資料（呼叫端負責先檢查 boxDeleteBlock、記操作紀錄）；回傳要清掉的 R2 圖片
@@ -191,8 +217,14 @@ export async function deleteBoxCascade(tx: Tx, boxId: number): Promise<{ cards: 
     await tx.orderAdjustment.deleteMany({ where: orderWhere })
     await tx.orderCardTicket.deleteMany({ where: orderWhere })
     await tx.orderSubmission.deleteMany({ where: orderWhere })
+    await tx.boxTicket.deleteMany({ where: orderWhere })
+    // 整盒預購的機密（覆寫、成本價）：刪除不會讀出內容，直接刪（讀寫仍只走 lib/box-preorder/private）
+    await tx.orderPrivate.deleteMany({ where: orderWhere })
     await tx.order.deleteMany({ where: { sale: { boxId } } })
-    await tx.pickLink.deleteMany({ where: { saleId: { in: (await tx.sale.findMany({ where: { boxId }, select: { id: true } })).map((x) => x.id) } } })
+    const saleIds = (await tx.sale.findMany({ where: { boxId }, select: { id: true } })).map((x) => x.id)
+    await tx.pickLink.deleteMany({ where: { saleId: { in: saleIds } } })
+    await tx.saleBoxTier.deleteMany({ where: { saleId: { in: saleIds } } })
+    await tx.salePrivate.deleteMany({ where: { saleId: { in: saleIds } } })
     await tx.saleItem.deleteMany({ where: { sale: { boxId } } })
     await tx.sale.deleteMany({ where: { boxId } })
     const skus = await tx.cardSku.deleteMany({ where: { card: { boxId } } })

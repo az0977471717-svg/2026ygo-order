@@ -52,7 +52,8 @@ export async function shopBoxWhere(code: string) {
 // 用法：prisma.sale.findFirst({ where: await shopSaleWhere(code, saleId), select: {...} })
 export async function shopSaleWhere(code: string, saleId?: number | null) {
     const box = { shopId: await getCurrentShopId(), code }
-    return saleId ? { id: saleId, box } : { box, kind: 'PREORDER' }
+    // 整盒預購有自己的路由（api/admin/boxes/[code]/box-preorder），帶 ?sale= 的通用路由（封存、露天歷史）查不到它
+    return saleId ? { id: saleId, box, kind: { not: 'BOX_PREORDER' } } : { box, kind: 'PREORDER' }
 }
 
 // 網址的 ?sale=（指定哪一次販售）；沒帶回傳 null（= 這盒的單卡預購）

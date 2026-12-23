@@ -87,6 +87,21 @@ export const ACTIONS: Record<string, ActionInfo> = {
     SHOP_DELIVER: { label: '現貨交卡', category: 'ORDERS' },
     SHOP_DELIVER_CANCEL: { label: '取消交卡', category: 'ORDERS' },
 
+    // 整盒預購（lib/box-preorder）；成本價、專屬價的紀錄只存「有沒有改」與金額，操作紀錄頁本來就只有管理員看得到
+    BOX_PREORDER_CREATE: { label: '開整盒預購', category: 'BOX' },
+    BOX_PREORDER_UPDATE: { label: '修改整盒預購', category: 'BOX' },
+    BOX_PREORDER_OPEN: { label: '開放整盒喊單', category: 'BOX' },
+    BOX_PREORDER_CLOSE: { label: '整盒截單叫貨', category: 'BOX' },
+    BOX_PREORDER_ARRIVE: { label: '整盒公布到貨', category: 'BOX' },
+    BOX_PREORDER_ARCHIVE: { label: '結束整盒預購', category: 'BOX' },
+    BOX_QTY_SET: { label: '喊盒', category: 'ORDERS', player: true },
+    BOX_PROXY_RETURN: { label: '代為退盒', category: 'ORDERS' },
+    BOX_CHECKOUT: { label: '整盒結帳', category: 'FINANCE', player: true },
+    BOX_DELIVER: { label: '整盒交貨', category: 'ORDERS' },
+    BOX_DELIVER_CANCEL: { label: '取消整盒交貨', category: 'ORDERS' },
+    BOX_PRICE_OVERRIDE: { label: '整盒單價覆寫', category: 'PRICE' },
+    MEMBER_TERM_UPDATE: { label: '整盒專屬價設定', category: 'MEMBERS' },
+
     USER_UPDATE: { label: '修改會員', category: 'MEMBERS' },
     USER_DELETE: { label: '刪除會員', category: 'MEMBERS' },
     USER_ANONYMIZE: { label: '清除個資', category: 'MEMBERS' },

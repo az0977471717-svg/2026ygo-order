@@ -4,6 +4,7 @@ import { isConfiguredAdmin, requireAdmin, requireStaff } from '@/lib/core/curren
 import { isStaffRole, memberUpdateDenial, type MemberUpdate } from '@/lib/core/roles'
 import { isAnonymized, scrubAuditPersonalData, staffRecordUserIds } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { deleteMemberTerms } from '@/lib/box-preorder/private'
 import { disableResultMessage, returnUnpaidCards } from '@/lib/members/disable-member'
 
 // 群組暱稱上限（後台會員頁的輸入框同樣限制）
@@ -92,7 +93,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         return NextResponse.json({
             success: true,
             // 有退卡（或沒退完）才回訊息，畫面另外跳提示
-            ...(returned && (returned.tally.count > 0 || returned.failures.length > 0)
+            ...(returned && (returned.tally.count > 0 || (returned.boxes ?? 0) > 0 || returned.failures.length > 0)
                 ? { message: disableResultMessage(returned), returnFailures: returned.failures }
                 : {}),
             user: {
@@ -142,6 +143,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
                 return { status: 409, error: '這個帳號有後台操作紀錄（審核、改價、財務等），刪除後會查不到是誰做的，請改用「停用」' }
             }
             await scrubAuditPersonalData(tx, [id])
+            await deleteMemberTerms(tx, [id])
             await tx.shopMember.delete({ where: { shopId_userId: { shopId, userId: id } } })
             const [others, orders] = await Promise.all([
                 tx.shopMember.count({ where: { userId: id } }),

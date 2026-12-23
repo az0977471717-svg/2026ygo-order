@@ -3,12 +3,15 @@ import { prisma } from '@/lib/core/prisma'
 import { isConfiguredAdmin, requireStaff } from '@/lib/core/current-user'
 import { CLEANUP_PENDING_DAYS, cleanupCutoff, isAnonymized, staffRecordUserIds } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { isAdmin } from '@/lib/core/roles'
+import { getMemberTerms } from '@/lib/box-preorder/private'
 
 // 會員清單（這家店的成員）：待審核的排最前面
 // createdAt：加入這家店的時間
 // orderCount：在這家店下過單的卡盒數（0 = 可以直接刪除；> 0 = 只能清除個資）
 // anonymized：已清除個資
 // hasStaffRecords：有後台操作紀錄（不能整筆刪除，請改用停用）
+// privateTerm：整盒專屬價（機密，只有管理員的回應才有這個欄位；lib/box-preorder/private）
 // configuredAdmin：寫在環境變數 ADMIN_LINE_USER_IDS 的管理員（每次登入自動恢復管理員，不能在這裡取消）
 export async function GET() {
     try {
@@ -47,6 +50,8 @@ export async function GET() {
             (u) => u.status === 'PENDING' && u.role === 'PLAYER' && u.orderCount === 0 && !staff.has(u.id) && u.createdAt < cutoff
         ).length
 
+        const terms = isAdmin(auth.user) ? await getMemberTerms(auth.user, prisma, shopId) : null
+
         return NextResponse.json({
             success: true,
             cleanupDays: CLEANUP_PENDING_DAYS,
@@ -57,6 +62,7 @@ export async function GET() {
                 anonymized: isAnonymized({ lineUserId }),
                 hasStaffRecords: staff.has(u.id),
                 configuredAdmin: isConfiguredAdmin(lineUserId),
+                ...(terms ? { privateTerm: terms.get(u.id) ?? null } : {}),
             })),
         })
     } catch (error) {

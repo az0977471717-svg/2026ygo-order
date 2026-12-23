@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/core/current-user'
 import { isStaffRole } from '@/lib/core/roles'
 import { anonymizedLineUserId, anonymizedName, isAnonymized, scrubAuditPersonalData } from '@/lib/members/member-cleanup'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { deleteMemberTerms } from '@/lib/box-preorder/private'
 
 // 清除個資（給下過單、且本人要求刪除資料的會員；一般退群請用「停用」，帳務上才看得到是誰）
 // - 名稱改為「已刪除會員 #編號」，清掉 LINE 帳號；所有店家的成員資料清掉群組暱稱、改為停用
@@ -68,6 +69,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
                 return { status: 409, error: `還有 ${openAdjustments} 筆退款 / 補繳沒有結清，請先到財務頁處理` }
             }
 
+            // 整盒專屬價是個人的優惠設定，清除個資時一起刪
+            await deleteMemberTerms(tx, [id])
             await tx.user.update({
                 where: { id },
                 data: {

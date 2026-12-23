@@ -8,6 +8,7 @@ import { addTally, emptyTally, runReturnChunks, type ReturnTally } from '@/lib/r
 import { UNPAID_ALLOCATED } from '@/lib/members/disabled-where'
 import { revalidateLobbyLeftovers } from '@/lib/order/lobby-leftovers'
 import { shopReturnInTx } from '@/lib/shop/shop-admin'
+import { returnDisabledBoxes } from '@/lib/box-preorder/box-preorder'
 
 // 停用會員時的未結案項目與退回配卡（規則見 lib/members/disabled-where）
 // - 排隊中、還沒配到的號碼牌：不動（配卡與遞補會跳過停用者，重新核准後恢復）
@@ -15,6 +16,7 @@ import { shopReturnInTx } from '@/lib/shop/shop-admin'
 // - 已結帳的卡：交易已完成，不動
 // - 已封存的盒子：卡無法重新分配，留著當壞帳（催結帳不算停用者，財務頁另外列出）
 // - 群內現貨還沒結帳的卡：退回庫存（還能賣），不遞補
+// - 整盒預購：公布後配到、還沒結帳的盒子退回並遞補給排隊的人；排隊中的號碼牌保留（配盒時跳過）
 
 export const DISABLE_RETURN_REASON = '停用會員，退回還沒結帳的配卡'
 
@@ -36,7 +38,9 @@ export async function memberOpenSales(shopId: string, userId: string): Promise<M
         select: {
             saleId: true,
             sale: { select: { status: true, box: { select: { code: true, name: true } } } },
+            checkedOutAt: true,
             tickets: { where: { status: 'ACTIVE', unitPriceSnapshot: null }, select: { isAllocated: true } },
+            boxTickets: { where: { status: 'ACTIVE' }, select: { isAllocated: true } },
             _count: { select: { adjustments: { where: { status: 'OPEN' } } } },
         },
     })
@@ -54,13 +58,18 @@ export async function memberOpenSales(shopId: string, userId: string): Promise<M
         }
         s.waiting += o.tickets.filter((t) => !t.isAllocated).length
         s.unpaid += o.tickets.filter((t) => t.isAllocated).length
+        // 整盒預購：結帳是整張訂單一起，沒結帳的配到盒子算未結帳
+        if (!o.checkedOutAt) {
+            s.waiting += o.boxTickets.filter((t) => !t.isAllocated).length
+            s.unpaid += o.boxTickets.filter((t) => t.isAllocated).length
+        }
         s.openAdjustments += o._count.adjustments
         bySale.set(o.saleId, s)
     }
     return [...bySale.values()].filter((s) => s.waiting + s.unpaid + s.openAdjustments > 0)
 }
 
-export type DisableReturnResult = { tally: ReturnTally; failures: string[] }
+export type DisableReturnResult = { tally: ReturnTally; failures: string[]; boxes?: number }
 
 // 退回這位會員在還沒封存的盒子裡配到、還沒結帳的卡（呼叫前已把會員改成停用，遞補不會再補給他）
 // 每盒分批處理（lib/returns/return-batch）；某盒失敗不影響其他盒，失敗的盒子回報在 failures，可到退卡頁代為退卡
@@ -138,14 +147,22 @@ export async function returnUnpaidCards(shopId: string, userId: string, actorUse
             failures.push(`${code}（群內現貨）：還有 ${ids.length - part.count} 張沒退（${reason}）`)
         }
     }
+    // 整盒預購：配到沒結帳的盒子退回並遞補
+    let boxes = 0
+    try {
+        boxes = await prisma.$transaction((tx) => returnDisabledBoxes(tx, { shopId, userId, actorUserId }), { timeout: 20000 })
+    } catch (error) {
+        failures.push(`整盒預購：沒有退完（${error instanceof ReturnConflict ? error.message : serverErrorMessage(error)}），請到整盒預購頁代為退盒`)
+    }
     // 退掉的卡遞補或變成剩卡、群內現貨的卡回到還能賣：大廳的現貨張數立刻更新
     if (tally.count > 0) revalidateLobbyLeftovers()
-    return { tally, failures }
+    return { tally, failures, boxes }
 }
 
 // 停用後的結果訊息
-export function disableResultMessage({ tally, failures }: DisableReturnResult) {
+export function disableResultMessage({ tally, failures, boxes = 0 }: DisableReturnResult) {
     let message = '已停用'
+    if (boxes > 0) message += `，退回 ${boxes} 盒還沒結帳的整盒預購（遞補給排隊的人）`
     if (tally.count > 0) {
         message += `，退回 ${tally.count} 張還沒結帳的配卡（遞補給其他號碼牌 ${tally.promoted} 張、成為庫存 ${tally.leftover} 張`
         if (tally.overfilled > 0) message += `、填補超配缺口 ${tally.overfilled} 張`

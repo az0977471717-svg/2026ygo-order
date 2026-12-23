@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { loadMe, type Me } from '@/lib/core/me'
 import { ROLE_LABELS, isAdmin, type Role, isStaffRole } from '@/lib/core/roles'
+import PrivateTermEditor, { type PrivateTerm } from './private-term'
 import AdminHeader from '@/app/admin/_components/admin-header'
 import { notifyAdminNavChanged } from '@/app/admin/_components/admin-nav'
 import { ask, notify } from '@/app/_components/dialog'
@@ -68,6 +69,7 @@ type Member = {
     anonymized: boolean
     hasStaffRecords: boolean
     configuredAdmin: boolean
+    privateTerm?: PrivateTerm // 只有管理員的回應才有
 }
 
 type UsersResult = { users: Member[]; cleanupDays: number; cleanupCount: number; error: string }
@@ -394,6 +396,9 @@ export default function MembersPage() {
                                                 ))}
                                         </div>
                                     </div>
+                                    {admin && u.status !== 'DISABLED' && u.privateTerm !== undefined && (
+                                        <PrivateTermEditor userId={u.id} name={u.groupNickname || u.lineDisplayName} term={u.privateTerm} onSaved={() => void loadUsers().then(applyUsers)} />
+                                    )}
                                     {roleTargets.length > 0 && (
                                         <div className="flex flex-wrap items-center gap-2 text-xs">
                                             <span className="text-gray-400">角色：</span>

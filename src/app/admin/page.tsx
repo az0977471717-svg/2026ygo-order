@@ -10,7 +10,7 @@ import BoxList, { rememberBox, type BoxSummary } from '@/app/admin/_components/b
 import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress, { buildProgress } from '@/app/admin/_components/box-progress'
 import { getPlayerAccess } from '@/lib/box/box-status'
-import { EMPTY_STOCK, canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type BoxStock, type SaleSummary } from '@/lib/box/box-sales'
+import { EMPTY_STOCK, canStartBoxPreorder, canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type BoxStock, type SaleSummary } from '@/lib/box/box-sales'
 import { categoryLabel, isItemMode } from '@/lib/box/category'
 
 // 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與一次露天上架（規則見 lib/box/box-sales）
@@ -310,6 +310,26 @@ export default function AdminPage() {
                                         <PreorderCard key={s.id} box={box} stats={stats} admin={admin} />
                                     ))}
 
+                                {/* 進行中的整盒預購：喊單、叫貨、到貨配盒、收款都在整盒預購管理頁 */}
+                                {active
+                                    .filter((s) => s.kind === 'BOX_PREORDER')
+                                    .map((s) => {
+                                        const chip = saleChip(s)
+                                        return (
+                                            <Link
+                                                key={s.id}
+                                                href={`/admin/box-preorder/${enc}`}
+                                                className="flex items-center justify-between gap-2 bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-200 hover:shadow text-sm"
+                                            >
+                                                <span className="flex items-center gap-2">
+                                                    <span className="font-bold text-slate-800">📦 整盒預購</span>
+                                                    <span className={`${chip.className} text-xs font-bold px-1.5 py-0.5 rounded`}>{chip.label}</span>
+                                                </span>
+                                                <span className="text-xs text-gray-400">喊單・叫貨・到貨配盒・收款 →</span>
+                                            </Link>
+                                        )
+                                    })}
+
                                 {/* 庫存：一盒一份庫存，群內現貨（公布、停止、現貨價）與露天（導出、露天賣出、補手上現貨）都在這頁 */}
                                 <InventoryCard code={box.code} stock={box.stock ?? EMPTY_STOCK} itemMode={isItemMode(box)} shop={active.find((s) => s.kind === 'SHOP') ?? null} />
                                 {/* 群內現貨訂單：代加、交卡、收款、代為退卡 */}
@@ -324,7 +344,9 @@ export default function AdminPage() {
                                 )}
 
                                 {/* 賣這盒（單卡預購，一盒一次）：沒在賣時大按鈕；周邊商品沒有單卡預購，直接在露天・庫存補現貨 */}
-                                {admin && canStartPreorder(box) && <SellButtons code={box.code} big={!active.some((s) => s.kind === 'PREORDER')} />}
+                                {admin && (canStartPreorder(box) || canStartBoxPreorder(box)) && (
+                                    <SellButtons code={box.code} big={!active.some((s) => s.kind === 'PREORDER' || s.kind === 'BOX_PREORDER')} preorder={canStartPreorder(box)} boxPreorder={canStartBoxPreorder(box)} />
+                                )}
 
                                 {/* 已結束的販售 */}
                                 {ended.length > 0 && (
@@ -334,7 +356,7 @@ export default function AdminPage() {
                                             {ended.map((s) => (
                                                 <li key={s.id}>
                                                     <Link
-                                                        href={s.kind === 'STOCK' ? `/admin/ruten/${enc}?sale=${s.id}` : `/admin/orders/${enc}`}
+                                                        href={s.kind === 'STOCK' ? `/admin/ruten/${enc}?sale=${s.id}` : s.kind === 'BOX_PREORDER' ? `/admin/box-preorder/${enc}` : `/admin/orders/${enc}`}
                                                         className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-sm hover:bg-slate-50"
                                                     >
                                                         <span className="font-bold">{saleTitle(s)}</span>
@@ -493,16 +515,26 @@ function InventoryCard({ code, stock, itemMode, shop }: { code: string; stock: B
 }
 
 // ＋ 賣這盒：單卡預購（一盒一次，發售前開）；露天與手上現貨都在「露天・庫存」，不用另外開
-function SellButtons({ code, big }: { code: string; big: boolean }) {
-    const href = `/admin/sell/${encodeURIComponent(code)}?kind=preorder`
+function SellButtons({ code, big, preorder, boxPreorder }: { code: string; big: boolean; preorder: boolean; boxPreorder: boolean }) {
+    const enc = encodeURIComponent(code)
+    const href = `/admin/sell/${enc}?kind=preorder`
     return (
         <section className={big ? 'space-y-2' : 'bg-white/60 rounded-xl border border-dashed border-slate-300 p-3 space-y-2'}>
             <h2 className="text-xs font-bold text-slate-500">{big ? '要開給群友預購嗎？' : '＋ 賣這盒'}</h2>
-            <Link href={href} className={`block rounded-xl border bg-white hover:ring-2 hover:ring-emerald-500 ${big ? 'p-4 space-y-1' : 'p-2.5 text-center'}`}>
-                <span className={`block font-bold ${big ? 'text-base' : 'text-sm'}`}>📣 單卡預購</span>
-                {big && <span className="block text-xs text-gray-500">開給群友訂單卡，開盒後配卡（一盒一次，發售前開）</span>}
-            </Link>
-            <p className="text-[11px] text-gray-400">整盒預購排在之後的版本。</p>
+            <div className={big ? 'space-y-2' : 'grid grid-cols-2 gap-2'}>
+                {preorder && (
+                    <Link href={href} className={`block rounded-xl border bg-white hover:ring-2 hover:ring-emerald-500 ${big ? 'p-4 space-y-1' : 'p-2.5 text-center'}`}>
+                        <span className={`block font-bold ${big ? 'text-base' : 'text-sm'}`}>📣 單卡預購</span>
+                        {big && <span className="block text-xs text-gray-500">開給群友訂單卡，開盒後配卡（一盒一次，發售前開）</span>}
+                    </Link>
+                )}
+                {boxPreorder && (
+                    <Link href={`/admin/box-preorder/${enc}`} className={`block rounded-xl border bg-white hover:ring-2 hover:ring-amber-500 ${big ? 'p-4 space-y-1' : 'p-2.5 text-center'}`}>
+                        <span className={`block font-bold ${big ? 'text-base' : 'text-sm'}`}>📦 整盒預購</span>
+                        {big && <span className="block text-xs text-gray-500">開給群友喊整盒，湊盒越多越便宜（一盒一次，不需要卡表）</span>}
+                    </Link>
+                )}
+            </div>
         </section>
     )
 }

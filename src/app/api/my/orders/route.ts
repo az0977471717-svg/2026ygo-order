@@ -66,7 +66,7 @@ export async function GET(request: Request) {
                         allocatedAt: true,
                         leftoverClosedAt: true,
                         pricesLockedAt: true,
-                        box: { select: { code: true, name: true } },
+                        box: { select: { code: true, name: true, mode: true } },
                     },
                 },
                 adjustments: { where: { status: 'OPEN' }, select: { amount: true } },
@@ -120,6 +120,7 @@ export async function GET(request: Request) {
                         ? {
                               code: o.sale.box.code,
                               name: o.sale.box.name,
+                              itemMode: o.sale.box.mode === 'ITEM',
                               status: 'ALLOCATING',
                               openAt: placedAt,
                               closeAt: placedAt,
@@ -130,6 +131,7 @@ export async function GET(request: Request) {
                         : {
                               code: o.sale.box.code,
                               name: o.sale.box.name,
+                              itemMode: o.sale.box.mode === 'ITEM',
                               status: o.sale.status,
                               openAt: o.sale.openAt,
                               closeAt: o.sale.closeAt,

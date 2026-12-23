@@ -1,5 +1,6 @@
 'use client'
 
+import { CodeTag } from '@/app/_components/code-tag'
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { isNotYetOpen } from '@/lib/box/box-status'
@@ -251,7 +252,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                     <div key={box.id} className="bg-white p-4 rounded-2xl shadow-sm space-y-3">
                                         <div className="flex items-center justify-between gap-2">
                                             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${tag.className}`}>{tag.text}</span>
-                                            <span className="text-[11px] text-gray-600">{box.code}</span>
+                                            {!box.itemMode && <CodeTag code={box.code} className="text-gray-600" />}
                                         </div>
                                         <h3 className="text-lg font-bold leading-snug">{box.name}</h3>
                                         {/* 剩卡：還剩幾張、各稀有度幾張（即時，載入後才顯示） */}
@@ -328,8 +329,9 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                                         href={`/box/${encodeURIComponent(b.code)}`}
                                                         className="flex items-center justify-between gap-2 py-2.5 border-t border-gray-100 text-sm"
                                                     >
-                                                        <span className="min-w-0 truncate">
-                                                            <strong>{b.code}</strong> <span className="text-xs text-gray-600">{b.name}</span>
+                                                        <span className="min-w-0 flex items-center gap-1.5">
+                                                            <strong className="truncate">{b.name}</strong>
+                                                            {!b.itemMode && <CodeTag code={b.code} className="text-gray-600" />}
                                                         </span>
                                                         <span className="text-xs text-gray-600 shrink-0">看卡表 →</span>
                                                     </Link>

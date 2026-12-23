@@ -35,6 +35,7 @@ export type OrderTicket = {
 export type OrderBox = {
     code: string
     name: string
+    itemMode?: boolean // 周邊：不顯示代號
     status: string
     openAt: string
     closeAt: string

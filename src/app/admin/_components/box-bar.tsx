@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { boxChips } from '@/lib/box/box-sales'
 import { isItemMode } from '@/lib/box/category'
 import BoxList, { type BoxSummary } from './box-list'
+import { CodeTag } from '@/app/_components/code-tag'
 
 // 卡盒功能頁頁首第一行的「目前卡盒」面板：大字代號、狀態、完整名稱，整塊是狀態色（跟狀態標籤同一套顏色）
 // - 避免以為在 A 盒其實在 B 盒（例如匯錯卡表）
@@ -41,8 +42,9 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
     const chips = box ? mergeChips(boxChips(box)) : []
     const itemMode = isItemMode(box)
     const name = box ? box.name : box === null ? '找不到此項目' : ' '
-    // 周邊型錄的代號是系統自動給的（ITEM、ITEM-2…），大字改放名稱，下面不再重複名稱
-    const title = itemMode && box ? box.name : code
+    // 大字一律放名稱；卡盒代號（CH03 這類玩家認得的）改成小標籤，周邊的代號是系統給的（ITEM、ITEM-2…）不顯示
+    const title = box ? box.name : code
+    const codeTag = !itemMode && box ? <CodeTag code={code} /> : null
     return (
         <span className="block flex-1 min-w-0">
             <span data-collapse className="block text-[10px] font-bold opacity-70 scroll-collapse">
@@ -50,17 +52,19 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
             </span>
             <span className="flex items-center gap-2 min-w-0">
                 <span
-                    className={`font-black tracking-wide leading-tight header-anim ${itemMode ? 'min-w-0 overflow-hidden [overflow-wrap:anywhere]' : ''}`}
+                    className="font-black tracking-wide leading-tight header-anim min-w-0 overflow-hidden [overflow-wrap:anywhere]"
                     style={{
-                        fontSize: `calc(${itemMode ? 24 : 30}px - ${itemMode ? 8 : 12}px * var(--p, 0))`,
-                        // 周邊型錄名稱：展開時最多兩行，收合（--p = 1）時一行，超過用「…」
-                        ...(itemMode ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 'calc(2 - var(--p, 0))' as unknown as number } : {}),
+                        fontSize: 'calc(24px - 8px * var(--p, 0))',
+                        // 名稱：展開時最多兩行，收合（--p = 1）時一行，超過用「…」
+                        display: '-webkit-box',
+                        WebkitBoxOrient: 'vertical',
+                        WebkitLineClamp: 'calc(2 - var(--p, 0))' as unknown as number,
                     }}
                 >
                     {title}
                 </span>
-                {/* 收成一行時：只放第一個標籤（其他寫 +N）與名稱 */}
-                <span className={`${itemMode ? 'shrink-0' : 'min-w-0'} flex items-center gap-1.5 text-xs font-medium scroll-reveal`}>
+                {/* 收成一行時：只放第一個標籤（其他寫 +N）與代號 */}
+                <span className="shrink-0 flex items-center gap-1.5 text-xs font-medium scroll-reveal">
                     {chips[0] && (
                         <span className="shrink-0 font-bold px-1.5 py-0.5 rounded bg-white/70">
                             {chips[0].label}
@@ -68,12 +72,13 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
                             {chips.length > 1 && ` +${chips.length - 1}`}
                         </span>
                     )}
-                    {!itemMode && <span className="min-w-0 truncate">{name}</span>}
+                    {codeTag}
                 </span>
             </span>
-            {/* 狀態標籤自己一行，放不下換行（不跟代號擠在一起） */}
-            {chips.length > 0 && (
-                <span data-collapse className="flex flex-wrap gap-1 scroll-collapse">
+            {/* 代號小標籤＋狀態標籤自己一行，放不下換行 */}
+            {(chips.length > 0 || codeTag) && (
+                <span data-collapse className="flex flex-wrap items-center gap-1 scroll-collapse">
+                    {codeTag}
                     {chips.map((c, i) => (
                         <span key={i} className="text-xs font-bold px-1.5 py-0.5 rounded bg-white/70 whitespace-nowrap">
                             {c.label}
@@ -82,11 +87,7 @@ export function CurrentBox({ code, box, children }: { code: string; box: BoxInfo
                     ))}
                 </span>
             )}
-            {!itemMode && (
-                <span data-collapse className="block text-sm font-medium scroll-line scroll-collapse">
-                    {name}
-                </span>
-            )}
+            {box === null && <span className="block text-sm font-medium">{name}</span>}
             {children}
         </span>
     )

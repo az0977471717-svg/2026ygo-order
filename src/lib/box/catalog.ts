@@ -6,6 +6,7 @@ import { getBoxPhase, isNotYetOpen, msUntilNextPhaseChange } from '@/lib/box/box
 import { playerBoxTiming, type PlayerBoxTiming } from '@/lib/shop/shop-rules'
 import { displayCardImage } from '@/lib/box/card-image'
 import { LOBBY_LEFTOVERS_TAG } from '@/lib/order/lobby-leftovers'
+import { isItemMode } from '@/lib/box/category'
 
 // 公開、很少變動的資料：大廳的卡盒列表、卡盒頁的卡表
 // - 用 'use cache' 快取，並預先渲染進頁面（存在平台的 ISR 快取，serverless 也能跨請求共用）
@@ -41,6 +42,7 @@ export type LobbyBox = {
     id: number
     code: string
     name: string
+    itemMode: boolean // 周邊型錄：代號是系統給的（ITEM…），畫面不顯示代號
     status: string
     openAt: string
     closeAt: string
@@ -92,11 +94,12 @@ type SaleRow = {
 const timingOf = (sales: SaleRow[]) =>
     playerBoxTiming(sales.find((s) => s.kind === 'PREORDER') ?? null, sales.find((s) => s.kind === 'SHOP') ?? null)
 
-function toLobbyBox(box: { id: number; code: string; name: string }, t: PlayerBoxTiming, now: Date): LobbyBox {
+function toLobbyBox(box: { id: number; code: string; name: string; mode: string }, t: PlayerBoxTiming, now: Date): LobbyBox {
     return {
         id: box.id,
         code: box.code,
         name: box.name,
+        itemMode: isItemMode(box),
         status: t.status,
         openAt: t.openAt.toISOString(),
         closeAt: t.closeAt.toISOString(),
@@ -125,11 +128,11 @@ export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
             ],
         },
         orderBy: [{ box: { releaseDate: 'desc' } }, { id: 'asc' }],
-        select: { ...saleFields, box: { select: { id: true, code: true, name: true } } },
+        select: { ...saleFields, box: { select: { id: true, code: true, name: true, mode: true } } },
     })
     // 快取裡的時間：與快取內容一起存，所有人看到同一份（Cache Components 允許在 'use cache' 內取時間）
     const now = new Date()
-    const byBox = new Map<number, { box: { id: number; code: string; name: string }; sales: SaleRow[] }>()
+    const byBox = new Map<number, { box: { id: number; code: string; name: string; mode: string }; sales: SaleRow[] }>()
     for (const { box, ...sale } of sales) {
         const entry = byBox.get(box.id) ?? { box, sales: [] }
         entry.sales.push(sale)
@@ -158,6 +161,7 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
             id: true,
             code: true,
             name: true,
+            mode: true,
             officialUrl: true,
             sales: { where: { kind: { in: ['PREORDER', 'SHOP'] } }, select: { id: true, ...saleFields } },
             cards: {

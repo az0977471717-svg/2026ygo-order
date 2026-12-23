@@ -25,13 +25,14 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
                 allocatedAt: true,
                 pricesLockedAt: true,
                 leftoverClosedAt: true,
-                box: { select: { code: true, name: true } },
+                box: { select: { code: true, name: true, mode: true } },
             },
         })
         const box = sale && {
             id: sale.id,
             code: sale.box.code,
             name: sale.box.name,
+            itemMode: sale.box.mode === 'ITEM',
             status: sale.status,
             openAt: sale.openAt,
             closeAt: sale.closeAt,
@@ -43,7 +44,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
             // 沒有預購、只有群內現貨的盒子（周邊、直接開盒）：只回盒名，現貨訂單另外載入（./shop）
             const shop = await prisma.sale.findFirst({
                 where: { kind: 'SHOP', status: { not: 'DRAFT' }, box: (await shopSaleWhere(code)).box },
-                select: { box: { select: { code: true, name: true } } },
+                select: { box: { select: { code: true, name: true, mode: true } } },
             })
             if (shop) return NextResponse.json({ success: true, box: null, shopOnly: shop.box })
             return NextResponse.json({ success: false, error: '找不到此卡盒' }, { status: 404 })

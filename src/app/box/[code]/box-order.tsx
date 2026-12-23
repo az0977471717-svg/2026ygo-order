@@ -1,5 +1,6 @@
 'use client'
 
+import { CodeTag } from '@/app/_components/code-tag'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -563,7 +564,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
         <main className="min-h-screen bg-gray-100 pb-28 text-gray-800">
             {/* 跟大廳同樣的淺色頁首；加購、剩卡加購用標題旁的標籤提示（原本整條頁首變黃色） */}
             <header className="bg-white border-b border-gray-200 sticky top-0 z-10 typing-static">
-                {/* 往下捲時收起大廳連結與卡盒名稱，只留「盒號・截單」一行（搜尋與篩選照樣固定），往上捲再展開 */}
+                {/* 往下捲時收起大廳連結與卡盒名稱，只留「代號・截單」一行（搜尋與篩選照樣固定），往上捲再展開 */}
                 <div className={`max-w-md mx-auto px-4 ${headerCollapsed ? 'pt-1.5 pb-1' : 'pt-3 pb-2'}`}>
                     <div className={`flex items-center justify-between gap-2 text-xs font-bold ${headerCollapsed ? 'hidden' : ''}`}>
                         <Link href="/" className="flex items-center gap-1 text-gray-600 hover:text-gray-800 py-1.5 pr-2">
@@ -588,10 +589,8 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                                 {kind}
                             </span>
                         )}
-                        <span className="scroll-line">
-                            盒號 {catalog.code}
-                            {box && !isLeftover && !shopOnly && `・截單 ${fmtShortTime(box.closeAt)}`}
-                        </span>
+                        {!catalog.itemMode && <CodeTag code={catalog.code} />}
+                        {box && !isLeftover && !shopOnly && <span className="scroll-line">截單 {fmtShortTime(box.closeAt)}</span>}
                     </p>
                 </div>
                 {/* 搜尋卡名／卡號 ＋ 只看已選切換 */}

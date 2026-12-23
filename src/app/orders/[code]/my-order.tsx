@@ -1,5 +1,6 @@
 'use client'
 
+import { CodeTag } from '@/app/_components/code-tag'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
@@ -35,7 +36,7 @@ import { useRefreshOnReturn } from '@/app/_components/use-refresh-on-return'
 type LoadResult = {
     box: OrderBox | null
     // 沒有預購、只有群內現貨的盒子：只有盒名，畫面只放現貨訂單
-    shopOnly?: { code: string; name: string } | null
+    shopOnly?: { code: string; name: string; mode?: string } | null
     tickets: OrderTicket[]
     checkout: Checkout
     adjustments: Adjustment[]
@@ -152,7 +153,11 @@ export default function MyOrder() {
                             </Link>
                         </div>
                         <h1 className="text-lg font-black leading-snug scroll-line">{data.shopOnly.name}</h1>
-                        <p className="text-xs text-gray-600 mt-0.5 scroll-line">盒號 {data.shopOnly.code}</p>
+                        {data.shopOnly.mode !== 'ITEM' && (
+                            <p className="text-xs text-gray-600 mt-0.5 scroll-line">
+                                <CodeTag code={data.shopOnly.code} />
+                            </p>
+                        )}
                     </div>
                 </header>
                 <div className="max-w-md mx-auto p-4 space-y-4">
@@ -403,8 +408,9 @@ export default function MyOrder() {
                         </Link>
                     </div>
                     <h1 className="text-lg font-black leading-snug scroll-line">{box.name}</h1>
-                    <p className="text-xs text-gray-600 mt-0.5 scroll-line">
-                        盒號 {box.code}・截單{' '}
+                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-gray-600 mt-0.5 scroll-line">
+                        {!box.itemMode && <CodeTag code={box.code} />}
+                        截單{' '}
                         {new Date(box.closeAt).toLocaleString('zh-TW', {
                             hour12: false,
                             month: '2-digit',

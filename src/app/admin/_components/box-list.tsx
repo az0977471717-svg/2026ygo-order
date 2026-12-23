@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { BOX_TABS, ITEM_GROUP_LABEL, boxChips, categoriesOf, groupByYear, inTab, matchBox, matchesCategory, pushRecent, type BoxStock, type BoxTab, type SaleSummary } from '@/lib/box/box-sales'
+import { CodeTag } from '@/app/_components/code-tag'
 import { categoryLabel, isItemMode } from '@/lib/box/category'
 
 // 卡盒清單（後台首頁的「切換」、卡盒功能頁頁首的切換卡盒共用），型錄多了也不用打字：
@@ -213,7 +214,7 @@ export default function BoxList({
                             {g.boxes.map((b) => {
                                 const chips = boxChips(b)
                                 const selected = b.code === value
-                                // 周邊型錄的代號是系統自動給的，粗體改放名稱、不另列代號
+                                // 粗體一律放名稱；卡盒代號改成小標籤（周邊的代號是系統自動給的，不顯示）
                                 const item = isItemMode(b)
                                 return (
                                     <li key={b.code} role="option" aria-selected={selected}>
@@ -224,16 +225,18 @@ export default function BoxList({
                                         >
                                             <span aria-hidden className={`shrink-0 w-1.5 self-stretch rounded-full ${chips[0].stripe}`} />
                                             <span className="flex-1 min-w-0">
-                                                <span className="flex flex-wrap items-center gap-1.5">
-                                                    <span className={`text-sm ${selected ? 'font-black' : 'font-bold'} text-slate-800`}>{item ? b.name : b.code}</span>
+                                                <span className="flex items-start gap-1.5">
+                                                    <span className={`flex-1 min-w-0 text-sm ${selected ? 'font-black' : 'font-bold'} text-slate-800 [overflow-wrap:anywhere]`}>{b.name}</span>
+                                                    {selected && <span className="shrink-0 text-[10px] font-bold text-slate-500 pt-0.5">目前選擇</span>}
+                                                </span>
+                                                <span className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                                    {!item && <CodeTag code={b.code} className="text-slate-600" />}
                                                     {chips.map((c, i) => (
                                                         <span key={i} className={`${c.className} text-[10px] font-semibold px-1.5 py-0.5 rounded`}>
                                                             {c.label}
                                                         </span>
                                                     ))}
-                                                    {selected && <span className="ml-auto text-[10px] font-bold text-slate-500">目前選擇</span>}
                                                 </span>
-                                                {!item && <span className="block text-xs text-gray-500 scroll-line">{b.name}</span>}
                                                 {b.pendingReturns > 0 && (
                                                     <span className="block text-[11px] font-bold text-amber-700">↩ 退卡待審核 {b.pendingReturns} 筆</span>
                                                 )}

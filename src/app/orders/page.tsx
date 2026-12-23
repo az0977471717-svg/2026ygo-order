@@ -1,5 +1,6 @@
 'use client'
 
+import { CodeTag } from '@/app/_components/code-tag'
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { loadMeResult, logout, type Me } from '@/lib/core/me'
@@ -110,7 +111,7 @@ function OrderCard({ o }: { o: MyOrderRow }) {
         >
             <div className="flex items-center justify-between gap-2">
                 <span className={`${TONE[progress.tone]} text-[11px] font-bold px-2 py-0.5 rounded-full`}>{progress.text}</span>
-                <span className="text-[11px] text-gray-600">{o.box.code}</span>
+                {!o.box.itemMode && <CodeTag code={o.box.code} className="text-gray-600" />}
             </div>
             <div className="flex items-end justify-between gap-3">
                 <div className="min-w-0">

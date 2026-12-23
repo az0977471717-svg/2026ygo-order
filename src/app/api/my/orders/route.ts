@@ -5,6 +5,7 @@ import { billTotals } from '@/lib/order/bill'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { loadPrices } from '@/lib/sale/sale'
 import type { Prisma } from '@/generated/prisma/client'
+import { loadMyBoxOrders } from '@/lib/box-preorder/player-view'
 
 // 待結帳的卡：配到、還沒結帳鎖定單價
 const UNPAID = { status: 'ACTIVE', isAllocated: true, unitPriceSnapshot: null } satisfies Prisma.OrderCardTicketWhereInput
@@ -17,6 +18,7 @@ const SHOP_DONE = { checkedOutAt: { not: null }, paidConfirmedAt: { not: null },
 // - ?history=1（已結束）：盒子已結束、沒有待結帳也沒有未結清帳的訂單；我的訂單頁點開「已結束的卡盒」才載入
 // 群內現貨一個群友可以有好幾張訂單（round），各自一列（kind = SHOP）：
 // - 已結帳、店長確認收款、已交卡、沒有未結清的帳 → 已結束；其他都在進行中（群內現貨停止後沒結帳的照樣能結帳）
+// 整盒預購另外放在 boxOrders（lib/box-preorder/player-view loadMyBoxOrders），orders 只有單卡預購與群內現貨
 // - box 的時間欄位用這張訂單的下單時間填（買到即配到、價格已定），待結帳的判斷（lib/order/my-todo）跟預購共用
 export async function GET(request: Request) {
     try {
@@ -48,7 +50,7 @@ export async function GET(request: Request) {
               }
 
         const orders = await prisma.order.findMany({
-            where: { userId: user.id, sale: { box: { shopId: user.shopId } }, AND: [scope] },
+            where: { userId: user.id, sale: { box: { shopId: user.shopId }, kind: { not: 'BOX_PREORDER' } }, AND: [scope] },
             // 只取畫面與算總額（billTotals）用到的欄位
             select: {
                 id: true,
@@ -93,8 +95,12 @@ export async function GET(request: Request) {
             orders.flatMap((o) => o.tickets.map((t) => ({ saleId: o.saleId, skuId: t.skuId })))
         )
 
+        // 整盒預購：停用的會員看不到自己的單價（跟卡盒頁一樣只給已核准的）
+        const boxOrders = user.status === 'APPROVED' ? await loadMyBoxOrders(user.shopId, user.id, history) : []
+
         return NextResponse.json({
             success: true,
+            boxOrders,
             orders: orders.map((o) => {
                 const isShop = o.sale.kind === 'SHOP'
                 const published = isShop || !!o.sale.allocatedAt

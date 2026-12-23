@@ -2,6 +2,8 @@
 
 import { CodeTag } from '@/app/_components/code-tag'
 import { useState, useEffect, useRef } from 'react'
+import LobbyBoxPreorders, { loadLobbyBoxSales } from './lobby-box-preorders'
+import type { LobbyBoxSale } from '@/lib/box-preorder/player-view'
 import Link from 'next/link'
 import { isNotYetOpen } from '@/lib/box/box-status'
 import { isAdmin, isStaff } from '@/lib/core/roles'
@@ -31,10 +33,12 @@ async function loadMyOrders(): Promise<{ ok: boolean; rows: Record<string, MyOrd
         const data = await res.json()
         if (!data.success) return { ok: false, rows: {}, actionBoxes: 0 }
         const orders: MyOrderRow[] = data.orders
+        // 整盒預購要結帳的也算一盒要動手的
+        const boxCheckout = (data.boxOrders ?? []).filter((b: { needsCheckout: boolean }) => b.needsCheckout).length
         return {
             ok: true,
             rows: lobbyRows(orders),
-            actionBoxes: summarizeTodo(orders).actionBoxes,
+            actionBoxes: summarizeTodo(orders).actionBoxes + boxCheckout,
         }
     } catch (e) {
         console.error(e)
@@ -84,6 +88,8 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
     const [loginError, setLoginError] = useState<string | null>(null)
     const [myRows, setMyRows] = useState<Record<string, MyOrderRow>>({})
     const [leftovers, setLeftovers] = useState<LeftoverInfo | null>(null)
+    // 整盒預購（即時資料）
+    const [boxSales, setBoxSales] = useState<LobbyBoxSale[]>([])
     // 配卡中、自己沒訂的卡盒收成一行，點了才展開
     const [showOthers, setShowOthers] = useState(false)
     const [actionBoxes, setActionBoxes] = useState(0)
@@ -124,6 +130,9 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                 }
             }
             setReady(true)
+        })
+        loadLobbyBoxSales().then((list) => {
+            if (!ignore) setBoxSales(list)
         })
         if (boxes.some((b) => b.shopOpenAt)) {
             loadLeftovers().then((l) => {
@@ -212,7 +221,9 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                 )}
                 {/* 未登入、待審核、停用才提示（載入失敗時不誤顯示「請先登入」）；已核准的會員資料在「我的訂單」 */}
                 {ready && !loadError && me?.status !== 'APPROVED' && <MemberNotice me={me} />}
+                <LobbyBoxPreorders boxes={boxSales} />
                 {visibleBoxes.length === 0 ? (
+                    boxSales.length > 0 ? null : (
                     <div className="bg-white p-6 rounded-xl shadow-sm text-center space-y-4">
                         <p className="text-sm text-gray-600">目前尚無開放中的卡盒資料。</p>
                         {/* 管理員：直接去加入型錄（要賣到後台首頁「賣這盒」；單卡預購公開且到了開放時間才會出現在大廳） */}
@@ -225,6 +236,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                             </Link>
                         )}
                     </div>
+                    )
                 ) : (
                     sections.map((section) => (
                         <section key={section.key} id={`section-${section.key}`} className="space-y-3">

@@ -14,6 +14,8 @@ import { ClockIcon, ReceiptIcon, RefundIcon, WalletIcon } from '../_components/i
 import { DarkModeToggle } from '../_components/player-theme'
 import { useRefreshOnReturn } from '../_components/use-refresh-on-return'
 import { msUntilNextPhaseChange } from '@/lib/box/box-status'
+import type { MyBoxOrderRow } from '@/lib/box-preorder/player-view'
+import BoxOrderCard from './box-order-card'
 
 // 我的訂單（群友的「我的」頁）：
 // - 身分列：暱稱、會員身分、登出
@@ -23,15 +25,15 @@ import { msUntilNextPhaseChange } from '@/lib/box/box-status'
 // - 最下面：深色模式開關（只改這台裝置，見 lib/core/player-theme）
 // - 底部導覽（player-nav）
 
-async function loadOrders(): Promise<{ ok: boolean; orders: MyOrderRow[] }> {
+async function loadOrders(): Promise<{ ok: boolean; orders: MyOrderRow[]; boxOrders: MyBoxOrderRow[] }> {
     try {
         const res = await fetch('/api/my/orders')
-        if (!res.ok) return { ok: false, orders: [] }
+        if (!res.ok) return { ok: false, orders: [], boxOrders: [] }
         const data = await res.json()
-        return data.success ? { ok: true, orders: data.orders } : { ok: false, orders: [] }
+        return data.success ? { ok: true, orders: data.orders, boxOrders: data.boxOrders ?? [] } : { ok: false, orders: [], boxOrders: [] }
     } catch (e) {
         console.error(e)
-        return { ok: false, orders: [] }
+        return { ok: false, orders: [], boxOrders: [] }
     }
 }
 
@@ -46,6 +48,7 @@ const TONE: Record<ProgressTone, string> = {
 function HistorySection() {
     const [open, setOpen] = useState(false)
     const [rows, setRows] = useState<MyOrderRow[] | null>(null)
+    const [boxRows, setBoxRows] = useState<MyBoxOrderRow[]>([])
     const [loading, setLoading] = useState(false)
     const [failed, setFailed] = useState(false)
 
@@ -57,6 +60,7 @@ function HistorySection() {
             const data = res.ok ? await res.json() : null
             if (!data?.success) throw new Error(data?.error)
             setRows(data.orders)
+            setBoxRows(data.boxOrders ?? [])
         } catch (e) {
             console.error(e)
             setFailed(true)
@@ -78,7 +82,7 @@ function HistorySection() {
                 aria-expanded={open}
                 className="w-full flex items-center justify-between px-1 py-1 text-sm font-bold text-gray-600"
             >
-                <span>已結束的卡盒{rows !== null && `（${rows.length} 盒）`}</span>
+                <span>已結束的卡盒{rows !== null && `（${rows.length + boxRows.length} 盒）`}</span>
                 <span aria-hidden>{open ? '▲' : '▼'}</span>
             </button>
             {open &&
@@ -91,10 +95,15 @@ function HistorySection() {
                             重新載入
                         </button>
                     </div>
-                ) : rows && rows.length === 0 ? (
+                ) : rows && rows.length + boxRows.length === 0 ? (
                     <p className="text-center text-xs text-gray-500 py-3">還沒有已結束的卡盒。</p>
                 ) : (
-                    rows?.map((o) => <OrderCard key={o.orderId ?? o.box.code} o={o} />)
+                    <>
+                        {rows?.map((o) => <OrderCard key={o.orderId ?? o.box.code} o={o} />)}
+                        {boxRows.map((o) => (
+                            <BoxOrderCard key={`box-${o.code}`} o={o} onChanged={() => void load()} />
+                        ))}
+                    </>
                 ))}
         </section>
     )
@@ -204,6 +213,7 @@ function TodoTile({
 export default function OrdersPage() {
     const [me, setMe] = useState<Me | null>(null)
     const [orders, setOrders] = useState<MyOrderRow[]>([])
+    const [boxOrders, setBoxOrders] = useState<MyBoxOrderRow[]>([])
     const [loading, setLoading] = useState(true)
     const [loadError, setLoadError] = useState(false)
     const [reloadKey, setReloadKey] = useState(0)
@@ -231,6 +241,7 @@ export default function OrdersPage() {
                 }
                 setMe(user)
                 setOrders(list.orders)
+                setBoxOrders(list.boxOrders)
                 setLoadError(false)
                 setLoading(false)
             } else {
@@ -258,7 +269,17 @@ export default function OrdersPage() {
 
     if (loading) return <div className="p-8 text-center text-gray-500">載入我的訂單中...</div>
 
-    const todo = summarizeTodo(orders)
+    const cardTodo = summarizeTodo(orders)
+    // 整盒預購要結帳的算進「待結帳」與紅點；待補繳、待退款也加進去
+    const boxCheckout = boxOrders.filter((b) => b.needsCheckout).length
+    const todo = {
+        ...cardTodo,
+        checkout: cardTodo.checkout + boxCheckout,
+        charge: cardTodo.charge + boxOrders.reduce((s, b) => s + b.openCharge, 0),
+        refund: cardTodo.refund + boxOrders.reduce((s, b) => s + b.openRefund, 0),
+        actionBoxes: cardTodo.actionBoxes + boxCheckout,
+    }
+    const shownBox = filter === null ? boxOrders : boxOrders.filter((b) => (filter === 'checkout' ? b.needsCheckout : filter === 'charge' ? b.openCharge > 0 : filter === 'refund' ? b.openRefund > 0 : false))
     const shown = filter ? orders.filter((o) => matchesTodo(o, filter)) : orders
     const toggle = (key: TodoKey) => setFilter((f) => (f === key ? null : key))
     const approved = me?.status === 'APPROVED'
@@ -364,14 +385,14 @@ export default function OrdersPage() {
                             <h2 className="font-bold text-sm">{filter ? `${FILTER_LABEL[filter]}的卡盒` : '我的卡盒'}</h2>
                             {filter ? (
                                 <button onClick={() => setFilter(null)} className="text-xs text-emerald-700 font-bold py-1">
-                                    顯示全部 {orders.length} 盒
+                                    顯示全部 {orders.length + boxOrders.length} 盒
                                 </button>
                             ) : (
-                                <span className="text-[11px] text-gray-600">{orders.length} 盒</span>
+                                <span className="text-[11px] text-gray-600">{orders.length + boxOrders.length} 盒</span>
                             )}
                         </div>
 
-                        {orders.length === 0 ? (
+                        {orders.length + boxOrders.length === 0 ? (
                             <div className="bg-white p-6 rounded-2xl shadow-sm text-center space-y-3">
                                 <p className="text-sm text-gray-600">目前沒有進行中的訂單。</p>
                                 <Link href="/" className="text-sm text-emerald-700 underline">
@@ -379,7 +400,14 @@ export default function OrdersPage() {
                                 </Link>
                             </div>
                         ) : (
-                            shown.map((o) => <OrderCard key={o.orderId ?? o.box.code} o={o} />)
+                            <>
+                                {shown.map((o) => (
+                                    <OrderCard key={o.orderId ?? o.box.code} o={o} />
+                                ))}
+                                {shownBox.map((o) => (
+                                    <BoxOrderCard key={`box-${o.code}`} o={o} onChanged={() => setReloadKey((k) => k + 1)} />
+                                ))}
+                            </>
                         )}
                         {!filter && <HistorySection />}
                     </>

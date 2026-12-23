@@ -2,9 +2,9 @@ import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import { boxShareInfo } from '@/lib/box/box-share'
 import { notFound } from 'next/navigation'
-import { getActiveBoxCodes, getBoxCatalog, isValidBoxCode } from '@/lib/box/catalog'
+import { getActiveBoxCodes, getBoxCatalog, getBoxPreorderHead, isValidBoxCode } from '@/lib/box/catalog'
 import { getCurrentShopId } from '@/lib/core/shop'
-import BoxOrder from './box-order'
+import BoxTabs from './box-tabs'
 
 // 卡盒頁：卡表在伺服器端讀取並快取（getBoxCatalog），預先渲染進頁面
 // - 建置時預先產生還能下單的卡盒；其他卡盒第一次被造訪時產生並存入快取
@@ -43,9 +43,11 @@ async function BoxCatalogLoader({ params }: { params: Promise<{ code: string }> 
     const { code } = await params
     // 代號格式不符就不查資料庫、不寫快取（避免快取穿透）
     if (!isValidBoxCode(code)) notFound()
-    const catalog = await getBoxCatalog(await getCurrentShopId(), code)
-    if (!catalog) notFound()
-    return <BoxOrder catalog={catalog} />
+    const shopId = await getCurrentShopId()
+    // 單卡預購／群內現貨的卡表，和整盒預購；兩個都有時上方分頁切換，只有整盒預購（還沒匯入卡表）也能開
+    const [catalog, boxHead] = await Promise.all([getBoxCatalog(shopId, code), getBoxPreorderHead(shopId, code)])
+    if (!catalog && !boxHead) notFound()
+    return <BoxTabs catalog={catalog} boxHead={boxHead} />
 }
 
 export default function BoxPage({ params }: { params: Promise<{ code: string }> }) {

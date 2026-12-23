@@ -1,7 +1,7 @@
 'use client'
 
 import { CodeTag } from '@/app/_components/code-tag'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { getBoxPhase, getBoxStatusBadge, isBoxOrderable, isNotYetOpen, isPreorderOpen, msUntilNextPhaseChange } from '@/lib/box/box-status'
@@ -145,7 +145,8 @@ async function loadLive(code: string): Promise<{ live: Live | null; error: strin
 const fmtShortTime = (iso: string) =>
     new Date(iso).toLocaleString('zh-TW', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 
-export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
+// tabs：同一盒也開了整盒預購時，頁首下方的「單卡預購／整盒預購」分頁（box-tabs）
+export default function BoxOrder({ catalog, tabs }: { catalog: BoxCatalog; tabs?: ReactNode }) {
     const router = useRouter()
     const code = catalog.code
     const [live, setLive] = useState<Live | null>(null)
@@ -593,6 +594,7 @@ export default function BoxOrder({ catalog }: { catalog: BoxCatalog }) {
                         {box && !isLeftover && !shopOnly && <span className="scroll-line">截單 {fmtShortTime(box.closeAt)}</span>}
                     </p>
                 </div>
+                {tabs}
                 {/* 搜尋卡名／卡號 ＋ 只看已選切換 */}
                 {!notYet && visibleCards.length > 0 && (
                     <div className="max-w-md mx-auto flex items-center gap-1.5 px-4 pb-2">

@@ -209,6 +209,20 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
     return { ...lobbyBox, officialUrl: box.officialUrl, cards: catalogCards }
 }
 
+// 卡盒頁的整盒預購（只放很少變的：代號、名稱；盒數與價格走即時的 /api/box/[code]/box-preorder）
+// 群友看得到的（不是準備中、已結束）才回傳；還沒匯入卡表、只開整盒預購的卡盒，卡盒頁靠這個顯示（不會 404）
+export type BoxPreorderHead = { code: string; name: string }
+export async function getBoxPreorderHead(shopId: string, code: string): Promise<BoxPreorderHead | null> {
+    'use cache'
+    cacheTag(boxTag(code))
+    cacheLife(CATALOG_CACHE_LIFE)
+    const sale = await prisma.sale.findFirst({
+        where: { kind: 'BOX_PREORDER', status: { notIn: ['DRAFT', 'ARCHIVED'] }, box: { shopId, code } },
+        select: { box: { select: { code: true, name: true } } },
+    })
+    return sale ? { code: sale.box.code, name: sale.box.name } : null
+}
+
 // 預先渲染的卡盒：預購進行中、群內現貨開放中的
 export async function getActiveBoxCodes(shopId: string): Promise<string[]> {
     const sales = await prisma.sale.findMany({

@@ -68,7 +68,9 @@ export function PlayerNavAuto({ active }: { active: PlayerTab }) {
             if (me?.status === 'APPROVED') {
                 try {
                     const data = await fetch('/api/my/orders').then((r) => r.json())
-                    if (data.success) badge = summarizeTodo(data.orders as MyOrderRow[]).actionBoxes
+                    if (data.success)
+                        badge =
+                            summarizeTodo(data.orders as MyOrderRow[]).actionBoxes + (data.boxOrders ?? []).filter((b: { needsCheckout: boolean }) => b.needsCheckout).length
                 } catch (e) {
                     console.error(e)
                 }

@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import Link from 'next/link'
+import * as Sentry from '@sentry/nextjs'
 import ErrorScreen, { primaryButton, secondaryButton } from './_components/error-screen'
 
 // 頁面發生錯誤（例如暫時連不上資料庫）時的中文畫面；錯誤原文不顯示給群友，只印在瀏覽器 console
@@ -9,6 +10,7 @@ import ErrorScreen, { primaryButton, secondaryButton } from './_components/error
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
     useEffect(() => {
         console.error(error)
+        Sentry.captureException(error)
     }, [error])
     const digest = error instanceof Error && 'digest' in error ? String(error.digest) : null
 

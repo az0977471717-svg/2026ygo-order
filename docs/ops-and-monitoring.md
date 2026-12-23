@@ -5,7 +5,8 @@
 | 機制 | 程式／設定位置 | 額外吃 Neon？ | 額外吃 Vercel？ |
 | :--- | :--- | :---: | :---: |
 | 1. 自動化 CI | `.github/workflows/ci.yml` | 0 | 0 |
-| 2. 錯誤即時通知（Discord） | `src/instrumentation.ts`、`src/lib/core/alert.ts`、`src/lib/core/api-error.ts` | 0 | 平常 0（出錯才發 1 次） |
+| 2. 錯誤追蹤與日誌留存（Sentry） | `src/sentry.*.config.ts`、`src/instrumentation*.ts`、`next.config.ts` | 0 | 0（出錯才送事件） |
+| 2b. 輕量錯誤通知（Discord Webhook，可選備援） | `src/lib/core/alert.ts`、`src/lib/core/api-error.ts` | 0 | 平常 0（出錯才發 1 次） |
 | 3. 每日排程警報（Healthchecks.io） | `src/app/api/cron/audit-cleanup/route.ts`、`src/lib/core/healthcheck.ts` | 0（搭 03:00 排程） | 0（同次請求送 ping） |
 | 4. 每週異地備份（PG 18 → R2） | `.github/workflows/db-backup.yml` | 極低（03:01 搭順風車） | 0（跑在 GitHub Actions） |
 
@@ -30,9 +31,41 @@
 
 ---
 
-## 二、線上未預期錯誤即時通知（Discord Webhook）
+## 二、線上錯誤追蹤與 30 天日誌留存（Sentry 免費版，推薦）
 
-線上發生未預期錯誤（API 500、資料庫斷線／逾時、頁面崩潰進入 `error.tsx`）時，數秒內送出通知到你的私人 Discord 頻道。
+解決 Vercel 免費版 Logs 短期就過期的問題：保留 **30 天**完整錯誤堆疊、自動合併同類錯誤與發生次數、同時收錄伺服器端 `console.warn` / `console.error` 與前端瀏覽器錯誤，並在建置時上傳 Source Map 還原成 TypeScript 原始檔名與行號。
+
+- **省額度與隱私預設**：
+  - `tracesSampleRate: 0`（關閉效能追蹤，只專注收錯與錯誤日誌，不拖慢網站也不燒配額）
+  - 關閉 Session Replay（不錄製群友畫面、縮小前端 bundle）
+  - 關閉個資與敏感欄位收集（`dataCollection` 關閉 `userInfo`、`cookies`、`httpHeaders`、`httpBodies`、`urlQueryParams`、`databaseQueryData`）
+  - 沒設 `NEXT_PUBLIC_SENTRY_DSN` 時完全停用；沒設 `SENTRY_AUTH_TOKEN` 時自動跳過 Source Map 上傳（本機、CI、朋友站零影響）
+
+### 設定步驟
+
+1. 註冊免費的 [sentry.io](https://sentry.io/)，建立一個 **Next.js** 專案。
+2. 記下以下四個值：
+   - **DSN**：Project Settings → Client Keys (DSN)
+   - **Org slug**：網址 `sentry.io/organizations/<org>/` 中的 `<org>`
+   - **Project slug**：專案的英文代稱（例如 `card-preorder`）
+   - **Auth Token**：Account Settings → Auth Tokens → Create New Token（權限勾選 `project:releases` 與 `org:read`，供 Vercel 建置時上傳 Source Map）
+3. 到 Vercel 專案 → **Settings → Environment Variables** 新增：
+
+| 變數名稱 | 必填 | 說明 |
+| :--- | :---: | :--- |
+| `NEXT_PUBLIC_SENTRY_DSN` | 啟用時填 | Sentry 專案 DSN（前後端共用，未設即停用） |
+| `SENTRY_ORG` | 上傳 Source Map 時填 | Sentry Organization slug |
+| `SENTRY_PROJECT` | 上傳 Source Map 時填 | Sentry Project slug |
+| `SENTRY_AUTH_TOKEN` | 上傳 Source Map 時填 | 建置上傳 Source Map 用的 Token（上傳完自動刪除 `.map` 檔，不公開原始碼） |
+
+4. （推薦）在 Sentry 專案的 **Alerts** 設定通知規則（Email 或 Discord），新錯誤發生立刻收到通知，晚上點連結直接看還原後的 `.ts` 行號與次數。
+5. 重新部署（Redeploy）即生效。
+
+---
+
+## 二（備選）、輕量 Discord Webhook 即時通知
+
+如果不想申請 Sentry 帳號，或只想單純用私人 Discord 頻道收即時告警，也可單獨設定以下變數（若已用 Sentry 發通知，Vercel 可留空 `ALERT_WEBHOOK_URL` 避免重複通知）：
 
 ### 設定步驟
 
@@ -93,6 +126,6 @@ Vercel 每日台灣時間 03:00（`vercel.json` 設 UTC `19:00`）會自動呼�
 日後把這個專案拿去新開一站時，按順序確認即可一次帶齊所有維運能力：
 
 - [ ] **Vercel（基本）**：`DATABASE_URL`、`SESSION_SECRET`、`LINE_CHANNEL_ID`、`LINE_CHANNEL_SECRET`、`ADMIN_LINE_USER_IDS`、`CRON_SECRET`、`SITE_URL`（以及選用的 `R2_*`）
-- [ ] **Vercel（告警與排程監控）**：`ALERT_WEBHOOK_URL`、`ALERT_SITE_NAME`、`HEALTHCHECK_CRON_URL`
+- [ ] **Vercel（錯誤追蹤與排程監控）**：`NEXT_PUBLIC_SENTRY_DSN`、`SENTRY_ORG`、`SENTRY_PROJECT`、`SENTRY_AUTH_TOKEN`、`HEALTHCHECK_CRON_URL`（以及備選的 `ALERT_WEBHOOK_URL`、`ALERT_SITE_NAME`）
 - [ ] **GitHub Actions（異地備份）**：`BACKUP_DATABASE_URL`（唯讀 Direct 連線）、`BACKUP_R2_*`（4 個私有 bucket 變數）、選填 `ALERT_WEBHOOK_URL` 與 `BACKUP_HEALTHCHECK_URL`
 - [ ] **演練確認**：手動跑一次 GitHub Actions `Database Backup`，並用 Neon 測試分支演練一次 `pg_restore`

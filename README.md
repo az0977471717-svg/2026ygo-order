@@ -54,7 +54,8 @@
 | `CRON_SECRET` | 每天清除超過保留期限的操作紀錄、過期分卡連結與舊下單送出紀錄用，隨機字串（產生方式同 `SESSION_SECRET`）；沒設時排程回 401、不會清除，不影響其他功能 |
 | `R2_*`（選用） | 露天商品照片上傳用的 Cloudflare R2，5 個變數見 `.env.example`；沒設時其他功能照常，只有上傳照片會提示尚未設定 |
 | `SITE_URL`（選用） | 網站正式網址（LINE 分享預覽圖要完整網址）；沒設時自動用 Vercel 正式網域 |
-| `ALERT_WEBHOOK_URL`、`ALERT_SITE_NAME`、`HEALTHCHECK_CRON_URL`（選用） | 線上未預期錯誤 Discord 即時通知與每日排程存活回報，見 [`docs/ops-and-monitoring.md`](docs/ops-and-monitoring.md)；沒設即略過 |
+| `NEXT_PUBLIC_SENTRY_DSN`、`SENTRY_*`（選用） | Sentry 免費版錯誤追蹤（30 天留存、還原 `.ts` 行號與伺服器錯誤日誌），見 [`docs/ops-and-monitoring.md`](docs/ops-and-monitoring.md)；沒設即完全停用 |
+| `ALERT_WEBHOOK_URL`、`ALERT_SITE_NAME`、`HEALTHCHECK_CRON_URL`（選用） | 輕量 Discord 錯誤通知與每日排程存活回報，見 [`docs/ops-and-monitoring.md`](docs/ops-and-monitoring.md)；沒設即略過 |
 
 3. 部署前先完成步驟 5（建立資料表），否則第一次部署會失敗。
 4. 部署完成後，到 Project → Settings → Functions → **Function Region 改成 Singapore（sin1）**，再重新部署一次。預設的美國東岸離新加坡的資料庫太遠。
@@ -125,7 +126,7 @@ npx prisma db push
 專案內建四項免費額度內即可運作、不浪費 Neon 與 Vercel 流量的維運機制（未設定環境變數或 Secrets 時自動略過）：
 
 - **自動化 CI**（`.github/workflows/ci.yml`）：推送到 `main` / `test` 或開 PR 時自動跑 ESLint、TypeScript 型別檢查與 Vitest 單元測試，並在改到 `schema.prisma`／搬移腳本／`.env.example` 時顯示發版提醒。
-- **線上錯誤即時通知（Discord Webhook）**：非預期系統錯誤（API 500、DB 連線異常、頁面崩潰）自動發通知到私人 Discord 頻道，含個資遮罩與 5 分鐘節流。
+- **錯誤追蹤與 30 天日誌（Sentry 免費版）**：涵蓋前後端錯誤與伺服器 `console.warn`/`error`、自動還原 TypeScript 原始行號與統計次數；另提供輕量 Discord Webhook 備選通知。
 - **每日排程存活回報（Healthchecks.io）**：監控每日 03:00 清除排程是否成功執行，漏設 `CRON_SECRET` 或逾時沒跑即自動警報。
 - **每週資料庫異地備份（PostgreSQL 18 → 私有 R2）**：每週日 03:01 自動備份（並可手動點按鈕留改版快照），附完整還原演練步驟。
 

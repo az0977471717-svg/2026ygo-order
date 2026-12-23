@@ -1,5 +1,6 @@
 import 'server-only'
 
+import * as Sentry from '@sentry/nextjs'
 import { Prisma } from '@/generated/prisma/client'
 import { unstable_rethrow } from 'next/navigation'
 import { UserFacingError } from '@/lib/core/user-facing-error'
@@ -28,6 +29,14 @@ const PRISMA_MESSAGES: Record<string, string> = {
 const CONNECT_CODES = new Set(['P1001', 'P1002', 'P1017'])
 const CONNECT_MESSAGE = `暫時連不上資料庫（可能正在喚醒或網路不穩），請稍等幾秒後${RETRY}`
 
+// 未預期錯誤同步回報 Sentry（30 天留存與 Source Map 還原）與 Discord Webhook（各自依環境變數獨立開關）
+function reportUnexpectedApiError(error: unknown, code?: string) {
+    Sentry.captureException(error, {
+        tags: { source: 'api', ...(code ? { error_code: code } : {}) },
+    })
+    scheduleErrorAlert({ source: 'API', error, code })
+}
+
 export function serverErrorMessage(error: unknown): string {
     // Next.js 內部用的錯誤（例如預先產生頁面時讀 cookies 而中止）要交還給 Next.js 處理，不當成一般錯誤印出或回傳
     unstable_rethrow(error)
@@ -38,29 +47,29 @@ export function serverErrorMessage(error: unknown): string {
 
     // 應用端查詢逾時（lib/core/prisma query_timeout）：node-pg 的訊息是 Query read timeout，可能被 Prisma 包一層
     if (error instanceof Error && /Query read timeout/i.test(error.message)) {
-        scheduleErrorAlert({ source: 'API', error, code: 'P1008' })
+        reportUnexpectedApiError(error, 'P1008')
         return PRISMA_MESSAGES.P1008
     }
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        scheduleErrorAlert({ source: 'API', error, code: error.code })
+        reportUnexpectedApiError(error, error.code)
         if (PRISMA_MESSAGES[error.code]) return `${PRISMA_MESSAGES[error.code]}（代碼 ${error.code}）`
         if (CONNECT_CODES.has(error.code)) return `${CONNECT_MESSAGE}（代碼 ${error.code}）`
         return `資料庫發生錯誤（代碼 ${error.code}）。${RETRY}，若持續發生請截圖給店長`
     }
     if (error instanceof Prisma.PrismaClientInitializationError) {
-        scheduleErrorAlert({ source: 'API', error, code: error.errorCode ?? 'INIT' })
+        reportUnexpectedApiError(error, error.errorCode ?? 'INIT')
         return `${CONNECT_MESSAGE}（代碼 ${error.errorCode ?? '連線失敗'}）`
     }
     if (error instanceof Prisma.PrismaClientUnknownRequestError || error instanceof Prisma.PrismaClientRustPanicError) {
-        scheduleErrorAlert({ source: 'API', error, code: 'PRISMA_UNKNOWN' })
+        reportUnexpectedApiError(error, 'PRISMA_UNKNOWN')
         return `資料庫發生未預期的錯誤。${RETRY}，若持續發生請截圖給店長`
     }
     if (error instanceof Prisma.PrismaClientValidationError) {
-        scheduleErrorAlert({ source: 'API', error, code: 'PRISMA_VALIDATION' })
+        reportUnexpectedApiError(error, 'PRISMA_VALIDATION')
         return '送出的資料格式有誤，請重新整理後再試，若持續發生請截圖給店長'
     }
-    // 其他非預期錯誤：背景發即時通知；正式環境不回原文（可能含內部設定或主機資訊），本機開發照原文方便除錯
-    scheduleErrorAlert({ source: 'API', error })
+    // 其他非預期錯誤：同步回報 Sentry 與背景發即時通知；正式環境不回原文（可能含內部設定或主機資訊），本機開發照原文方便除錯
+    reportUnexpectedApiError(error)
     if (process.env.NODE_ENV === 'production') return `系統發生錯誤，這次操作沒有完成。${RETRY}，若持續發生請截圖給店長`
     return error instanceof Error ? error.message : String(error)
 }

@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 // 安全標頭（所有頁面與 API）
 // - X-Frame-Options / frame-ancestors：不准別的網站用 iframe 嵌入本站（防止誘騙點擊後台按鈕）
@@ -32,4 +33,22 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// 只有在建置環境有設定 SENTRY_AUTH_TOKEN 時才上傳 Source Map（還原正式環境 TypeScript 原始行號）；
+// 本機開發、CI 或未啟用 Sentry 的部署（例如朋友站）會自動略過，不影響建置
+const hasSentryUpload = Boolean(process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT);
+
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  sourcemaps: {
+    disable: !hasSentryUpload,
+    // 上傳完畢刪除產出的 .map 檔，避免把原始碼對照公開部署出去
+    deleteSourcemapsAfterUpload: true,
+  },
+  bundleSizeOptimizations: {
+    excludeDebugStatements: true,
+    excludeTracing: true,
+  },
+});

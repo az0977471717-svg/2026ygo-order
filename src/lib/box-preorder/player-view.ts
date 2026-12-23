@@ -159,7 +159,12 @@ export async function loadMyBoxOrders(shopId: string, userId: string, history: b
         where: {
             userId,
             ...(history
-                ? { sale: { kind: BOX_PREORDER, status: 'ARCHIVED', box: { shopId } }, boxTickets: { some: {} }, adjustments: { none: { status: 'OPEN' } } }
+                ? {
+                      sale: { kind: BOX_PREORDER, status: 'ARCHIVED', box: { shopId } },
+                      adjustments: { none: { status: 'OPEN' } },
+                      // 叫貨前自己全取消的 0 盒空單不列：只留還有號碼牌（含沒配到的）或曾結帳過的
+                      OR: [{ boxTickets: { some: { status: 'ACTIVE' } } }, { checkedOutAt: { not: null } }],
+                  }
                 : {
                       OR: [
                           { sale: { kind: BOX_PREORDER, status: { notIn: ['ARCHIVED', 'DRAFT'] }, box: { shopId } }, boxTickets: { some: { status: 'ACTIVE' } } },

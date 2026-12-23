@@ -186,9 +186,11 @@ export async function proxyReturn(
         select: { id: true, userId: true, checkedOutAt: true, boxUnitPriceSnapshot: true, boxTickets: { where: { status: 'ACTIVE' }, select: { id: true, ticketNo: true, isAllocated: true } } },
     })
     if (!order) throw new BoxConflict('找不到這張訂單', 400)
-    if (p.count < 1 || p.count > order.boxTickets.length) throw new BoxConflict(`退盒數需為 1 ~ ${order.boxTickets.length}`, 400)
-    // 已結帳的只能退配到的盒子（沒配到的不在帳上，結帳時就不算）
-    const plan = planProxyReturn(order.boxTickets, p.count)
+    // 已結帳的只能退配到的盒子（沒配到的不在帳上，結帳時就不算；退了才會開退款、遞補）
+    const candidates = order.checkedOutAt ? order.boxTickets.filter((t) => t.isAllocated) : order.boxTickets
+    if (candidates.length === 0) throw new BoxConflict(order.checkedOutAt ? '這張訂單已結帳，沒有配到的盒子可以退' : '這張訂單沒有可以退的盒子', 400)
+    if (p.count < 1 || p.count > candidates.length) throw new BoxConflict(`退盒數需為 1 ~ ${candidates.length}`, 400)
+    const plan = planProxyReturn(candidates, p.count)
     const now = new Date()
     await tx.boxTicket.updateMany({ where: { id: { in: plan.cancelIds } }, data: { status: 'CANCELLED', cancelKind: p.kind ?? 'PROXY', cancelledAt: now } })
     let refund = 0

@@ -16,8 +16,8 @@ type Actor = { role: string; status: string }
 
 export class PrivateDenied extends UserFacingError {
     status = 403 as const
-    constructor() {
-        super('只有管理員可以看與修改成本價、專屬價')
+    constructor(message = '只有管理員可以看與修改成本價、專屬價') {
+        super(message)
     }
 }
 

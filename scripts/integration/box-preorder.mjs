@@ -144,5 +144,89 @@ export async function runBoxPreorder({ api, must, q, check, login, jars, stamp }
     await must('admin', 'PATCH', base, { action: 'archive' })
     const after = await api('W2', 'GET', mine)
     check(`${T}：結束`, '結束後群友卡盒頁看不到整盒預購', after.status === 404)
+    const extra = await runBoxExtra({ api, must, q, check, jars, stamp, T })
+    return { code: X, extra }
+}
+
+// 補充：已結帳有沒配到的號碼牌時代為退盒、取消專屬價後舊單仍只給管理員、取消收款只限管理員、財務頁手動退款／補收、歷史不列 0 盒空單
+// 另一盒 ZBXCxxxx；號碼牌：W1 #1、W3 #2、W2 #3、W1 #4，W4 #5 叫貨前自己取消；實到 3 盒 → W1 #4 沒配到
+async function runBoxExtra({ api, must, q, check, jars, stamp, T }) {
+    const X = `ZBXC${stamp}`
+    const base = `/api/admin/boxes/${X}/box-preorder`
+    const mine = `/api/box/${X}/box-preorder`
+    await must('admin', 'POST', '/api/admin/boxes', { code: X, name: `整合測試整盒補充 ${X}`, releaseDate: new Date().toISOString() })
+    await must('admin', 'POST', base, {
+        basePrice: 1000,
+        tiers: [],
+        openAt: new Date(Date.now() - 60_000).toISOString(),
+        closeAt: new Date(Date.now() + 3_600_000).toISOString(),
+        costPrice: 800,
+        publish: true,
+    })
+    await must('admin', 'PUT', `/api/admin/users/${jars.W3.id}/private-terms`, { term: { discountType: 'COST' } })
+    await must('W1', 'POST', mine, { qty: 1 })
+    await must('W3', 'POST', mine, { qty: 1 })
+    await must('W2', 'POST', mine, { qty: 1 })
+    await must('W1', 'POST', mine, { qty: 2 })
+    await must('W4', 'POST', mine, { qty: 1 })
+    await must('W4', 'POST', mine, { qty: 0 })
+    await must('admin', 'PATCH', base, { action: 'close' })
+    await must('admin', 'PATCH', base, { action: 'arrive', arrived: 3, finalPrice: 1000 })
+    await must('W1', 'POST', `${mine}/checkout`, { expectedTotal: 1000 })
+    await must('W3', 'POST', `${mine}/checkout`, { expectedTotal: 800 })
+    await must('W2', 'POST', `${mine}/checkout`, { expectedTotal: 1000 })
+    const view = await must('admin', 'GET', base)
+    const orderOf = (who) => view.orders.find((o) => o.userId === jars[who].id).orderId
+    const [w1, w2, w3] = [orderOf('W1'), orderOf('W2'), orderOf('W3')]
+
+    // 1 已結帳：只能退配到的盒子
+    const tooMany = await api('admin', 'POST', `${base}/orders`, { action: 'return', orderId: w1, count: 2, reason: '整合測試' })
+    check(`${T}：已結帳退盒`, '已結帳的單只能退配到的盒數（W1 配到 1 盒，退 2 盒被擋）', tooMany.status === 400, tooMany.data?.error)
+    await must('admin', 'POST', `${base}/orders`, { action: 'return', orderId: w1, count: 1, reason: '整合測試：已結帳退配到的' })
+    const w1Tickets = await q(`SELECT ticket_no, status, is_allocated FROM box_tickets WHERE order_id = $1 ORDER BY ticket_no`, [w1])
+    const w1Refund = await q(`SELECT amount FROM order_adjustments WHERE order_id = $1 AND status = 'OPEN'`, [w1])
+    check(
+        `${T}：已結帳退盒`,
+        '退掉的是配到的 #1、開退款 $1,000；沒配到的 #4 留著，已結帳不遞補給自己',
+        w1Tickets[0]?.status === 'CANCELLED' && w1Tickets[1]?.status === 'ACTIVE' && !w1Tickets[1]?.is_allocated && w1Refund.length === 1 && w1Refund[0].amount === -1000,
+        JSON.stringify({ w1Tickets, w1Refund })
+    )
+
+    // 2 取消元老設定後，已結帳舊單鎖定的成本價仍不給助手
+    await must('admin', 'PUT', `/api/admin/users/${jars.W3.id}/private-terms`, { term: null })
+    const asView = await must('E', 'GET', base)
+    const w3Row = asView.orders.find((o) => o.orderId === w3)
+    check(`${T}：隱私`, '取消專屬價後，舊單（鎖定 $800）助手仍看不到金額', w3Row?.adminOnly === true && w3Row?.unitPrice === null && w3Row?.total === null, JSON.stringify(w3Row))
+    const asConfirm = await api('E', 'POST', `${base}/orders`, { action: 'confirmPaid', orderId: w3 })
+    check(`${T}：隱私`, '取消專屬價後，助手仍不能確認舊單收款', asConfirm.status === 403, asConfirm.data?.error)
+
+    // 3 取消收款只限管理員
+    await must('E', 'POST', `${base}/orders`, { action: 'confirmPaid', orderId: w2 })
+    const asCancel = await api('E', 'POST', `${base}/orders`, { action: 'cancelPaid', orderId: w2 })
+    const adCancel = await api('admin', 'POST', `${base}/orders`, { action: 'cancelPaid', orderId: w2 })
+    check(`${T}：收款`, '助手可以確認一般整盒訂單收款，但取消收款只限管理員', asCancel.status === 403 && adCancel.data?.success, `${asCancel.status} / ${adCancel.data?.error ?? ''}`)
+
+    // 4 財務頁手動開退款／補收
+    const adj = { boxCode: X, userId: jars.W2.id, amount: 30, direction: 'CHARGE', reason: '整合測試：運費' }
+    const asBox = await api('E', 'POST', '/api/admin/adjustments', { ...adj, saleKind: 'BOX_PREORDER' })
+    const asDefault = await api('E', 'POST', '/api/admin/adjustments', adj)
+    check(`${T}：手動補收`, '助手不能掛到整盒預購（指定整盒被擋、預設只找單卡預購的單）', asBox.status === 403 && asDefault.status === 404, `${asBox.status} / ${asDefault.status}`)
+    const adBox = await api('admin', 'POST', '/api/admin/adjustments', { ...adj, saleKind: 'BOX_PREORDER' })
+    const w2Adj = await q(`SELECT amount FROM order_adjustments WHERE order_id = $1`, [w2])
+    check(`${T}：手動補收`, '管理員可以對整盒預購的單手動補收', adBox.data?.success && w2Adj.some((a) => a.amount === 30), adBox.data?.error)
+
+    // 5 結束後歷史不列 0 盒空單
+    for (const a of await q(`SELECT a.id FROM order_adjustments a JOIN orders o ON o.id = a.order_id WHERE o.sale_id = (SELECT s.id FROM sales s JOIN boxes b ON b.id = s.box_id WHERE b.code = $1 AND s.kind = 'BOX_PREORDER') AND a.status = 'OPEN'`, [X])) {
+        await must('admin', 'POST', `/api/admin/adjustments/${a.id}`, { note: '整合測試結清' })
+    }
+    await must('admin', 'PATCH', base, { action: 'archive' })
+    const w4Hist = await must('W4', 'GET', '/api/my/orders?history=1')
+    const w1Hist = await must('W1', 'GET', '/api/my/orders?history=1')
+    check(
+        `${T}：歷史`,
+        '已結束的整盒預購：叫貨前自己全取消的 W4 不列，曾結帳的 W1 有列',
+        !(w4Hist.boxOrders ?? []).some((b) => b.code === X) && (w1Hist.boxOrders ?? []).some((b) => b.code === X),
+        JSON.stringify((w4Hist.boxOrders ?? []).map((b) => b.code))
+    )
     return { code: X }
 }

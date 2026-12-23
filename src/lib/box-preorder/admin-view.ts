@@ -4,7 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { isAdmin } from '@/lib/core/roles'
 import { memberDisplayName } from '@/lib/box/display-name'
 import { userNameSelect } from '@/lib/core/shop'
-import { BOX_PREORDER, boxPhase, nextTier, type BoxPhase, type Tier } from './box-preorder-rules'
+import { BOX_PREORDER, boxPhase, nextTier, type BoxPhase, type Tier, isAdminOnlyOrder } from './box-preorder-rules'
 import { boxSaleSelect, currentGroupPrice, groupTotal, tiersOf } from './box-preorder'
 import { getCostPrice, getMemberTerms, getOverrides, hasCostMembers, unitPricesFor, type MemberTerm } from './private'
 
@@ -99,7 +99,8 @@ export async function loadAdminBoxView(actor: { role: string; status: string }, 
         const p = prices.get(o.id)!
         const allocated = o.boxTickets.filter((t) => t.isAllocated).length
         const unit = o.boxUnitPriceSnapshot ?? p.price
-        const hidden = !admin && p.hasPrivate
+        const adminOnly = isAdminOnlyOrder(p.hasPrivate, o.boxUnitPriceSnapshot, groupPrice)
+        const hidden = !admin && adminOnly
         const estimate = (published ? allocated : o.boxTickets.length) * unit
         return {
             orderId: o.id,
@@ -112,7 +113,7 @@ export async function loadAdminBoxView(actor: { role: string; status: string }, 
             checkedOutAt: o.checkedOutAt?.toISOString() ?? null,
             paidConfirmedAt: o.paidConfirmedAt?.toISOString() ?? null,
             deliveredAt: o.deliveredAt?.toISOString() ?? null,
-            adminOnly: p.hasPrivate,
+            adminOnly,
             unitPrice: hidden ? null : unit,
             total: hidden ? null : (o.checkoutTotal ?? estimate),
             ...(admin ? { override: overrides!.get(o.id)?.override ?? null, term: terms!.get(o.userId) ?? null } : {}),

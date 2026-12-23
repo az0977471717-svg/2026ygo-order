@@ -143,8 +143,16 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: '請填寫原因（限 200 字），會顯示給玩家' }, { status: 400 })
         }
 
+        // 掛在哪一種販售的訂單：單卡預購（預設）或整盒預購；整盒預購的金額含專屬價，只有管理員能開
+        const saleKind = body?.saleKind === undefined ? 'PREORDER' : body.saleKind
+        if (saleKind !== 'PREORDER' && saleKind !== 'BOX_PREORDER') {
+            return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })
+        }
+        if (saleKind === 'BOX_PREORDER' && !isAdmin(auth.user)) {
+            return NextResponse.json({ success: false, error: '整盒預購的退款／補收請找管理員處理' }, { status: 403 })
+        }
         const order = await prisma.order.findFirst({
-            where: { sale: { box: { shopId: auth.user.shopId, code: String(body?.boxCode ?? '') } }, userId: String(body?.userId ?? '') },
+            where: { sale: { kind: saleKind, box: { shopId: auth.user.shopId, code: String(body?.boxCode ?? '') } }, userId: String(body?.userId ?? '') },
             select: { id: true, saleId: true, userId: true, sale: { select: { boxId: true } } },
         })
         if (!order) {

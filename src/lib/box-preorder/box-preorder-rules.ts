@@ -137,6 +137,9 @@ export function effectiveUnitPrice(p: { groupPrice: number; term: PrivateTerm | 
 // 有專屬設定的訂單（不論算出來是否比較便宜），助手都看不到金額
 export const hasPrivatePricing = (term: PrivateTerm | null, override: number | null) => term !== null || override !== null
 
+// 助手看不到金額的訂單：現在有專屬設定，或結帳鎖定的單價跟團購價不同（之後取消了元老設定，舊單的價格仍不能讓助手看到）
+export const isAdminOnlyOrder = (hasPrivate: boolean, snapshot: number | null, groupPrice: number) => hasPrivate || (snapshot !== null && snapshot !== groupPrice)
+
 // ---------- 號碼牌：喊單、配盒、遞補 ----------
 
 export type TicketLite = { id: number; ticketNo: number }

@@ -86,7 +86,8 @@ export default function FinancePage() {
     const [expanded, setExpanded] = useState<Set<string>>(new Set())
     const [groupNotes, setGroupNotes] = useState<Record<string, string>>({})
     // 新增調整表單
-    const [form, setForm] = useState({ boxCode: '', userId: '', direction: 'REFUND', amount: '', reason: '' })
+    // saleKind：掛在單卡預購或整盒預購的訂單（整盒預購只有管理員的財務頁有）
+    const [form, setForm] = useState({ boxCode: '', saleKind: 'PREORDER', userId: '', direction: 'REFUND', amount: '', reason: '' })
     const [players, setPlayers] = useState<{ userId: string; name: string }[]>([])
     const [showForm, setShowForm] = useState(false)
     const [showAllBoxes, setShowAllBoxes] = useState(false)
@@ -137,12 +138,22 @@ export default function FinancePage() {
 
     // 選卡盒後載入這盒所有有訂單的玩家（含全數退卡／沒配到者，新增調整用）；用序號忽略快速切盒的舊回應
     const chooseSeq = useRef(0)
-    const chooseBox = async (boxCode: string) => {
+    const chooseBox = async (value: string) => {
         const seq = ++chooseSeq.current
-        setForm((f) => ({ ...f, boxCode, userId: '' }))
+        const [saleKind, boxCode] = value ? (value.split(':') as [string, string]) : ['PREORDER', '']
+        setForm((f) => ({ ...f, boxCode, saleKind, userId: '' }))
         setPlayers([])
         if (!boxCode) return
-        const data = await getJson(`/api/admin/boxes/${encodeURIComponent(boxCode)}/player-bills?includeEmpty=1`)
+        const enc = encodeURIComponent(boxCode)
+        if (saleKind === 'BOX_PREORDER') {
+            // 整盒預購：有配到盒子的群友
+            const data = await getJson(`/api/admin/boxes/${enc}/box-preorder`)
+            if (seq !== chooseSeq.current) return
+            const orders: { userId: string; name: string; allocated: number }[] = data?.orders ?? []
+            setPlayers(orders.filter((o) => o.allocated > 0).map((o) => ({ userId: o.userId, name: o.name })))
+            return
+        }
+        const data = await getJson(`/api/admin/boxes/${enc}/player-bills?includeEmpty=1`)
         if (seq !== chooseSeq.current) return
         setPlayers(data?.players ?? [])
     }
@@ -384,13 +395,16 @@ export default function FinancePage() {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
                                 <label className="space-y-1">
                                     <span>卡盒</span>
-                                    <select value={form.boxCode} onChange={(e) => chooseBox(e.target.value)} className={field}>
+                                    <select value={form.boxCode ? `${form.saleKind}:${form.boxCode}` : ''} onChange={(e) => chooseBox(e.target.value)} className={field}>
                                         <option value="">請選擇</option>
-                                        {boxes.filter((b) => b.kind === 'PREORDER').map((b) => (
-                                            <option key={b.code} value={b.code}>
-                                                {b.code} {b.name}
-                                            </option>
-                                        ))}
+                                        {boxes
+                                            .filter((b) => b.kind === 'PREORDER' || (b.kind === 'BOX_PREORDER' && b.allocatedAt))
+                                            .map((b) => (
+                                                <option key={`${b.kind}:${b.code}`} value={`${b.kind}:${b.code}`}>
+                                                    {b.code} {b.name}
+                                                    {b.kind === 'BOX_PREORDER' ? '（🔒 整盒預購）' : ''}
+                                                </option>
+                                            ))}
                                     </select>
                                 </label>
                                 <label className="space-y-1">

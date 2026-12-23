@@ -5,6 +5,7 @@ import {
     effectiveUnitPrice,
     groupUnitPrice,
     hasPrivatePricing,
+    isAdminOnlyOrder,
     memberPrice,
     nextTier,
     parseBoxSaleInput,
@@ -99,6 +100,11 @@ describe('個人單價', () => {
         expect(effectiveUnitPrice({ groupPrice: 2400, term: null, costPrice: 2000, override: null })).toEqual({ price: 2400, special: false })
         expect(hasPrivatePricing(null, null)).toBe(false)
         expect(hasPrivatePricing(cost, null)).toBe(true)
+        // 取消元老設定後，已結帳舊單鎖定的價格跟團購價不同，仍只給管理員
+        expect(isAdminOnlyOrder(false, 1777, 2350)).toBe(true)
+        expect(isAdminOnlyOrder(false, 2350, 2350)).toBe(false)
+        expect(isAdminOnlyOrder(false, null, 2350)).toBe(false)
+        expect(isAdminOnlyOrder(true, 2350, 2350)).toBe(true)
     })
     it('會員設定驗證', () => {
         expect(parseTerm({ discountType: 'COST' })).toEqual({ ok: true, term: { discountType: 'COST', discountVal: null } })

@@ -15,6 +15,8 @@ type Data = AdminBoxView | { error: string }
 
 const money = (n: number) => `$${n.toLocaleString('zh-TW')}`
 const fmt = (s: string | null) => (s ? new Date(s).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—')
+// 代為退盒的上限：已結帳的只能退配到的盒子（沒配到的不在帳上）
+const returnMax = (o: AdminBoxOrder) => (o.checkedOutAt ? o.allocated : o.qty)
 const termText = (t: { discountType: string; discountVal: number | null }) =>
     t.discountType === 'COST' ? '成本價' : t.discountType === 'MINUS' ? `每盒折 ${money(t.discountVal ?? 0)}` : `少 ${t.discountVal ?? 0}%`
 
@@ -259,7 +261,7 @@ export default function AdminBoxPreorder() {
                                 {o.deliveredAt && <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800">已交盒</span>}
                             </div>
                             <div className="flex flex-wrap gap-1.5">
-                                {phase !== 'ARCHIVED' && o.qty > 0 && (data.isAdmin || !o.adminOnly) && (
+                                {phase !== 'ARCHIVED' && returnMax(o) > 0 && (data.isAdmin || !o.adminOnly) && (
                                     <button onClick={() => setReturning({ order: o, count: 1 })} className="text-xs border rounded-lg px-2.5 py-1.5 hover:bg-slate-50">
                                         代為退盒
                                     </button>
@@ -291,7 +293,7 @@ export default function AdminBoxPreorder() {
                                         確認收款
                                     </button>
                                 )}
-                                {o.paidConfirmedAt && o.total !== null && (
+                                {data.isAdmin && o.paidConfirmedAt && (
                                     <button
                                         onClick={async () => {
                                             if (await ask(`取消「${o.name}」的收款確認？`, { title: '取消收款', confirmText: '取消收款', danger: true }))
@@ -315,10 +317,10 @@ export default function AdminBoxPreorder() {
                                         <input
                                             inputMode="numeric"
                                             value={returning.count}
-                                            onChange={(e) => setReturning({ ...returning, count: Math.min(o.qty, Number(e.target.value.replace(/\D/g, '')) || 0) })}
+                                            onChange={(e) => setReturning({ ...returning, count: Math.min(returnMax(o), Number(e.target.value.replace(/\D/g, '')) || 0) })}
                                             className="w-16 border rounded-lg px-2 py-1.5 bg-gray-50"
                                         />
-                                        <span>盒（先退沒配到的）</span>
+                                        <span>{o.checkedOutAt ? `盒（最多 ${returnMax(o)} 盒，只退配到的）` : '盒（先退沒配到的）'}</span>
                                     </div>
                                     <input value={reason} maxLength={MAX_REASON} onChange={(e) => setReason(e.target.value)} placeholder="原因（必填）" className="w-full border rounded-lg px-2 py-1.5 bg-gray-50" />
                                     {o.checkedOutAt && <p className="text-amber-700">已結帳：退掉配到的盒子會自動開退款。</p>}

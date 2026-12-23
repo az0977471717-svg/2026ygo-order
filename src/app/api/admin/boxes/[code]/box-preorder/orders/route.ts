@@ -6,8 +6,8 @@ import { isAdmin } from '@/lib/core/roles'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { revalidateBox } from '@/lib/box/catalog'
-import { MAX_REASON, parsePrice } from '@/lib/box-preorder/box-preorder-rules'
-import { checkoutBoxOrder, currentGroupPrice, findBoxPreorder, groupTotal, proxyReturn } from '@/lib/box-preorder/box-preorder'
+import { MAX_REASON, isAdminOnlyOrder, parsePrice } from '@/lib/box-preorder/box-preorder-rules'
+import { boxSaleSelect, checkoutBoxOrder, currentGroupPrice, findBoxPreorder, groupTotal, proxyReturn } from '@/lib/box-preorder/box-preorder'
 import { loadAdminBoxView } from '@/lib/box-preorder/admin-view'
 import { PrivateDenied, getOverride, setOverride, unitPricesFor } from '@/lib/box-preorder/private'
 
@@ -37,13 +37,18 @@ export async function POST(request: Request, { params }: Params) {
         const order = await prisma.order.findFirst({ where: { id: orderId, saleId: sale.id }, select: { id: true, userId: true, checkedOutAt: true } })
         if (!order) return fail('找不到這張訂單', 404)
         const admin = isAdmin(auth.user)
-        const priceInfo = async () => {
-            const total = await groupTotal(prisma, sale.id, shopId)
-            return (await unitPricesFor(prisma, { saleId: sale.id, shopId, groupPrice: currentGroupPrice(sale, total), orders: [order] })).get(order.id)!
-        }
-        // 助手碰到有專屬設定的訂單：看不到金額，跟錢有關的都由管理員處理
-        if (!admin && ['return', 'checkout', 'confirmPaid', 'cancelPaid'].includes(action) && (await priceInfo()).hasPrivate) {
-            return fail('這張訂單由管理員收款，請找管理員處理', 403)
+        // 取消收款只限管理員（跟單卡預購、群內現貨一致）
+        if (!admin && action === 'cancelPaid') return fail('只有管理員可以取消收款確認', 403)
+        // 助手碰到只給管理員的訂單（有專屬設定，或結帳鎖定的單價跟團購價不同）：看不到金額，跟錢有關的都由管理員處理
+        // 在交易內、鎖住這個整盒預購後判斷，避免判斷完到動手之間設定被改
+        const guardMoney = async (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => {
+            if (admin) return
+            await lockBox(tx, sale.id)
+            const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { id: true, userId: true, boxUnitPriceSnapshot: true } })
+            const s = await tx.sale.findUniqueOrThrow({ where: { id: sale.id }, select: boxSaleSelect })
+            const groupPrice = currentGroupPrice(s, await groupTotal(tx, sale.id, shopId))
+            const p = (await unitPricesFor(tx, { saleId: sale.id, shopId, groupPrice, orders: [o] })).get(o.id)!
+            if (isAdminOnlyOrder(p.hasPrivate, o.boxUnitPriceSnapshot, groupPrice)) throw new PrivateDenied('這張訂單由管理員收款，請找管理員處理')
         }
         const log = (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], actionType: string, afterVal: object) =>
             tx.auditLog.create({ data: { shopId, boxId: sale.boxId, saleId: sale.id, actorUserId: auth.user.id, targetUserId: order.userId, actionType, afterVal } })
@@ -55,6 +60,7 @@ export async function POST(request: Request, { params }: Params) {
             if (typeof count !== 'number' || !Number.isInteger(count)) return fail('退盒數格式錯誤')
             if (!reason || reason.length > MAX_REASON) return fail(`請填原因（${MAX_REASON} 字內）`)
             const r = await prisma.$transaction(async (tx) => {
+                await guardMoney(tx)
                 const result = await proxyReturn(tx, { saleId: sale.id, shopId, orderId, count, reason, actorUserId: auth.user.id })
                 await log(tx, 'BOX_PROXY_RETURN', { count, reason, allocatedReturned: result.allocatedReturned, refund: result.refund, filledUsers: result.filledUsers })
                 return result
@@ -83,6 +89,7 @@ export async function POST(request: Request, { params }: Params) {
             const expectedTotal = body?.expectedTotal
             if (typeof expectedTotal !== 'number' || !Number.isInteger(expectedTotal)) return fail('缺少確認金額')
             const r = await prisma.$transaction(async (tx) => {
+                await guardMoney(tx)
                 const result = await checkoutBoxOrder(tx, { saleId: sale.id, shopId, userId: order.userId, expectedTotal })
                 if ('error' in result) return result
                 await log(tx, 'BOX_CHECKOUT', { qty: result.qty, total: result.total, byAdmin: true })
@@ -92,6 +99,7 @@ export async function POST(request: Request, { params }: Params) {
             message = `已代結帳：${r.qty} 盒 $${r.total.toLocaleString()}`
         } else if (action === 'confirmPaid' || action === 'cancelPaid') {
             await prisma.$transaction(async (tx) => {
+                await guardMoney(tx)
                 await lockBox(tx, sale.id)
                 const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { checkedOutAt: true, paidConfirmedAt: true, checkoutTotal: true } })
                 if (!o.checkedOutAt) throw new BoxConflict('還沒結帳')

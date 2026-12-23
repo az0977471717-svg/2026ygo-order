@@ -149,9 +149,10 @@ export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
     return result
 }
 
-// 卡盒頁的卡表；找不到、沒有販售或還在準備中（未公開）回傳 null，頁面顯示 404
-// null 也會快取，建立同代號的卡盒、公開時一併清除
-export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCatalog | null> {
+// 卡盒頁要的全部：單卡預購／群內現貨的卡表，和整盒預購的標頭（代號、名稱；盒數與價格走即時的 /api/box/[code]/box-preorder）
+// 卡表：找不到、沒有販售或還在準備中（未公開）是 null；兩個都 null 頁面顯示 404。null 也會快取，建立同代號的卡盒、公開時一併清除
+// 一次查詢、一個快取：頁面內分兩個快取函式時，預先渲染偶爾出現「暖快取後沒命中」，那段會變成執行時才算
+export async function getBoxPage(shopId: string, code: string): Promise<{ catalog: BoxCatalog | null; boxHead: BoxPreorderHead | null }> {
     'use cache'
     cacheTag(boxTag(code))
 
@@ -164,6 +165,7 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
             mode: true,
             officialUrl: true,
             sales: { where: { kind: { in: ['PREORDER', 'SHOP'] } }, select: { id: true, ...saleFields } },
+            _count: { select: { sales: { where: { kind: 'BOX_PREORDER', status: { notIn: ['DRAFT', 'ARCHIVED'] } } } } },
             cards: {
                 orderBy: { cardNumber: 'asc' },
                 select: {
@@ -180,10 +182,11 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
             },
         },
     })
+    const boxHead = box && box._count.sales > 0 ? { code: box.code, name: box.name } : null
     const t = box && timingOf(box.sales)
     if (!box || !t) {
         cacheLife(CATALOG_CACHE_LIFE)
-        return null
+        return { catalog: null, boxHead }
     }
     const now = new Date()
     const lobbyBox = toLobbyBox(box, t, now)
@@ -206,22 +209,10 @@ export async function getBoxCatalog(shopId: string, code: string): Promise<BoxCa
             },
         ]
     })
-    return { ...lobbyBox, officialUrl: box.officialUrl, cards: catalogCards }
+    return { catalog: { ...lobbyBox, officialUrl: box.officialUrl, cards: catalogCards }, boxHead }
 }
 
-// 卡盒頁的整盒預購（只放很少變的：代號、名稱；盒數與價格走即時的 /api/box/[code]/box-preorder）
-// 群友看得到的（不是準備中、已結束）才回傳；還沒匯入卡表、只開整盒預購的卡盒，卡盒頁靠這個顯示（不會 404）
 export type BoxPreorderHead = { code: string; name: string }
-export async function getBoxPreorderHead(shopId: string, code: string): Promise<BoxPreorderHead | null> {
-    'use cache'
-    cacheTag(boxTag(code))
-    cacheLife(CATALOG_CACHE_LIFE)
-    const sale = await prisma.sale.findFirst({
-        where: { kind: 'BOX_PREORDER', status: { notIn: ['DRAFT', 'ARCHIVED'] }, box: { shopId, code } },
-        select: { box: { select: { code: true, name: true } } },
-    })
-    return sale ? { code: sale.box.code, name: sale.box.name } : null
-}
 
 // 預先渲染的卡盒：預購進行中、群內現貨開放中的
 export async function getActiveBoxCodes(shopId: string): Promise<string[]> {

@@ -2,11 +2,11 @@ import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import { boxShareInfo } from '@/lib/box/box-share'
 import { notFound } from 'next/navigation'
-import { getActiveBoxCodes, getBoxCatalog, getBoxPreorderHead, isValidBoxCode } from '@/lib/box/catalog'
+import { getActiveBoxCodes, getBoxPage, isValidBoxCode } from '@/lib/box/catalog'
 import { getCurrentShopId } from '@/lib/core/shop'
 import BoxTabs from './box-tabs'
 
-// 卡盒頁：卡表在伺服器端讀取並快取（getBoxCatalog），預先渲染進頁面
+// 卡盒頁：卡表在伺服器端讀取並快取（getBoxPage），預先渲染進頁面
 // - 建置時預先產生還能下單的卡盒；其他卡盒第一次被造訪時產生並存入快取
 // - 管理員匯入卡表 / 改時間 / 公布配卡時清除該卡盒的快取（lib/box/catalog.ts revalidateBox）
 
@@ -29,7 +29,7 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
     const { code } = await params
     if (!isValidBoxCode(code)) return {}
-    const catalog = await getBoxCatalog(await getCurrentShopId(), code)
+    const { catalog } = await getBoxPage(await getCurrentShopId(), code)
     const info = catalog && boxShareInfo(catalog, process.env.R2_PUBLIC_URL)
     if (!info) return {}
     return {
@@ -45,7 +45,7 @@ async function BoxCatalogLoader({ params }: { params: Promise<{ code: string }> 
     if (!isValidBoxCode(code)) notFound()
     const shopId = await getCurrentShopId()
     // 單卡預購／群內現貨的卡表，和整盒預購；兩個都有時上方分頁切換，只有整盒預購（還沒匯入卡表）也能開
-    const [catalog, boxHead] = await Promise.all([getBoxCatalog(shopId, code), getBoxPreorderHead(shopId, code)])
+    const { catalog, boxHead } = await getBoxPage(shopId, code)
     if (!catalog && !boxHead) notFound()
     return <BoxTabs catalog={catalog} boxHead={boxHead} />
 }

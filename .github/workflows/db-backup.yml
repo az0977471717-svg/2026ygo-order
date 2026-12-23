@@ -1,0 +1,139 @@
+name: Database Backup
+
+on:
+  schedule:
+    # UTC 週六 19:01 = 台灣時間週日 03:01（搭每天 03:00 排程剛喚醒 Neon 的順風車，幾乎不增加額外喚醒）
+    - cron: '1 19 * * 6'
+  workflow_dispatch:
+    inputs:
+      label:
+        description: '快照備註（選填，只限英數、點、底線、連字號，例：pre-v2.16）'
+        required: false
+        default: 'manual'
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: PostgreSQL 18 異地備份至 R2
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 檢查備份 Secrets 是否已設定
+        id: check
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_R2_ENDPOINT: ${{ secrets.BACKUP_R2_ENDPOINT }}
+          BACKUP_R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+          BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$BACKUP_DATABASE_URL" ] || [ -z "$BACKUP_R2_ENDPOINT" ] || [ -z "$BACKUP_R2_BUCKET" ] || [ -z "$BACKUP_R2_ACCESS_KEY_ID" ] || [ -z "$BACKUP_R2_SECRET_ACCESS_KEY" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "未完整設定備份 Secrets，本次安全略過（尚未啟用異地備份或朋友站公開 repo 屬正常狀態）。"
+            {
+              echo "### ℹ️ 已略過資料庫備份"
+              echo "尚未設定完整的備份 Secrets（請見 \`docs/backup-restore.md\`），本次不執行。"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: 產生檔名並執行 pg_dump（PostgreSQL 18）
+        id: dump
+        if: steps.check.outputs.ready == 'true'
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          RAW_LABEL: ${{ inputs.label || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/backup"
+
+          STAMP=$(TZ=Asia/Taipei date +%Y%m%d-%H%M%S)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            CLEAN_LABEL=$(echo "$RAW_LABEL" | tr -cd 'A-Za-z0-9._-' | cut -c1-32)
+            PREFIX="manual-${CLEAN_LABEL:-snapshot}"
+          else
+            PREFIX="weekly"
+          fi
+          FILENAME="${PREFIX}-${STAMP}.dump"
+          echo "filename=$FILENAME" >> "$GITHUB_OUTPUT"
+
+          # 使用官方 PostgreSQL 18 映像檔，確保與 Neon PG 18 版本一致；並驗證 dump 檔目錄可讀取
+          docker run --rm \
+            -e DATABASE_URL="$BACKUP_DATABASE_URL" \
+            -v "$RUNNER_TEMP/backup:/out" \
+            postgres:18-alpine \
+            sh -ec '
+              pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges --file="/out/backup.dump"
+              test -s "/out/backup.dump"
+              pg_restore --list "/out/backup.dump" > /dev/null
+            '
+
+          mv "$RUNNER_TEMP/backup/backup.dump" "$RUNNER_TEMP/backup/$FILENAME"
+          SIZE=$(du -h "$RUNNER_TEMP/backup/$FILENAME" | cut -f1)
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "備份完成：$FILENAME（$SIZE）"
+
+      - name: 上傳備份檔到私有 R2 bucket
+        if: steps.check.outputs.ready == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # AWS CLI v2 新版預設 checksum 標頭與 Cloudflare R2 不相容，需指定 when_required
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          BACKUP_R2_ENDPOINT: ${{ secrets.BACKUP_R2_ENDPOINT }}
+          BACKUP_R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+          FILENAME: ${{ steps.dump.outputs.filename }}
+          SIZE: ${{ steps.dump.outputs.size }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ENDPOINT="${BACKUP_R2_ENDPOINT%/}"
+          DEST="s3://${BACKUP_R2_BUCKET}/backups/${FILENAME}"
+          aws s3 cp "$RUNNER_TEMP/backup/$FILENAME" "$DEST" --endpoint-url "$ENDPOINT" --no-progress
+          {
+            echo "### ✅ 資料庫備份成功"
+            echo "- 檔案：\`backups/${FILENAME}\`"
+            echo "- 大小：${SIZE}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 清理暫存備份檔
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/backup"
+
+      - name: 回報備份成功（選填 Healthchecks.io）
+        if: success() && steps.check.outputs.ready == 'true'
+        env:
+          HEALTHCHECK_URL: ${{ secrets.BACKUP_HEALTHCHECK_URL }}
+        shell: bash
+        run: |
+          if [ -n "$HEALTHCHECK_URL" ]; then
+            curl -fsS -m 10 --retry 2 "${HEALTHCHECK_URL%/}" > /dev/null || echo "Healthcheck 回報失敗（不影響備份結果）"
+          fi
+
+      - name: 備份失敗通知（選填 Discord / Healthchecks.io）
+        if: failure() && steps.check.outputs.ready == 'true'
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          HEALTHCHECK_URL: ${{ secrets.BACKUP_HEALTHCHECK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          if [ -n "$HEALTHCHECK_URL" ]; then
+            curl -fsS -m 10 "${HEALTHCHECK_URL%/}/fail" > /dev/null || true
+          fi
+          if [ -n "$ALERT_WEBHOOK_URL" ]; then
+            PAYLOAD=$(printf '{"content":"🚨 **資料庫異地備份失敗**\\n請查看 GitHub Actions 紀錄：%s","allowed_mentions":{"parse":[]}}' "$RUN_URL")
+            curl -fsS -m 10 -H "Content-Type: application/json" -d "$PAYLOAD" "$ALERT_WEBHOOK_URL" > /dev/null || true
+          fi

@@ -3,6 +3,7 @@ import 'server-only'
 import { Prisma } from '@/generated/prisma/client'
 import { unstable_rethrow } from 'next/navigation'
 import { UserFacingError } from '@/lib/core/user-facing-error'
+import { scheduleErrorAlert } from '@/lib/core/alert'
 
 // API 發生非預期錯誤時給使用者看的訊息（只在伺服器端使用）
 // - 資料庫逾時、連不上、同時操作衝突：換成看得懂的說明，並附上代碼方便查 Vercel log
@@ -32,24 +33,34 @@ export function serverErrorMessage(error: unknown): string {
     unstable_rethrow(error)
     console.error(error)
 
+    // 寫給使用者看的錯誤（商業規則錯誤）照原文回傳，不視為系統故障、不發告警
+    if (error instanceof UserFacingError) return error.message
+
     // 應用端查詢逾時（lib/core/prisma query_timeout）：node-pg 的訊息是 Query read timeout，可能被 Prisma 包一層
-    if (error instanceof Error && /Query read timeout/i.test(error.message)) return PRISMA_MESSAGES.P1008
+    if (error instanceof Error && /Query read timeout/i.test(error.message)) {
+        scheduleErrorAlert({ source: 'API', error, code: 'P1008' })
+        return PRISMA_MESSAGES.P1008
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        scheduleErrorAlert({ source: 'API', error, code: error.code })
         if (PRISMA_MESSAGES[error.code]) return `${PRISMA_MESSAGES[error.code]}（代碼 ${error.code}）`
         if (CONNECT_CODES.has(error.code)) return `${CONNECT_MESSAGE}（代碼 ${error.code}）`
         return `資料庫發生錯誤（代碼 ${error.code}）。${RETRY}，若持續發生請截圖給店長`
     }
     if (error instanceof Prisma.PrismaClientInitializationError) {
+        scheduleErrorAlert({ source: 'API', error, code: error.errorCode ?? 'INIT' })
         return `${CONNECT_MESSAGE}（代碼 ${error.errorCode ?? '連線失敗'}）`
     }
     if (error instanceof Prisma.PrismaClientUnknownRequestError || error instanceof Prisma.PrismaClientRustPanicError) {
+        scheduleErrorAlert({ source: 'API', error, code: 'PRISMA_UNKNOWN' })
         return `資料庫發生未預期的錯誤。${RETRY}，若持續發生請截圖給店長`
     }
     if (error instanceof Prisma.PrismaClientValidationError) {
+        scheduleErrorAlert({ source: 'API', error, code: 'PRISMA_VALIDATION' })
         return '送出的資料格式有誤，請重新整理後再試，若持續發生請截圖給店長'
     }
-    // 寫給使用者看的錯誤照原文；其他非預期錯誤在正式環境不回原文（可能含內部設定或主機資訊），本機開發照原文方便除錯
-    if (error instanceof UserFacingError) return error.message
+    // 其他非預期錯誤：背景發即時通知；正式環境不回原文（可能含內部設定或主機資訊），本機開發照原文方便除錯
+    scheduleErrorAlert({ source: 'API', error })
     if (process.env.NODE_ENV === 'production') return `系統發生錯誤，這次操作沒有完成。${RETRY}，若持續發生請截圖給店長`
     return error instanceof Error ? error.message : String(error)
 }

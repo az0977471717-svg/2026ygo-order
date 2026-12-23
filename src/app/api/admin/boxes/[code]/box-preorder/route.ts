@@ -93,7 +93,8 @@ export async function POST(request: Request, { params }: Params) {
                 },
             })
         })
-        revalidateBox(code)
+        // 立即清除（不先給舊頁面）：卡盒頁的整盒預購分頁看快取的標頭，開團、開放、結束後第一位群友就要看到新頁面
+        revalidateBox(code, true)
         return NextResponse.json({ success: true, message: body?.publish === true ? '已開整盒預購並開放喊單' : '已建立整盒預購（準備中）', ...(await loadAdminBoxView(auth.user, shopId, code)) })
     } catch (error) {
         return handle(error)
@@ -188,7 +189,8 @@ export async function PATCH(request: Request, { params }: Params) {
         } else {
             return fail('參數錯誤')
         }
-        revalidateBox(code)
+        // 立即清除（不先給舊頁面）：卡盒頁的整盒預購分頁看快取的標頭，開團、開放、結束後第一位群友就要看到新頁面
+        revalidateBox(code, true)
         return NextResponse.json({ success: true, message, ...(await loadAdminBoxView(auth.user, shopId, code)) })
     } catch (error) {
         return handle(error)

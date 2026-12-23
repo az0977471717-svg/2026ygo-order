@@ -51,8 +51,10 @@
 | `LINE_CHANNEL_ID` | 步驟 3 的 Channel ID |
 | `LINE_CHANNEL_SECRET` | 步驟 3 的 Channel secret |
 | `ADMIN_LINE_USER_IDS` | 管理員的 LINE userId，多位用逗號分隔；這些帳號登入時自動成為管理員 |
-| `CRON_SECRET` | 每天清除超過保留期限的操作紀錄用，隨機字串（產生方式同 `SESSION_SECRET`）；沒設時不會清除，不影響其他功能 |
+| `CRON_SECRET` | 每天清除超過保留期限的操作紀錄、過期分卡連結與舊下單送出紀錄用，隨機字串（產生方式同 `SESSION_SECRET`）；沒設時排程回 401、不會清除，不影響其他功能 |
 | `R2_*`（選用） | 露天商品照片上傳用的 Cloudflare R2，5 個變數見 `.env.example`；沒設時其他功能照常，只有上傳照片會提示尚未設定 |
+| `SITE_URL`（選用） | 網站正式網址（LINE 分享預覽圖要完整網址）；沒設時自動用 Vercel 正式網域 |
+| `ALERT_WEBHOOK_URL`、`ALERT_SITE_NAME`、`HEALTHCHECK_CRON_URL`（選用） | 線上未預期錯誤 Discord 即時通知與每日排程存活回報，見 [`docs/ops-and-monitoring.md`](docs/ops-and-monitoring.md)；沒設即略過 |
 
 3. 部署前先完成步驟 5（建立資料表），否則第一次部署會失敗。
 4. 部署完成後，到 Project → Settings → Functions → **Function Region 改成 Singapore（sin1）**，再重新部署一次。預設的美國東岸離新加坡的資料庫太遠。
@@ -117,6 +119,19 @@ npx prisma db push
 2. 推送到 `main`，Vercel 自動部署。
 
 有風險的更新可以先在後台的「🛠️ 系統」分頁開啟「系統維護」，部署完自己測過再關閉。
+
+## 維運、告警與備份（選用）
+
+專案內建四項免費額度內即可運作、不浪費 Neon 與 Vercel 流量的維運機制（未設定環境變數或 Secrets 時自動略過）：
+
+- **自動化 CI**（`.github/workflows/ci.yml`）：推送到 `main` / `test` 或開 PR 時自動跑 ESLint、TypeScript 型別檢查與 Vitest 單元測試，並在改到 `schema.prisma`／搬移腳本／`.env.example` 時顯示發版提醒。
+- **線上錯誤即時通知（Discord Webhook）**：非預期系統錯誤（API 500、DB 連線異常、頁面崩潰）自動發通知到私人 Discord 頻道，含個資遮罩與 5 分鐘節流。
+- **每日排程存活回報（Healthchecks.io）**：監控每日 03:00 清除排程是否成功執行，漏設 `CRON_SECRET` 或逾時沒跑即自動警報。
+- **每週資料庫異地備份（PostgreSQL 18 → 私有 R2）**：每週日 03:01 自動備份（並可手動點按鈕留改版快照），附完整還原演練步驟。
+
+詳細設定方式請見：
+- 維運與告警設定手冊：[`docs/ops-and-monitoring.md`](docs/ops-and-monitoring.md)
+- 資料庫備份與還原手冊：[`docs/backup-restore.md`](docs/backup-restore.md)
 
 ## 本機開發
 

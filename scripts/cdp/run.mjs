@@ -12,6 +12,7 @@ import puppeteer from 'puppeteer-core'
 import iconv from 'iconv-lite'
 import { unzipSync } from 'fflate'
 import { BASE_URL, checkSafety, checkDevServer, isLocalUrl, isR2Host } from './safety.mjs'
+import { CDP_COST } from '../integration/box-preorder.mjs'
 
 const args = process.argv.slice(2)
 const argBox = args.includes('--box') ? args[args.indexOf('--box') + 1] : null
@@ -200,7 +201,7 @@ async function inspectPage(page, label, p, vp) {
     const file = await shot(page, `${label}-${vp.name}`)
     const problems = []
     if (overflow > 1) problems.push(`橫向溢出 ${overflow}px`)
-    if (landed !== p) problems.push(`被導到 ${landed}`)
+    if (landed !== p.split('#')[0]) problems.push(`被導到 ${landed}`)
     if (apiErrors.length > before.api) problems.push(`API 錯誤 ${apiErrors.length - before.api} 筆`)
     if (consoleErrors.length > before.con) problems.push(`主控台錯誤 ${consoleErrors.length - before.con} 筆`)
     add(`${label}（${vp.name}）`, problems.length ? 'FAIL' : 'PASS', problems.length ? `${problems.join('、')}｜${file}` : file)
@@ -396,6 +397,44 @@ async function pickBox(page) {
 
 // 「我的訂單」API 只看單卡預購（PREORDER）：沒有、或還是草稿就回 404「找不到此卡盒」；已封存仍算對外
 const hasLivePreorder = (b) => (b?.sales ?? []).some((s) => s.kind === 'PREORDER' && s.status !== 'DRAFT')
+
+// 整盒預購：整合測試留下的 ZBXL（喊單中、同時開單卡預購）、ZBXP（已公布到貨、CDP 群友配到沒結帳、另有專屬價訂單），還沒結束的才用
+const liveBoxPreorder = (b) => (b?.sales ?? []).some((s) => s.kind === 'BOX_PREORDER' && s.status !== 'DRAFT' && s.status !== 'ARCHIVED')
+
+// 畫面內容檢查：等到該出現的字都出現（資料是載入後才抓），且不該出現的字沒有出現
+// tab：先點這個分頁（例如財務頁的「各卡盒」；預設分頁看不到要檢查的區塊時，不點就等於沒驗）
+async function checkText(page, name, p, needles, forbidden = [], tab = null) {
+    try {
+        await goto(page, p)
+        if (tab) {
+            const clicked = await page
+                .waitForFunction(
+                    (t) => {
+                        const b = [...document.querySelectorAll('[role="tab"]')].find((e) => e.textContent.includes(t))
+                        if (b) b.click()
+                        return !!b && b.getAttribute('aria-selected') === 'true'
+                    },
+                    { timeout: 30000 },
+                    tab
+                )
+                .then(() => true)
+                .catch(() => false)
+            if (!clicked) return add(name, 'FAIL', `找不到或點不到「${tab}」分頁`)
+            await page.waitForNetworkIdle({ idleTime: 800, timeout: 20000 }).catch(() => {})
+        }
+        const ok = await page
+            .waitForFunction((n) => n.every((s) => document.body.innerText.includes(s)), { timeout: 30000 }, needles)
+            .then(() => true)
+            .catch(() => false)
+        const text = await page.evaluate(() => document.body.innerText)
+        const missing = needles.filter((s) => !text.includes(s))
+        const leaked = forbidden.filter((s) => text.includes(s))
+        if (ok && leaked.length === 0) add(name, 'PASS', p)
+        else add(name, 'FAIL', [missing.length ? `沒看到「${missing.join('」「')}」` : '', leaked.length ? `不該出現「${leaked.join('」「')}」` : ''].filter(Boolean).join('、'))
+    } catch (e) {
+        add(name, 'FAIL', `載入失敗：${short(e.message, 80)}`)
+    }
+}
 
 // 我的訂單：無對外單卡預購的防呆（要以群友身分呼叫）
 // 通過條件：這支 API 回 404（沒有任何 200），且畫面有回到我的訂單的連結、沒有訂單內容（不看提示文字）
@@ -679,11 +718,19 @@ async function main() {
 
         // 群友頁（大廳、說明、我的訂單總覽不綁卡盒，照常巡檢）
         await login(page, 'CDP巡檢群友', 'PLAYER', passcode)
-        const playerPages = [['大廳', '/'], ['說明', '/help'], ['我的訂單總覽', '/orders']]
+        const playerPages = [['大廳', '/'], ['說明', '/help'], ['我的訂單總覽', '/orders'], ['隱私權', '/privacy'], ['服務條款', '/terms'], ['維護頁', '/maintenance']]
         if (playerBox) playerPages.push(['卡盒頁', `/box/${playerBox.code}`], ['我的訂單', `/orders/${playerBox.code}`])
         else {
             add('卡盒頁／我的訂單', 'SKIP', '找不到 Z 開頭、有非草稿單卡預購的卡盒，群友卡盒頁與訂單頁的正常顯示這次不驗')
             cover('群友', '卡盒頁、單盒訂單頁', '略過', '沒有 Z 開頭、有對外單卡預購的卡盒')
+        }
+        const boxOpen = zBoxes.find((b) => /^ZBXL/.test(b.code) && liveBoxPreorder(b))?.code ?? null
+        const boxPub = zBoxes.find((b) => /^ZBXP/.test(b.code) && liveBoxPreorder(b))?.code ?? null
+        if (boxOpen) playerPages.push(['整盒預購（喊單中）', `/box/${boxOpen}#box`])
+        if (boxPub) playerPages.push(['整盒預購（已到貨）', `/box/${boxPub}#box`])
+        if (!boxOpen || !boxPub) {
+            add('整盒預購', 'SKIP', '找不到整合測試留下、還沒結束的 ZBXL／ZBXP（先跑 npm run integration）')
+            cover('群友', '整盒預購（卡盒頁、大廳、我的訂單）', '略過', '沒有 ZBXL／ZBXP 測試盒')
         }
         for (const vp of VIEWPORTS) {
             await setViewport(page, vp)
@@ -693,6 +740,15 @@ async function main() {
             }
         }
         for (const [label] of playerPages) cover('群友', label, '已巡', '手機＋桌面')
+        // 整盒預購的內容：不只開得起來，該出現的區塊要出現（大廳整盒區、步進器、配到盒數、我的訂單的整盒卡片）
+        if (boxOpen && boxPub) {
+            await setViewport(page, VIEWPORTS[0])
+            await checkText(page, '整盒預購：大廳有整盒預購區', '/', ['整盒預購', boxOpen])
+            await checkText(page, '整盒預購：喊單中有單卡／整盒分頁、全團盒數與步進器', `/box/${boxOpen}#box`, ['單卡預購', '整盒預購', '全團已喊'])
+            await checkText(page, '整盒預購：已到貨顯示配到盒數', `/box/${boxPub}#box`, ['已到貨', '配到 1 / 2 盒'])
+            await checkText(page, '整盒預購：我的訂單列出整盒預購', '/orders', ['整盒預購', boxPub])
+            cover('群友', '整盒預購內容（大廳整盒區、卡盒頁、我的訂單）', '已巡', `手機；${boxOpen}、${boxPub}`)
+        }
         // 露天測試盒沒有對外單卡預購：確認「我的訂單」擋得住
         if (box && rutenBoxInfo && !hasLivePreorder(rutenBoxInfo)) await checkOrdersGuard(page, box.code)
 
@@ -726,10 +782,38 @@ async function main() {
         // 開盒、訂單、退卡、帳單只對有單卡預購的卡盒有效（純上架露天的盒會 404）
         if (playerBox) {
             const c = playerBox.code
-            adminPages.push(['開盒配卡', `/admin/opening/${c}`], ['訂單', `/admin/orders/${c}`], ['退卡', `/admin/returns/${c}`], ['帳單', `/admin/bills/${c}`], ['群內現貨訂單', `/admin/shop-orders/${c}`])
-        } else cover('後台', '開盒配卡、訂單、退卡、帳單', '略過', '沒有 Z 開頭、有對外單卡預購的卡盒')
+            adminPages.push(['開盒配卡', `/admin/opening/${c}`], ['訂單', `/admin/orders/${c}`], ['退卡', `/admin/returns/${c}`], ['帳單', `/admin/bills/${c}`], ['群內現貨訂單', `/admin/shop-orders/${c}`], ['開單卡預購', `/admin/sell/${c}`])
+        } else cover('後台', '開盒配卡、訂單、退卡、帳單、開單卡預購', '略過', '沒有 Z 開頭、有對外單卡預購的卡盒')
+        adminPages.push(['新增卡盒', '/admin/boxes/new'])
+        if (boxOpen && boxPub) adminPages.push(['整盒預購管理（喊單中）', `/admin/box-preorder/${boxOpen}`], ['整盒預購管理（已到貨）', `/admin/box-preorder/${boxPub}`])
+        else cover('後台', '整盒預購管理', '略過', '沒有 ZBXL／ZBXP 測試盒')
         for (const [label, p] of adminPages) await inspectMobile(page, label, p)
         cover('後台', adminPages.map(([l]) => l).join('、'), '已巡', '手機')
+
+        // 整盒預購的隱私：管理員看得到 🔒 成本價、專屬價；助手的整盒頁、財務頁、會員頁（畫面與 API）都不能有
+        if (boxOpen && boxPub) {
+            const cost = CDP_COST.toLocaleString()
+            await checkText(page, '整盒預購：管理員看得到成本價', `/admin/box-preorder/${boxPub}`, ['成本價', cost, '配到'])
+            await checkText(page, '整盒預購：管理員的財務頁有整盒預購', '/admin/finance', [boxPub], [], '各卡盒')
+            await checkText(page, '整盒預購：管理員的會員頁有整盒專屬價', '/admin/members', ['整盒專屬價'])
+            await login(page, 'CDP巡檢助手', 'ASSISTANT', passcode)
+            for (const [label, p] of [['整盒預購管理（助手）', `/admin/box-preorder/${boxPub}`], ['財務（助手）', '/admin/finance'], ['會員（助手）', '/admin/members']]) await inspectMobile(page, label, p)
+            await checkText(page, '整盒預購：助手的整盒頁沒有成本價、專屬價訂單只寫由管理員收款', `/admin/box-preorder/${boxPub}`, ['配到', '由管理員收款'], ['成本價', cost, '整盒專屬價'])
+            await checkText(page, '整盒預購：助手的財務頁沒有整盒預購', '/admin/finance', ['各卡盒'], [boxPub], '各卡盒') // ZBXL 也開單卡預購，財務頁可以有它的單卡列
+            await checkText(page, '整盒預購：助手的會員頁沒有專屬價設定', '/admin/members', ['CDP巡檢群友'], ['整盒專屬價', '成本價'])
+            const [bp, fin, users] = await Promise.all([`/api/admin/boxes/${boxPub}/box-preorder`, '/api/admin/finance', '/api/admin/users'].map((u) => getJson(page, u)))
+            const apiOk =
+                bp.status === 200 &&
+                !('costPrice' in (bp.data?.sale ?? {})) &&
+                !JSON.stringify(bp.data).includes(String(CDP_COST)) &&
+                fin.status === 200 &&
+                !JSON.stringify(fin.data).includes(boxPub) &&
+                users.status === 200 &&
+                (users.data?.users ?? []).every((u) => !('privateTerm' in u))
+            add('整盒預購：助手的 API（整盒、財務、會員）沒有成本價、整盒列、專屬價', apiOk ? 'PASS' : 'FAIL', `HTTP ${bp.status} / ${fin.status} / ${users.status}`)
+            cover('後台', '整盒預購管理、財務、會員（助手）', '已巡', '手機；畫面與 API 都不含成本價、專屬價、整盒預購列')
+            await login(page, 'CDP巡檢店長', 'ADMIN', passcode)
+        }
 
         if (!box || box.unusable) {
             cover('後台', '露天頁（上傳、導出）', '略過', '沒有可用的 Z 開頭露天測試盒')

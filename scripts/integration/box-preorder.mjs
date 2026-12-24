@@ -145,7 +145,8 @@ export async function runBoxPreorder({ api, must, q, check, login, jars, stamp }
     const after = await api('W2', 'GET', mine)
     check(`${T}：結束`, '結束後群友卡盒頁看不到整盒預購', after.status === 404)
     const extra = await runBoxExtra({ api, must, q, check, jars, stamp, T })
-    return { code: X, extra }
+    const forCdp = await leaveBoxesForCdp({ must, q, login, jars, stamp })
+    return { code: X, extra, forCdp }
 }
 
 // 補充：已結帳有沒配到的號碼牌時代為退盒、取消專屬價後舊單仍只給管理員、取消收款只限管理員、財務頁手動退款／補收、歷史不列 0 盒空單
@@ -273,3 +274,52 @@ async function runBoxDisable({ api, must, check, jars, stamp, T }) {
     )
     return { code: X }
 }
+
+// 留給 CDP 巡檢看的兩盒（不結束，由 integration:clean 清）；CDP 群友用 CDP 巡檢的同一個暱稱登入，兩盒都有他的訂單
+// ZBXL 喊單中：同時開單卡預購（卡盒頁出現單卡／整盒分頁）、有階梯、有人喊 → 大廳整盒區、卡盒頁的階梯與步進器
+// ZBXP 已公布到貨：W3 成本價元老（專屬價訂單）#1、CDP 群友 #2 #3、W1 #4，實到 2 盒 → W3 配 1、CDP 配 1 / 2，都沒結帳
+//      → 我的訂單的整盒卡片、後台管理頁（一般訂單＋專屬價訂單）、財務頁；助手看不到成本價與專屬價訂單金額
+async function leaveBoxesForCdp({ must, q, login, jars, stamp }) {
+    await login('CDP', 'CDP巡檢群友', 'PLAYER')
+    const open = async (code, name, extra = {}) => {
+        await must('admin', 'POST', '/api/admin/boxes', { code, name, releaseDate: new Date().toISOString() })
+        await must('admin', 'POST', `/api/admin/boxes/${code}/box-preorder`, {
+            basePrice: 2000,
+            tiers: [
+                { minBoxes: 3, unitPrice: 1900 },
+                { minBoxes: 6, unitPrice: 1800 },
+            ],
+            openAt: new Date(Date.now() - 60_000).toISOString(),
+            closeAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+            maxPerUser: 3,
+            publish: true,
+            ...extra,
+        })
+    }
+    const L = `ZBXL${stamp}`
+    await open(L, `整合測試整盒（CDP 喊單中） ${L}`)
+    await must('admin', 'POST', `/api/admin/boxes/${L}/cards`, { cardNumber: `${L}-001`, name: '卡L', rarities: ['R'] })
+    const [sku] = await q(`SELECT s.id FROM card_skus s JOIN cards c ON c.id = s.card_id JOIN boxes b ON b.id = c.box_id WHERE b.code = $1`, [L])
+    await must('admin', 'POST', `/api/admin/boxes/${L}/sales`, {
+        kind: 'PREORDER',
+        openAt: new Date(Date.now() - 60_000).toISOString(),
+        closeAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        skuIds: [sku.id],
+        publish: true,
+    })
+    await must('CDP', 'POST', `/api/box/${L}/box-preorder`, { qty: 2 })
+    await must('W1', 'POST', `/api/box/${L}/box-preorder`, { qty: 1 })
+
+    const P = `ZBXP${stamp}`
+    await open(P, `整合測試整盒（CDP 待結帳） ${P}`, { costPrice: CDP_COST })
+    await must('admin', 'PUT', `/api/admin/users/${jars.W3.id}/private-terms`, { term: { discountType: 'COST' }, note: 'CDP 巡檢：專屬價訂單' })
+    await must('W3', 'POST', `/api/box/${P}/box-preorder`, { qty: 1 })
+    await must('CDP', 'POST', `/api/box/${P}/box-preorder`, { qty: 2 })
+    await must('W1', 'POST', `/api/box/${P}/box-preorder`, { qty: 1 })
+    await must('admin', 'PATCH', `/api/admin/boxes/${P}/box-preorder`, { action: 'close' })
+    await must('admin', 'PATCH', `/api/admin/boxes/${P}/box-preorder`, { action: 'arrive', arrived: 2, finalPrice: 2000 })
+    return { open: L, published: P }
+}
+
+// CDP 檢查助手畫面不能出現的成本價（$1,555），兩邊要一致
+export const CDP_COST = 1555

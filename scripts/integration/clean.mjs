@@ -13,7 +13,7 @@ import { parseEnv } from 'node:util'
 import pg from 'pg'
 import { checkSafety } from '../cdp/safety.mjs'
 
-const PREFIXES = ['ZINT', 'ZDRF', 'ZRUL', 'ZDIS', 'ZPAY', 'ZCON', 'ZRAR', 'ZPRV', 'ZSHP', 'ZSHX', 'ZSHZ', 'ZFDL', 'ZFDM', 'ZFDN', 'ZFDP', 'ZRPL', 'ZBOX', 'ZBXC', 'ZBXD']
+const PREFIXES = ['ZINT', 'ZDRF', 'ZRUL', 'ZDIS', 'ZPAY', 'ZCON', 'ZRAR', 'ZPRV', 'ZSHP', 'ZSHX', 'ZSHZ', 'ZFDL', 'ZFDM', 'ZFDN', 'ZFDP', 'ZRPL', 'ZBOX', 'ZBXC', 'ZBXD', 'ZBXL', 'ZBXP']
 const CODE_RE = new RegExp(`^(${PREFIXES.join('|')})([0-9A-Z]{4})$`)
 
 const args = process.argv.slice(2)

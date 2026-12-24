@@ -115,22 +115,34 @@ export default function SettingsForm({
             <div className="flex flex-wrap gap-2">
                 {isNew ? (
                     <>
-                        <button disabled={!!problem || busy} onClick={() => onSubmit(body, false)} className="flex-1 border rounded-xl py-2.5 font-bold text-sm disabled:opacity-40">
-                            建立（準備中）
+                        <button
+                            disabled={!!problem || busy}
+                            onClick={() => onSubmit(body, false)}
+                            className="flex-1 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-xl py-2.5 font-bold text-sm disabled:opacity-40"
+                        >
+                            先存為準備中
                         </button>
-                        <button disabled={!!problem || busy} onClick={() => onSubmit(body, true)} className="flex-1 bg-slate-800 text-white rounded-xl py-2.5 font-bold text-sm disabled:opacity-40">
-                            建立並開放喊單
+                        <button
+                            disabled={!!problem || busy}
+                            onClick={() => onSubmit(body, true)}
+                            className="flex-1 bg-sky-600 hover:bg-sky-700 text-white rounded-xl py-2.5 font-bold text-sm disabled:opacity-40"
+                        >
+                            🚀 建立並開放給群友
                         </button>
                     </>
                 ) : (
                     <>
                         {onCancel && (
-                            <button onClick={onCancel} className="flex-1 border rounded-xl py-2.5 font-bold text-sm">
+                            <button onClick={onCancel} className="flex-1 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-xl py-2.5 font-bold text-sm">
                                 取消
                             </button>
                         )}
-                        <button disabled={!!problem || busy} onClick={() => onSubmit(body, false)} className="flex-1 bg-slate-800 text-white rounded-xl py-2.5 font-bold text-sm disabled:opacity-40">
-                            儲存
+                        <button
+                            disabled={!!problem || busy}
+                            onClick={() => onSubmit(body, false)}
+                            className="flex-1 bg-slate-800 hover:bg-slate-900 text-white rounded-xl py-2.5 font-bold text-sm disabled:opacity-40"
+                        >
+                            💾 儲存設定
                         </button>
                     </>
                 )}

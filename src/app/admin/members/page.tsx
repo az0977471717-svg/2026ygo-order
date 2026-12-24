@@ -98,9 +98,17 @@ export default function MembersPage() {
     // 批次清除的對象數量（伺服器依「待審核超過 cleanupDays 天、沒下過單」算好）
     const [staleCount, setStaleCount] = useState(0)
     const [busy, setBusy] = useState(false)
-    // 搜尋（LINE 名稱或群組暱稱）；已清除個資的帳號預設收合
+    // 搜尋（LINE 名稱或群組暱稱）；已清除個資的帳號預設收合；已核准會員的權限・停用區預設收合防誤觸
     const [query, setQuery] = useState('')
     const [showAnonymized, setShowAnonymized] = useState(false)
+    const [expandedManage, setExpandedManage] = useState<Set<string>>(() => new Set())
+    const toggleManage = (id: string) =>
+        setExpandedManage((prev) => {
+            const next = new Set(prev)
+            if (next.has(id)) next.delete(id)
+            else next.add(id)
+            return next
+        })
 
     const applyUsers = (result: UsersResult) => {
         setUsers(result.users)
@@ -125,12 +133,12 @@ export default function MembersPage() {
     // 刪除 / 清除個資 / 批次清除：確認後呼叫 API，成功後重新載入清單（都是做了不能復原的操作，確定按鈕用紅色）
     const runAction = async (
         confirmMessage: string,
-        confirmText: string,
+        opts: { title: string; confirmText: string; cancelText: string },
         url: string,
         method: 'POST' | 'DELETE',
         failLabel: string
     ) => {
-        if (!(await ask(confirmMessage, { danger: true, confirmText }))) return
+        if (!(await ask(confirmMessage, { danger: true, ...opts }))) return
         setBusy(true)
         try {
             const res = await fetch(url, { method })
@@ -153,7 +161,7 @@ export default function MembersPage() {
     const deleteMember = (u: Member) =>
         runAction(
             `確定刪除「${u.groupNickname || u.lineDisplayName}」？\n這位會員沒有下過單，帳號會整筆刪除。對方之後再登入會重新從待審核開始。`,
-            '刪除',
+            { title: '刪除會員帳號', confirmText: '確定刪除', cancelText: '先不刪除' },
             `/api/admin/users/${u.id}`,
             'DELETE',
             '刪除失敗'
@@ -167,7 +175,7 @@ export default function MembersPage() {
                 `・名稱改為「已刪除會員 #編號」，清掉暱稱與 LINE 帳號，帳號停用\n` +
                 `・訂單與帳務紀錄保留，但財務、分卡清單、定價與費用都將看不出是誰訂購的\n` +
                 `・無法復原，對方之後再登入會建立全新的帳號`,
-            '清除個資',
+            { title: '清除會員個資', confirmText: '確定清除個資', cancelText: '先不清個資' },
             `/api/admin/users/${u.id}/anonymize`,
             'POST',
             '清除個資失敗'
@@ -182,7 +190,15 @@ export default function MembersPage() {
     const setRole = async (u: { id: string; lineDisplayName: string; groupNickname: string | null }, role: Role) => {
         const name = u.groupNickname || u.lineDisplayName
         const action = role === 'PLAYER' ? '改回一般會員' : `設為${ROLE_LABELS[role]}`
-        if (!(await ask(`確定把「${name}」${action}？\n${ROLE_CONFIRM[role]}`, { danger: true, confirmText: action }))) return
+        if (
+            !(await ask(`確定把「${name}」${action}？\n${ROLE_CONFIRM[role]}`, {
+                title: '變更會員角色',
+                danger: true,
+                confirmText: action,
+                cancelText: '維持原角色',
+            }))
+        )
+            return
         await updateMember(u.id, { role })
     }
 
@@ -284,7 +300,7 @@ export default function MembersPage() {
                             onClick={() =>
                                 runAction(
                                     `確定刪除 ${staleCount} 個待審核超過 ${cleanupDays} 天、沒下過單的帳號？\n對方之後再登入會重新從待審核開始。`,
-                                    '批次清除',
+                                    { title: '批次清除待審核帳號', confirmText: '批次清除', cancelText: '先不清除' },
                                     '/api/admin/users/cleanup',
                                     'POST',
                                     '批次清除失敗'
@@ -338,9 +354,13 @@ export default function MembersPage() {
                                 admin && !isMe && !u.configuredAdmin && u.status === 'APPROVED'
                                     ? (['ASSISTANT', 'ADMIN', 'PLAYER'] as Role[]).filter((r) => r !== u.role)
                                     : []
+                            const canDangerManage = admin && !isMe && !isStaffMember
+                            const hasApprovedManage = u.status === 'APPROVED' && (roleTargets.length > 0 || canDangerManage)
+                            const manageOpen = expandedManage.has(u.id)
+                            const canApprove = u.status !== 'APPROVED' && (admin || (u.status === 'PENDING' && !isStaffRole(u.role)))
                             return (
-                                <div key={u.id} className="p-3 space-y-2">
-                                    <div className="flex items-center justify-between gap-2">
+                                <div key={u.id} className="p-3 space-y-2.5">
+                                    <div className="flex items-start justify-between gap-2">
                                         <div className="min-w-0">
                                             <span className="font-bold text-sm">{u.lineDisplayName}</span>
                                             {isStaffMember && (
@@ -353,66 +373,20 @@ export default function MembersPage() {
                                                 {u.orderCount > 0 ? `下過 ${u.orderCount} 盒的單` : '沒下過單'}
                                             </div>
                                         </div>
-                                        <div className="flex flex-wrap justify-end gap-2 shrink-0">
-                                            {u.status !== 'APPROVED' && (admin || (u.status === 'PENDING' && !isStaffRole(u.role))) && (
-                                                <button
-                                                    onClick={() => updateMember(u.id, { status: 'APPROVED' })}
-                                                    disabled={busy}
-                                                    className="text-xs bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
-                                                >
-                                                    核准
-                                                </button>
-                                            )}
-                                            {/* 停用、刪除、清除個資：只有管理員；管理員 / 助手要先改回一般會員 */}
-                                            {admin && u.status !== 'DISABLED' && !isMe && !isStaffMember && (
-                                                <button
-                                                    onClick={() => disableMember(u)}
-                                                    disabled={busy}
-                                                    className="text-xs bg-red-50 text-red-700 border border-red-200 px-3 py-1.5 rounded-lg disabled:opacity-40"
-                                                >
-                                                    停用
-                                                </button>
-                                            )}
-                                            {admin &&
-                                                !isMe &&
-                                                !isStaffMember &&
-                                                (u.orderCount === 0 ? (
-                                                    <button
-                                                        onClick={() => deleteMember(u)}
-                                                        disabled={busy || u.hasStaffRecords}
-                                                        title={u.hasStaffRecords ? '有後台操作紀錄，刪除後會查不到是誰做的，請改用停用' : undefined}
-                                                        className="text-xs text-gray-500 border border-gray-300 px-3 py-1 rounded disabled:opacity-40"
-                                                    >
-                                                        刪除
-                                                    </button>
-                                                ) : (
-                                                    <button
-                                                        onClick={() => anonymizeMember(u)}
-                                                        disabled={busy}
-                                                        className="text-xs text-gray-500 border border-gray-300 px-3 py-1 rounded disabled:opacity-40"
-                                                    >
-                                                        清除個資
-                                                    </button>
-                                                ))}
-                                        </div>
+                                        {/* 已核准會員：極低頻的權限切換、停用、清除個資收合在「權限・停用 ▾」裡防日常誤觸 */}
+                                        {hasApprovedManage && (
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleManage(u.id)}
+                                                aria-expanded={manageOpen}
+                                                className="shrink-0 text-xs font-bold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 px-2.5 py-1.5 rounded-lg"
+                                            >
+                                                權限・停用 {manageOpen ? '▴' : '▾'}
+                                            </button>
+                                        )}
                                     </div>
                                     {admin && u.status !== 'DISABLED' && u.privateTerm !== undefined && (
                                         <PrivateTermEditor userId={u.id} name={u.groupNickname || u.lineDisplayName} term={u.privateTerm} onSaved={() => void loadUsers().then(applyUsers)} />
-                                    )}
-                                    {roleTargets.length > 0 && (
-                                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                                            <span className="text-gray-400">角色：</span>
-                                            {roleTargets.map((r) => (
-                                                <button
-                                                    key={r}
-                                                    onClick={() => setRole(u, r)}
-                                                    disabled={busy}
-                                                    className="text-slate-600 border border-slate-300 px-2 py-0.5 rounded disabled:opacity-40"
-                                                >
-                                                    {r === 'PLAYER' ? '改回一般會員' : `設為${ROLE_LABELS[r]}`}
-                                                </button>
-                                            ))}
-                                        </div>
                                     )}
                                     <div className="flex items-center gap-2">
                                         <input
@@ -421,17 +395,120 @@ export default function MembersPage() {
                                             placeholder="群組暱稱"
                                             maxLength={30}
                                             aria-label={`${u.lineDisplayName} 的群組暱稱`}
-                                            className="flex-1 min-w-0 text-xs border rounded px-2 py-1 bg-gray-50"
+                                            className="flex-1 min-w-0 text-xs border rounded-lg px-2.5 py-1.5 bg-gray-50"
                                         />
                                         {nicknameDrafts[u.id] !== undefined && draft !== (u.groupNickname ?? '') && (
                                             <button
+                                                type="button"
                                                 onClick={() => updateMember(u.id, { groupNickname: draft })}
-                                                className="text-xs bg-slate-200 px-2 py-1 rounded shrink-0"
+                                                disabled={busy}
+                                                className="text-xs bg-slate-800 hover:bg-slate-900 text-white px-3 py-1.5 rounded-lg font-bold shrink-0 disabled:opacity-40"
                                             >
-                                                儲存暱稱
+                                                💾 儲存暱稱
                                             </button>
                                         )}
                                     </div>
+                                    {/* 待審核／已停用操作列：統一左拒絕（刪除／停用）、右核准 */}
+                                    {u.status !== 'APPROVED' && (canApprove || canDangerManage) && (
+                                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                                            <div className="flex items-center gap-2">
+                                                {canDangerManage &&
+                                                    (u.orderCount === 0 ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => deleteMember(u)}
+                                                            disabled={busy || u.hasStaffRecords}
+                                                            title={u.hasStaffRecords ? '有後台操作紀錄，刪除後會查不到是誰做的，請改用停用' : undefined}
+                                                            className="text-xs text-slate-500 underline underline-offset-2 px-1 py-1 disabled:opacity-40"
+                                                        >
+                                                            刪除
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => anonymizeMember(u)}
+                                                            disabled={busy}
+                                                            className="text-xs text-red-700 underline underline-offset-2 px-1 py-1 disabled:opacity-40"
+                                                        >
+                                                            清除個資（不可復原）
+                                                        </button>
+                                                    ))}
+                                                {canDangerManage && u.status !== 'DISABLED' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => disableMember(u)}
+                                                        disabled={busy}
+                                                        className="text-xs border border-red-300 bg-white hover:bg-red-50 text-red-700 px-2.5 py-1.5 rounded-lg font-bold disabled:opacity-40"
+                                                    >
+                                                        停用
+                                                    </button>
+                                                )}
+                                            </div>
+                                            {canApprove && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => updateMember(u.id, { status: 'APPROVED' })}
+                                                    disabled={busy}
+                                                    className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg font-bold disabled:opacity-40"
+                                                >
+                                                    {u.status === 'PENDING' ? '✓ 核准加入' : '✓ 重新核准'}
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
+                                    {/* 已核准展開區：角色、停用帳號、刪除／清除個資 */}
+                                    {hasApprovedManage && manageOpen && (
+                                        <div className="pt-2.5 border-t border-dashed border-slate-200 space-y-2.5 text-xs">
+                                            {roleTargets.length > 0 && (
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="text-gray-500">角色：</span>
+                                                    {roleTargets.map((r) => (
+                                                        <button
+                                                            key={r}
+                                                            type="button"
+                                                            onClick={() => setRole(u, r)}
+                                                            disabled={busy}
+                                                            className="text-slate-700 border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 rounded-lg font-bold disabled:opacity-40"
+                                                        >
+                                                            {r === 'PLAYER' ? '改回一般會員' : `設為${ROLE_LABELS[r]}`}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {canDangerManage && (
+                                                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => disableMember(u)}
+                                                        disabled={busy}
+                                                        className="border border-red-300 bg-white hover:bg-red-50 text-red-700 px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
+                                                    >
+                                                        停用帳號
+                                                    </button>
+                                                    {u.orderCount === 0 ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => deleteMember(u)}
+                                                            disabled={busy || u.hasStaffRecords}
+                                                            title={u.hasStaffRecords ? '有後台操作紀錄，刪除後會查不到是誰做的，請改用停用' : undefined}
+                                                            className="text-red-700 underline underline-offset-2 px-1 py-1 disabled:opacity-40"
+                                                        >
+                                                            刪除帳號
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => anonymizeMember(u)}
+                                                            disabled={busy}
+                                                            className="text-red-700 underline underline-offset-2 px-1 py-1 disabled:opacity-40"
+                                                        >
+                                                            清除個資（不可復原）
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             )
                         })

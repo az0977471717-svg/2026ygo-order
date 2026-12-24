@@ -45,9 +45,10 @@ export default function MaintenanceToggle() {
               : '確定關閉維護模式？\n關閉後所有會員可以正常使用。'
         if (
             !(await ask(confirmText, {
-                title: '系統維護',
+                title: isUpdateMessage ? '更新維護說明' : on ? '開啟全站維護模式' : '結束維護並恢復開放',
                 danger: on && !isUpdateMessage,
-                confirmText: isUpdateMessage ? '更新說明' : on ? '開啟維護' : '結束維護',
+                confirmText: isUpdateMessage ? '儲存說明' : on ? '開啟全站維護' : '恢復開放使用',
+                cancelText: isUpdateMessage ? '先不更新' : on ? '先維持正常營運' : '繼續維護',
             }))
         )
             return
@@ -119,17 +120,17 @@ export default function MaintenanceToggle() {
                             type="button"
                             onClick={() => toggle(true, true)}
                             disabled={busy}
-                            className="shrink-0 bg-amber-600 text-white px-3 py-2 rounded-lg font-bold text-xs disabled:opacity-50"
+                            className="shrink-0 bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2 rounded-lg font-bold text-xs disabled:opacity-50"
                         >
-                            更新說明
+                            儲存說明
                         </button>
                     </div>
                     <button
                         onClick={() => toggle(false)}
                         disabled={busy}
-                        className="w-full bg-emerald-600 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-50"
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-lg font-bold text-xs disabled:opacity-50"
                     >
-                        {busy ? '處理中...' : '結束維護，開放使用'}
+                        {busy ? '處理中...' : '✓ 結束維護，恢復開放群友使用'}
                     </button>
                 </>
             ) : (
@@ -148,9 +149,9 @@ export default function MaintenanceToggle() {
                     <button
                         onClick={() => toggle(true)}
                         disabled={busy}
-                        className="w-full bg-white border border-amber-500 text-amber-700 py-2 rounded-lg font-bold text-xs hover:bg-amber-50 disabled:opacity-50"
+                        className="w-full bg-white border border-red-300 text-red-700 py-2.5 rounded-lg font-bold text-xs hover:bg-red-50 disabled:opacity-50"
                     >
-                        {busy ? '處理中...' : '開啟維護模式'}
+                        {busy ? '處理中...' : '🛑 開啟全站維護（暫停群友使用）'}
                     </button>
                 </>
             )}

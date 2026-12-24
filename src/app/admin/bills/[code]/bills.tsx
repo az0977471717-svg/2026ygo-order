@@ -330,7 +330,7 @@ export default function Bills() {
                             onClick={() => setTab(t)}
                             className={`py-2 rounded-lg ${tab === t ? 'bg-slate-800 text-white' : 'text-gray-500'}`}
                         >
-                            {t === 'price' ? '定價' : '依玩家'}
+                            {t === 'price' ? '定價' : '依群友'}
                         </button>
                     ))}
                 </div>

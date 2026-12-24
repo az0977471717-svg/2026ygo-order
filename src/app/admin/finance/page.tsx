@@ -183,8 +183,16 @@ export default function FinancePage() {
     }
 
     const handleClose = async (a: Adjustment) => {
-        const what = a.amount < 0 ? `已退款 ${formatPrice(-a.amount)} 給 ${a.userName}` : `已收到 ${a.userName} 補繳 ${formatPrice(a.amount)}`
-        if (!(await ask(`確定${what}？\n結清後會移到「已結清」。`, { title: '結清', confirmText: a.amount < 0 ? '已退款' : '已收到' }))) return
+        const refund = a.amount < 0
+        const what = refund ? `已退款 ${formatPrice(-a.amount)} 給 ${a.userName}` : `已收到 ${a.userName} 補繳 ${formatPrice(a.amount)}`
+        if (
+            !(await ask(`確定標記${what}？\n此為記帳標記（系統不會自動轉帳），確認後會移到「已結清」。`, {
+                title: refund ? '標記已退款' : '標記已收到',
+                confirmText: refund ? '標記已退款' : '標記已收到',
+                cancelText: refund ? '還沒退' : '還沒收到',
+            }))
+        )
+            return
         await post(`/api/admin/adjustments/${a.id}`, { note: closeNotes[a.id] ?? '' }, '結清失敗')
     }
 
@@ -193,9 +201,10 @@ export default function FinancePage() {
         const refund = items[0].amount < 0
         const total = items.reduce((sum, a) => sum + Math.abs(a.amount), 0)
         const what = refund ? `已退款給 ${userName}` : `已收到 ${userName} 補繳`
-        const confirmed = await ask(`確定 ${boxCode} 的 ${items.length} 筆全部${what}？\n合計 ${formatPrice(total)}`, {
-            title: '一次結清',
-            confirmText: refund ? '全部已退款' : '全部已收到',
+        const confirmed = await ask(`確定將 ${boxCode} 的 ${items.length} 筆全部標記${what}？\n合計 ${formatPrice(total)}`, {
+            title: '一次標記結清',
+            confirmText: refund ? '全部標記已退款' : '全部標記已收到',
+            cancelText: '先不結清',
         })
         if (!confirmed) return
         const ok = await post('/api/admin/adjustments/close', { ids: items.map((a) => a.id), note: groupNotes[key] ?? '' }, '結清失敗')
@@ -284,13 +293,17 @@ export default function FinancePage() {
     const openPlayers = [...byPlayer.entries()].sort(([, a], [, b]) => Number(b.stale > 0) - Number(a.stale > 0) || b.oldestDays - a.oldestDays)
     const field = 'w-full text-sm border rounded-lg px-2 py-1.5 bg-gray-50'
     // 新增調整缺填提示：列出還沒填好的欄位，按鈕下方顯示
+    const amountNum = Number(form.amount)
+    const validAmount = Number.isInteger(amountNum) && amountNum > 0
     const formMissing = [
         !form.boxCode && '卡盒',
-        !form.userId && '玩家',
-        !(Number.isInteger(Number(form.amount)) && Number(form.amount) > 0) && '金額（正整數）',
+        !form.userId && '群友',
+        !validAmount && '金額（正整數）',
         !form.reason.trim() && '原因',
     ].filter(Boolean) as string[]
     const formValid = formMissing.length === 0
+    const amtText = validAmount ? ` ${formatPrice(amountNum)}` : ''
+    const createLabel = form.direction === 'REFUND' ? `記一筆退款${amtText}（我們欠）` : `記一筆補收${amtText}（群友欠）`
     // 還有事要處理的卡盒：還沒公布配卡、有人待結帳、有未結清的退款 / 補收
     const isActiveBox = (b: BoxSummary) => !b.allocatedAt || b.pendingCheckoutCount > 0 || b.openCount > 0
     const activeBoxes = boxes.filter(isActiveBox)
@@ -327,7 +340,7 @@ export default function FinancePage() {
                         onClick={() => setTab('adjust')}
                         className="text-left bg-white rounded-xl shadow-sm p-2.5 border border-emerald-200 hover:bg-emerald-50"
                     >
-                        <div className="text-[11px] text-gray-500">待退給玩家</div>
+                        <div className="text-[11px] text-gray-500">待退給群友</div>
                         <div className="text-lg font-black text-emerald-700">{formatPrice(totalRefund)}</div>
                         <div className="text-[10px] text-gray-400">我們欠</div>
                     </button>
@@ -335,9 +348,9 @@ export default function FinancePage() {
                         onClick={() => setTab('adjust')}
                         className="text-left bg-white rounded-xl shadow-sm p-2.5 border border-red-200 hover:bg-red-50"
                     >
-                        <div className="text-[11px] text-gray-500">待玩家補繳</div>
+                        <div className="text-[11px] text-gray-500">待群友補繳</div>
                         <div className="text-lg font-black text-red-600">{formatPrice(totalCharge)}</div>
-                        <div className="text-[10px] text-gray-400">玩家欠</div>
+                        <div className="text-[10px] text-gray-400">群友欠</div>
                     </button>
                 </div>
 
@@ -389,8 +402,8 @@ export default function FinancePage() {
                     {showForm && (
                         <div className="mx-4 mb-3 p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-3">
                             <p className="text-[11px] text-gray-600 leading-relaxed">
-                                針對<strong>個別玩家</strong>記一筆退款或補收，例如卡況折價、已付款的卡無法交付、運費、多收或少收。
-                                「修正價格」的退款與庫存補結帳由系統自動記錄，不用在這裡新增。原因會顯示在玩家的「我的訂單」。
+                                針對<strong>個別群友</strong>記一筆退款或補收，例如卡況折價、已付款的卡無法交付、運費、多收或少收。
+                                「修正價格」的退款與庫存補結帳由系統自動記錄，不用在這裡新增。原因會顯示在群友的「我的訂單」。
                             </p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600">
                                 <label className="space-y-1">
@@ -408,7 +421,7 @@ export default function FinancePage() {
                                     </select>
                                 </label>
                                 <label className="space-y-1">
-                                    <span>玩家</span>
+                                    <span>群友</span>
                                     <select
                                         value={form.userId}
                                         onChange={(e) => setForm((f) => ({ ...f, userId: e.target.value }))}
@@ -430,8 +443,8 @@ export default function FinancePage() {
                                         onChange={(e) => setForm((f) => ({ ...f, direction: e.target.value }))}
                                         className={field}
                                     >
-                                        <option value="REFUND">退款給玩家（我們欠）</option>
-                                        <option value="CHARGE">玩家補繳（玩家欠）</option>
+                                        <option value="REFUND">退款給群友（我們欠）</option>
+                                        <option value="CHARGE">群友補繳（群友欠）</option>
                                     </select>
                                 </label>
                                 <label className="space-y-1">
@@ -447,7 +460,7 @@ export default function FinancePage() {
                                 </label>
                             </div>
                             <label className="block space-y-1 text-xs text-gray-600">
-                                <span>原因（會顯示給玩家）</span>
+                                <span>原因（會顯示給群友）</span>
                                 <input
                                     value={form.reason}
                                     onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
@@ -457,9 +470,9 @@ export default function FinancePage() {
                             <button
                                 onClick={handleCreate}
                                 disabled={busy || !formValid}
-                                className="w-full bg-slate-800 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-40"
+                                className="w-full bg-slate-800 hover:bg-slate-900 text-white py-2.5 rounded-lg font-bold text-sm disabled:opacity-40"
                             >
-                                新增
+                                {createLabel}
                             </button>
                             {!formValid && <p className="text-xs text-slate-500">還沒填：{formMissing.join('、')}</p>}
                         </div>
@@ -541,9 +554,9 @@ export default function FinancePage() {
                                                                         <button
                                                                             onClick={() => handleClose(a)}
                                                                             disabled={busy}
-                                                                            className="shrink-0 bg-slate-800 text-white px-3 py-1 rounded font-bold disabled:opacity-40"
+                                                                            className="shrink-0 bg-slate-800 hover:bg-slate-900 text-white px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
                                                                         >
-                                                                            {a.amount < 0 ? '已退款' : '已收到'}
+                                                                            {a.amount < 0 ? '✓ 標記已退款' : '✓ 標記已收到'}
                                                                         </button>
                                                                     </div>
                                                                 </div>
@@ -561,9 +574,9 @@ export default function FinancePage() {
                                                                     <button
                                                                         onClick={() => handleCloseGroup(p.name, g.boxCode, g.items, key)}
                                                                         disabled={busy}
-                                                                        className="w-full sm:w-auto shrink-0 bg-white border border-slate-800 text-slate-800 px-3 py-1.5 rounded font-bold disabled:opacity-40"
+                                                                        className="w-full sm:w-auto shrink-0 bg-white border border-slate-800 hover:bg-slate-50 text-slate-800 px-3 py-1.5 rounded-lg font-bold disabled:opacity-40"
                                                                     >
-                                                                        這盒全部{refund ? '已退款' : '已收到'}（{g.items.length} 筆）
+                                                                        這盒全部標記{refund ? '已退款' : '已收到'}（{g.items.length} 筆）
                                                                     </button>
                                                                 </div>
                                                             )}

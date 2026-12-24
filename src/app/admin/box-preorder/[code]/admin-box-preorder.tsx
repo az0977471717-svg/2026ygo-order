@@ -120,7 +120,14 @@ export default function AdminBoxPreorder() {
             missing.length > 0
                 ? `實到 ${arrivedNum} 盒，依號碼牌配盒；${missing.length} 盒這次沒到貨。\n最終每盒團購價 ${money(price)}。\n\n公布後群友就能結帳，價格不能再改。`
                 : `全數到貨（${arrivedNum} 盒），最終每盒團購價 ${money(price)}。\n\n公布後群友就能結帳，價格不能再改。`
-        if (await ask(text, { title: '公布到貨並定版', confirmText: '公布並定版' })) await patch({ action: 'arrive', arrived: arrivedNum, finalPrice: price }, '公布到貨')
+        if (
+            await ask(text, {
+                title: '公布到貨並開放結帳',
+                confirmText: '公布並開放結帳',
+                cancelText: '先再檢查',
+            })
+        )
+            await patch({ action: 'arrive', arrived: arrivedNum, finalPrice: price }, '公布到貨')
     }
     const submitReturn = async () => {
         if (!returning) return
@@ -199,20 +206,40 @@ export default function AdminBoxPreorder() {
 
                 {/* 流程按鈕 */}
                 {data.isAdmin && phase === 'DRAFT' && (
-                    <button disabled={busy} onClick={() => void patch({ action: 'open' }, '開放喊單')} className="w-full bg-slate-800 text-white rounded-xl py-3 font-bold text-sm disabled:opacity-40">
-                        開放喊單
+                    <button
+                        disabled={busy}
+                        onClick={async () => {
+                            if (
+                                await ask('確定開放這盒整盒預購給群友喊單？\n到開放時間後群友就能在大廳看到並喊盒。', {
+                                    title: '開放整盒喊單',
+                                    confirmText: '開放給群友',
+                                    cancelText: '先不開放',
+                                })
+                            )
+                                await patch({ action: 'open' }, '開放喊單')
+                        }}
+                        className="w-full bg-sky-600 hover:bg-sky-700 text-white rounded-xl py-3 font-bold text-sm disabled:opacity-40"
+                    >
+                        🚀 開放給群友喊單
                     </button>
                 )}
                 {data.isAdmin && (phase === 'OPEN' || phase === 'SCHEDULED' || (phase === 'ORDERED' && sale.status === 'OPEN')) && (
                     <button
                         disabled={busy}
                         onClick={async () => {
-                            if (await ask(`截單叫貨：全團 ${sale.total} 盒。\n之後群友不能自己改，有需要由店長代為退盒。`, { title: '截單叫貨', confirmText: '截單叫貨' }))
+                            if (
+                                await ask(`截單叫貨：全團 ${sale.total} 盒。\n截單後群友不能再修改或取消喊單，後續僅能由店長代為退盒。`, {
+                                    title: '截單叫貨',
+                                    confirmText: '截單叫貨',
+                                    cancelText: '先不截單',
+                                    danger: true,
+                                })
+                            )
                                 await patch({ action: 'close' }, '截單叫貨')
                         }}
-                        className="w-full bg-slate-800 text-white rounded-xl py-3 font-bold text-sm disabled:opacity-40"
+                        className="w-full border border-amber-500 bg-white hover:bg-amber-50 text-amber-800 rounded-xl py-3 font-bold text-sm disabled:opacity-40"
                     >
-                        截單叫貨
+                        🔒 截單叫貨（鎖定群友喊單）
                     </button>
                 )}
                 {data.isAdmin && phase === 'ORDERED' && (
@@ -268,55 +295,107 @@ export default function AdminBoxPreorder() {
                                 {o.paidConfirmedAt && <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">已收款</span>}
                                 {o.deliveredAt && <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800">已交盒</span>}
                             </div>
-                            <div className="flex flex-wrap gap-1.5">
-                                {phase !== 'ARCHIVED' && returnMax(o) > 0 && (data.isAdmin || !o.adminOnly) && (
-                                    <button onClick={() => setReturning({ order: o, count: 1 })} className="text-xs border rounded-lg px-2.5 py-1.5 hover:bg-slate-50">
-                                        代為退盒
-                                    </button>
-                                )}
-                                {data.isAdmin && !o.checkedOutAt && phase !== 'ARCHIVED' && (
-                                    <button onClick={() => setOverriding({ order: o, price: o.override != null ? String(o.override) : '' })} className="text-xs border rounded-lg px-2.5 py-1.5 hover:bg-slate-50">
-                                        🔒 改單價
-                                    </button>
-                                )}
-                                {sale.allocatedAt && !o.checkedOutAt && o.allocated > 0 && o.total !== null && !o.disabled && (
-                                    <button
-                                        onClick={async () => {
-                                            if (await ask(`替「${o.name}」結帳：${o.allocated} 盒、${money(o.total!)}？`, { title: '代結帳', confirmText: '結帳' }))
-                                                await orderAction({ action: 'checkout', orderId: o.orderId, expectedTotal: o.total }, '代結帳')
-                                        }}
-                                        className="text-xs border rounded-lg px-2.5 py-1.5 hover:bg-slate-50"
-                                    >
-                                        代結帳
-                                    </button>
-                                )}
-                                {o.checkedOutAt && !o.paidConfirmedAt && o.total !== null && (
-                                    <button
-                                        onClick={async () => {
-                                            if (await ask(`確認收到「${o.name}」${money(o.total!)}？`, { title: '確認收款', confirmText: '確認收款' }))
-                                                await orderAction({ action: 'confirmPaid', orderId: o.orderId }, '確認收款')
-                                        }}
-                                        className="text-xs border rounded-lg px-2.5 py-1.5 hover:bg-slate-50"
-                                    >
-                                        確認收款
-                                    </button>
-                                )}
-                                {data.isAdmin && o.paidConfirmedAt && (
-                                    <button
-                                        onClick={async () => {
-                                            if (await ask(`取消「${o.name}」的收款確認？`, { title: '取消收款', confirmText: '取消收款', danger: true }))
-                                                await orderAction({ action: 'cancelPaid', orderId: o.orderId }, '取消收款')
-                                        }}
-                                        className="text-xs border rounded-lg px-2.5 py-1.5 hover:bg-slate-50"
-                                    >
-                                        取消收款
-                                    </button>
-                                )}
-                                {sale.allocatedAt && o.allocated > 0 && (
-                                    <button onClick={() => void orderAction({ action: o.deliveredAt ? 'undeliver' : 'deliver', orderId: o.orderId }, o.deliveredAt ? '取消交盒' : '已交盒')} className="text-xs border rounded-lg px-2.5 py-1.5 hover:bg-slate-50">
-                                        {o.deliveredAt ? '取消交盒' : '已交盒'}
-                                    </button>
-                                )}
+                            {/* 訂單動作主次分層：右側推進（代結帳／確認收款／標記已交盒），左側隔離逆向與進階操作（退盒／改單價／取消） */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {phase !== 'ARCHIVED' && returnMax(o) > 0 && (data.isAdmin || !o.adminOnly) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setReturning({ order: o, count: 1 })}
+                                            className="text-xs font-bold text-red-700 underline underline-offset-2 px-1 py-1"
+                                        >
+                                            代為退盒
+                                        </button>
+                                    )}
+                                    {data.isAdmin && !o.checkedOutAt && phase !== 'ARCHIVED' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setOverriding({ order: o, price: o.override != null ? String(o.override) : '' })}
+                                            className="text-xs border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg px-2 py-1"
+                                        >
+                                            🔒 改單價
+                                        </button>
+                                    )}
+                                    {data.isAdmin && o.paidConfirmedAt && (
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                if (
+                                                    await ask(`取消「${o.name}」的收款確認？`, {
+                                                        title: '取消收款確認',
+                                                        confirmText: '取消收款',
+                                                        cancelText: '維持已收款',
+                                                        danger: true,
+                                                    })
+                                                )
+                                                    await orderAction({ action: 'cancelPaid', orderId: o.orderId }, '取消收款')
+                                            }}
+                                            className="text-xs text-slate-500 underline underline-offset-2 px-1 py-1"
+                                        >
+                                            取消收款
+                                        </button>
+                                    )}
+                                    {sale.allocatedAt && o.allocated > 0 && o.deliveredAt && (
+                                        <button
+                                            type="button"
+                                            onClick={() => void orderAction({ action: 'undeliver', orderId: o.orderId }, '取消交盒')}
+                                            className="text-xs text-slate-500 underline underline-offset-2 px-1 py-1"
+                                        >
+                                            取消交盒
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                    {sale.allocatedAt && o.allocated > 0 && !o.deliveredAt && (
+                                        <button
+                                            type="button"
+                                            onClick={() => void orderAction({ action: 'deliver', orderId: o.orderId }, '標記已交盒')}
+                                            className={`text-xs rounded-lg px-2.5 py-1.5 font-bold ${
+                                                o.paidConfirmedAt
+                                                    ? 'border border-violet-600 bg-violet-50 hover:bg-violet-100 text-violet-800'
+                                                    : 'border border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                                            }`}
+                                        >
+                                            📦 標記已交盒
+                                        </button>
+                                    )}
+                                    {sale.allocatedAt && !o.checkedOutAt && o.allocated > 0 && o.total !== null && !o.disabled && (
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                if (
+                                                    await ask(`替「${o.name}」結帳：${o.allocated} 盒、${money(o.total!)}？`, {
+                                                        title: '代群友結帳',
+                                                        confirmText: '確定代結帳',
+                                                        cancelText: '先不結帳',
+                                                    })
+                                                )
+                                                    await orderAction({ action: 'checkout', orderId: o.orderId, expectedTotal: o.total }, '代結帳')
+                                            }}
+                                            className="text-xs bg-slate-800 hover:bg-slate-900 text-white rounded-lg px-3 py-1.5 font-bold"
+                                        >
+                                            代結帳
+                                        </button>
+                                    )}
+                                    {o.checkedOutAt && !o.paidConfirmedAt && o.total !== null && (
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                if (
+                                                    await ask(`確認收到「${o.name}」${money(o.total!)}？\n確認後會標記為已收款（記帳用途，可隨時取消收款）。`, {
+                                                        title: '確認收款',
+                                                        confirmText: '確認已收款',
+                                                        cancelText: '還沒收到',
+                                                    })
+                                                )
+                                                    await orderAction({ action: 'confirmPaid', orderId: o.orderId }, '確認收款')
+                                            }}
+                                            className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 font-bold"
+                                        >
+                                            ✓ 確認收款
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                             {returning?.order.orderId === o.orderId && (
                                 <div className="border-t pt-2 space-y-2 text-xs">
@@ -364,11 +443,19 @@ export default function AdminBoxPreorder() {
                     <button
                         disabled={busy}
                         onClick={async () => {
-                            if (await ask('結束這次整盒預購？結束後不能再退盒、結帳。', { title: '結束整盒預購', confirmText: '結束', danger: true })) await patch({ action: 'archive' }, '結束整盒預購')
+                            if (
+                                await ask('結束這次整盒預購？結束後不能再退盒或結帳，且這盒無法重開整盒預購（紀錄會保留）。', {
+                                    title: '結束整盒預購',
+                                    confirmText: '確定結束整盒預購',
+                                    cancelText: '先不結束',
+                                    danger: true,
+                                })
+                            )
+                                await patch({ action: 'archive' }, '結束整盒預購')
                         }}
-                        className="w-full border rounded-xl py-2.5 font-bold text-sm bg-white disabled:opacity-40"
+                        className="w-full border border-red-300 bg-white hover:bg-red-50 text-red-700 rounded-xl py-2.5 font-bold text-sm disabled:opacity-40"
                     >
-                        結束整盒預購
+                        結束整盒預購（不可重開）
                     </button>
                 )}
             </div>

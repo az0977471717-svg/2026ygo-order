@@ -314,8 +314,10 @@ export default function Settings() {
         if (
             closeNow &&
             !(await ask(`確定現在就截止預購？\n儲存後立即截單，群友就不能再下單或取消，等你公布配卡後才能買現貨。`, {
+                title: '立即截止預購',
                 danger: true,
                 confirmText: '立即截單',
+                cancelText: '先不截單',
             }))
         )
             return
@@ -378,10 +380,17 @@ export default function Settings() {
         }
         const msg = publish
             ? new Date() < new Date(box.openAt ?? 0)
-                ? `確定公開 ${code} 給玩家？\n還沒到開放時間：玩家在 ${opens} 開放後才會在大廳看到此卡盒並下單，開放前看不到。`
-                : `確定公開 ${code} 給玩家？\n玩家會在大廳看到此卡盒，現在就可以下單。`
-            : `確定取消公開 ${code}？\n玩家會看不到此卡盒（目前還沒有人下單）。`
-        if (!(await ask(msg, { confirmText: publish ? '公開' : '取消公開' }))) return
+                ? `確定公開 ${code} 給群友？\n還沒到開放時間：群友在 ${opens} 開放後才會在大廳看到此卡盒並下單，開放前看不到。`
+                : `確定公開 ${code} 給群友？\n群友會在大廳看到此卡盒，現在就可以下單。`
+            : `確定取消公開 ${code}？\n群友會看不到此卡盒（目前還沒有人下單）。`
+        if (
+            !(await ask(msg, {
+                title: publish ? '公開預購給群友' : '取消公開預購',
+                confirmText: publish ? '公開給群友' : '取消公開',
+                cancelText: publish ? '先不公開' : '維持公開',
+            }))
+        )
+            return
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}/publish`, {
@@ -411,8 +420,16 @@ export default function Settings() {
             }
         }
         const riskPrefix = risks.length > 0 ? `【高風險警告】\n${risks.join('\n')}\n\n` : ''
-        const msg = `${riskPrefix}確定結束 ${code} 的單卡預購？\n結束後群友只能結帳（已定版的情況），不能再下單、取消或退卡，大廳也不再顯示；資料全部保留在販售紀錄。\n結束後不能再開單卡預購（一盒一次），剩下的卡可以在「露天・庫存」上露天。`
-        if (!(await ask(msg, { title: risks.length > 0 ? '高風險操作確認' : undefined, danger: true, confirmText: '確定結束這次預購' }))) return
+        const msg = `${riskPrefix}確定結束 ${code} 的單卡預購？\n結束後群友只能結帳（已定版的情況），不能再下單、取消或退卡，大廳也不再顯示；資料全部保留在販售紀錄。\n結束後不能再開單卡預購（一盒一次），剩下的卡可以在「庫存與露天」上露天。`
+        if (
+            !(await ask(msg, {
+                title: risks.length > 0 ? '高風險操作確認' : '結束單卡預購',
+                danger: true,
+                confirmText: '確定結束預購',
+                cancelText: '先不結束',
+            }))
+        )
+            return
         const ok = await run(
             () =>
                 fetch(`/api/admin/boxes/${encodeURIComponent(code)}/archive`, {
@@ -592,10 +609,10 @@ export default function Settings() {
 
                 {pre && (
                 <div className={tab === 'settings' ? 'space-y-4' : 'hidden'}>
-                {/* 公開給玩家 */}
+                {/* 公開給群友 */}
                 {pre && isDraft ? (
                     <section id="publish" className="scroll-mt-32 bg-sky-50 p-5 rounded-xl shadow-sm space-y-3 border border-sky-300">
-                        <h2 className="font-bold text-sm text-sky-800">🚀 單卡預購準備中：玩家還看不到此卡盒</h2>
+                        <h2 className="font-bold text-sm text-sky-800">🚀 單卡預購準備中：群友還看不到此卡盒</h2>
                         <ul className="text-xs text-sky-900 space-y-0.5">
                             <li>
                                 {box.cardCount > 0 ? '✅' : '⬜'} 卡片：{box.cardCount} 張
@@ -613,7 +630,7 @@ export default function Settings() {
                                             ? ''
                                             : new Date() >= new Date(box.openAt)
                                               ? '（公開後馬上可以下單）'
-                                              : '（公開後，到開放時間玩家才會在大廳看到）'}
+                                              : '（公開後，到開放時間群友才會在大廳看到）'}
                                     </li>
                                     <li className={closePassed ? 'text-red-700 font-bold' : ''}>
                                         🕒 截止時間：{new Date(box.closeAt).toLocaleString()}
@@ -627,9 +644,9 @@ export default function Settings() {
                         <button
                             onClick={() => handlePublish(true)}
                             disabled={busy || box.cardCount === 0 || !box.openAt || !box.closeAt || closePassed}
-                            className="w-full bg-sky-600 text-white py-2 rounded-lg font-bold text-sm disabled:opacity-40"
+                            className="w-full bg-sky-600 hover:bg-sky-700 text-white py-2.5 rounded-lg font-bold text-sm disabled:opacity-40"
                         >
-                            🚀 公開給玩家
+                            🚀 公開給群友
                         </button>
                     </section>
                 ) : (
@@ -739,9 +756,9 @@ export default function Settings() {
                             <button
                                 onClick={handleArchive}
                                 disabled={busy || box.pendingReturns > 0}
-                                className="w-full bg-gray-700 text-white py-2 rounded-lg font-bold text-xs disabled:opacity-40"
+                                className="w-full border border-red-300 bg-white hover:bg-red-50 text-red-700 py-2.5 rounded-lg font-bold text-xs disabled:opacity-40"
                             >
-                                🏁 結束這次預購
+                                結束單卡預購（不可重開）
                             </button>
                         </>
                     )}

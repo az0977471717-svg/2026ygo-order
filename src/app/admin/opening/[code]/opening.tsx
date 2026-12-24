@@ -224,7 +224,7 @@ export default function Opening() {
             if (typeof data.error === 'string' && data.error.startsWith('以下品項不能調低')) {
                 const go = await ask(`${data.error.replaceAll('。', '。\n')}\n\n這次的張數都沒有存，輸入還在。`, {
                     title: '開出張數不能調低',
-                    confirmText: '到露天・庫存',
+                    confirmText: '到庫存與露天',
                     cancelText: '先不用',
                 })
                 if (go) router.push(`/admin/ruten/${encodeURIComponent(code)}`)
@@ -294,12 +294,20 @@ export default function Opening() {
         const msg =
             prefillWarn +
             (isPublished
-                ? '已經公布過配卡結果，確定要依目前的開出張數重新計算並公布？玩家看到的結果會跟著改變。\n\n分卡分組連結會失效，需要重新產生。'
+                ? '已經公布過配卡結果，確定要依目前的開出張數重新計算並公布？群友看到的結果會跟著改變。\n\n分卡分組連結會失效，需要重新產生。'
                 : demandRows.length === 0
                   ? // 截單後沒人訂：公布後開出的卡全部算庫存，定版後可開群內現貨、導出露天；不公布的話卡盒會一直停在配卡中
-                    '這盒目前沒有人訂購。確定公布？\n\n公布後開出的卡全部算庫存，定版後可在「露天・庫存」開群內現貨、導出露天（沒填開出張數的品項不算庫存）。'
-                  : '確定公布配卡結果？公布後玩家就能在卡盒頁看到自己配到哪些卡。')
-        if (!(await ask(msg))) return
+                    '這盒目前沒有人訂購。確定公布？\n\n公布後開出的卡全部算庫存，定版後可在「庫存與露天」開群內現貨、導出露天（沒填開出張數的品項不算庫存）。'
+                  : '公布後，群友會立刻在卡盒頁和「我的訂單」看到自己配到哪些卡。')
+        if (
+            !(await ask(msg, {
+                title: isPublished ? '重新公布配卡結果？' : '公布配卡結果給群友？',
+                confirmText: isPublished ? '重新公布配卡' : '公布給群友',
+                cancelText: isPublished ? '先不重新公布' : '先再檢查',
+                danger: isPublished,
+            }))
+        )
+            return
         setSaving(true)
         try {
             if (!(await save(reasonText))) return

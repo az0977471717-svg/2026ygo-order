@@ -30,7 +30,7 @@ const BOX_TABS = [
     { seg: 'orders', icon: '📋', short: '明細', full: '訂購明細' },
     { seg: 'opening', icon: '🎴', short: '配卡', full: '開盒配卡' },
     { seg: 'bills', icon: '💰', short: '定價', full: '定價與費用' },
-    { seg: 'ruten', icon: '📦', short: '庫存', full: '庫存（群內現貨・露天）' },
+    { seg: 'ruten', icon: '📦', short: '庫存', full: '庫存與露天' },
     { seg: 'returns', icon: '↩️', short: '退卡', full: '退卡申請' },
 ] as const
 const BOX_SEGS: readonly string[] = BOX_TABS.map((t) => t.seg)

@@ -126,7 +126,11 @@ export function DialogHost() {
                             type="button"
                             ref={cancelRef}
                             onClick={() => close(entry, false)}
-                            className="flex-1 border border-gray-300 text-gray-700 py-2.5 rounded-lg font-bold text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            className={`flex-1 py-2.5 rounded-lg font-bold text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                                danger
+                                    ? 'bg-slate-800 hover:bg-slate-900 text-white'
+                                    : 'border border-gray-300 text-gray-700 hover:bg-gray-50'
+                            }`}
                         >
                             {entry.options.cancelText ?? '取消'}
                         </button>

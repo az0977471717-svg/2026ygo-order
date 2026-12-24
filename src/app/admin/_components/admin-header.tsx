@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import MaintenanceBanner from './maintenance-banner'
-import AdminNav, { boxPageOf, useNavData, type GridItem } from './admin-nav'
+import AdminNav, { boxPageOf, useNavData } from './admin-nav'
 import BoxBar from './box-bar'
 
 // 後台各頁共用的頁首；子頁面的返回連結帶上卡盒 / 周邊代號，回到總覽時維持原本選的項目
@@ -52,13 +52,7 @@ export default function AdminHeader({
     const boxPage = boxPageOf(pathname)
     const nav = useNavData(boxPage?.code ?? null)
     const resolvedBackLabel = backLabel ?? (boxPage ? '總覽' : '清單')
-    // 店的頁面：說明與返回接在分頁那一排後面
-    const trailing: GridItem[] = [
-        { key: 'help', href: '/help#admin', icon: '❓', label: '說明', full: '說明', active: false },
-        ...(backHref
-            ? [{ key: 'back', href: backHref, icon: '←', label: resolvedBackLabel, full: `回${resolvedBackLabel}`, active: false, fullReload: backFullReload }]
-            : []),
-    ]
+    const BackTag = backFullReload ? 'a' : Link
 
     const headerRef = useRef<HTMLElement>(null)
     const spacerRef = useRef<HTMLDivElement>(null)
@@ -107,9 +101,35 @@ export default function AdminHeader({
                         </div>
                     </div>
                 ) : (
-                    <div data-collapse className="scroll-collapse">
-                        <h1 className="text-lg font-bold scroll-line">{title}</h1>
-                        {subtitle && <p className="text-xs text-slate-300 scroll-line mt-0.5">{subtitle}</p>}
+                    <div>
+                        {/* 全店頁首與卡盒頁對齊：左上固定返回／離開，右上固定 ❓ 說明，下方分頁列只放後台功能 */}
+                        <div className="flex items-center gap-2">
+                            {backHref && (
+                                <BackTag
+                                    href={backHref}
+                                    title={`回${resolvedBackLabel}`}
+                                    aria-label={`回${resolvedBackLabel}`}
+                                    className="shrink-0 inline-flex items-center gap-1 h-9 px-2.5 rounded-lg bg-slate-700 text-slate-100 hover:bg-slate-600 text-xs font-bold whitespace-nowrap"
+                                >
+                                    <span aria-hidden>←</span>
+                                    <span>{resolvedBackLabel}</span>
+                                </BackTag>
+                            )}
+                            <h1 className="flex-1 min-w-0 text-base sm:text-lg font-bold truncate text-center">{title}</h1>
+                            <Link
+                                href="/help#admin"
+                                title="後台說明"
+                                aria-label="後台說明"
+                                className="shrink-0 w-9 h-9 rounded-lg bg-slate-700 text-slate-100 hover:bg-slate-600 flex items-center justify-center text-sm"
+                            >
+                                ❓
+                            </Link>
+                        </div>
+                        {subtitle && (
+                            <div data-collapse className="scroll-collapse">
+                                <p className="text-xs text-slate-300 scroll-line pt-1.5 text-center">{subtitle}</p>
+                            </div>
+                        )}
                     </div>
                 )}
                 {boxPage && subtitle && (
@@ -117,8 +137,8 @@ export default function AdminHeader({
                         <p className="text-xs text-slate-300 scroll-line pt-2">{subtitle}</p>
                     </div>
                 )}
-                <div className="header-anim" style={{ marginTop: boxPage ? '8px' : 'calc((1 - var(--p, 0)) * 12px)' }}>
-                    <AdminNav pathname={pathname} counts={nav} trailing={boxPage ? [] : trailing} />
+                <div className="header-anim" style={{ marginTop: boxPage ? '8px' : 'calc(10px - 2px * var(--p, 0))' }}>
+                    <AdminNav pathname={pathname} counts={nav} />
                 </div>
                 {children && <div className="flex flex-wrap gap-2 mt-2">{children}</div>}
                 {/* 維護中提醒（貼齊下緣） */}

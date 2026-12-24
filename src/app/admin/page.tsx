@@ -219,54 +219,37 @@ export default function AdminPage() {
                     </div>
                 ) : (
                     <>
-                        {/* 目前卡盒 / 周邊 ＋ 左側「← 清單」與右側切換：選中某個項目時能單手直接回清單 */}
+                        {/* 目前卡盒 / 周邊：點「換一盒 ▾」或上方分頁「📋 清單」即可回清單，避免重複按鈕 */}
                         {box && (
-                            <div className="flex items-stretch gap-2">
-                                {!picking && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setPicking(true)
-                                            window.history.replaceState(null, '', '/admin')
-                                            window.scrollTo(0, 0)
-                                        }}
-                                        aria-label="回清單"
-                                        className="shrink-0 flex flex-col items-center justify-center gap-0.5 px-3 rounded-xl bg-slate-800 text-white hover:bg-slate-700 font-bold text-xs shadow-sm"
-                                    >
-                                        <span aria-hidden className="text-base leading-none">
-                                            ←
-                                        </span>
-                                        <span>清單</span>
-                                    </button>
-                                )}
-                                <button
-                                    type="button"
-                                    onClick={() => setPicking((p) => !p)}
-                                    aria-expanded={picking}
-                                    className={`flex-1 min-w-0 flex items-center gap-3 text-left rounded-xl px-3 py-2 ${currentBoxColor(box)}`}
-                                >
-                                    <CurrentBox code={box.code} box={box} />
-                                    <span className="shrink-0 text-xs font-bold bg-white/70 rounded px-2 py-1">
-                                        切換 <span className={`inline-block transition-transform ${picking ? 'rotate-180' : ''}`}>▼</span>
-                                    </span>
-                                </button>
-                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setPicking((p) => !p)}
+                                aria-expanded={picking}
+                                className={`w-full flex items-center gap-3 text-left rounded-xl px-3 py-2 ${currentBoxColor(box)}`}
+                            >
+                                <CurrentBox code={box.code} box={box} />
+                                <span className="shrink-0 text-xs font-bold bg-white/80 rounded px-2 py-1">
+                                    換一盒 <span className={`inline-block transition-transform ${picking ? 'rotate-180' : ''}`}>▾</span>
+                                </span>
+                            </button>
                         )}
 
                         {picking || !box ? (
                             <div className="bg-white p-3 rounded-xl shadow-sm border border-slate-200 space-y-2">
-                                {/* 沒選卡盒（第一次進來）：大字問句＋說明選了會怎樣；切換時精簡成一行 */}
-                                {box ? (
-                                    <p className="text-sm font-bold text-slate-700">切換卡盒 / 周邊</p>
-                                ) : (
-                                    <div className="space-y-1">
-                                        <h2 className="text-xl font-black text-slate-800">要處理什麼？</h2>
-                                        <p className="text-xs text-gray-600 leading-relaxed">
-                                            管理遊戲王卡盒型錄與周邊（第一層卡套、卡盒、備牌盒等）。點一下即可看販售狀態或上架。
-                                        </p>
-                                    </div>
-                                )}
-                                <BoxList boxes={boxes} value={selectedCode} onSelect={select} canAdd={admin} listClassName="max-h-[60vh]" />
+                                <BoxList
+                                    boxes={boxes}
+                                    value={selectedCode}
+                                    onSelect={select}
+                                    canAdd={admin}
+                                    listClassName="max-h-[60vh]"
+                                    headerLeft={
+                                        box ? (
+                                            <p className="text-sm font-bold text-slate-700">切換卡盒 / 周邊</p>
+                                        ) : (
+                                            <h2 className="text-lg font-black text-slate-800">要處理哪一盒？</h2>
+                                        )
+                                    }
+                                />
                             </div>
                         ) : (
                             <>
@@ -404,7 +387,7 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
             hint: box.allocatedAt ? '依會員・號碼牌分卡' : '依會員・號碼牌查看',
         },
         { href: `/admin/opening/${enc}`, icon: '🎴', label: '開盒配卡', hint: box.allocatedAt ? '已公布配卡' : '填開出張數・公布' },
-        { href: `/admin/bills/${enc}`, icon: '💰', label: '定價與費用', hint: '單價・玩家費用' },
+        { href: `/admin/bills/${enc}`, icon: '💰', label: '定價與費用', hint: '單價・群友費用' },
         {
             href: `/admin/returns/${enc}`,
             icon: '↩️',
@@ -486,7 +469,7 @@ function InventoryCard({ code, stock, itemMode, shop }: { code: string; stock: B
             </span>
             <span className="flex-1 min-w-0">
                 <span className="flex flex-wrap items-center gap-1.5 font-black text-slate-800">
-                    庫存
+                    庫存與露天
                     {shop && (() => {
                         const chip = saleChip(shop)
                         return <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${chip.className}`}>{chip.label}</span>

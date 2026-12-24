@@ -54,7 +54,7 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
     // 下一步（只挑一個最該做的）
     let next: Next
     if (isArchived)
-        next = { title: '單卡預購已結束', text: '群友只能結帳；剩下的卡可以在「露天・庫存」上露天', href: `/admin/orders/${enc}`, action: '訂購明細', tone: 'archived' }
+        next = { title: '單卡預購已結束', text: '群友只能結帳；剩下的卡可以在「庫存與露天」上露天', href: `/admin/orders/${enc}`, action: '訂購明細', tone: 'archived' }
     else if (isDraft && stats.cardCount === 0)
         next = {
             title: '先匯入卡表',
@@ -64,7 +64,7 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
             tone: 'warn',
         }
     else if (isDraft)
-        next = { title: '公開給玩家', text: '公開後，到開放時間群友就能預購', href: `${settings}#publish`, action: '公開', tone: 'info' }
+        next = { title: '公開給群友', text: '公開後，到開放時間群友就能預購', href: `${settings}#publish`, action: '公開給群友', tone: 'info' }
     else if (notYetOpen)
         next = {
             title: '等待開放',
@@ -78,14 +78,14 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
     else if (!allocated) next = { title: '開盒配卡', text: '填開出張數並公布', href: `/admin/opening/${enc}`, action: '開盒配卡', tone: 'info' }
     else if (!priced)
         next = locked
-            ? { title: `⚠️ ${unpriced} 個品項未定價`, text: '這些卡玩家結不了帳', href: `/admin/bills/${enc}`, action: '去定價', tone: 'warn' }
+            ? { title: `⚠️ ${unpriced} 個品項未定價`, text: '這些卡群友結不了帳', href: `/admin/bills/${enc}`, action: '去定價', tone: 'warn' }
             : { title: '定價定版', text: '有人訂的品項都定價、定版後才能結帳', href: `/admin/bills/${enc}`, action: '去定價', tone: 'info' }
     else if (!exported)
         next = {
             title: '庫存轉露天',
             text: '剩下的卡導出露天；群內現貨加購可以繼續開著',
             href: `/admin/ruten/${enc}`,
-            action: '露天・庫存',
+            action: '庫存與露天',
             tone: 'info',
         }
     else

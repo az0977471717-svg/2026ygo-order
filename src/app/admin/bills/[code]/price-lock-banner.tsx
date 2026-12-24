@@ -31,7 +31,7 @@ export default function PriceLockBanner({
                 <span className="text-emerald-800">
                     🔒 已於 {new Date(lockedAt).toLocaleString()} 定版
                     <span className="block text-[11px] text-emerald-700">
-                        玩家可以結帳；要改價請按各品項的「改價」並填寫原因。還沒定價的品項（例如庫存）可以直接填價格儲存。
+                        群友可以結帳；要改價請按各品項的「改價」並填寫原因。還沒定價的品項（例如庫存）可以直接填價格儲存。
                     </span>
                     {unpricedLeftovers > 0 && (
                         <span className="block mt-1 text-xs font-bold text-amber-700">
@@ -55,27 +55,27 @@ export default function PriceLockBanner({
     return (
         <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-bold text-slate-700">🔓 價格尚未定版</span>
+                <span className="text-sm font-bold text-slate-700">🔓 尚未開放結帳</span>
                 {!readOnly && (
                 <button
                     onClick={() => onLock(true)}
                     disabled={busy || dirty || unpricedDemandRows > 0 || !!lockDenial}
-                    className="shrink-0 bg-emerald-600 text-white px-4 py-1.5 rounded-lg font-bold text-sm disabled:opacity-40"
+                    className="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg font-bold text-sm disabled:opacity-40"
                 >
-                    🔒 定版價格
+                    🔒 定版並開放結帳
                 </button>
                 )}
             </div>
             <p className="text-[11px] text-gray-500">
                 {readOnly
-                    ? '價格由管理員設定與定版；定版後玩家才能結帳。'
+                    ? '價格由管理員設定與定版；定版後群友才能結帳。'
                     : lockDenial
                     ? `${lockDenial}。價格可以先填好儲存。`
                     : dirty
                     ? '有修改還沒儲存，請先儲存價格再定版。'
                     : unpricedDemandRows > 0
                       ? `還有 ${unpricedDemandRows} 個有人訂購的品項沒有定價，全部定價後才能定版。`
-                      : '玩家目前看到的是預估價格；定版後玩家才能結帳。'}
+                      : '群友目前看到的是預估價格；定版後群友才能結帳。'}
             </p>
         </div>
     )

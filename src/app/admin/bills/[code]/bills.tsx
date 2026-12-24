@@ -194,18 +194,19 @@ export default function Bills() {
         const early = lock && !!box && isEarlyLock(box)
         const deadline = formatReturnDeadline(returnDeadline(new Date())!)
         const msg = !lock
-            ? '確定解除定版？\n解除後可以自由改價，但玩家在重新定版前都不能結帳。'
+            ? '確定解除定版？\n解除後可以自由改價，但群友在重新定版前都不能結帳。'
             : early
               ? `還沒公布配卡，確定現在定版？\n退卡申請期限是定版當天，也就是 ${deadline}。群友可能還沒看到配卡結果就過了期限，建議公布配卡後再定版。`
-              : `確定定版價格？\n定版後玩家才能結帳，退卡申請期限是 ${deadline}。之後改價需要填原因，已結帳的玩家若多付會記一筆退款。`
+              : `確定定版價格並開放結帳？\n定版後群友就能結帳，退卡申請期限是 ${deadline}。之後改價需要填原因，已結帳的群友若多付會記一筆退款。`
         // 還有剩卡沒定價：不擋定版，但群友在剩卡加購買不到，講清楚
         const leftoverNote =
             lock && box && box.unpricedLeftoverCount > 0
                 ? `\n\n⚠️ 還有 ${box.unpricedLeftoverCount} 項庫存沒定價，群友在現貨加購會買不到；定版後可以直接補價格。`
                 : ''
         const ok = await ask(msg + leftoverNote, {
-            title: lock ? '定版價格' : '解除定版',
-            confirmText: early ? '仍要定版' : lock ? '定版' : '解除定版',
+            title: lock ? '定版價格並開放結帳' : '解除定版',
+            confirmText: early ? '仍要定版' : lock ? '定版並開放結帳' : '解除定版',
+            cancelText: lock ? '先不定版' : '維持定版',
             danger: early,
         })
         if (!ok) return
@@ -280,9 +281,10 @@ export default function Bills() {
 
     const handleDiscard = async () => {
         if (
-            await ask(`確定放棄這 ${Object.keys(drafts).length} 個品項尚未儲存的價格修改？`, {
-                title: '放棄修改',
-                confirmText: '放棄',
+            await ask(`確定還原這 ${Object.keys(drafts).length} 個品項尚未儲存的價格修改？`, {
+                title: '還原未儲存的修改',
+                confirmText: '還原修改',
+                cancelText: '繼續編輯',
                 danger: true,
             })
         ) {
@@ -448,18 +450,26 @@ export default function Bills() {
 
             {dirty && !readOnly && (
                 <div className="fixed bottom-0 inset-x-0 z-10 bg-white border-t shadow-lg px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] typing-hidden">
-                    <div className="max-w-2xl mx-auto flex items-center gap-3">
-                        <span className="text-sm text-gray-600 flex-1">已修改 {Object.keys(drafts).length} 個品項</span>
-                        <button onClick={handleDiscard} disabled={saving} className="text-sm text-gray-500 underline">
-                            放棄
-                        </button>
+                    <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
                         <button
-                            onClick={handleSave}
+                            type="button"
+                            onClick={handleDiscard}
                             disabled={saving}
-                            className="bg-slate-800 text-white px-6 py-2 rounded-lg font-bold text-sm disabled:opacity-50"
+                            className="border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg font-bold text-xs disabled:opacity-50"
                         >
-                            {saving ? '儲存中...' : '💾 儲存價格'}
+                            ↺ 還原修改
                         </button>
+                        <div className="flex items-center gap-2.5">
+                            <span className="text-xs font-bold text-amber-700">改了 {Object.keys(drafts).length} 項</span>
+                            <button
+                                type="button"
+                                onClick={handleSave}
+                                disabled={saving}
+                                className="bg-slate-800 hover:bg-slate-900 text-white px-5 py-2.5 rounded-lg font-bold text-sm disabled:opacity-50"
+                            >
+                                {saving ? '儲存中...' : '💾 儲存價格'}
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

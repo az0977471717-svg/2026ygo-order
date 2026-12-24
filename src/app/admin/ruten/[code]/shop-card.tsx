@@ -73,7 +73,14 @@ export function ShopCard({ code, admin, onChanged }: { code: string; admin: bool
     }
 
     const openNow = async () => {
-        if (!(await ask('現在公布群內現貨？群友會在大廳和卡盒頁看到現貨區，買了不能自己退（有問題找店長代為退卡）。', { confirmText: '公布' }))) return
+        if (
+            !(await ask('現在公布群內現貨？群友會在大廳和卡盒頁看到現貨區，買了不能自己退（有問題找店長代為退卡）。', {
+                title: '公布群內現貨',
+                confirmText: '立即公布',
+                cancelText: '先不公布',
+            }))
+        )
+            return
         await post({ action: 'open', openAt: null })
     }
     const schedule = async () => {
@@ -86,8 +93,17 @@ export function ShopCard({ code, admin, onChanged }: { code: string; admin: bool
     }
     const stop = async () => {
         const scheduled = info?.state === 'SCHEDULED'
-        const msg = scheduled ? '取消預約公布？' : '停止群內現貨？群友不能再下單；已下單還沒結帳的照樣可以結帳。之後可以再公布。'
-        if (!(await ask(msg, { confirmText: scheduled ? '取消預約' : '停止', danger: !scheduled }))) return
+        const msg = scheduled
+            ? '取消預約公布？之後隨時可以重新預約或立即公布。'
+            : '暫停群內現貨接單？群友將暫時無法下新單；已下單還沒結帳的照樣可以結帳，之後隨時可重新開放。'
+        if (
+            !(await ask(msg, {
+                title: scheduled ? '取消預約公布' : '暫停群內現貨接單',
+                confirmText: scheduled ? '取消預約' : '暫停接單',
+                cancelText: scheduled ? '保留預約' : '先維持開放',
+            }))
+        )
+            return
         await post({ action: 'stop' })
     }
 
@@ -106,8 +122,13 @@ export function ShopCard({ code, admin, onChanged }: { code: string; admin: bool
                     {state === 'STOPPED' && shop?.stoppedAt && `${fmt(shop.stoppedAt)} 停止`}
                 </span>
                 {admin && (state === 'OPEN' || state === 'SCHEDULED') && (
-                    <button type="button" onClick={() => void stop()} disabled={busy} className="ml-auto border rounded-lg px-2.5 py-1.5 text-xs text-slate-700">
-                        {state === 'SCHEDULED' ? '取消預約' : '停止'}
+                    <button
+                        type="button"
+                        onClick={() => void stop()}
+                        disabled={busy}
+                        className="ml-auto border border-slate-300 bg-white hover:bg-slate-50 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                    >
+                        {state === 'SCHEDULED' ? '取消預約' : '暫停接單'}
                     </button>
                 )}
             </div>

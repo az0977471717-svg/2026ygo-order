@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BOX_TABS, ITEM_GROUP_LABEL, boxChips, categoriesOf, groupByYear, inTab, matchBox, matchesCategory, pushRecent, type BoxStock, type BoxTab, type SaleSummary } from '@/lib/box/box-sales'
 import { CodeTag } from '@/app/_components/code-tag'
 import { categoryLabel, isItemMode } from '@/lib/box/category'
@@ -73,13 +73,15 @@ export default function BoxList({
     onSelect,
     autoFocus,
     canAdd = false,
+    headerLeft,
     listClassName = 'max-h-96',
 }: {
     boxes: BoxSummary[]
     value: string
     onSelect: (code: string) => void
     autoFocus?: boolean
-    canAdd?: boolean // 清單最下面給「＋ 新增型錄」（管理員）
+    canAdd?: boolean // 標題右側提供「＋ 新增型錄 ▾」下拉選單（管理員）
+    headerLeft?: ReactNode
     listClassName?: string
 }) {
     const [query, setQuery] = useState('')
@@ -87,6 +89,24 @@ export default function BoxList({
     const [category, setCategory] = useState<string | null>(null)
     const [limit, setLimit] = useState(PAGE)
     const [recent, setRecent] = useState<string[]>([])
+    const [addMenuOpen, setAddMenuOpen] = useState(false)
+    const addMenuRef = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+        if (!addMenuOpen) return
+        const onClickOutside = (e: MouseEvent) => {
+            if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) setAddMenuOpen(false)
+        }
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setAddMenuOpen(false)
+        }
+        document.addEventListener('mousedown', onClickOutside)
+        document.addEventListener('keydown', onKey)
+        return () => {
+            document.removeEventListener('mousedown', onClickOutside)
+            document.removeEventListener('keydown', onKey)
+        }
+    }, [addMenuOpen])
 
     useEffect(() => {
         // localStorage 只有瀏覽器有：載入後再讀
@@ -110,21 +130,51 @@ export default function BoxList({
 
     return (
         <div className="space-y-2.5">
-            {/* 置頂雙入口：一進後台第一眼就知道可以新增「卡盒型錄」或「周邊」 */}
-            {canAdd && (
-                <div className="grid grid-cols-2 gap-2">
-                    <Link
-                        href={`/admin/boxes/new?mode=catalog${qSuffix}`}
-                        className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-3 py-2.5 rounded-xl shadow-sm"
-                    >
-                        <span>🃏 ＋ 新增卡盒型錄</span>
-                    </Link>
-                    <Link
-                        href={`/admin/boxes/new?mode=item${qSuffix}`}
-                        className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-bold px-3 py-2.5 rounded-xl shadow-sm"
-                    >
-                        <span>📦 ＋ 新增周邊型錄</span>
-                    </Link>
+            {/* 標題列＋單一低干擾「＋ 新增型錄 ▾」入口：讓高頻搜尋與進行中卡盒留在第一眼 */}
+            {(headerLeft || canAdd) && (
+                <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">{headerLeft}</div>
+                    {canAdd && (
+                        <div ref={addMenuRef} className="relative shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setAddMenuOpen((v) => !v)}
+                                aria-expanded={addMenuOpen}
+                                aria-haspopup="menu"
+                                className="inline-flex items-center gap-1 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold px-3 py-2 rounded-lg"
+                            >
+                                <span>＋ 新增型錄</span>
+                                <span aria-hidden className={`text-[10px] transition-transform ${addMenuOpen ? 'rotate-180' : ''}`}>
+                                    ▾
+                                </span>
+                            </button>
+                            {addMenuOpen && (
+                                <div
+                                    role="menu"
+                                    className="absolute right-0 mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-lg p-1.5 z-20 space-y-0.5"
+                                >
+                                    <Link
+                                        role="menuitem"
+                                        href={`/admin/boxes/new?mode=catalog${qSuffix}`}
+                                        onClick={() => setAddMenuOpen(false)}
+                                        className="block rounded-lg px-3 py-2 hover:bg-slate-100"
+                                    >
+                                        <span className="block text-xs font-bold text-slate-800">🃏 新增卡盒型錄</span>
+                                        <span className="block text-[10px] text-slate-500">單卡預購、開盒配卡、整盒團</span>
+                                    </Link>
+                                    <Link
+                                        role="menuitem"
+                                        href={`/admin/boxes/new?mode=item${qSuffix}`}
+                                        onClick={() => setAddMenuOpen(false)}
+                                        className="block rounded-lg px-3 py-2 hover:bg-slate-100"
+                                    >
+                                        <span className="block text-xs font-bold text-slate-800">📦 新增周邊型錄</span>
+                                        <span className="block text-[10px] text-slate-500">卡套、卡盒、備牌盒現貨與露天</span>
+                                    </Link>
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 

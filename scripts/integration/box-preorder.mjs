@@ -228,5 +228,48 @@ async function runBoxExtra({ api, must, q, check, jars, stamp, T }) {
         !(w4Hist.boxOrders ?? []).some((b) => b.code === X) && (w1Hist.boxOrders ?? []).some((b) => b.code === X),
         JSON.stringify((w4Hist.boxOrders ?? []).map((b) => b.code))
     )
+    const disable = await runBoxDisable({ api, must, check, jars, stamp, T })
+    return { code: X, disable }
+}
+
+// 停用再核准恢復排隊、有人沒結帳不能結束
+// 另一盒 ZBXDxxxx；號碼牌：W4 #1 #2、W2 #3、W1 #4；實到 1 盒 → W4 #1 配到
+async function runBoxDisable({ api, must, check, jars, stamp, T }) {
+    const X = `ZBXD${stamp}`
+    const base = `/api/admin/boxes/${X}/box-preorder`
+    const mine = `/api/box/${X}/box-preorder`
+    const allocated = async (who) => (await must(who, 'GET', mine)).mine?.allocated ?? 0
+    await must('admin', 'POST', '/api/admin/boxes', { code: X, name: `整合測試整盒停用 ${X}`, releaseDate: new Date().toISOString() })
+    await must('admin', 'POST', base, { basePrice: 1000, tiers: [], openAt: new Date(Date.now() - 60_000).toISOString(), closeAt: new Date(Date.now() + 3_600_000).toISOString(), publish: true })
+    await must('W4', 'POST', mine, { qty: 2 })
+    await must('W2', 'POST', mine, { qty: 1 })
+    await must('W1', 'POST', mine, { qty: 1 })
+    await must('admin', 'PATCH', base, { action: 'close' })
+    await must('admin', 'PATCH', base, { action: 'arrive', arrived: 1, finalPrice: 1000 })
+
+    const early = await api('admin', 'PATCH', base, { action: 'archive' })
+    check(`${T}：結束`, '有人配到盒子還沒結帳（一般群友）不能結束', early.status === 409 && /還沒結帳/.test(early.data?.error ?? ''), early.data?.error)
+
+    // 停用 W4 → #1 退回，跳過 W4 自己的 #2，補給 W2 #3
+    await must('admin', 'PATCH', `/api/admin/users/${jars.W4.id}`, { status: 'DISABLED' })
+    await must('admin', 'PATCH', `/api/admin/users/${jars.W4.id}`, { status: 'APPROVED' })
+    check(`${T}：停用`, '停用退回跳過停用者自己排隊的號碼牌，補給下一位（W2）', (await allocated('W2')) === 1 && (await allocated('W4')) === 0)
+
+    // 代為退 W2 → 重新核准的 W4 #2 排在 W1 #4 前面，恢復排隊補到
+    const view = await must('admin', 'GET', base)
+    const w2 = view.orders.find((o) => o.userId === jars.W2.id).orderId
+    await must('admin', 'POST', `${base}/orders`, { action: 'return', orderId: w2, count: 1, reason: '整合測試：停用後恢復排隊' })
+    check(`${T}：停用`, '重新核准後沒配到的號碼牌恢復排隊（W4 #2 先於 W1 #4 補到）', (await allocated('W4')) === 1 && (await allocated('W1')) === 0)
+
+    await must('W4', 'POST', `${mine}/checkout`, { expectedTotal: 1000 })
+    const done = await api('admin', 'PATCH', base, { action: 'archive' })
+    const active = await must('W4', 'GET', '/api/my/orders')
+    const hist = await must('W4', 'GET', '/api/my/orders?history=1')
+    check(
+        `${T}：結束`,
+        '配到的都結帳後可以結束；我的訂單只出現在已結束、不在進行中',
+        done.data?.success && !(active.boxOrders ?? []).some((b) => b.code === X) && (hist.boxOrders ?? []).some((b) => b.code === X),
+        done.data?.error
+    )
     return { code: X }
 }

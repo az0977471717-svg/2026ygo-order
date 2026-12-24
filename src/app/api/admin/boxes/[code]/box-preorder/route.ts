@@ -177,10 +177,11 @@ export async function PATCH(request: Request, { params }: Params) {
                 const locked = await lockBox(tx, sale.id)
                 if (!locked || locked.status === 'ARCHIVED') throw new BoxConflict('已經結束了')
                 if (locked.allocatedAt) {
+                    // 結束後就不能結帳、退盒：配到盒子還沒結帳的（含停用會員）都要先處理完
                     const blocked = await tx.order.count({
-                        where: { saleId: sale.id, checkedOutAt: null, boxTickets: { some: { status: 'ACTIVE', isAllocated: true } }, user: { memberships: { some: { shopId, status: 'DISABLED' } } } },
+                        where: { saleId: sale.id, checkedOutAt: null, boxTickets: { some: { status: 'ACTIVE', isAllocated: true } } },
                     })
-                    if (blocked > 0) throw new BoxConflict(`還有 ${blocked} 位停用的會員配到盒子沒結帳，請先代為退盒`)
+                    if (blocked > 0) throw new BoxConflict(`還有 ${blocked} 位群友配到盒子還沒結帳，請先代結帳或代為退盒`)
                 }
                 await tx.sale.update({ where: { id: sale.id }, data: { status: 'ARCHIVED', statusBeforeArchive: locked.status } })
                 await log(tx, 'BOX_PREORDER_ARCHIVE', { status: locked.status }, undefined)

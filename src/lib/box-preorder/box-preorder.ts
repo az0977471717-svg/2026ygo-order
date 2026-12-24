@@ -60,10 +60,11 @@ export async function groupTotal(db: Db, saleId: number, shopId: string) {
 export const currentGroupPrice = (s: Pick<BoxSale, 'boxFinalPrice' | 'boxPrice' | 'boxTiers'>, total: number) =>
     s.boxFinalPrice ?? groupUnitPrice(total, s.boxPrice ?? 0, tiersOf(s))
 
-// 被代為退盒、停用退回過的群友（不再遞補給他）
+// 被店長代為退過盒的群友（不再遞補給他，免得剛退掉又補回來）
+// 停用退回不算：重新核准後，他沒配到的號碼牌恢復排隊（停用期間 allTickets 標 disabled，pickBackfill 會跳過）
 async function returnedUserIds(db: Db, saleId: number) {
     const rows = await db.boxTicket.findMany({
-        where: { cancelKind: { in: ['PROXY', 'DISABLED'] }, isAllocated: true, order: { saleId } },
+        where: { cancelKind: 'PROXY', isAllocated: true, order: { saleId } },
         select: { order: { select: { userId: true } } },
     })
     return new Set(rows.map((r) => r.order.userId))
@@ -212,24 +213,33 @@ export async function proxyReturn(
 export async function returnDisabledBoxes(tx: Prisma.TransactionClient, p: { shopId: string; userId: string; actorUserId: string }) {
     const orders = await tx.order.findMany({
         where: { userId: p.userId, checkedOutAt: null, sale: { kind: BOX_PREORDER, status: { not: 'ARCHIVED' }, allocatedAt: { not: null }, box: { shopId: p.shopId } }, boxTickets: { some: { status: 'ACTIVE', isAllocated: true } } },
-        select: { id: true, saleId: true, boxTickets: { where: { status: 'ACTIVE', isAllocated: true }, select: { id: true } } },
+        select: { id: true, saleId: true },
     })
     let returned = 0
     for (const o of orders) {
         // 只退配到的：沒配到的號碼牌保留（重新核准後恢復排隊）
-        const r = await proxyReturnAllocated(tx, { saleId: o.saleId, shopId: p.shopId, orderId: o.id, ticketIds: o.boxTickets.map((t) => t.id) })
-        returned += r
+        returned += await proxyReturnAllocated(tx, { saleId: o.saleId, shopId: p.shopId, orderId: o.id })
     }
     return returned
 }
 
-async function proxyReturnAllocated(tx: Prisma.TransactionClient, p: { saleId: number; shopId: string; orderId: number; ticketIds: number[] }) {
-    if (!(await lockBox(tx, p.saleId))) return 0
-    await tx.boxTicket.updateMany({ where: { id: { in: p.ticketIds } }, data: { status: 'CANCELLED', cancelKind: 'DISABLED', cancelledAt: new Date() } })
-    const filled = await backfill(tx, p.saleId, p.shopId, p.ticketIds.length)
+// 鎖住後才重新讀：等鎖期間可能剛被代為退盒、或群友剛結帳，用舊的號碼牌會重複遞補或退掉已結帳的盒子
+async function proxyReturnAllocated(tx: Prisma.TransactionClient, p: { saleId: number; shopId: string; orderId: number }) {
+    const locked = await lockBox(tx, p.saleId)
+    if (!locked || locked.status === 'ARCHIVED' || !locked.allocatedAt) return 0
+    const order = await tx.order.findFirst({
+        where: { id: p.orderId, saleId: p.saleId },
+        select: { checkedOutAt: true, boxTickets: { where: { status: 'ACTIVE', isAllocated: true }, select: { id: true } } },
+    })
+    if (!order || order.checkedOutAt || order.boxTickets.length === 0) return 0
+    const r = await tx.boxTicket.updateMany({
+        where: { id: { in: order.boxTickets.map((t) => t.id) }, status: 'ACTIVE' },
+        data: { status: 'CANCELLED', cancelKind: 'DISABLED', cancelledAt: new Date() },
+    })
+    const filled = await backfill(tx, p.saleId, p.shopId, r.count)
     const touched = await tx.order.findMany({ where: { saleId: p.saleId, userId: { in: filled } }, select: { id: true } })
     await syncBoxQty(tx, [p.orderId, ...touched.map((o) => o.id)])
-    return p.ticketIds.length
+    return r.count
 }
 
 // ---------- 結帳 ----------

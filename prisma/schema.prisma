@@ -348,7 +348,7 @@ model BoxTicket {
   status      String    @default("ACTIVE") // ACTIVE, CANCELLED
   isAllocated Boolean   @default(false) @map("is_allocated")
   allocatedAt DateTime? @map("allocated_at")
-  cancelKind  String?   @map("cancel_kind") // SELF 群友自己減少（叫貨前）、PROXY 店長代為退盒、DISABLED 停用會員退回；被 PROXY / DISABLED 退過的群友不再遞補給他
+  cancelKind  String?   @map("cancel_kind") // SELF 群友自己減少（叫貨前）、PROXY 店長代為退盒、DISABLED 停用會員退回；被 PROXY 退過的群友不再遞補給他（DISABLED 重新核准後恢復排隊）
   cancelledAt DateTime? @map("cancelled_at")
   createdAt   DateTime  @default(now()) @map("created_at")
   order       Order     @relation(fields: [orderId], references: [id])

@@ -168,7 +168,7 @@ export async function loadMyBoxOrders(shopId: string, userId: string, history: b
                 : {
                       OR: [
                           { sale: { kind: BOX_PREORDER, status: { notIn: ['ARCHIVED', 'DRAFT'] }, box: { shopId } }, boxTickets: { some: { status: 'ACTIVE' } } },
-                          { checkedOutAt: null, sale: { kind: BOX_PREORDER, allocatedAt: { not: null }, box: { shopId } }, boxTickets: { some: { status: 'ACTIVE', isAllocated: true } } },
+                          { checkedOutAt: null, sale: { kind: BOX_PREORDER, status: { not: 'ARCHIVED' }, allocatedAt: { not: null }, box: { shopId } }, boxTickets: { some: { status: 'ACTIVE', isAllocated: true } } },
                           { sale: { kind: BOX_PREORDER, box: { shopId } }, adjustments: { some: { status: 'OPEN' } } },
                       ],
                   }),

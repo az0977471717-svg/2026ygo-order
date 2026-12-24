@@ -239,8 +239,8 @@ export default function Settings() {
         if (id) document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }, [loading])
 
-    // 執行一個後台操作；成功時顯示訊息（有的話）並重新載入
-    const run = async (request: () => Promise<Response>, failLabel: string) => {
+    // 執行一個後台操作；成功時顯示訊息（silent 時不另外跳 notify，改由呼叫端顯示銜接對話框）
+    const run = async (request: () => Promise<Response>, failLabel: string, silent = false) => {
         setBusy(true)
         try {
             const res = await request()
@@ -249,7 +249,7 @@ export default function Settings() {
                 await notify(data.error, { title: failLabel })
                 return null
             }
-            if (data.message) await notify(data.message)
+            if (!silent && data.message) await notify(data.message)
             return data
         } catch (e) {
             console.error(e)
@@ -420,7 +420,7 @@ export default function Settings() {
             }
         }
         const riskPrefix = risks.length > 0 ? `【高風險警告】\n${risks.join('\n')}\n\n` : ''
-        const msg = `${riskPrefix}確定結束 ${code} 的單卡預購？\n結束後群友只能結帳（已定版的情況），不能再下單、取消或退卡，大廳也不再顯示；資料全部保留在販售紀錄。\n結束後不能再開單卡預購（一盒一次），剩下的卡可以在「庫存與露天」上露天。`
+        const msg = `${riskPrefix}確定結束 ${code} 的單卡預購？\n結束後群友只能結帳（已定版的情況），不能再下單、取消或退卡，大廳也不再顯示預購；資料全部保留在販售紀錄。\n單卡預購一盒一次，結束後不能重開預購，但之後仍可隨時開啟「群內現貨」長期賣給群友（補貨就賣、不設期限），或導出到露天。`
         if (
             !(await ask(msg, {
                 title: risks.length > 0 ? '高風險操作確認' : '結束單卡預購',
@@ -437,11 +437,21 @@ export default function Settings() {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ archive: true }),
                 }),
-            '結束失敗'
+            '結束失敗',
+            true
         )
         if (ok) {
             notifyAdminNavChanged()
             await reload()
+            const goShop = await ask(
+                '這盒要接著轉成「群內現貨（長期販賣）」嗎？\n不設期限，之後補貨隨時都能賣給群友，也能同步導出到露天。',
+                {
+                    title: '✓ 單卡預購已結束',
+                    confirmText: '🛍️ 前往群內現貨',
+                    cancelText: '留在此頁',
+                }
+            )
+            if (goShop) router.push(`/admin/ruten/${encodeURIComponent(code)}#shop`)
         }
     }
 
@@ -741,14 +751,25 @@ export default function Settings() {
 
                 {/* 結束這次單卡預購（結束的不再恢復） */}
                 <div id="archive" className="scroll-mt-32 space-y-3 pt-3 first:pt-0 border-t first:border-t-0">
-                    <h2 className="font-bold text-sm text-slate-700">🏁 結束這次預購</h2>
+                    <h2 className="font-bold text-sm text-slate-700">🏁 結束單卡預購</h2>
                     {isArchived ? (
-                        <p className="text-xs text-gray-500">單卡預購已結束，資料保留在後台首頁這盒的販售紀錄。</p>
+                        <div className="bg-violet-50 border border-violet-300 rounded-xl p-3.5 space-y-2.5">
+                            <p className="text-xs font-bold text-violet-900">✓ 單卡預購已結束</p>
+                            <p className="text-xs text-violet-800 leading-relaxed">
+                                預購紀錄已保留在後台首頁的販售紀錄。想要繼續長期賣這盒的單卡給群友（補貨就賣、不設期限），或導出到露天？
+                            </p>
+                            <Link
+                                href={`/admin/ruten/${encodeURIComponent(code)}#shop`}
+                                className="block w-full text-center bg-violet-600 hover:bg-violet-700 text-white py-2.5 rounded-lg font-bold text-xs"
+                            >
+                                🛍️ 前往群內現貨（長期販賣）與補貨 →
+                            </Link>
+                        </div>
                     ) : (
                         <>
-                            <p className="text-xs text-gray-500">
-                                群友都結帳、庫存也轉露天後再結束。結束後群友只能結帳，不能再下單、取消或退卡，大廳也不再顯示；資料全部保留。
-                                單卡預購一盒一次，結束後不能再開。
+                            <p className="text-xs text-gray-500 leading-relaxed">
+                                群友都結帳後即可結束單卡預購。結束後群友只能結帳，不能再下單、取消或退卡；單卡預購一盒一次，結束後不能重開預購，
+                                但<strong>之後仍可隨時改用「群內現貨」長期賣給群友（補貨就賣、不設期限），或導出到露天</strong>。
                             </p>
                             {box.pendingReturns > 0 && (
                                 <p className="text-xs text-amber-700">還有 {box.pendingReturns} 筆退卡申請待審核，審核完才能結束。</p>
@@ -758,7 +779,7 @@ export default function Settings() {
                                 disabled={busy || box.pendingReturns > 0}
                                 className="w-full border border-red-300 bg-white hover:bg-red-50 text-red-700 py-2.5 rounded-lg font-bold text-xs disabled:opacity-40"
                             >
-                                結束單卡預購（不可重開）
+                                結束單卡預購（不可重開預購）
                             </button>
                         </>
                     )}

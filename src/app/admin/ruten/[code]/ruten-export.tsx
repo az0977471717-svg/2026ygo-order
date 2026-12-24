@@ -395,7 +395,7 @@ export default function RutenExport() {
     if (preview.error || !preview.box) {
         return (
             <main className="min-h-screen bg-gray-100 text-gray-800">
-                <AdminHeader title="📦 庫存" backHref={adminHome(code)} />
+                <AdminHeader title="📦 庫存與露天" backHref={adminHome(code)} />
                 <p className="p-8 text-center text-gray-500">{preview.error || '找不到此卡盒'}</p>
             </main>
         )
@@ -403,6 +403,8 @@ export default function RutenExport() {
 
     const itemMode = isItemMode(preview.box)
     const unit = itemMode ? '件' : '張'
+    const availableTotal = stockItems.reduce((n, i) => n + i.stock.available, 0)
+    const listedTotal = stockItems.reduce((n, i) => n + i.stock.listed, 0)
     const footerMessage = invalid
         ? invalid
         : draftError
@@ -417,8 +419,8 @@ export default function RutenExport() {
     return (
         <main className={`min-h-screen bg-gray-100 text-gray-800 ${hideBottomBar ? 'pb-6' : lastCsv || lastZip ? 'pb-36' : 'pb-28'}`}>
             <AdminHeader
-                title="📦 庫存"
-                subtitle={history ? '已結束的露天上架' : `庫存 ${stockItems.reduce((n, i) => n + i.stock.available, 0)} ${unit}・露天掛 ${stockItems.reduce((n, i) => n + i.stock.listed, 0)} ${unit}`}
+                title="📦 庫存與露天"
+                subtitle={history ? '已結束的露天上架' : `庫存 ${availableTotal} ${unit}・露天掛 ${listedTotal} ${unit}`}
                 backHref={adminHome(code)}
             />
 
@@ -458,7 +460,7 @@ export default function RutenExport() {
                         {!preorder && <p>・沒有群友價，露天價請在下方逐項填寫，或用「批次設定露天價」一次填入。</p>}
                     </div>
                 )}
-                {!history && <ShopCard code={code} admin={admin} />}
+                {!history && <ShopCard code={code} admin={admin} availableQty={availableTotal} unit={unit} />}
                 {!history && <InventoryPanel items={stockItems} itemMode={itemMode} readOnly={false} priceFinal={!preorder || !!preorder.pricesLockedAt || preorder.status === 'ARCHIVED'} onOpen={(item, op) => setStockOp({ item, op })} api={api} onSaved={afterStockOp} />}
 
                 {preview.prefilledCount > 0 && (

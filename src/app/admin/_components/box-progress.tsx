@@ -54,7 +54,7 @@ export function buildProgress(box: ProgressBox, stats: ProgressStats, now: Date 
     // 下一步（只挑一個最該做的）
     let next: Next
     if (isArchived)
-        next = { title: '單卡預購已結束', text: '群友只能結帳；剩下的卡可以在「庫存與露天」上露天', href: `/admin/orders/${enc}`, action: '訂購明細', tone: 'archived' }
+        next = { title: '單卡預購已結束', text: '群友只能結帳；想繼續長期賣可到「庫存與露天」開群內現貨或上露天', href: `/admin/orders/${enc}`, action: '訂購明細', tone: 'archived' }
     else if (isDraft && stats.cardCount === 0)
         next = {
             title: '先匯入卡表',

@@ -33,7 +33,19 @@ const CHIP: Record<ShopState, string> = {
     STOPPED: 'bg-gray-100 text-gray-700',
 }
 
-export function ShopCard({ code, admin, onChanged }: { code: string; admin: boolean; onChanged?: () => void }) {
+export function ShopCard({
+    code,
+    admin,
+    availableQty,
+    unit = '張',
+    onChanged,
+}: {
+    code: string
+    admin: boolean
+    availableQty?: number
+    unit?: string
+    onChanged?: () => void
+}) {
     const api = `/api/admin/boxes/${encodeURIComponent(code)}/shop`
     const [info, setInfo] = useState<ShopInfo | null>(null)
     const [scheduling, setScheduling] = useState(false)
@@ -107,19 +119,27 @@ export function ShopCard({ code, admin, onChanged }: { code: string; admin: bool
         await post({ action: 'stop' })
     }
 
+    useEffect(() => {
+        if (!info) return
+        if (window.location.hash === '#shop') {
+            document.getElementById('shop')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        }
+    }, [info])
+
     if (!info) return null
     const { state, shop, openBlock } = info
     const canOpen = admin && !openBlock && (state === 'DRAFT' || state === 'STOPPED')
+    const stateLabel = state === 'DRAFT' ? '未開放' : state === 'OPEN' ? '接單中' : SHOP_STATE_LABELS[state]
 
     return (
-        <section className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
+        <section id="shop" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-violet-200 p-4 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-bold text-sm text-slate-700">🛍️ 群內現貨</h2>
-                <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${CHIP[state]}`}>{SHOP_STATE_LABELS[state]}</span>
+                <h2 className="font-bold text-sm text-slate-800">🛍️ 群內現貨（長期販賣）</h2>
+                <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${CHIP[state]}`}>{stateLabel}</span>
                 <span className="text-xs text-gray-500">
-                    {state === 'SCHEDULED' && shop?.openAt && `${fmt(shop.openAt)} 公布`}
+                    {state === 'SCHEDULED' && shop?.openAt && `${fmt(shop.openAt)} 開放`}
                     {state === 'OPEN' && shop?.openAt && `${fmt(shop.openAt)} 起`}
-                    {state === 'STOPPED' && shop?.stoppedAt && `${fmt(shop.stoppedAt)} 停止`}
+                    {state === 'STOPPED' && shop?.stoppedAt && `${fmt(shop.stoppedAt)} 暫停`}
                 </span>
                 {admin && (state === 'OPEN' || state === 'SCHEDULED') && (
                     <button
@@ -132,10 +152,15 @@ export function ShopCard({ code, admin, onChanged }: { code: string; admin: bool
                     </button>
                 )}
             </div>
-            <p className="text-xs text-gray-600">
-                群友從這盒的庫存直接買（跟露天共用），不設期限，店長想停再停。現貨價在下面庫存區「設定現貨價」：沒填沿用群友價
-                {info.hasPreorder ? '' : '（這盒沒有預購，要填了才賣）'}。
+            <p className="text-xs text-gray-600 leading-relaxed">
+                不設期限、隨時可暫停或重開，與露天共用同一份庫存；群友會在大廳「現貨」看到這盒。
+                現貨價在下方庫存區「設定現貨價」：沒填時沿用預購群友價，沒預購價的品項填了現貨價才會賣。
             </p>
+            {availableQty === 0 && (state === 'DRAFT' || state === 'STOPPED') && !openBlock && (
+                <p className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">
+                    💡 目前可賣庫存 <strong>0 {unit}</strong>：可以先開放，或在下方補貨並填好現貨價再公布，群友才看得到可買的品項。
+                </p>
+            )}
             {state !== 'DRAFT' && (
                 <Link href={`/admin/shop-orders/${encodeURIComponent(code)}`} className="block text-sm font-bold text-violet-700 underline underline-offset-2">
                     📋 群內現貨訂單（代加、交卡、收款、代為退卡）→
@@ -149,23 +174,23 @@ export function ShopCard({ code, admin, onChanged }: { code: string; admin: bool
                             type="datetime-local"
                             value={at}
                             onChange={(e) => setAt(e.target.value)}
-                            aria-label="預約公布時間"
+                            aria-label="預約開放時間"
                             className="border rounded-lg px-2 py-1.5 text-base sm:text-sm"
                         />
-                        <button type="button" onClick={() => void schedule()} disabled={busy} className="rounded-lg px-3 py-2 text-sm font-bold bg-slate-800 text-white">
-                            預約
+                        <button type="button" onClick={() => void schedule()} disabled={busy} className="rounded-lg px-3 py-2 text-sm font-bold bg-slate-800 hover:bg-slate-900 text-white">
+                            預約開放
                         </button>
-                        <button type="button" onClick={() => setScheduling(false)} className="border rounded-lg px-3 py-2 text-sm text-slate-700">
+                        <button type="button" onClick={() => setScheduling(false)} className="border border-slate-300 bg-white hover:bg-slate-50 rounded-lg px-3 py-2 text-sm text-slate-700">
                             取消
                         </button>
                     </div>
                 ) : (
                     <div className="flex gap-2">
-                        <button type="button" onClick={() => void openNow()} disabled={busy} className="rounded-lg px-3 py-2 text-sm font-bold bg-violet-600 text-white">
-                            {state === 'STOPPED' ? '重新公布' : '立即公布'}
+                        <button type="button" onClick={() => void openNow()} disabled={busy} className="rounded-lg px-3.5 py-2 text-sm font-bold bg-violet-600 hover:bg-violet-700 text-white">
+                            {state === 'STOPPED' ? '🛍️ 重新開放給群友' : '🛍️ 立即開放給群友'}
                         </button>
-                        <button type="button" onClick={() => setScheduling(true)} disabled={busy} className="border rounded-lg px-3 py-2 text-sm text-slate-700">
-                            預約公布…
+                        <button type="button" onClick={() => setScheduling(true)} disabled={busy} className="border border-slate-300 bg-white hover:bg-slate-50 rounded-lg px-3 py-2 text-sm font-bold text-slate-700">
+                            預約開放…
                         </button>
                     </div>
                 ))}

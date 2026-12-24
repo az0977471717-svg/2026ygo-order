@@ -10,7 +10,8 @@ import BoxList, { rememberBox, type BoxSummary } from '@/app/admin/_components/b
 import { CurrentBox, currentBoxColor } from '@/app/admin/_components/box-bar'
 import BoxProgress, { buildProgress } from '@/app/admin/_components/box-progress'
 import { getPlayerAccess } from '@/lib/box/box-status'
-import { EMPTY_STOCK, canStartBoxPreorder, canStartPreorder, endedSales, exportSummary, preorderOf, saleChip, saleTitle, sortedActive, type BoxStock, type SaleSummary } from '@/lib/box/box-sales'
+import { EMPTY_STOCK, canStartBoxPreorder, canStartPreorder, endedSales, exportSummary, isEnded, preorderOf, saleChip, saleTitle, sortedActive, type BoxStock, type SaleSummary } from '@/lib/box/box-sales'
+import { SHOP_STATE_LABELS, shopOpenBlock, shopState } from '@/lib/shop/shop-rules'
 import { categoryLabel, isItemMode } from '@/lib/box/category'
 
 // 後台首頁（卡盒）：以卡盒（型錄）為中心，一盒可以同時有單卡預購與一次露天上架（規則見 lib/box/box-sales）
@@ -313,18 +314,17 @@ export default function AdminPage() {
                                         )
                                     })}
 
-                                {/* 庫存：一盒一份庫存，群內現貨（公布、停止、現貨價）與露天（導出、露天賣出、補手上現貨）都在這頁 */}
+                                {/* 群內現貨（長期販賣）：預購結束、已定版或無預購時獨立露出，不讓「結束預購」看起來像鎖死 */}
+                                <ShopOverviewCard
+                                    code={box.code}
+                                    itemMode={isItemMode(box)}
+                                    admin={admin}
+                                    preorder={preorderOf(box)}
+                                    shop={active.find((s) => s.kind === 'SHOP') ?? null}
+                                />
+
+                                {/* 庫存與露天：補貨、設現貨價、導出露天（與群內現貨共用庫存） */}
                                 <InventoryCard code={box.code} stock={box.stock ?? EMPTY_STOCK} itemMode={isItemMode(box)} shop={active.find((s) => s.kind === 'SHOP') ?? null} />
-                                {/* 群內現貨訂單：代加、交卡、收款、代為退卡 */}
-                                {active.some((s) => s.kind === 'SHOP') && (
-                                    <Link
-                                        href={`/admin/shop-orders/${enc}`}
-                                        className="flex items-center justify-between bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-200 hover:shadow text-sm"
-                                    >
-                                        <span className="font-bold text-slate-800">📋 群內現貨訂單</span>
-                                        <span className="text-xs text-gray-400">代加・交卡・收款・代為退卡 →</span>
-                                    </Link>
-                                )}
 
                                 {/* 賣這盒（單卡預購，一盒一次）：沒在賣時大按鈕；周邊商品沒有單卡預購，直接在露天・庫存補現貨 */}
                                 {admin && (canStartPreorder(box) || canStartBoxPreorder(box)) && (
@@ -441,8 +441,132 @@ function PreorderCard({ box, stats, admin }: { box: BoxSummary; stats: Stats | n
     )
 }
 
-// 庫存的一列：群內現貨狀態，加上目前剩餘、露天已賣（共用池，另外查 inventory-summary）；有要去露天調整數量的品項就提醒
-// 點進庫存頁（群內現貨、導出露天、露天賣出、補手上現貨）
+// 群內現貨（長期販賣）獨立卡片：預購結束、已定版或沒有預購時顯示，讓店長一眼看到「不設期限、補貨就賣」的銜接入口
+function ShopOverviewCard({
+    code,
+    itemMode,
+    admin,
+    preorder,
+    shop,
+}: {
+    code: string
+    itemMode: boolean
+    admin: boolean
+    preorder: SaleSummary | null
+    shop: SaleSummary | null
+}) {
+    const openBlock = shopOpenBlock(
+        preorder
+            ? {
+                  status: preorder.status,
+                  allocatedAt: preorder.allocatedAt ? new Date(preorder.allocatedAt) : null,
+                  pricesLockedAt: preorder.pricesLockedAt ? new Date(preorder.pricesLockedAt) : null,
+              }
+            : null
+    )
+    const state = shopState(
+        shop
+            ? {
+                  status: shop.status,
+                  openAt: shop.openAt ? new Date(shop.openAt) : null,
+                  leftoverClosedAt: shop.leftoverClosedAt ? new Date(shop.leftoverClosedAt) : null,
+              }
+            : null
+    )
+    // 預購還在進行且尚未定版（無法開群內現貨）時先不干擾主流程
+    if (openBlock && state === 'DRAFT') return null
+
+    const enc = encodeURIComponent(code)
+    const preorderEnded = !!preorder && isEnded(preorder)
+    const isLive = state === 'OPEN' || state === 'SCHEDULED'
+    const highlightHandoff = preorderEnded && !isLive
+    const badgeLabel = state === 'OPEN' ? '接單中' : state === 'DRAFT' ? '未開放' : SHOP_STATE_LABELS[state]
+    const badgeClass =
+        state === 'OPEN'
+            ? 'bg-violet-100 text-violet-800'
+            : state === 'SCHEDULED'
+              ? 'bg-amber-100 text-amber-800'
+              : 'bg-slate-200 text-slate-700'
+
+    return (
+        <section
+            className={`p-4 rounded-xl shadow-sm border space-y-2.5 ${
+                highlightHandoff ? 'bg-violet-50 border-violet-300' : 'bg-white border-violet-200'
+            }`}
+        >
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <h2 className={`font-black text-sm ${highlightHandoff ? 'text-violet-900' : 'text-slate-800'}`}>
+                        🛍️ 群內現貨（長期販賣）
+                    </h2>
+                    <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${badgeClass}`}>{badgeLabel}</span>
+                </div>
+                {isLive && (
+                    <Link
+                        href={`/admin/ruten/${enc}#shop`}
+                        className="shrink-0 text-xs font-bold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 px-2.5 py-1 rounded-lg"
+                    >
+                        {admin ? '開關・改價' : '查看庫存'}
+                    </Link>
+                )}
+            </div>
+
+            {isLive ? (
+                <>
+                    <p className="text-xs text-gray-600">
+                        {state === 'SCHEDULED' && shop?.openAt
+                            ? `已預約 ${new Date(shop.openAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} 開放給群友；不設期限、與露天共用庫存。`
+                            : '不設期限，與露天共用庫存；補貨就會自動上架給群友。'}
+                    </p>
+                    <Link
+                        href={`/admin/shop-orders/${enc}`}
+                        className="block w-full text-center bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2.5 px-3 rounded-lg"
+                    >
+                        📋 群內現貨訂單（代加・交卡・收款・代為退卡）→
+                    </Link>
+                </>
+            ) : (
+                <>
+                    <p className={`text-xs leading-relaxed ${highlightHandoff ? 'text-violet-900' : 'text-gray-600'}`}>
+                        {preorderEnded ? (
+                            <>
+                                單卡預購已結束，想繼續長期賣這盒的卡給群友？開「群內現貨」即可<strong>不設期限、補貨就賣、想暫停隨時停</strong>。
+                            </>
+                        ) : (
+                            `不設期限、隨時補貨就賣給群友（${itemMode ? '周邊' : '單卡'}與露天共用庫存），想暫停隨時停。`
+                        )}
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                        {admin ? (
+                            <Link
+                                href={`/admin/ruten/${enc}#shop`}
+                                className={`flex-1 text-center text-xs font-bold py-2.5 px-3 rounded-lg ${
+                                    highlightHandoff
+                                        ? 'bg-violet-600 hover:bg-violet-700 text-white'
+                                        : 'border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800'
+                                }`}
+                            >
+                                {state === 'STOPPED' ? '🛍️ 重新開放群內長期販賣 →' : '🛍️ 前往開啟群內長期販賣 →'}
+                            </Link>
+                        ) : (
+                            <span className="text-xs text-gray-500">群內現貨由管理員開啟</span>
+                        )}
+                        {shop && (
+                            <Link
+                                href={`/admin/shop-orders/${enc}`}
+                                className="text-center border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold py-2.5 px-3 rounded-lg"
+                            >
+                                📋 群內現貨訂單 →
+                            </Link>
+                        )}
+                    </div>
+                </>
+            )}
+        </section>
+    )
+}
+
+// 庫存的一列：補貨、設現貨價、導出露天（與群內現貨共用池，另外查 inventory-summary）；有要去露天調整數量的品項就提醒
 type InventorySummary = { available: number; sold: number; shop: number; listed: number; adjustItems: number }
 function InventoryCard({ code, stock, itemMode, shop }: { code: string; stock: BoxStock; itemMode: boolean; shop: SaleSummary | null }) {
     const unit = itemMode ? '件' : '張'
@@ -465,7 +589,7 @@ function InventoryCard({ code, stock, itemMode, shop }: { code: string; stock: B
             className="flex items-center gap-3 bg-white p-4 rounded-xl shadow-sm border border-slate-200 hover:shadow"
         >
             <span className="text-2xl" aria-hidden>
-                🛒
+                📦
             </span>
             <span className="flex-1 min-w-0">
                 <span className="flex flex-wrap items-center gap-1.5 font-black text-slate-800">
@@ -477,7 +601,7 @@ function InventoryCard({ code, stock, itemMode, shop }: { code: string; stock: B
                 </span>
                 <span className="block text-xs text-gray-600">
                     {empty ? (
-                        itemMode ? '還沒有庫存。手上有貨的話，進來補貨、導出露天。' : '還沒有庫存。開盒配完的剩卡、另外補貨的卡都在這裡上露天。'
+                        itemMode ? '還沒有庫存。補貨後可開「群內現貨」長期賣給群友，或導出到露天。' : '還沒有庫存。補貨後可同時開「群內現貨」長期賣給群友，或導出到露天。'
                     ) : (
                         <>
                             庫存 <strong>{sum ? sum.available : '…'}</strong> {unit}・露天已賣 <strong>{stock.sold}</strong> {unit}

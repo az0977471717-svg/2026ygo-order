@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { formatPrice } from '@/lib/order/bill'
+import { STALE_DAYS } from '@/lib/order/overdue-rules'
 import { countPeople, groupUnpaidByBox, reminderMessage, type UnpaidRow } from '@/lib/order/unpaid-reminder'
 import { notify } from '@/app/_components/dialog'
 import { copyText } from '@/lib/core/clipboard'
@@ -28,7 +29,31 @@ const billHref = (code: string, round: number | null | undefined, hash = '', who
 // 停用會員配到、還沒結帳的卡（/api/admin/overdue 的 disabledUnpaid，lib/order/overdue findDisabledUnpaid）
 export type DisabledUnpaidRow = { userId: string; userName: string; boxCode: string; boxName: string; shopRound: number | null; wholeBox?: boolean; archived: boolean; qty: number; amount: number }
 
-export type UnconfirmedRow = { userId: string; userName: string; boxCode: string; boxName: string; shopRound: number | null; wholeBox?: boolean; amount: number; days: number }
+export type UnconfirmedRow = {
+    orderId: number
+    userId: string
+    userName: string
+    boxCode: string
+    boxName: string
+    shopRound: number | null
+    wholeBox?: boolean
+    amount: number
+    checkedOutAt: string
+    days: number
+}
+
+function formatCheckoutTime(iso: string, days: number) {
+    const d = new Date(iso)
+    const now = new Date()
+    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+    if (sameDay) {
+        const hh = String(d.getHours()).padStart(2, '0')
+        const mm = String(d.getMinutes()).padStart(2, '0')
+        return `今天 ${hh}:${mm} 結帳`
+    }
+    const md = `${d.getMonth() + 1}/${d.getDate()}`
+    return days > 0 ? `${days} 天前結帳（${md}）` : `${md} 結帳`
+}
 
 export default function StaleSection({
     unpaid,
@@ -40,36 +65,56 @@ export default function StaleSection({
     unconfirmed: UnconfirmedRow[]
 }) {
     return (
-        <>
-            <StaleList unpaid={unpaid} />
+        <div id="stale" className="space-y-3 scroll-mt-28">
             <UnconfirmedList rows={unconfirmed} />
+            <StaleList unpaid={unpaid} />
             <DisabledUnpaidList rows={disabledUnpaid} />
-        </>
+        </div>
     )
 }
 
-// 結帳超過 7 天、店長／助手還沒確認收款：到該盒帳單頁「依玩家」確認（系統不經手金流，只提醒去對帳）
+// 群友已結帳、店長／助手還沒確認收款（即時列出，超過 7 天加標 ⏰；系統不經手金流，只提醒去對帳）
 function UnconfirmedList({ rows }: { rows: UnconfirmedRow[] }) {
     if (rows.length === 0) return null
     return (
-        <section className="mt-3 bg-white rounded-xl shadow-sm border border-sky-200">
-            <h2 className="px-4 pt-3 pb-1 font-bold text-sm text-sky-900">⏰ 結帳超過 7 天，還沒確認收款（{countPeople(rows)} 位）</h2>
-            <p className="px-4 pb-2 text-[11px] text-gray-500">群友按了結帳，但還沒有人確認收到款項。收到了請到該盒帳單頁「依群友」按確認收款。</p>
+        <section className="bg-white rounded-xl shadow-sm border border-sky-200">
+            <h2 className="px-4 pt-3 pb-1 font-bold text-sm text-sky-900">💰 群友已結帳・待確認收款（{rows.length} 筆）</h2>
+            <p className="px-4 pb-2 text-[11px] text-gray-500">群友已按結帳；實際收到款項後，點右側「去確認」到該盒按確認收款。</p>
             <ul className="mx-4 mb-3 bg-white rounded-lg border border-slate-200 divide-y divide-slate-100 text-xs">
                 {rows.map((r) => (
-                    <li key={`${r.boxCode}|${r.userId}|${r.shopRound ?? 0}|${r.wholeBox ? 'box' : ''}`} className="flex items-center gap-2 px-3 py-1.5">
-                        <span className="flex-1 min-w-0 truncate">
-                            <strong>{r.userName}</strong>
-                            <span className="text-gray-500">
-                                {' '}
-                                {r.boxCode} {r.boxName}{shopTag(r.shopRound)}・{formatPrice(r.amount)}・結帳 {r.days} 天
-                            </span>
-                        </span>
+                    <li key={r.orderId} className="flex items-center gap-2 px-3 py-2">
+                        <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <strong className="truncate">{r.userName}</strong>
+                                {r.shopRound ? (
+                                    <span className="shrink-0 text-[10px] font-bold bg-violet-100 text-violet-800 px-1.5 py-0.5 rounded">
+                                        群內現貨 #{r.shopRound}
+                                    </span>
+                                ) : r.wholeBox ? (
+                                    <span className="shrink-0 text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                                        整盒預購
+                                    </span>
+                                ) : (
+                                    <span className="shrink-0 text-[10px] font-bold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                                        單卡預購
+                                    </span>
+                                )}
+                                {r.days >= STALE_DAYS && (
+                                    <span className="shrink-0 text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                                        ⏰ {r.days} 天
+                                    </span>
+                                )}
+                            </div>
+                            <div className="text-[11px] text-gray-500 truncate mt-0.5">
+                                {r.boxCode} {r.boxName}・<strong className="text-slate-700">{formatPrice(r.amount)}</strong>・
+                                {formatCheckoutTime(r.checkedOutAt, r.days)}
+                            </div>
+                        </div>
                         <Link
                             href={billHref(r.boxCode, r.shopRound, '#players', r.wholeBox)}
-                            className="shrink-0 text-emerald-700 font-bold underline underline-offset-2"
+                            className="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg font-bold"
                         >
-                            去確認
+                            去確認 →
                         </Link>
                     </li>
                 ))}
@@ -122,7 +167,7 @@ function StaleList({ unpaid }: { unpaid: UnpaidRow[] }) {
 
     if (unpaid.length === 0)
         return (
-            <section id="stale" className="bg-white rounded-xl shadow-sm border border-slate-200 px-4 py-6 text-center space-y-1">
+            <section className="bg-white rounded-xl shadow-sm border border-slate-200 px-4 py-6 text-center space-y-1">
                 <p className="text-sm text-gray-500">目前沒有定版後超過 7 天還沒結帳的群友。</p>
                 <p className="text-[11px] text-gray-400">還沒滿 7 天的待結帳人數與金額看「各卡盒」。</p>
             </section>
@@ -166,7 +211,7 @@ function StaleList({ unpaid }: { unpaid: UnpaidRow[] }) {
     }
 
     return (
-        <section id="stale" className="bg-amber-50 rounded-xl border border-amber-300 scroll-mt-28">
+        <section className="bg-amber-50 rounded-xl border border-amber-300">
             <h2 className="px-4 pt-3 pb-1 font-bold text-sm text-amber-900">⏰ 定版後超過 7 天還沒結帳（{countPeople(unpaid)} 位）</h2>
             <p className="px-4 pb-2 text-[11px] text-amber-800">
                 只是提醒；系統只知道群友有沒有按「結帳」，有沒有付錢請自行確認。按「複製提醒」可以貼到群組，訊息只列暱稱、不含張數金額；

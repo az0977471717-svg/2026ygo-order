@@ -73,9 +73,19 @@ function staleAdjustmentWhere(shopId: string, cutoff: Date, o: Opts): Prisma.Ord
     return { status: 'OPEN', createdAt: { lte: cutoff }, order: { sale: { box: { shopId }, ...notBox(o) } } }
 }
 
-// 結帳超過 7 天，店長／助手還沒確認收款（系統不經手金流，只提醒去對帳）
+// 結帳後尚未確認收款（不限天數，財務頁即時列表與頁首紅點用；系統不經手金流，只提醒去對帳）
+function unconfirmedAllWhere(shopId: string, o: Opts): Prisma.OrderWhereInput {
+    return { sale: { box: { shopId }, ...notBox(o) }, checkedOutAt: { not: null }, paidConfirmedAt: null }
+}
+
+// 結帳超過 7 天，店長／助手還沒確認收款（頁首 ⏰ 逾期標記用）
 function unconfirmedWhere(shopId: string, cutoff: Date, o: Opts): Prisma.OrderWhereInput {
     return { sale: { box: { shopId }, ...notBox(o) }, checkedOutAt: { not: null, lte: cutoff }, paidConfirmedAt: null }
+}
+
+// 即時待確認收款的訂單筆數（後台頁首「財務」紅點）
+export async function countUnconfirmedPayments(shopId: string, opts: Opts = { admin: false }) {
+    return prisma.order.count({ where: unconfirmedAllWhere(shopId, opts) })
 }
 
 // 後台首頁的提醒：未結帳以去重後的「人數」計算（對齊財務頁），退款／補收以筆數計算
@@ -125,8 +135,10 @@ export async function findStale(shopId: string, now: Date = new Date(), opts: Op
             },
         }),
         prisma.order.findMany({
-            where: unconfirmedWhere(shopId, cutoff, opts),
+            where: unconfirmedAllWhere(shopId, opts),
+            orderBy: { checkedOutAt: 'desc' },
             select: {
+                id: true,
                 userId: true,
                 round: true,
                 checkedOutAt: true,
@@ -199,18 +211,18 @@ export async function findStale(shopId: string, now: Date = new Date(), opts: Op
         days: daysSince(a.createdAt, now),
     }))
 
-    const unconfirmed = unconfirmedOrders
-        .map((o) => ({
-            userId: o.userId,
-            userName: memberDisplayName(o.user),
-            boxCode: o.sale.box.code,
-            boxName: o.sale.kind === 'BOX_PREORDER' ? `${o.sale.box.name}（整盒）` : o.sale.box.name,
-            shopRound: o.sale.kind === 'SHOP' ? o.round : null,
-            wholeBox: o.sale.kind === 'BOX_PREORDER',
-            amount: o.checkoutTotal ?? 0,
-            days: daysSince(o.checkedOutAt!, now),
-        }))
-        .sort((a, b) => b.days - a.days)
+    const unconfirmed = unconfirmedOrders.map((o) => ({
+        orderId: o.id,
+        userId: o.userId,
+        userName: memberDisplayName(o.user),
+        boxCode: o.sale.box.code,
+        boxName: o.sale.kind === 'BOX_PREORDER' ? `${o.sale.box.name}（整盒）` : o.sale.box.name,
+        shopRound: o.sale.kind === 'SHOP' ? o.round : null,
+        wholeBox: o.sale.kind === 'BOX_PREORDER',
+        amount: o.checkoutTotal ?? 0,
+        checkedOutAt: o.checkedOutAt!.toISOString(),
+        days: daysSince(o.checkedOutAt!, now),
+    }))
 
     return { unpaid, adjustments: staleAdjustments, unconfirmed }
 }

@@ -23,7 +23,7 @@ export async function GET() {
 
         const shopId = auth.user.shopId
         const admin = isAdmin(auth.user)
-        const [allBoxes, checkout, pending, adjustments] = await Promise.all([
+        const [allBoxes, checkout, unconfirmed, pending, adjustments] = await Promise.all([
             // 每次販售一列（目前一盒一次販售，畫面上仍是一盒一列）
             prisma.sale.findMany({
                 where: { box: { shopId }, orders: { some: {} } },
@@ -33,6 +33,12 @@ export async function GET() {
             prisma.order.groupBy({
                 by: ['saleId'],
                 where: { checkedOutAt: { not: null }, sale: { box: { shopId } } },
+                _count: { _all: true },
+                _sum: { checkoutTotal: true },
+            }),
+            prisma.order.groupBy({
+                by: ['saleId'],
+                where: { checkedOutAt: { not: null }, paidConfirmedAt: null, sale: { box: { shopId } } },
                 _count: { _all: true },
                 _sum: { checkoutTotal: true },
             }),
@@ -71,6 +77,7 @@ export async function GET() {
             pending.filter((t) => t.order.sale.kind !== 'SHOP').map((t) => ({ saleId: t.order.saleId, skuId: t.skuId }))
         )
         const checkoutBy = new Map(checkout.map((c) => [c.saleId, c]))
+        const unconfirmedBy = new Map(unconfirmed.map((u) => [u.saleId, u]))
         const pendingBy = new Map<number, { users: Set<string>; total: number; unpriced: number }>()
         for (const t of pending) {
             const e = pendingBy.get(t.order.saleId) ?? { users: new Set<string>(), total: 0, unpriced: 0 }
@@ -98,8 +105,11 @@ export async function GET() {
             success: true,
             boxes: boxes.map((b) => {
                 const c = checkoutBy.get(b.id)
+                const u = unconfirmedBy.get(b.id)
                 const a = adjBy.get(b.id) ?? { openRefund: 0, openCharge: 0, closedNet: 0, openCount: 0 }
                 const checkedOutTotal = c?._sum.checkoutTotal ?? 0
+                const unconfirmedCount = u?._count._all ?? 0
+                const unconfirmedTotal = u?._sum.checkoutTotal ?? 0
                 const shop = b.kind === 'SHOP'
                 if (b.kind === 'BOX_PREORDER') {
                     const p = boxPendingBy.get(b.id) ?? { users: 0, total: 0 }
@@ -112,6 +122,8 @@ export async function GET() {
                         pricesLockedAt: b.pricesLockedAt,
                         checkedOutCount: c?._count._all ?? 0,
                         checkedOutTotal,
+                        unconfirmedCount,
+                        unconfirmedTotal,
                         pendingCheckoutCount: p.users,
                         pendingCheckoutTotal: p.total,
                         pendingUnpricedQty: 0,
@@ -129,6 +141,8 @@ export async function GET() {
                     pricesLockedAt: shop ? (b.openAt ?? b.pricesLockedAt) : b.pricesLockedAt,
                     checkedOutCount: c?._count._all ?? 0,
                     checkedOutTotal,
+                    unconfirmedCount,
+                    unconfirmedTotal,
                     pendingCheckoutCount: pendingBy.get(b.id)?.users.size ?? 0,
                     pendingCheckoutTotal: pendingBy.get(b.id)?.total ?? 0,
                     pendingUnpricedQty: pendingBy.get(b.id)?.unpriced ?? 0,

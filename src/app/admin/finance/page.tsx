@@ -12,15 +12,15 @@ import StaleSection, { type DisabledUnpaidRow, type UnconfirmedRow } from './sta
 import { countPeople, type UnpaidRow } from '@/lib/order/unpaid-reminder'
 
 // 財務（記帳本：系統只知道群友有沒有按「結帳」，實際收付款在系統外處理）
-// - 最上面三格：待結帳（已定版的卡盒，點了到「各卡盒」）、待退給玩家、待玩家補繳（點了到「退款・補收」）
-// - 分頁依「要做的事」分開（各自標數量）；預設開有事的那一頁，網址 #stale / #open 直接開催結帳 / 退款・補收
-// - 分頁「催結帳」：定版超過 7 天還沒結帳的群友（stale-section），只能複製提醒去群組催，群友要自己按結帳
+// - 最上面四格（2×2）：待確認收款（即時，點了到「待收・催繳」）、待結帳（已定版的卡盒，點了到「各卡盒」）、待退給群友、待群友補繳（點了到「退款・補收」）
+// - 分頁依「要做的事」分開（各自標數量）；預設開有事的那一頁，網址 #stale / #open 直接開待收・催繳 / 退款・補收
+// - 分頁「待收・催繳」：群友已結帳尚未確認收款（不限天數，滿 7 天標 ⏰）、定版超過 7 天還沒結帳的群友、停用會員未結帳（stale-section）
 // - 分頁「退款・補收」：還沒交付的退款 / 補收（資料庫狀態 OPEN），錢交付後按「已退款 / 已收到」結清
-//   依玩家列出「我們欠玩家」（退款）與「玩家欠我們」（補收）；開立超過 7 天的標天數
-//   每位玩家預設收合成一行，展開後依卡盒分組；同一盒多筆且全是退款（或全是補收）時可以一次結清
-//   退款也可以由玩家在「我的訂單」按「已收到」自己結清
-//   新增調整：對某位玩家手動退款或補收（例如卡況折價、運費），在標題旁的按鈕展開
-// - 分頁「各卡盒」：預設只列還有事要處理的（未公布配卡、有人待結帳、有未結清），其他收在「顯示全部」
+//   依群友列出「我們欠群友」（退款）與「群友欠我們」（補收）；開立超過 7 天的標天數
+//   每位群友預設收合成一行，展開後依卡盒分組；同一盒多筆且全是退款（或全是補收）時可以一次結清
+//   退款也可以由群友在「我的訂單」按「已收到」自己結清
+//   新增調整：對某位群友手動退款或補收（例如卡況折價、運費），在標題旁的按鈕展開
+// - 分頁「各卡盒」：預設只列還有事要處理的（未公布配卡、有人待結帳、待確認收款、有未結清），其他收在「顯示全部」
 // - 分頁「已結清」：已結清紀錄（closed-records）
 
 type Tab = 'remind' | 'adjust' | 'boxes' | 'closed'
@@ -34,6 +34,8 @@ type BoxSummary = {
     pricesLockedAt: string | null
     checkedOutCount: number
     checkedOutTotal: number
+    unconfirmedCount: number
+    unconfirmedTotal: number
     pendingCheckoutCount: number
     pendingCheckoutTotal: number // 待結帳金額（目前定價；未定版是預估）
     pendingUnpricedQty: number // 待結帳但還沒定價的張數
@@ -75,7 +77,7 @@ export default function FinancePage() {
     const [unpaid, setUnpaid] = useState<UnpaidRow[] | null>(null)
     // 停用會員配到、還沒結帳的卡（催結帳不算他們，另外列出）
     const [disabledUnpaid, setDisabledUnpaid] = useState<DisabledUnpaidRow[]>([])
-    // 結帳超過 7 天還沒確認收款（催結帳分頁一起列）
+    // 群友已結帳、尚未確認收款（即時，不限 7 天；待收・催繳分頁最上方）
     const [unconfirmed, setUnconfirmed] = useState<UnconfirmedRow[]>([])
     // 未結清有變動（結清、新增）時遞增，讓已結清紀錄重新載入
     const [refreshKey, setRefreshKey] = useState(0)
@@ -97,10 +99,19 @@ export default function FinancePage() {
     const [tab, setTab] = useState<Tab | null>(null)
 
     const load = async () => {
-        const [f, a] = await Promise.all([getJson('/api/admin/finance'), getJson('/api/admin/adjustments?status=OPEN')])
+        const [f, a, o] = await Promise.all([
+            getJson('/api/admin/finance'),
+            getJson('/api/admin/adjustments?status=OPEN'),
+            getJson('/api/admin/overdue'),
+        ])
         if (!f || !a) setError('載入失敗，請確認網路狀態後再試一次')
         setBoxes(f?.boxes ?? [])
         setOpen(a?.adjustments ?? [])
+        if (o) {
+            setUnpaid(o.unpaid ?? [])
+            setDisabledUnpaid(o.disabledUnpaid ?? [])
+            setUnconfirmed(o.unconfirmed ?? [])
+        }
         setRefreshKey((k) => k + 1)
         notifyAdminNavChanged()
     }
@@ -279,8 +290,15 @@ export default function FinancePage() {
     const currentTab: Tab =
         tab ??
         (hash === '#stale' ? 'remind' : hash === '#open' ? 'adjust' : unpaid.length > 0 || unconfirmed.length > 0 ? 'remind' : open.length > 0 ? 'adjust' : 'boxes')
-    // 催結帳分頁的人數：還沒結帳＋結帳後還沒確認收款，同一位群友只算一次
-    const remindPeople = countPeople([...unpaid, ...unconfirmed])
+    // 待收・催繳分頁標籤數量：只有待確認收款顯示筆數；若有催結帳則顯示去重人數
+    const remindBadge =
+        unconfirmed.length > 0 && unpaid.length === 0
+            ? `${unconfirmed.length} 筆`
+            : unconfirmed.length > 0 || unpaid.length > 0
+              ? `${countPeople([...unpaid, ...unconfirmed])} 位`
+              : ''
+    const totalUnconfirmed = boxes.reduce((s, b) => s + b.unconfirmedTotal, 0)
+    const totalUnconfirmedCount = boxes.reduce((s, b) => s + b.unconfirmedCount, 0)
     const totalRefund = open.filter((a) => a.amount < 0).reduce((s, a) => s - a.amount, 0)
     const totalCharge = open.filter((a) => a.amount > 0).reduce((s, a) => s + a.amount, 0)
     // 待結帳：只算已定版的卡盒（未定版的價格還會變，另外列盒數）
@@ -304,8 +322,8 @@ export default function FinancePage() {
     const formValid = formMissing.length === 0
     const amtText = validAmount ? ` ${formatPrice(amountNum)}` : ''
     const createLabel = form.direction === 'REFUND' ? `記一筆退款${amtText}（我們欠）` : `記一筆補收${amtText}（群友欠）`
-    // 還有事要處理的卡盒：還沒公布配卡、有人待結帳、有未結清的退款 / 補收
-    const isActiveBox = (b: BoxSummary) => !b.allocatedAt || b.pendingCheckoutCount > 0 || b.openCount > 0
+    // 還有事要處理的卡盒：還沒公布配卡、有人待結帳、有人待確認收款、有未結清的退款 / 補收
+    const isActiveBox = (b: BoxSummary) => !b.allocatedAt || b.pendingCheckoutCount > 0 || b.unconfirmedCount > 0 || b.openCount > 0
     const activeBoxes = boxes.filter(isActiveBox)
     const boxKw = boxQuery.trim().toLowerCase()
     const shownBoxes = boxKw
@@ -317,13 +335,23 @@ export default function FinancePage() {
 
     return (
         <main className="min-h-screen bg-gray-100 pb-12 text-gray-800">
-            <AdminHeader title="💵 財務" subtitle="結帳金額、退款與補收" backHref="/admin" />
+            <AdminHeader title="💵 財務" subtitle="結帳金額、收款與退款補收" backHref="/admin" />
 
             <div className="max-w-2xl mx-auto p-4 space-y-4">
                 {error && <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">{error}</div>}
 
-                {/* 總覽：還沒收到 / 還沒付出去的錢 */}
-                <div className="grid grid-cols-3 gap-2">
+                {/* 總覽：待確認收款、待結帳、待退款、待補繳 */}
+                <div className="grid grid-cols-2 gap-2">
+                    <button
+                        onClick={() => setTab('remind')}
+                        className="text-left bg-white rounded-xl shadow-sm p-2.5 border border-sky-200 hover:bg-sky-50"
+                    >
+                        <div className="text-[11px] text-gray-500">待確認收款</div>
+                        <div className="text-lg font-black text-sky-700">{formatPrice(totalUnconfirmed)}</div>
+                        <div className="text-[10px] text-gray-400">
+                            {totalUnconfirmedCount > 0 ? `${totalUnconfirmedCount} 筆・群友已結帳` : '目前都已確認'}
+                        </div>
+                    </button>
                     <button
                         onClick={() => setTab('boxes')}
                         className="text-left bg-white rounded-xl shadow-sm p-2.5 border border-amber-200 hover:bg-amber-50"
@@ -358,7 +386,7 @@ export default function FinancePage() {
                 <div role="tablist" className="grid grid-cols-4 bg-white rounded-xl shadow-sm border border-slate-200 p-1 text-sm">
                     {(
                         [
-                            ['remind', '催結帳', remindPeople > 0 ? `${remindPeople} 位` : ''],
+                            ['remind', '待收・催繳', remindBadge],
                             ['adjust', '退款・補收', open.length > 0 ? `${open.length} 筆` : ''],
                             ['boxes', '各卡盒', ''],
                             ['closed', '已結清', ''],
@@ -646,10 +674,15 @@ export default function FinancePage() {
                                             淨額 {formatPrice(b.net)} <span className="text-gray-400 font-normal">→</span>
                                         </span>
                                     </div>
-                                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-gray-500">
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-gray-500">
                                         <span>
                                             已結帳 {b.checkedOutCount} {b.kind === 'SHOP' ? '張訂單' : '人'}・{formatPrice(b.checkedOutTotal)}
                                         </span>
+                                        {b.unconfirmedCount > 0 && (
+                                            <span className="bg-sky-100 text-sky-800 font-bold px-1.5 py-0.5 rounded text-[11px]">
+                                                ● 待確認收款 {b.unconfirmedCount} {b.kind === 'SHOP' ? '筆' : '人'}
+                                            </span>
+                                        )}
                                         {b.allocatedAt ? (
                                             <span className={b.pendingCheckoutCount > 0 ? 'text-amber-700' : ''}>
                                                 待結帳 {b.pendingCheckoutCount} {b.kind === 'SHOP' ? '張訂單' : '人'}

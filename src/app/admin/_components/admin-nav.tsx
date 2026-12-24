@@ -18,6 +18,7 @@ import type { BoxInfo } from './box-bar'
 export type NavData = {
     pendingMembers: number
     openAdjustments: number
+    unconfirmedPayments: number
     pendingReturns: number
     stale: { unpaid: number; adjustments: number; unconfirmed: number } | null // 放太久沒處理（超過 7 天沒結帳 / 退款補收沒結清）；卡盒功能頁為 null
     box: BoxInfo | null
@@ -164,10 +165,13 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
         )
     }
 
-    // 財務分頁滑過顯示的說明：未結清的退款 / 補收（紅色數字）、放太久沒處理（⏰）
+    // 財務分頁滑過顯示的說明：即時待確認收款＋未結清退款 / 補收（紅色數字）、放太久沒處理（⏰）
     const stale = counts?.stale
     const staleCount = (stale?.unpaid ?? 0) + (stale?.adjustments ?? 0) + (stale?.unconfirmed ?? 0)
+    const unconfirmedPayments = counts?.unconfirmedPayments ?? 0
+    const financeBadge = (counts?.openAdjustments ?? 0) + unconfirmedPayments
     const financeTitle = [
+        unconfirmedPayments ? `${unconfirmedPayments} 筆群友已結帳，待確認收款` : '',
         counts?.openAdjustments ? `${counts.openAdjustments} 筆退款 / 補收未結清` : '',
         stale?.unpaid ? `⏰ ${stale.unpaid} 位群友定版後超過 7 天還沒結帳` : '',
         stale?.adjustments ? `⏰ ${stale.adjustments} 筆退款 / 補收超過 7 天沒結清` : '',
@@ -198,13 +202,13 @@ export default function AdminNav({ pathname, counts, trailing = [] }: { pathname
         },
         {
             key: 'finance',
-            // 有放太久沒處理的（⏰）時直接跳到那一區：手機看不到滑過的說明，點進去就看到名單
-            href: stale?.unpaid || stale?.unconfirmed ? '/admin/finance#stale' : '/admin/finance',
+            // 有待確認收款或放太久沒處理的（⏰）時直接跳到第 1 個分頁：手機看不到滑過的說明，點進去就看到名單
+            href: unconfirmedPayments > 0 || stale?.unpaid || stale?.unconfirmed ? '/admin/finance#stale' : '/admin/finance',
             icon: '💵',
             label: '財務',
             full: '財務',
             active: pathname.startsWith('/admin/finance'),
-            badge: counts?.openAdjustments,
+            badge: financeBadge || undefined,
             marker: staleCount > 0 ? '⏰' : undefined,
             title: financeTitle || undefined,
         },

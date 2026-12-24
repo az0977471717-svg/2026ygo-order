@@ -805,7 +805,7 @@ export default function BoxOrder({ catalog, tabs }: { catalog: BoxCatalog; tabs?
                         </p>
                     ) : (
                         filteredCards.map((card) => (
-                            <div key={card.id} className="bg-white p-4 rounded-xl shadow-sm flex gap-4">
+                            <div key={card.id} className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 flex gap-4">
                                 {/* 有圖才顯示（點縮圖放大）；沒圖或載不到都不留空位，文字直接靠左 */}
                                 {card.imageUrl && !brokenImages.has(card.imageUrl) && (
                                     <button
@@ -877,7 +877,7 @@ export default function BoxOrder({ catalog, tabs }: { catalog: BoxCatalog; tabs?
                                                 <button
                                                     onClick={() => changeQty(sku.id, 1, skuMax(sku.id))}
                                                     disabled={!canOrder || (qtyMap[sku.id] || 0) >= skuMax(sku.id)}
-                                                    className="w-9 h-9 rounded-lg bg-emerald-600 text-white font-bold text-base disabled:opacity-40"
+                                                    className={`w-9 h-9 rounded-lg ${isLeftover ? 'bg-orange-600' : 'bg-emerald-600'} text-white font-bold text-base disabled:opacity-40`}
                                                     aria-label={`增加 ${cardName(card)} ${sku.rarity}`}
                                                 >
                                                     +
@@ -894,43 +894,54 @@ export default function BoxOrder({ catalog, tabs }: { catalog: BoxCatalog; tabs?
                 )}
             </div>
 
-            {/* 底部送出列 */}
+            {/* 底部送出列：清空降成左側小字遠離右手主按鈕，避免誤觸 */}
             {canOrder && (
-                <div className="fixed bottom-0 inset-x-0 z-20 bg-white border-t shadow-lg px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] typing-hidden">
-                    <div className="max-w-md mx-auto flex items-center gap-2">
+                <div className="fixed bottom-0 inset-x-0 z-20 bg-white border-t border-gray-200 shadow-lg px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] typing-hidden">
+                    <div className="max-w-md mx-auto flex items-center gap-3">
                         <div className="text-sm text-gray-600 flex-1 min-w-0">
-                            <span className="font-bold text-gray-800">已選 {totalQty} 張</span>
-                            {isLeftover && totalQty > 0 && leftoverSummary ? (
-                                <span className="block text-xs font-bold text-slate-800">
-                                    {leftoverSummary.total > 0 || leftoverSummary.unpricedQty === 0
-                                        ? `${isPriceLocked ? '合計' : '預估'} ${formatPrice(leftoverSummary.total)}`
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-gray-800">
+                                    已選 {totalQty} 張
+                                    {isLeftover && totalQty > 0 && leftoverSummary && (leftoverSummary.total > 0 || leftoverSummary.unpricedQty === 0)
+                                        ? `・${isPriceLocked ? '' : '預估 '}${formatPrice(leftoverSummary.total)}`
                                         : ''}
+                                </span>
+                                {totalQty > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={handleClearCart}
+                                        disabled={submitting}
+                                        className="text-xs text-gray-500 underline min-h-8 px-1.5 disabled:opacity-40"
+                                    >
+                                        清空
+                                    </button>
+                                )}
+                            </div>
+                            {isLeftover && totalQty > 0 && leftoverSummary ? (
+                                <span className="block text-[11px] text-orange-800">
+                                    還沒送出・送出即搶到
                                     {leftoverSummary.unpricedQty > 0 && (
-                                        <span className="font-normal text-gray-500">
-                                            {leftoverSummary.total > 0 ? '・' : ''}含 {leftoverSummary.unpricedQty} 張尚未定價
-                                        </span>
+                                        <span className="text-gray-500">（含 {leftoverSummary.unpricedQty} 張未定價）</span>
                                     )}
                                 </span>
                             ) : (
-                                totalQty > 0 && <span className="block text-[11px] text-gray-500">尚未送出（會暫存草稿）</span>
+                                totalQty > 0 && <span className="block text-[11px] text-gray-500">還沒送出・按右邊才算喊單</span>
                             )}
                         </div>
-                        {totalQty > 0 && (
-                            <button
-                                type="button"
-                                onClick={handleClearCart}
-                                disabled={submitting}
-                                className="shrink-0 text-xs font-bold text-gray-600 border border-gray-300 px-2.5 py-2.5 rounded-lg disabled:opacity-40"
-                            >
-                                清空
-                            </button>
-                        )}
                         <button
                             onClick={handleSubmit}
                             disabled={submitting || totalQty === 0}
-                            className={`shrink-0 ${isAddon ? 'bg-yellow-600 hover:bg-yellow-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white px-5 py-2.5 rounded-lg font-bold text-sm disabled:opacity-50`}
+                            className={`shrink-0 ${isAddon ? 'bg-orange-600 hover:bg-orange-700' : 'bg-emerald-700 hover:bg-emerald-800'} text-white px-5 py-2.5 rounded-xl font-bold text-sm disabled:opacity-50`}
                         >
-                            {submitting ? '送出中...' : `送出${kind}`}
+                            {submitting
+                                ? '送出中...'
+                                : totalQty > 0
+                                  ? isLeftover
+                                      ? `搶購現貨 (${totalQty})`
+                                      : `送出${kind} (${totalQty})`
+                                  : isLeftover
+                                    ? '搶購現貨'
+                                    : `送出${kind}`}
                         </button>
                     </div>
                 </div>

@@ -29,7 +29,13 @@ export default function BoxOrderCard({ o, onChanged }: { o: MyBoxOrderRow; onCha
     const published = o.phase === 'PUBLISHED' || (o.phase === 'ARCHIVED' && o.allocated > 0)
 
     const checkout = async () => {
-        if (!(await ask(`結帳「${o.name}」整盒預購：${o.allocated} 盒 × ${money(o.unitPrice)} = ${money(o.total)}？\n\n結帳是確認金額，付款後由店長確認收款。`, { title: '結帳', confirmText: '確認結帳' }))) return
+        if (
+            !(await ask(
+                `這只是跟店長確認金額，不會透過 LINE Pay 或任何方式線上扣款；付款後由店長確認收款。\n\n「${o.name}」整盒預購：${o.allocated} 盒 × ${money(o.unitPrice)} = ${money(o.total)}，確定嗎？`,
+                { title: '確認金額結帳', confirmText: '確認金額結帳' }
+            ))
+        )
+            return
         setBusy(true)
         try {
             const d = await (
@@ -50,9 +56,9 @@ export default function BoxOrderCard({ o, onChanged }: { o: MyBoxOrderRow; onCha
     }
 
     return (
-        <div className="bg-white p-4 rounded-2xl shadow-sm space-y-2">
+        <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-200 space-y-2">
             <div className="flex items-center justify-between gap-2">
-                <span className={`${st.className} text-[11px] font-bold px-2 py-0.5 rounded-full`}>{st.text}</span>
+                <span className={`${st.className} text-[11px] font-bold px-2 py-0.5 rounded-md`}>{st.text}</span>
                 <CodeTag code={o.code} className="text-gray-600" />
             </div>
             <div className="flex items-end justify-between gap-3">
@@ -65,15 +71,18 @@ export default function BoxOrderCard({ o, onChanged }: { o: MyBoxOrderRow; onCha
                         {published ? `配到 ${o.allocated} / ${o.qty} 盒` : `喊 ${o.qty} 盒`}
                         {o.ticketNos.length > 0 && `・${o.ticketNos.map((n) => `#${n}`).join('、')}`}
                     </p>
-                    {published && o.qty > o.allocated && <p className="text-xs text-gray-600">另 {o.qty - o.allocated} 盒這次沒到貨</p>}
+                    {published && o.qty > o.allocated && <p className="text-xs text-gray-600">另 {o.qty - o.allocated} 盒這次沒到貨（不計費）</p>}
                     <p className="text-xs text-gray-600">每盒 {money(o.unitPrice)}{!published && '（最終價依實到盒數，公布時確定）'}</p>
                 </div>
                 <span className="text-lg font-black shrink-0">{money(o.total)}</span>
             </div>
             {o.needsCheckout ? (
-                <button disabled={busy} onClick={() => void checkout()} className="w-full py-2.5 rounded-xl font-bold text-sm bg-emerald-700 text-white disabled:opacity-40">
-                    結帳 {money(o.total)}
-                </button>
+                <div className="space-y-1">
+                    <button disabled={busy} onClick={() => void checkout()} className="w-full py-2.5 rounded-xl font-bold text-sm bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-40">
+                        確認金額結帳 {money(o.total)}
+                    </button>
+                    <p className="text-[11px] text-gray-500 text-center">不會線上扣款・確認後再跟店長付款</p>
+                </div>
             ) : (
                 o.phase === 'OPEN' && (
                     <Link href={`/box/${encodeURIComponent(o.code)}#box`} className="block text-center py-2 rounded-xl font-bold text-sm border-2 border-emerald-700 text-emerald-700">

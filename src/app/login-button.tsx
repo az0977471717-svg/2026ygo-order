@@ -23,7 +23,7 @@ export default function LoginButton({ className }: { className?: string }) {
             .then((data) => {
                 if (ignore) return
                 setHref(nextHref)
-                setLabel(data.testLogin ? '測試登入' : 'LINE 登入')
+                setLabel(data.testLogin ? '測試登入' : '用 LINE 登入')
             })
             .catch(() => {
                 if (ignore) return

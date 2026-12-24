@@ -336,13 +336,11 @@ export default function MyOrder() {
 
     const handleCheckout = async () => {
         const message = supplement
-            ? `確定補結帳現貨？\n${payBill.totalQty} 張現貨，共 ${formatPrice(payBill.total)}\n原本的結帳金額不變，這筆會另外記成一筆補繳，付款後由店長確認。`
-            : `確定結帳？\n${payBill.totalQty} 張卡，共 ${formatPrice(payBill.total)}\n結帳後金額不再變動，也不能再申請退卡。`
-        // 結帳後金額不再變動、不能再退卡：用紅色確定按鈕
+            ? `這只是跟店長確認金額，不會透過 LINE Pay 或任何方式線上扣款；付款後由店長確認收款。\n\n${payBill.totalQty} 張現貨，共 ${formatPrice(payBill.total)}\n原本的結帳金額不變，這筆會另外記成補繳。確定嗎？`
+            : `這只是跟店長確認金額，不會透過 LINE Pay 或任何方式線上扣款；付款後由店長確認收款。\n\n${payBill.totalQty} 張卡，共 ${formatPrice(payBill.total)}\n確認後金額不再變動，也不能再申請退卡。確定嗎？`
         const ok = await ask(message, {
-            title: supplement ? '補結帳' : '結帳',
-            confirmText: supplement ? '補結帳' : '結帳',
-            danger: true,
+            title: supplement ? '確認補結帳金額' : '確認金額結帳',
+            confirmText: supplement ? '確認補結帳金額' : '確認金額結帳',
         })
         if (!ok) return
         setCheckingOut(true)
@@ -437,25 +435,25 @@ export default function MyOrder() {
                 {isArchived && (
                     <div className="bg-gray-100 border border-gray-300 text-gray-700 text-sm p-3 rounded-lg">
                         這盒的預購已結束。
-                        {payBill.totalQty === 0 ? '' : `還沒結帳的話請按下方「${supplement ? '確認補結帳' : '確認結帳'}」，`}
+                        {payBill.totalQty === 0 ? '' : `還沒結帳的話請按下方「${supplement ? '確認補結帳金額' : '確認金額結帳'}」，`}
                         除結帳外已無法修改，如有問題請聯絡店長。
                     </div>
                 )}
                 {/* 已截單、還沒公布配卡：店長配卡中，訂單固定 */}
                 {isAllocating && tickets.length > 0 && (
-                    <div className="bg-orange-50 border border-orange-300 text-orange-900 text-sm p-3 rounded-lg">
-                        <strong>⏳ 店長正在開盒配卡</strong>
+                    <div className="bg-amber-50 border border-amber-200 text-amber-900 text-sm p-3 rounded-xl">
+                        <strong>⏳ 店長開盒配卡中，完成後會在群組通知</strong>
                         <br />
-                        配卡期間不能取消，也不能申請退卡，訂單不會變動。公布配卡後，配到的卡可以申請退卡（到價格定版當天 23:59）；特殊狀況請在群組聯絡店長。
+                        配卡期間訂單暫時鎖定不動；等公布配卡後，配到的卡在價格定版當天 23:59 前都能申請退卡，有急事隨時在群組找店長。
                     </div>
                 )}
                 {isPublished && tickets.length > 0 && (
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-sm">
+                    <div className="washi-safe border rounded-xl p-3 text-sm">
                         配卡結果已公布：訂購 {tickets.length} 張，配到 <strong className="text-emerald-700">{tickets.length - missedQty}</strong> 張
                         {missedQty > 0 && (
-                            <>
-                                ，<strong className="text-red-600">{missedQty}</strong> 張開出數量不足、沒有配到
-                            </>
+                            <span className="text-gray-600">
+                                ，另 <strong>{missedQty}</strong> 張這次沒開夠、未配到（不計費）
+                            </span>
                         )}
                     </div>
                 )}

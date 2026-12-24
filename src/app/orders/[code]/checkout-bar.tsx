@@ -31,14 +31,15 @@ export function CheckoutBar({
 }) {
     const shown = supplement ? payBill : bill
     return (
-        <div className="fixed bottom-0 inset-x-0 z-20 bg-white border-t shadow-lg px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] typing-hidden">
+        <div className="fixed bottom-0 inset-x-0 z-20 bg-white border-t border-gray-200 shadow-lg px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] typing-hidden">
             <div className="max-w-md mx-auto flex items-center gap-3">
                 <div className="flex-1 min-w-0">
-                    <div className="text-[11px] text-gray-500">
+                    <div className="text-[11px] text-gray-600">
                         {supplement
                             ? `現貨待補結帳・${payBill.totalQty} 張`
                             : `${checkedOut ? '已結帳' : isPublished && isLocked ? '應付金額' : '預估金額'}・${bill.totalQty} 張`}
                         {shown.unpricedQty > 0 && `（${shown.unpricedQty} 張未定價）`}
+                        {showCheckout && <span className="text-emerald-700 font-bold">・不會線上扣款</span>}
                     </div>
                     <div className="text-xl font-black text-emerald-700">{formatPrice(shown.total)}</div>
                 </div>
@@ -47,9 +48,9 @@ export function CheckoutBar({
                         onClick={onCheckout}
                         disabled={!canCheckout || checkingOut}
                         title={checkoutBlocker || undefined}
-                        className="bg-emerald-600 text-white px-5 py-2.5 rounded-lg font-bold text-sm hover:bg-emerald-700 disabled:opacity-40"
+                        className="shrink-0 bg-emerald-700 text-white px-4 py-2.5 rounded-xl font-bold text-sm hover:bg-emerald-800 disabled:opacity-40"
                     >
-                        {checkingOut ? '結帳中...' : supplement ? '確認補結帳' : '確認結帳'}
+                        {checkingOut ? '確認中...' : supplement ? '確認補結帳金額' : '確認金額結帳'}
                     </button>
                 )}
             </div>

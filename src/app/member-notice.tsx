@@ -9,9 +9,13 @@ import LoginButton from '@/app/login-button'
 export default function MemberNotice({ me }: { me: Me | null }) {
     if (!me) {
         return (
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between gap-3">
-                <p className="text-sm text-gray-600">請先登入，群組成員經店長核准後即可預購。</p>
-                <LoginButton className="shrink-0 bg-[#06C755] text-white px-4 py-2 rounded-lg font-bold text-sm hover:opacity-90" />
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-200 space-y-2.5">
+                <div>
+                    <p className="text-sm font-bold text-gray-800">登入後就能喊單或買現貨</p>
+                    <p className="text-xs text-gray-600 mt-0.5">首次登入跟店長說一聲開通即可</p>
+                </div>
+                <LoginButton className="block w-full text-center bg-[#06C755] text-white px-4 py-2.5 rounded-xl font-bold text-sm hover:opacity-90" />
+                <p className="text-[11px] text-gray-500 text-center">只用來辨識群組身分，不會綁定 LINE Pay 或扣款</p>
             </div>
         )
     }

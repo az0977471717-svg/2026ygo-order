@@ -97,31 +97,99 @@ body {
 }
 
 /* ===== 群友端配色（lib/core/player-theme）=====
-   <html class="player-theme">：暖米色（配色 A）；再加 player-dark：深色
-   改寫 Tailwind 的顏色變數，頁面上的 bg-white / text-gray-600 等 class 不用改；後台沒有這個 class，維持原本的顏色 */
+   <html class="player-theme">：千越和風（和紙米白 × 淺檜木 × 靛藍暖簾 × 朱紅印章）；再加 player-dark：深色
+   改寫 Tailwind 的顏色變數，頁面上的 bg-white / bg-emerald-700 等 class 不用逐一重寫；後台沒有這個 class，維持原本的顏色 */
 html.player-theme {
-  --color-white: #faf7f1;
-  --color-gray-50: #f3eee4;
-  --color-gray-100: #ece6da;
-  --color-gray-200: #e2dacb;
-  --color-gray-300: #d3cab8;
-  --color-gray-400: #9a9284;
-  --color-gray-500: #6e685c;
-  --color-gray-600: #5f5a50;
-  --color-gray-700: #48443c;
-  --color-gray-800: #2b2924;
-  --color-gray-900: #1d1b18;
-  --color-slate-100: #ece6da;
-  --color-slate-200: #e2dacb;
-  --color-slate-300: #d3cab8;
-  --color-slate-500: #6e685c;
-  --color-slate-700: #48443c;
-  --color-slate-800: #2b2924;
-  --color-slate-900: #1d1b18;
+  --color-white: #fbf8f2;
+  --color-gray-50: #f4efe4;
+  --color-gray-100: #efe9dd;
+  --color-gray-200: #dfd4c0;
+  --color-gray-300: #cfc2aa;
+  --color-gray-400: #8e8679;
+  --color-gray-500: #6e675c;
+  --color-gray-600: #655e53;
+  --color-gray-700: #464139;
+  --color-gray-800: #25221d;
+  --color-gray-900: #1a1815;
+  --color-slate-100: #efe9dd;
+  --color-slate-200: #dfd4c0;
+  --color-slate-300: #cfc2aa;
+  --color-slate-500: #6e675c;
+  --color-slate-700: #464139;
+  --color-slate-800: #25221d;
+  --color-slate-900: #1a1815;
+}
+/* 淺色和風點綴色（深色模式沿用下方高對比設定，不受影響） */
+html.player-theme:not(.player-dark) {
+  /* 主色：靛藍暖簾（預購、確認金額結帳、分頁與底部導覽） */
+  --color-emerald-50: #e9edf5;
+  --color-emerald-100: #dbe3f0;
+  --color-emerald-200: #c5cfe3;
+  --color-emerald-300: #9eb0d1;
+  --color-emerald-500: #263861;
+  --color-emerald-600: #263861;
+  --color-emerald-700: #1f2e52;
+  --color-emerald-800: #17223d;
+  /* 現貨色：朱紅印章（先搶先得、搶購現貨） */
+  --color-orange-50: #faeae7;
+  --color-orange-100: #f6dcd7;
+  --color-orange-200: #e6b8b0;
+  --color-orange-500: #b83b2a;
+  --color-orange-600: #b83b2a;
+  --color-orange-700: #9f3021;
+  --color-orange-800: #9f3021;
+  --color-orange-900: #7c2419;
+  /* 整盒與提醒：檜木暖金 */
+  --color-amber-50: #faf3e5;
+  --color-amber-100: #f5ebd7;
+  --color-amber-200: #e2cca2;
+  --color-amber-500: #b88234;
+  --color-amber-700: #8f601f;
+  --color-amber-800: #7a5018;
+  --color-amber-900: #633f11;
 }
 html.player-theme body {
   background: var(--color-gray-100);
   color: var(--color-gray-800);
+}
+
+/* 大廳和風靛藍暖簾頁首（含極淡布簾紋路與檜木金底線） */
+.washi-noren {
+  background-color: #1f2e52;
+  background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.045) 0 42px, transparent 42px 48px);
+  color: #faf7f1;
+  border-bottom: 3px solid #b88234;
+}
+.washi-noren-sub {
+  color: #d6dfef;
+}
+.washi-noren-chip {
+  background-color: rgb(255 255 255 / 0.14);
+  color: #faf7f1;
+}
+.washi-noren-chip:hover {
+  background-color: rgb(255 255 255 / 0.22);
+}
+/* 暖簾頁首右側朱紅小印章（白字配朱紅，淺深色皆高對比） */
+.washi-stamp {
+  background-color: #b83b2a;
+  color: #ffffff;
+  border: 1.5px solid rgb(255 255 255 / 0.35);
+}
+/* 溫和竹綠安心提示條（整盒退路、無待辦安心條、配卡公布） */
+.washi-safe {
+  background-color: #ebf3ee;
+  color: #24543d;
+  border-color: #bfd9c9;
+}
+html.player-dark .washi-noren {
+  background-color: #162038;
+  border-bottom-color: #8c6730;
+}
+html.player-dark .washi-safe {
+  background-color: #11332a;
+  color: #6ee7b7;
+  border-color: #1c5b47;
 }
 
 /* 深色：白色變卡片底色、灰階反過來；淡色底（50～300）換成深色調，深色字（600～900）在下面改成亮色 */

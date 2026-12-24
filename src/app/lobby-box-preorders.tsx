@@ -34,9 +34,9 @@ export default function LobbyBoxPreorders({ boxes }: { boxes: LobbyBoxSale[] }) 
                 // 進度條：目前盒數 / 下一階門檻（已經是最低一階就滿格）
                 const pct = b.next ? Math.min(100, Math.round((b.total / b.next.minBoxes) * 100)) : 100
                 return (
-                    <div key={b.code} className="bg-white p-4 rounded-2xl shadow-sm space-y-3">
+                    <div key={b.code} className="bg-white p-4 rounded-2xl shadow-sm border border-gray-200 space-y-3">
                         <div className="flex items-center justify-between gap-2">
-                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${open ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>
+                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${open ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>
                                 {open ? `整盒預購・${fmtClose(b.closeAt)} 叫貨` : '已叫貨・等到貨'}
                             </span>
                             <CodeTag code={b.code} className="text-gray-600" />
@@ -57,7 +57,7 @@ export default function LobbyBoxPreorders({ boxes }: { boxes: LobbyBoxSale[] }) 
                             href={`/box/${encodeURIComponent(b.code)}#box`}
                             className={`block text-center py-2.5 rounded-xl font-bold text-sm ${open ? 'bg-emerald-700 text-white hover:bg-emerald-800' : 'border-2 border-gray-300 text-gray-600 hover:bg-gray-50'}`}
                         >
-                            {open ? '進入整盒預購' : '查看整盒預購'}
+                            {open ? '去喊整盒' : '查看整盒預購'}
                         </Link>
                     </div>
                 )

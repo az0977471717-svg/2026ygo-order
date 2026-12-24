@@ -68,9 +68,9 @@ async function loadLeftovers(): Promise<LeftoverInfo> {
     }
 }
 
-// 「我的狀態」那一行的顏色：要動手的橘色
+// 「我的狀態」那一行的顏色：要動手的橘紅（朱紅印章底）
 const TONE_CLASS: Record<ProgressTone, string> = {
-    action: 'bg-orange-50 text-orange-800 hover:bg-orange-100',
+    action: 'bg-orange-50 text-orange-800 border border-orange-200 font-bold hover:bg-orange-100',
     open: 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
     wait: 'bg-gray-50 text-gray-700 hover:bg-gray-100',
     done: 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100',
@@ -175,13 +175,53 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
         window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - offset, behavior: 'smooth' })
     }
 
+    // 大廳有開放預購、現貨或喊單中的整盒時，頁首印章顯示「開團中」
+    const hasActiveOpen = sections.some((s) => s.key === 'OPEN' || s.key === 'LEFTOVER') || boxSales.some((b) => b.phase === 'OPEN')
+
     return (
         <main className="min-h-screen bg-gray-100 pb-24 text-gray-800">
-            {/* 頁首只留標題與分區跳轉；說明、我的訂單、後台在底部導覽 */}
-            <header ref={headerRef} className="bg-white border-b border-gray-200 px-4 pt-4 pb-3 sticky top-0 z-10 typing-static">
+            {/* 和風靛藍暖簾頁首：原創極簡圓形家紋＋標題＋朱紅印章＋分區跳轉；說明、我的訂單、後台在底部導覽 */}
+            <header ref={headerRef} className="washi-noren px-4 pt-4 pb-3 sticky top-0 z-10 typing-static">
                 <div className="max-w-md mx-auto">
-                    <h1 className="text-lg font-black scroll-line">遊戲王群組團購大廳</h1>
-                    <p className="text-xs text-gray-600 scroll-line">選擇卡盒預購，或直接買現貨</p>
+                    <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            {/* 原創極簡和風圓徽（圓環＋卡牌輪廓＋星芒） */}
+                            <svg
+                                aria-hidden
+                                viewBox="0 0 36 36"
+                                className="w-9 h-9 shrink-0 text-white opacity-90"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                            >
+                                <circle cx="18" cy="18" r="15.5" />
+                                <rect x="12.5" y="9.5" width="11" height="17" rx="1.8" />
+                                <path d="M18 13.5l1.1 3.4 3.4 1.1-3.4 1.1-1.1 3.4-1.1-3.4-3.4-1.1 3.4-1.1z" fill="currentColor" stroke="none" />
+                            </svg>
+                            <div className="min-w-0">
+                                <h1 className="text-lg font-black scroll-line tracking-wide text-white">遊戲王群組團購大廳</h1>
+                                <p className="text-xs washi-noren-sub scroll-line">選卡預購、湊整盒，或直接搶現貨</p>
+                            </div>
+                        </div>
+                        <span
+                            aria-hidden
+                            className="washi-stamp shrink-0 rounded px-1.5 py-1 text-[10px] font-black leading-tight tracking-wider text-center"
+                        >
+                            {hasActiveOpen ? (
+                                <>
+                                    開團
+                                    <br />
+                                    中
+                                </>
+                            ) : (
+                                <>
+                                    整理
+                                    <br />
+                                    中
+                                </>
+                            )}
+                        </span>
+                    </div>
                     {sections.length > 1 && (
                         <nav className="flex gap-2 mt-3 overflow-x-auto" aria-label="跳到分區">
                             {sections.map((s) => (
@@ -189,7 +229,7 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                     key={s.key}
                                     type="button"
                                     onClick={() => jumpTo(s.key)}
-                                    className="shrink-0 flex items-center gap-1.5 text-xs bg-gray-100 text-gray-700 px-3 py-1.5 rounded-full font-medium hover:bg-gray-200"
+                                    className="washi-noren-chip shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full font-medium"
                                 >
                                     <span className={`w-2 h-2 rounded-full ${s.dot}`} />
                                     {s.short} {s.boxes.length}
@@ -261,9 +301,9 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                       ? { text: '現貨・先搶先得', className: 'bg-orange-100 text-orange-800' }
                                       : { text: '已截單・店長配卡中', className: 'bg-gray-100 text-gray-600' }
                                 return (
-                                    <div key={box.id} className="bg-white p-4 rounded-2xl shadow-sm space-y-3">
+                                    <div key={box.id} className="bg-white p-4 rounded-2xl shadow-sm border border-gray-200 space-y-3">
                                         <div className="flex items-center justify-between gap-2">
-                                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${tag.className}`}>{tag.text}</span>
+                                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${tag.className}`}>{tag.text}</span>
                                             {!box.itemMode && <CodeTag code={box.code} className="text-gray-600" />}
                                         </div>
                                         <h3 className="text-lg font-bold leading-snug">{box.name}</h3>
@@ -295,9 +335,10 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                                 </Link>
                                             )
                                         })()}
-                                        {/* 預購用實心按鈕；有剩卡用綠框；已售完／配卡中灰色 */}
+                                        {/* 預購用靛藍實心；有現貨用朱紅實心並帶張數；已售完／配卡中灰色框 */}
                                         {(() => {
-                                            const emptyLeftover = isLeftover && leftovers?.[box.code]?.total === 0
+                                            const stockTotal = leftovers?.[box.code]?.total
+                                            const emptyLeftover = isLeftover && stockTotal === 0
                                             return (
                                                 <Link
                                                     href={`/box/${encodeURIComponent(box.code)}`}
@@ -306,10 +347,18 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                                             ? 'bg-emerald-700 text-white hover:bg-emerald-800'
                                                             : isPaused || emptyLeftover
                                                               ? 'border-2 border-gray-300 text-gray-600 hover:bg-gray-50'
-                                                              : 'border-2 border-emerald-700 text-emerald-700 hover:bg-emerald-50'
+                                                              : 'bg-orange-600 text-white hover:bg-orange-700'
                                                     }`}
                                                 >
-                                                    {emptyLeftover ? '查看卡盒' : isLeftover ? '進入現貨' : isPaused ? '進入卡盒' : '進入預購'}
+                                                    {emptyLeftover
+                                                        ? '查看卡盒'
+                                                        : isLeftover
+                                                          ? stockTotal !== undefined
+                                                              ? `去搶現貨（剩 ${stockTotal} 張）`
+                                                              : '去搶現貨'
+                                                          : isPaused
+                                                            ? '查看卡盒'
+                                                            : '挑卡預購'}
                                                 </Link>
                                             )
                                         })()}

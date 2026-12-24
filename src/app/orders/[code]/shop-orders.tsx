@@ -63,8 +63,8 @@ export default function ShopOrders({ code, approved }: { code: string; approved:
     const checkout = async (o: ShopOrder) => {
         if (busy) return
         const ok = await ask(
-            `現貨第 ${o.round} 張訂單：${o.qty} 張，合計 ${formatPrice(o.total)}。\n結帳後金額就確定了，之後再買現貨會開新的一張訂單。確定結帳嗎？`,
-            { title: '確認結帳', confirmText: '確認結帳' }
+            `這只是跟店長確認金額，不會透過 LINE Pay 或任何方式線上扣款；付款後由店長確認收款。\n\n現貨第 ${o.round} 張訂單：${o.qty} 張，合計 ${formatPrice(o.total)}。\n確認後金額就固定了，之後再買現貨會開新的一張訂單。確定嗎？`,
+            { title: '確認金額結帳', confirmText: '確認金額結帳' }
         )
         if (!ok) return
         setBusy(true)
@@ -100,7 +100,7 @@ export default function ShopOrders({ code, approved }: { code: string; approved:
             </div>
             {data.orders.length === 0 && <p className="text-xs text-gray-500 px-1">這盒還沒買過現貨。</p>}
             {active.map((o) => (
-                <div key={o.id} className="bg-white rounded-xl shadow-sm border border-gray-100">
+                <div key={o.id} className="bg-white rounded-xl shadow-sm border border-gray-200">
                     <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2">
                         <span className="font-bold text-gray-800 text-sm">
                             現貨 #{o.round}
@@ -143,18 +143,19 @@ export default function ShopOrders({ code, approved }: { code: string; approved:
                             ))}
                         </ul>
                     )}
-                    <div className="border-t px-4 py-3 flex items-center justify-between gap-2">
-                        <span className="text-sm text-gray-600">
+                    <div className="border-t border-gray-200 px-4 py-3 flex items-center justify-between gap-2">
+                        <div className="text-sm text-gray-600">
                             合計 {o.qty} 張 <strong className="text-lg text-emerald-700">{formatPrice(o.checkoutTotal ?? o.total)}</strong>
-                        </span>
+                            {!o.checkedOutAt && o.qty > 0 && approved && <span className="block text-[11px] text-gray-500">不會線上扣款</span>}
+                        </div>
                         {!o.checkedOutAt && o.qty > 0 && approved && (
                             <button
                                 type="button"
                                 onClick={() => void checkout(o)}
                                 disabled={busy}
-                                className="bg-emerald-700 text-white text-sm font-bold px-4 py-2 rounded-lg disabled:opacity-50"
+                                className="shrink-0 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold px-4 py-2 rounded-xl disabled:opacity-50"
                             >
-                                {busy ? '處理中…' : '結帳'}
+                                {busy ? '處理中…' : '確認金額結帳'}
                             </button>
                         )}
                     </div>

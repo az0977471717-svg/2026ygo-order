@@ -98,14 +98,14 @@ export default function BoxPreorderView({ code, name, tabs }: { code: string; na
         return shell(<p className="bg-white rounded-2xl p-6 text-center text-sm text-gray-600">{fmt(sale.openAt)} 開放喊單，到時候再來看看。</p>)
     }
 
-    const submit = async () => {
-        if (busyRef.current || want === current) return
-        if (want === 0 && !(await ask(`取消這盒的整盒預購（${current} 盒）？`, { title: '取消喊盒', confirmText: '取消喊盒', danger: true }))) return
+    const submitQty = async (target: number) => {
+        if (busyRef.current || target === current) return
+        if (target === 0 && !(await ask(`取消這盒的整盒預購（${current} 盒）？`, { title: '取消喊盒', confirmText: '取消喊盒', danger: true }))) return
         busyRef.current = true
         setBusy(true)
         try {
-            const d = await (await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qty: want }) })).json()
-            void notify(d.success ? `${d.message}。${fmt(sale.closeAt)} 叫貨前都可以改；叫貨後不能自己退。` : d.error, { title: d.success ? '整盒預購' : '送出失敗' })
+            const d = await (await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qty: target }) })).json()
+            void notify(d.success ? `${d.message}。${fmt(sale.closeAt)} 叫貨前都能隨時改或取消；叫貨後由店長代退。` : d.error, { title: d.success ? '整盒預購' : '送出失敗' })
             if (d.success) {
                 setData({ ...data, sale: d.sale, mine: d.mine, myPrice: d.myPrice })
                 setQty(null)
@@ -121,7 +121,7 @@ export default function BoxPreorderView({ code, name, tabs }: { code: string; na
 
     return shell(
         <>
-            <section className="bg-white rounded-2xl p-4 shadow-sm space-y-3">
+            <section className="bg-white rounded-2xl p-4 shadow-sm border border-gray-200 space-y-3">
                 <h2 className="font-bold">湊盒優惠</h2>
                 <ul className="space-y-1 text-sm">
                     {ladder.map((t) => {
@@ -147,15 +147,25 @@ export default function BoxPreorderView({ code, name, tabs }: { code: string; na
             {!data.approved ? (
                 <MemberNotice me={me} />
             ) : sale.phase === 'OPEN' ? (
-                <section className="bg-white rounded-2xl p-4 shadow-sm space-y-3">
+                <section className="bg-white rounded-2xl p-4 shadow-sm border border-gray-200 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                         <span className="font-bold">我要</span>
                         <div className="flex items-center gap-2">
-                            <button disabled={want <= 0 || busy} onClick={() => setQty(Math.max(0, want - 1))} aria-label="少一盒" className="w-10 h-10 rounded-lg border text-lg font-bold disabled:opacity-40">
+                            <button
+                                disabled={want <= (current > 0 ? 1 : 0) || busy}
+                                onClick={() => setQty(Math.max(current > 0 ? 1 : 0, want - 1))}
+                                aria-label="少一盒"
+                                className="w-10 h-10 rounded-lg border border-gray-300 text-lg font-bold disabled:opacity-40"
+                            >
                                 −
                             </button>
                             <span className="w-8 text-center text-lg font-bold">{want}</span>
-                            <button disabled={want >= max || busy} onClick={() => setQty(Math.min(max, want + 1))} aria-label="多一盒" className="w-10 h-10 rounded-lg border text-lg font-bold disabled:opacity-40">
+                            <button
+                                disabled={want >= max || busy}
+                                onClick={() => setQty(Math.min(max, want + 1))}
+                                aria-label="多一盒"
+                                className="w-10 h-10 rounded-lg border border-gray-300 text-lg font-bold disabled:opacity-40"
+                            >
                                 ＋
                             </button>
                             <span className="text-sm">盒</span>
@@ -166,17 +176,39 @@ export default function BoxPreorderView({ code, name, tabs }: { code: string; na
                         {sale.maxPerUser !== null && <span className="text-xs text-gray-500">（每人最多 {sale.maxPerUser} 盒）</span>}
                     </p>
                     {mine && mine.qty > 0 && <p className="text-xs text-gray-600">目前喊 {mine.qty} 盒・號碼牌 {mine.ticketNos.map((n) => `#${n}`).join('、')}</p>}
-                    <p className="text-xs text-gray-500">※ {fmt(sale.closeAt)} 叫貨後不能自己退；最終價依實到盒數，公布時確定。</p>
+                    <div className="washi-safe border rounded-xl px-3 py-2 text-xs leading-relaxed">
+                        <p className="font-bold">✓ {fmt(sale.closeAt)} 叫貨前都能隨時改盒數或取消</p>
+                        <p className="text-gray-600 mt-0.5">叫貨後由店長代退・最終價依實到盒數公布時確定</p>
+                    </div>
                     <button
-                        disabled={busy || want === current}
-                        onClick={() => void submit()}
-                        className={`w-full py-3 rounded-xl font-bold text-sm disabled:opacity-40 ${want === 0 && current > 0 ? 'bg-red-600 text-white' : 'bg-emerald-700 text-white'}`}
+                        disabled={busy || want === current || want === 0}
+                        onClick={() => void submitQty(want)}
+                        className="w-full py-3 rounded-xl font-bold text-sm bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-40"
                     >
-                        {want === 0 && current > 0 ? '取消喊盒' : want === current ? (current > 0 ? `已喊 ${current} 盒` : '選好盒數再送出') : `送出（共約 ${money(want * unit)}）`}
+                        {want === 0
+                            ? '先點上方 ＋ 選擇盒數'
+                            : want === current
+                              ? `目前已喊 ${current} 盒`
+                              : current > 0
+                                ? `更新為 ${want} 盒（共約 ${money(want * unit)}）`
+                                : `確認喊 ${want} 盒（共約 ${money(want * unit)}）`}
                     </button>
+                    {current > 0 && (
+                        <div className="text-center text-xs text-gray-600">
+                            不再需要了？
+                            <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void submitQty(0)}
+                                className="underline text-red-600 min-h-8 px-1.5 ml-0.5 disabled:opacity-40"
+                            >
+                                取消喊盒
+                            </button>
+                        </div>
+                    )}
                 </section>
             ) : sale.phase === 'ORDERED' ? (
-                <section className="bg-white rounded-2xl p-4 shadow-sm text-sm space-y-1">
+                <section className="bg-white rounded-2xl p-4 shadow-sm border border-gray-200 text-sm space-y-1">
                     <p className="font-bold">已叫貨，等到貨中</p>
                     {mine && mine.qty > 0 ? (
                         <p className="text-gray-700">
@@ -187,15 +219,15 @@ export default function BoxPreorderView({ code, name, tabs }: { code: string; na
                     )}
                 </section>
             ) : (
-                <section className="bg-white rounded-2xl p-4 shadow-sm text-sm space-y-2">
+                <section className="bg-white rounded-2xl p-4 shadow-sm border border-gray-200 text-sm space-y-2">
                     <p className="font-bold">已到貨</p>
                     {mine && mine.qty + mine.allocated > 0 ? (
                         <>
                             <p className="text-gray-700">
-                                配到 {mine.allocated} / {mine.qty} 盒{mine.qty > mine.allocated && `，另 ${mine.qty - mine.allocated} 盒這次沒到貨`}
+                                配到 {mine.allocated} / {mine.qty} 盒{mine.qty > mine.allocated && `，另 ${mine.qty - mine.allocated} 盒這次沒到貨（不計費）`}
                             </p>
                             <Link href="/orders" className="block text-center py-2.5 rounded-xl font-bold text-sm bg-emerald-700 text-white">
-                                到我的訂單{mine.checkedOutAt ? '查看' : '結帳'}
+                                到我的訂單{mine.checkedOutAt ? '查看' : '確認金額結帳'}
                             </Link>
                         </>
                     ) : (

@@ -116,10 +116,10 @@ function OrderCard({ o }: { o: MyOrderRow }) {
     return (
         <Link
             href={`/orders/${encodeURIComponent(o.box.code)}`}
-            className="block bg-white p-4 rounded-2xl shadow-sm space-y-2 hover:ring-2 hover:ring-emerald-200"
+            className="block bg-white p-4 rounded-2xl shadow-sm border border-gray-200 space-y-2 hover:ring-2 hover:ring-emerald-200"
         >
             <div className="flex items-center justify-between gap-2">
-                <span className={`${TONE[progress.tone]} text-[11px] font-bold px-2 py-0.5 rounded-full`}>{progress.text}</span>
+                <span className={`${TONE[progress.tone]} text-[11px] font-bold px-2 py-0.5 rounded-md`}>{progress.text}</span>
                 {!o.box.itemMode && <CodeTag code={o.box.code} className="text-gray-600" />}
             </div>
             <div className="flex items-end justify-between gap-3">
@@ -310,11 +310,11 @@ export default function OrdersPage() {
                     <MemberNotice me={me} />
                 ) : (
                     <>
-                        {/* 身分列 */}
+                        {/* 身分列（登出移到底部設定區，避免在頂部誤觸） */}
                         <div className="flex items-center gap-3 px-0.5">
                             <div
                                 aria-hidden
-                                className="w-12 h-12 shrink-0 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center text-xl font-black"
+                                className="w-12 h-12 shrink-0 rounded-xl bg-emerald-700 text-white flex items-center justify-center text-xl font-black"
                             >
                                 {[...name][0] ?? '?'}
                             </div>
@@ -327,58 +327,62 @@ export default function OrdersPage() {
                                     {me.lineDisplayName !== name && <span className="truncate">LINE：{me.lineDisplayName}</span>}
                                 </p>
                             </div>
-                            <button onClick={logout} className="shrink-0 text-xs text-gray-600 underline px-2 py-3">
-                                登出
-                            </button>
                         </div>
 
-                        {/* 要處理的事 */}
-                        <section className="bg-white rounded-2xl shadow-sm p-3 pb-2">
-                            <div className="flex items-baseline justify-between px-1 pb-2">
-                                <h2 className="font-bold text-sm">要處理的事</h2>
-                                <span className="text-[11px] text-gray-600">點一下只看那些卡盒</span>
+                        {/* 要處理的事：全為 0 時收成一行安心條，把我的卡盒推上第一屏 */}
+                        {todo.checkout + todo.charge + todo.refund + todo.returns === 0 ? (
+                            <div className="washi-safe border rounded-2xl px-4 py-3 text-sm font-bold flex items-center gap-2">
+                                <span aria-hidden>✓</span>
+                                <span>目前沒有待結帳或待處理款項</span>
                             </div>
-                            <div className="grid grid-cols-4 gap-1">
-                                <TodoTile
-                                    icon={<ReceiptIcon />}
-                                    value={`${todo.checkout} 盒`}
-                                    label="待結帳"
-                                    color="text-amber-700"
-                                    dot={todo.checkout > 0}
-                                    selected={filter === 'checkout'}
-                                    disabled={todo.checkout === 0}
-                                    onClick={() => toggle('checkout')}
-                                />
-                                <TodoTile
-                                    icon={<WalletIcon />}
-                                    value={formatPrice(todo.charge)}
-                                    label="待補繳"
-                                    color="text-red-600"
-                                    dot={todo.charge > 0}
-                                    selected={filter === 'charge'}
-                                    disabled={todo.charge === 0}
-                                    onClick={() => toggle('charge')}
-                                />
-                                <TodoTile
-                                    icon={<RefundIcon />}
-                                    value={formatPrice(todo.refund)}
-                                    label="待退款"
-                                    color="text-emerald-700"
-                                    selected={filter === 'refund'}
-                                    disabled={todo.refund === 0}
-                                    onClick={() => toggle('refund')}
-                                />
-                                <TodoTile
-                                    icon={<ClockIcon />}
-                                    value={`${todo.returns} 張`}
-                                    label="退卡審核中"
-                                    color="text-gray-700"
-                                    selected={filter === 'returns'}
-                                    disabled={todo.returns === 0}
-                                    onClick={() => toggle('returns')}
-                                />
-                            </div>
-                        </section>
+                        ) : (
+                            <section className="bg-white rounded-2xl shadow-sm border border-gray-200 p-3 pb-2">
+                                <div className="flex items-baseline justify-between px-1 pb-2">
+                                    <h2 className="font-bold text-sm">要處理的事</h2>
+                                    <span className="text-[11px] text-gray-600">點一下只看那些卡盒</span>
+                                </div>
+                                <div className="grid grid-cols-4 gap-1">
+                                    <TodoTile
+                                        icon={<ReceiptIcon />}
+                                        value={`${todo.checkout} 盒`}
+                                        label="待結帳"
+                                        color="text-amber-700"
+                                        dot={todo.checkout > 0}
+                                        selected={filter === 'checkout'}
+                                        disabled={todo.checkout === 0}
+                                        onClick={() => toggle('checkout')}
+                                    />
+                                    <TodoTile
+                                        icon={<WalletIcon />}
+                                        value={formatPrice(todo.charge)}
+                                        label="待補繳"
+                                        color="text-red-600"
+                                        dot={todo.charge > 0}
+                                        selected={filter === 'charge'}
+                                        disabled={todo.charge === 0}
+                                        onClick={() => toggle('charge')}
+                                    />
+                                    <TodoTile
+                                        icon={<RefundIcon />}
+                                        value={formatPrice(todo.refund)}
+                                        label="待退款"
+                                        color="text-emerald-700"
+                                        selected={filter === 'refund'}
+                                        disabled={todo.refund === 0}
+                                        onClick={() => toggle('refund')}
+                                    />
+                                    <TodoTile
+                                        icon={<ClockIcon />}
+                                        value={`${todo.returns} 張`}
+                                        label="退卡審核中"
+                                        color="text-gray-700"
+                                        selected={filter === 'returns'}
+                                        disabled={todo.returns === 0}
+                                        onClick={() => toggle('returns')}
+                                    />
+                                </div>
+                            </section>
+                        )}
 
                         {/* 我的卡盒 */}
                         <div className="flex items-center justify-between px-1">
@@ -413,7 +417,7 @@ export default function OrdersPage() {
                     </>
                 )}
                 <div className="pt-2">
-                    <DarkModeToggle />
+                    <DarkModeToggle onLogout={approved ? logout : undefined} />
                 </div>
             </div>
             <PlayerNav active="orders" staff={isStaff(me)} badge={todo.actionBoxes} />

@@ -211,6 +211,7 @@ export async function loadOrderCsvTickets(shopId: string, boxId: number, db: Tx)
 
 // 依外鍵順序刪掉這盒的所有資料（呼叫端負責先檢查 boxDeleteBlock、記操作紀錄）；回傳要清掉的 R2 圖片
 export async function deleteBoxCascade(tx: Tx, boxId: number): Promise<{ cards: number; skus: number; imageUrls: string[] }> {
+    const boxRow = await tx.box.findUnique({ where: { id: boxId }, select: { coverImageUrl: true } })
     const images = await tx.cardSku.findMany({ where: { card: { boxId }, rutenImageUrl: { not: null } }, select: { rutenImageUrl: true } })
     const cardImages = await tx.card.findMany({ where: { boxId, imageUrl: { not: null } }, select: { imageUrl: true } })
     const orderWhere = { order: { sale: { boxId } } }
@@ -233,6 +234,6 @@ export async function deleteBoxCascade(tx: Tx, boxId: number): Promise<{ cards: 
     return {
         cards: cards.count,
         skus: skus.count,
-        imageUrls: [...images.map((s) => s.rutenImageUrl), ...cardImages.map((c) => c.imageUrl)].filter((u): u is string => !!u),
+        imageUrls: [boxRow?.coverImageUrl ?? null, ...images.map((s) => s.rutenImageUrl), ...cardImages.map((c) => c.imageUrl)].filter((u): u is string => !!u),
     }
 }

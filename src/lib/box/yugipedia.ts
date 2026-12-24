@@ -107,6 +107,33 @@ export function isYugipediaImageUrl(url: string): boolean {
     return /^https:\/\/img\.yugipedia\.com\/[0-9a-f]\/[0-9a-f]{2}\/[A-Za-z0-9._()%!-]+\.(?:png|jpe?g)$/.test(url)
 }
 
+// 從 Yugipedia allimages 挑最適合當卡盒封面的圖片（依代號前綴，優先日版卡包 → 盒／牌組 → 海報 → 其他日版 → 英文版）
+const COVER_EXCLUDE = /(?:logo|mat|playmat|sleeve|protector|token|banner|promo)/i
+export function pickBoxCoverImage(images: { name: string; url?: string }[], boxCode: string): { name: string; url: string } | null {
+    const code = boxCode.trim().toUpperCase()
+    if (!code) return null
+    const prefix = `${code}-`
+    const candidates = images.filter(
+        (im): im is { name: string; url: string } =>
+            typeof im.url === 'string' &&
+            im.name.toUpperCase().startsWith(prefix) &&
+            !COVER_EXCLUDE.test(im.name) &&
+            isYugipediaImageUrl(im.url)
+    )
+    if (candidates.length === 0) return null
+    const rank = (name: string) => {
+        const rest = name.slice(prefix.length)
+        if (/^Booster[-_]?JP\b/i.test(rest)) return 0
+        if (/^(?:Box|Deck|Pack|StructureDeck|StarterDeck)[-_]?JP\b/i.test(rest)) return 1
+        if (/^Poster[-_]?JP\b/i.test(rest)) return 2
+        if (/JP\b/i.test(rest)) return 3
+        if (/^(?:Booster|Box|Deck|Pack)[-_]?EN\b/i.test(rest)) return 4
+        return 5
+    }
+    candidates.sort((a, b) => rank(a.name) - rank(b.name) || a.name.length - b.name.length)
+    return candidates[0]
+}
+
 export function chunk<T>(list: T[], size: number): T[][] {
     const out: T[][] = []
     for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))

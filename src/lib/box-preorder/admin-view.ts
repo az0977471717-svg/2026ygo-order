@@ -32,7 +32,7 @@ export type AdminBoxOrder = {
 export type AdminBoxTicket = { id: number; ticketNo: number; name: string; disabled: boolean; isAllocated: boolean; checkedOut: boolean }
 
 export type AdminBoxView = {
-    box: { code: string; name: string; mode: string }
+    box: { code: string; name: string; mode: string; coverImageUrl: string | null }
     isAdmin: boolean
     canStart: boolean
     sale: null | {
@@ -63,12 +63,12 @@ export const termLabel = (t: { discountType: string; discountVal: number | null 
 export async function loadAdminBoxView(actor: { role: string; status: string }, shopId: string, code: string): Promise<AdminBoxView | null> {
     const box = await prisma.box.findUnique({
         where: { shopId_code: { shopId, code } },
-        select: { id: true, code: true, name: true, mode: true, sales: { where: { kind: BOX_PREORDER }, select: boxSaleSelect, take: 1 } },
+        select: { id: true, code: true, name: true, mode: true, coverImageUrl: true, sales: { where: { kind: BOX_PREORDER }, select: boxSaleSelect, take: 1 } },
     })
     if (!box) return null
     const admin = isAdmin(actor)
     const sale = box.sales[0] ?? null
-    const base = { box: { code: box.code, name: box.name, mode: box.mode }, isAdmin: admin, canStart: box.mode === 'CATALOG' && !sale }
+    const base = { box: { code: box.code, name: box.name, mode: box.mode, coverImageUrl: box.coverImageUrl }, isAdmin: admin, canStart: box.mode === 'CATALOG' && !sale }
     if (!sale) return { ...base, sale: null, orders: [], tickets: [], ...(admin ? { hasCostMembers: await hasCostMembers(actor, prisma, shopId) } : {}) }
 
     const [total, orders] = await Promise.all([

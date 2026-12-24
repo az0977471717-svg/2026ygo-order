@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chunk, compareCardList, isSetCardNumber, isYugipediaImageUrl, jaNameOf, normalizeJaName, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
+import { chunk, compareCardList, isSetCardNumber, isYugipediaImageUrl, jaNameOf, normalizeJaName, pickBoxCoverImage, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
 
 describe('setCodeOf', () => {
     it('日版卡號取卡盒代號', () => {
@@ -118,6 +118,19 @@ describe('isYugipediaImageUrl', () => {
         expect(isYugipediaImageUrl('https://img.yugipedia.com.evil.com/4/4b/a.png')).toBe(false)
         expect(isYugipediaImageUrl('https://img.yugipedia.com/4/4b/../../x.png')).toBe(false)
         expect(isYugipediaImageUrl('https://img.yugipedia.com/4/4b/a.png?x=1')).toBe(false)
+    })
+})
+
+describe('pickBoxCoverImage', () => {
+    it('優先挑日版卡包圖，排除 logo 與外部網址', () => {
+        const poster = { name: 'RV02-Poster-JP.png', url: 'https://img.yugipedia.com/c/ce/RV02-Poster-JP.png' }
+        const booster = { name: 'RV02-BoosterJP.png', url: 'https://img.yugipedia.com/4/4a/RV02-BoosterJP.png' }
+        const logo = { name: 'RV02-LogoJP.png', url: 'https://img.yugipedia.com/1/11/RV02-LogoJP.png' }
+        const en = { name: 'RV02-BoosterEN.png', url: 'https://img.yugipedia.com/2/22/RV02-BoosterEN.png' }
+        expect(pickBoxCoverImage([logo, en, poster, booster], 'rv02')).toEqual(booster)
+        expect(pickBoxCoverImage([logo, poster], 'RV02')).toEqual(poster)
+        expect(pickBoxCoverImage([logo], 'RV02')).toBeNull()
+        expect(pickBoxCoverImage([{ name: 'RV02-BoosterJP.png', url: 'https://evil.example/a.png' }], 'RV02')).toBeNull()
     })
 })
 

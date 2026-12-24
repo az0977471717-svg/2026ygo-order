@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import AdminHeader, { adminHome } from '@/app/admin/_components/admin-header'
+import BoxCoverEditor from '@/app/admin/_components/box-cover-editor'
 import { ask, notify } from '@/app/_components/dialog'
 import { BOX_PHASE_LABELS, MAX_REASON, groupUnitPrice, tierLadder, unallocatedAfter } from '@/lib/box-preorder/box-preorder-rules'
 import type { AdminBoxOrder, AdminBoxView } from '@/lib/box-preorder/admin-view'
@@ -168,6 +169,13 @@ export default function AdminBoxPreorder() {
                         {sale.arrivedQty !== null && `・實到 ${sale.arrivedQty} 盒（配出 ${totalAllocated} 盒）`}
                     </p>
                     {data.isAdmin && <p className="text-xs text-gray-500">🔒 成本價 {sale.costPrice != null ? money(sale.costPrice) : '沒填'}（只有管理員看得到）</p>}
+                    {data.isAdmin && (
+                        <BoxCoverEditor
+                            code={data.box.code}
+                            coverImageUrl={data.box.coverImageUrl}
+                            onSaved={(next) => setData((prev) => (prev && !('error' in prev) ? { ...prev, box: { ...prev.box, coverImageUrl: next } } : prev))}
+                        />
+                    )}
                 </section>
 
                 {/* 設定 */}

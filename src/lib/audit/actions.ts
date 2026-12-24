@@ -23,6 +23,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     BOX_CREATE: { label: '加入型錄', category: 'BOX' },
     SALE_CREATE: { label: '開始販售', category: 'BOX' },
     BOX_UPDATE: { label: '修改卡盒設定', category: 'BOX' },
+    BOX_COVER_UPDATE: { label: '更新卡盒封面', category: 'BOX' },
     BOX_DELETE: { label: '刪除型錄', category: 'BOX' },
     BOX_PUBLISH: { label: '公開卡盒', category: 'BOX' },
     BOX_UNPUBLISH: { label: '取消公開', category: 'BOX' },
@@ -308,6 +309,8 @@ export function summarize(log: AuditLogLike, ctx: SummaryContext): string {
             return `${Array.isArray(after.items) ? after.items.length : 0} 個品項`
         case 'CARD_IMAGE_UPDATE':
             return `${str(after.cardNumber) ?? ''} ${after.imageUrl ? '上傳卡圖' : '移除卡圖'}`.trim()
+        case 'BOX_COVER_UPDATE':
+            return after.coverImageUrl ? (str(after.source) ? `套用封面（${str(after.source)}）` : '上傳封面') : '移除封面'
         case 'CARD_IMAGE_REFERENCE_FILL': {
             // 一次補圖合併成一筆（api/admin/cards/[id]/image）：cardNumbers 補了哪幾張、firstAt / lastAt 起訖時間
             const n = Array.isArray(after.cardNumbers) ? after.cardNumbers.length : 0

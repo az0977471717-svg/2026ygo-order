@@ -112,7 +112,7 @@ export async function loadLobbyBoxSales(shopId: string, now = new Date()) {
     const rows = await prisma.sale.findMany({
         where: { kind: BOX_PREORDER, status: { in: ['OPEN', 'ALLOCATING'] }, allocatedAt: null, openAt: { lte: now }, box: { shopId } },
         orderBy: [{ closeAt: 'asc' }, { id: 'asc' }],
-        select: { ...boxSaleSelect, box: { select: { code: true, name: true } } },
+        select: { ...boxSaleSelect, box: { select: { code: true, name: true, coverImageUrl: true } } },
     })
     return Promise.all(
         rows.map(async (row) => {
@@ -120,6 +120,7 @@ export async function loadLobbyBoxSales(shopId: string, now = new Date()) {
             return {
                 code: row.box.code,
                 name: row.box.name,
+                coverImageUrl: row.box.coverImageUrl,
                 phase: boxPhase(row, now),
                 closeAt: row.closeAt?.toISOString() ?? null,
                 total,

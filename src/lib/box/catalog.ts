@@ -43,6 +43,7 @@ export type LobbyBox = {
     code: string
     name: string
     itemMode: boolean // 周邊型錄：代號是系統給的（ITEM…），畫面不顯示代號
+    coverImageUrl: string | null // 卡盒封面圖（大廳卡片右側縮圖，選填）
     status: string
     openAt: string
     closeAt: string
@@ -94,12 +95,13 @@ type SaleRow = {
 const timingOf = (sales: SaleRow[]) =>
     playerBoxTiming(sales.find((s) => s.kind === 'PREORDER') ?? null, sales.find((s) => s.kind === 'SHOP') ?? null)
 
-function toLobbyBox(box: { id: number; code: string; name: string; mode: string }, t: PlayerBoxTiming, now: Date): LobbyBox {
+function toLobbyBox(box: { id: number; code: string; name: string; mode: string; coverImageUrl: string | null }, t: PlayerBoxTiming, now: Date): LobbyBox {
     return {
         id: box.id,
         code: box.code,
         name: box.name,
         itemMode: isItemMode(box),
+        coverImageUrl: box.coverImageUrl,
         status: t.status,
         openAt: t.openAt.toISOString(),
         closeAt: t.closeAt.toISOString(),
@@ -128,11 +130,11 @@ export async function getLobbyBoxes(shopId: string): Promise<LobbyBox[]> {
             ],
         },
         orderBy: [{ box: { releaseDate: 'desc' } }, { id: 'asc' }],
-        select: { ...saleFields, box: { select: { id: true, code: true, name: true, mode: true } } },
+        select: { ...saleFields, box: { select: { id: true, code: true, name: true, mode: true, coverImageUrl: true } } },
     })
     // 快取裡的時間：與快取內容一起存，所有人看到同一份（Cache Components 允許在 'use cache' 內取時間）
     const now = new Date()
-    const byBox = new Map<number, { box: { id: number; code: string; name: string; mode: string }; sales: SaleRow[] }>()
+    const byBox = new Map<number, { box: { id: number; code: string; name: string; mode: string; coverImageUrl: string | null }; sales: SaleRow[] }>()
     for (const { box, ...sale } of sales) {
         const entry = byBox.get(box.id) ?? { box, sales: [] }
         entry.sales.push(sale)
@@ -164,6 +166,7 @@ export async function getBoxPage(shopId: string, code: string): Promise<{ catalo
             name: true,
             mode: true,
             officialUrl: true,
+            coverImageUrl: true,
             sales: { where: { kind: { in: ['PREORDER', 'SHOP'] } }, select: { id: true, ...saleFields } },
             _count: { select: { sales: { where: { kind: 'BOX_PREORDER', status: { notIn: ['DRAFT', 'ARCHIVED'] } } } } },
             cards: {

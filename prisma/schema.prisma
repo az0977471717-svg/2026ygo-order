@@ -63,6 +63,7 @@ model Box {
   category      String    @default("YGO") // 篩選分類：YGO 遊戲王卡盒、ACCESSORY 周邊商品；定義見 src/lib/box/category.ts
   releaseDate   DateTime  @map("release_date")
   officialUrl   String?   @map("official_url") // 官方商品頁（yugioh-card.com），卡盒頁給群友看官方已公開的卡圖；null = 不顯示
+  coverImageUrl String?   @map("cover_image_url") // 卡盒封面圖（存在 R2，大廳卡片右側縮圖，選填）
   createdAt     DateTime  @default(now()) @map("created_at")
   // 進行中的長時間操作（補參考卡圖、加入型錄的自動匯入）：這段期間別的裝置不能改這盒的型錄與卡片（lib/box/box-busy）
   // busyUntil 過了就當沒有（做的那台每 20 秒回報一次延長；關分頁、休眠、斷網 1 分鐘後自動恢復）

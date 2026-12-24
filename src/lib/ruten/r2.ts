@@ -64,6 +64,17 @@ export function isCardImageKey(key: string, boxId: number, cardId: number) {
     return !!m && Number(m[1]) === boxId && Number(m[2]) === cardId
 }
 
+// 卡盒封面圖（大廳卡片右側縮圖，一盒一張）的物件 key：同一個卡盒資料夾，檔名用 cover- 開頭區分
+export function newBoxCoverKey(boxId: number) {
+    return `boxes/${boxId}/cover-${randomUUID()}.jpg`
+}
+
+// 是不是這盒的封面圖 key（newBoxCoverKey 產生的格式）
+export function isBoxCoverKey(key: string, boxId: number) {
+    const m = key.match(/^boxes\/(\d+)\/cover-[0-9a-f-]{36}\.jpg$/)
+    return !!m && Number(m[1]) === boxId
+}
+
 // 公開網址 ↔ 物件 key
 export function publicUrlOf(key: string) {
     return `${config().publicBase}/${key}`

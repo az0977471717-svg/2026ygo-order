@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { YUGIPEDIA_API, YUGIPEDIA_BATCH, chunk, isSetCardNumber, isYugipediaImageUrl, jaNameOf, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
+import { YUGIPEDIA_API, YUGIPEDIA_BATCH, chunk, isSetCardNumber, isYugipediaImageUrl, jaNameOf, pickBoxCoverImage, pickGalleryFile, sameJaName, setCodeOf } from './yugipedia'
 import { UserFacingError } from '@/lib/core/user-facing-error'
 
 // 「補參考卡圖」的 Yugipedia 連線（只在伺服器端使用，規則見 yugipedia）
@@ -33,6 +33,7 @@ type Query = {
             revisions?: { slots?: { main?: { content?: string } } }[]
         }[]
         allpages?: { title: string }[]
+        allimages?: { name: string; url?: string }[]
     }
 }
 
@@ -170,6 +171,14 @@ export async function planReferenceImages(cards: { cardNumber: string; name: str
         plan.set(c, url ? { url } : { reason: '讀不到圖片網址' })
     }
     return plan
+}
+
+// 依卡盒代號在 Yugipedia 找官方卡包／卡盒封面圖（例 RV02 → RV02-BoosterJP.png）；找不到回傳 null
+export async function findYugipediaBoxCover(boxCode: string): Promise<{ name: string; url: string } | null> {
+    const code = boxCode.trim().toUpperCase()
+    if (!/^[A-Z0-9]{2,12}$/.test(code)) return null
+    const q = await api({ action: 'query', list: 'allimages', aiprefix: `${code}-`, ailimit: '30' })
+    return pickBoxCoverImage(q.query?.allimages ?? [], code)
 }
 
 // 代抓圖片（瀏覽器不能直接讀對方的圖做縮圖，由伺服器轉交）；只接受 Yugipedia 的原圖網址

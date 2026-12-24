@@ -12,6 +12,7 @@ import CardImporter from './card-importer'
 import { WIKI_ORIGIN } from '@/lib/box/wiki-search'
 import { parseOfficialUrl } from '@/lib/box/official-url'
 import OfficialUrlField from '@/app/admin/_components/official-url-field'
+import BoxCoverEditor from '@/app/admin/_components/box-cover-editor'
 import { busyHeaders } from '@/app/admin/_components/box-task'
 import { busyWho, lastSeenText, taskLabel, type BusyInfo } from '@/lib/box/box-busy-rules'
 import { hasWikiImport, isItemMode } from '@/lib/box/category'
@@ -86,6 +87,7 @@ type SettingsBox = {
     category: string
     releaseDate: string
     officialUrl: string | null
+    coverImageUrl: string | null
     kind: string | null
     status: string
     statusBeforeArchive: string | null
@@ -784,6 +786,12 @@ export default function Settings() {
                     >
                         {itemMode ? '💾 儲存基本資料' : '💾 儲存型錄資料'}
                     </button>
+                    <BoxCoverEditor
+                        code={box.code}
+                        coverImageUrl={box.coverImageUrl}
+                        allowYugipedia={!itemMode}
+                        onSaved={(next) => setBox((prev) => (prev ? { ...prev, coverImageUrl: next } : prev))}
+                    />
                     <button type="button" onClick={() => jumpTo('delete')} className="w-full text-center text-[11px] text-gray-500 pt-1">
                         建錯{itemMode ? '周邊型錄' : '型錄'}了？<span className="underline">刪除這個{itemMode ? '周邊型錄' : '型錄'} →</span>
                     </button>

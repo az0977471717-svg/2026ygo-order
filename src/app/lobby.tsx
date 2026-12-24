@@ -90,6 +90,8 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
     const [leftovers, setLeftovers] = useState<LeftoverInfo | null>(null)
     // 整盒預購（即時資料）
     const [boxSales, setBoxSales] = useState<LobbyBoxSale[]>([])
+    const [brokenCovers, setBrokenCovers] = useState<Set<string>>(() => new Set())
+    const markBrokenCover = (url: string) => setBrokenCovers((prev) => (prev.has(url) ? prev : new Set(prev).add(url)))
     // 配卡中、自己沒訂的卡盒收成一行，點了才展開
     const [showOthers, setShowOthers] = useState(false)
     const [actionBoxes, setActionBoxes] = useState(0)
@@ -306,22 +308,39 @@ export default function Lobby({ boxes }: { boxes: LobbyBox[] }) {
                                             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${tag.className}`}>{tag.text}</span>
                                             {!box.itemMode && <CodeTag code={box.code} className="text-gray-600" />}
                                         </div>
-                                        <h3 className="text-lg font-bold leading-snug">{box.name}</h3>
-                                        {/* 剩卡：還剩幾張、各稀有度幾張（即時，載入後才顯示） */}
-                                        {isLeftover && leftovers?.[box.code] && (
-                                            <p className="text-xs text-orange-800">
-                                                {leftovers[box.code].total === 0 ? (
-                                                    '目前沒有現貨'
-                                                ) : (
-                                                    <>
-                                                        <strong>剩 {leftovers[box.code].total} 張</strong>{' '}
-                                                        <span className="text-gray-600">
-                                                            {leftovers[box.code].byRarity.map(([r, n]) => `${r} ${n}`).join('・')}
-                                                        </span>
-                                                    </>
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex-1 min-w-0 space-y-2">
+                                                <h3 className="text-lg font-bold leading-snug">{box.name}</h3>
+                                                {/* 剩卡：還剩幾張、各稀有度幾張（即時，載入後才顯示） */}
+                                                {isLeftover && leftovers?.[box.code] && (
+                                                    <p className="text-xs text-orange-800">
+                                                        {leftovers[box.code].total === 0 ? (
+                                                            '目前沒有現貨'
+                                                        ) : (
+                                                            <>
+                                                                <strong>剩 {leftovers[box.code].total} 張</strong>{' '}
+                                                                <span className="text-gray-600">
+                                                                    {leftovers[box.code].byRarity.map(([r, n]) => `${r} ${n}`).join('・')}
+                                                                </span>
+                                                            </>
+                                                        )}
+                                                    </p>
                                                 )}
-                                            </p>
-                                        )}
+                                            </div>
+                                            {box.coverImageUrl && !brokenCovers.has(box.coverImageUrl) && (
+                                                <div className="w-[62px] h-[104px] shrink-0 rounded-lg border border-gray-200 bg-white overflow-hidden shadow-sm">
+                                                    {/* 封面圖在 R2 外部網址，不走 next/image 圖片優化 */}
+                                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                    <img
+                                                        src={box.coverImageUrl}
+                                                        alt={`${box.name} 封面`}
+                                                        loading="lazy"
+                                                        onError={() => markBrokenCover(box.coverImageUrl!)}
+                                                        className="w-full h-full object-cover"
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
                                         {/* 我的狀態：依階段講現在要做什麼（lib/order/my-todo lobbyStatus），都連到這盒的我的訂單 */}
                                         {myRows[box.code] && now && (() => {
                                             const st = lobbyStatus(myRows[box.code], now)

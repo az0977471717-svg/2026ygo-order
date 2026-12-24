@@ -2,7 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/core/prisma'
 import { MAX_MAINTENANCE_MESSAGE } from '@/lib/core/maintenance-status'
-import { getCurrentShopId } from '@/lib/core/shop'
+import { getShopIdForProxy } from '@/lib/core/shop'
 import { isAdmin } from '@/lib/core/roles'
 import { MAINTENANCE_CACHE_MS } from '@/lib/core/timing'
 
@@ -23,7 +23,7 @@ const adminCache = new Map<string, { value: boolean; at: number }>()
 
 export async function getMaintenance(): Promise<MaintenanceState> {
     if (stateCache && Date.now() - stateCache.at < CACHE_MS) return stateCache.value
-    const shopId = await getCurrentShopId()
+    const shopId = await getShopIdForProxy()
     const row = await prisma.shopSetting.findUnique({ where: { shopId } })
     const value = { on: row?.maintenance ?? false, message: row?.maintenanceMessage ?? null, since: row?.maintenanceSince ?? null }
     stateCache = { value, at: Date.now() }
@@ -35,7 +35,7 @@ export async function canBypassMaintenance(userId: string | null): Promise<boole
     if (!userId) return false
     const cached = adminCache.get(userId)
     if (cached && Date.now() - cached.at < CACHE_MS) return cached.value
-    const shopId = await getCurrentShopId()
+    const shopId = await getShopIdForProxy()
     const member = await prisma.shopMember.findUnique({
         where: { shopId_userId: { shopId, userId } },
         select: { role: true, status: true },
@@ -48,7 +48,7 @@ export async function canBypassMaintenance(userId: string | null): Promise<boole
 }
 
 export async function setMaintenance(on: boolean, message: string | null, actorUserId: string) {
-    const shopId = await getCurrentShopId()
+    const shopId = await getShopIdForProxy()
     const data = {
         maintenance: on,
         maintenanceMessage: on ? message : null,

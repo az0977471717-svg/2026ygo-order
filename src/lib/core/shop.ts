@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { cacheLife } from 'next/cache'
+
 import { prisma } from '@/lib/core/prisma'
 
 // 目前的店家（租戶）（只在伺服器端使用）
@@ -10,11 +12,28 @@ import { prisma } from '@/lib/core/prisma'
 export const DEFAULT_SHOP_SLUG = 'default'
 const DEFAULT_SHOP_NAME = '遊戲王群組預購'
 
-let cached: Promise<string> | null = null
+// 店家 id 不會變：用 'use cache' 記住（不要改回模組變數）
+// 預先渲染的暖快取階段只等 'use cache' 填好，一般的資料庫查詢不會等；第一次查店家較慢時，暖快取會在
+// 卡表等快取開始前就結束，最後階段出現「Unexpected cache miss after cache warming phase」，那段變成執行時才算
+// 查詢失敗（例如資料庫暫時連不上）時丟出錯誤、不會存進快取，下次重試
+export async function getCurrentShopId(): Promise<string> {
+    'use cache'
+    cacheLife('max')
+    const shop = await prisma.shop.upsert({
+        where: { slug: DEFAULT_SHOP_SLUG },
+        update: {},
+        create: { slug: DEFAULT_SHOP_SLUG, name: DEFAULT_SHOP_NAME },
+        select: { id: true },
+    })
+    return shop.id
+}
 
-export function getCurrentShopId(): Promise<string> {
-    if (!cached) {
-        cached = prisma.shop
+// proxy（維護模式檢查）用：proxy 不支援 'use cache'，改用模組變數記住；頁面與 API 一律用 getCurrentShopId
+// 不要在 'use cache' 裡呼叫這個（等外面建立的 promise 會卡住快取）
+let proxyCached: Promise<string> | null = null
+export function getShopIdForProxy(): Promise<string> {
+    if (!proxyCached) {
+        proxyCached = prisma.shop
             .upsert({
                 where: { slug: DEFAULT_SHOP_SLUG },
                 update: {},
@@ -23,12 +42,12 @@ export function getCurrentShopId(): Promise<string> {
             })
             .then((s) => s.id)
             .catch((e) => {
-                // 失敗（例如資料庫暫時連不上）不快取，下次重試
-                cached = null
+                // 失敗（例如資料庫暫時連不上）不記住，下次重試
+                proxyCached = null
                 throw e
             })
     }
-    return cached
+    return proxyCached
 }
 
 // 查詢使用者顯示名稱用的 select：LINE 名稱 + 在這家店的暱稱；搭配 lib/box/display-name 的 memberDisplayName

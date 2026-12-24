@@ -15,6 +15,25 @@
 
 ---
 
+## 快速上手：從零啟用設定順序（約 8 分鐘）
+
+每一步彼此獨立、做完一步就多一層保護；依這個順序做最順手（細節見下方各章節）：
+
+1. **建 Discord Webhook（1 分鐘）**：私人頻道 → **編輯頻道 → 整合 → Webhook → 新建 Webhook → 複製網址**（後面 Vercel、Healthchecks.io、GitHub 都可以共用這條）。
+2. **註冊 Sentry 並拿 4 個值（3 分鐘）**：到 [sentry.io](https://sentry.io) 建 **Next.js** 專案，記下：
+   - **DSN**（`Settings → Projects → 專案 → Client Keys (DSN)`）
+   - **Org slug**（網址裡的組織代稱）與 **Project slug**（專案設定頁的 Project Slug）
+   - **Auth Token**（左上角頭像 → `User Settings → Auth Tokens → Create New Token`，勾 `project:releases` 與 `org:read`）
+3. **註冊 Healthchecks.io（2 分鐘）**：建 1 個 Check（Period `1 day`、Grace Time `1 hour`）→ **Integrations → Discord** 貼步驟 1 的 Webhook → 複製 **Ping URL**。
+4. **把值一次填進 Vercel（2 分鐘）**：專案 → **Settings → Environment Variables**（勾 **Production**，順便確認原本的 `CRON_SECRET` 也有設）：
+   - `NEXT_PUBLIC_SENTRY_DSN`、`SENTRY_ORG`、`SENTRY_PROJECT`、`SENTRY_AUTH_TOKEN`
+   - `ALERT_WEBHOOK_URL`（步驟 1 的 Discord Webhook）、`ALERT_SITE_NAME`（例：`正式站`）
+   - `HEALTHCHECK_CRON_URL`（步驟 3 的 Ping URL）
+5. **部署生效並驗證**：推上線或到 Vercel 按 **Redeploy**（一定要重新部署，環境變數與 Source Map 上傳才會生效），再依[第五節](#五設定完成後的驗證方式全部做完約-3-分鐘)跑一次驗證確認全通。
+6. **（選做，可稍後補上）每週異地備份**：照 [`docs/backup-restore.md`](./backup-restore.md) 建 Neon 唯讀帳號、私有 R2 bucket 與 5 個 GitHub Secrets，到 GitHub Actions 手動跑一次驗證。
+
+---
+
 ## 一、自動化 CI（無需設定，推上 GitHub 即生效）
 
 - **檔案**：`.github/workflows/ci.yml`

@@ -41,6 +41,12 @@ jobs:
       TEST_LOGIN: 'true'
       TEST_LOGIN_PASSCODE: ci-only-passcode
       NEXT_TELEMETRY_DISABLED: '1'
+      # 假的 R2 設定：只讓伺服器產生得出預簽上傳網址；CDP 會攔下所有 R2 網域的請求，不會真的連出去
+      R2_ENDPOINT: https://ci-dummy.r2.cloudflarestorage.com
+      R2_ACCESS_KEY_ID: ci-dummy
+      R2_SECRET_ACCESS_KEY: ci-dummy
+      R2_BUCKET: ci-dummy
+      R2_PUBLIC_URL: https://ci-dummy.r2.dev
     services:
       postgres:
         image: postgres:18

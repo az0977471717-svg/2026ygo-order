@@ -6,6 +6,7 @@ import { lockBox } from '@/lib/core/box-lock'
 import { returnRequestBlocker } from '@/lib/returns/return-request'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { UserFacingError } from '@/lib/core/user-facing-error'
+import { playerRateLimit } from '@/lib/core/rate-limit'
 
 // 玩家一次申請 / 撤回多張退卡（可以跨品項）  body: { ticketIds: number[] }
 // - POST：送出申請，條件與單張申請相同（lib/returns/return-request）
@@ -20,6 +21,8 @@ class RequestConflict extends UserFacingError {}
 async function prepare(request: Request, params: Promise<{ code: string }>) {
     const user = await getCurrentUser()
     if (!user) return { error: NextResponse.json({ success: false, error: '請先登入' }, { status: 401 }) }
+    const limited = await playerRateLimit(user)
+    if (limited) return { error: limited }
     if (user.status !== 'APPROVED') {
         return { error: NextResponse.json({ success: false, error: '帳號未通過審核，無法操作' }, { status: 403 }) }
     }

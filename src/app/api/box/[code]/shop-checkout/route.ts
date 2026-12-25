@@ -5,6 +5,7 @@ import { getCurrentUser } from '@/lib/core/current-user'
 import { BoxConflict } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { shopCheckoutInTx } from '@/lib/shop/shop-checkout'
+import { playerRateLimit } from '@/lib/core/rate-limit'
 
 // 群友結帳一張群內現貨訂單：規則與寫入在 lib/shop/shop-checkout
 // body: { orderId: number, expectedTotal: number }  畫面上看到的金額；跟伺服器重新計算的不同時拒絕
@@ -12,6 +13,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
     try {
         const user = await getCurrentUser()
         if (!user) return NextResponse.json({ success: false, error: '請先登入' }, { status: 401 })
+        const limited = await playerRateLimit(user)
+        if (limited) return limited
         if (user.status !== 'APPROVED') return NextResponse.json({ success: false, error: '帳號未通過審核，無法操作' }, { status: 403 })
 
         const body = await request.json().catch(() => ({}))

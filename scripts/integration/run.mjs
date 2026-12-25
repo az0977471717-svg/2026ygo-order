@@ -140,7 +140,8 @@ async function confirmDialogs(page, n = 3) {
 async function clickByText(page, selector, startsWith) {
     const ok = await page.evaluate(
         (sel, t) => {
-            const el = [...document.querySelectorAll(sel)].find((b) => b.textContent.trim().startsWith(t))
+            // 略過開頭的符號（例如「✓ 全部核准」「💾 儲存」），只比對文字
+            const el = [...document.querySelectorAll(sel)].find((b) => b.textContent.trim().replace(/^[^\p{L}\p{N}]+/u, '').startsWith(t))
             if (!el) return false
             el.click()
             return true
@@ -389,7 +390,8 @@ try {
     const pm = await pageAs('admin')
     await goto(pm, `/admin/returns/${CODE}`)
     const before5 = await badge(pm, `/admin/returns/${CODE}`)
-    await clickByText(pm, 'button', '全部核准')
+    // 只有 1 張待審：畫面只有單張的「核准」（多張才有「全部核准」）
+    await clickByText(pm, 'button', '核准')
     await confirmDialogs(pm)
     await sleep(2500)
     const after5 = await badge(pm, `/admin/returns/${CODE}`)

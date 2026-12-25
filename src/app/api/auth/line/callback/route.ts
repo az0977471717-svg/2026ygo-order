@@ -67,7 +67,7 @@ export async function GET(request: Request) {
         const cookieStore = await cookies()
         const next = safeReturnPath(cookieStore.get(LINE_NEXT_COOKIE)?.value ?? null)
         const response = NextResponse.redirect(new URL(next ?? '/', request.url))
-        response.cookies.set(SESSION_COOKIE, createSessionValue(user.id), sessionCookieOptions)
+        response.cookies.set(SESSION_COOKIE, createSessionValue(user.id, user.sessionVersion), sessionCookieOptions)
         response.cookies.delete(LINE_STATE_COOKIE)
         response.cookies.delete(LINE_NEXT_COOKIE)
         return response

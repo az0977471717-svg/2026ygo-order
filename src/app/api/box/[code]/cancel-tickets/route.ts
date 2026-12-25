@@ -5,6 +5,7 @@ import { getCurrentUser } from '@/lib/core/current-user'
 import { canPlayerCancelTicket } from '@/lib/box/box-status'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { playerRateLimit } from '@/lib/core/rate-limit'
 
 // 群友一次取消多張未配卡的號碼牌（同一筆交易：全部成功或全部不動，避免弱網只取消一半）
 const MAX_BATCH = 200
@@ -13,6 +14,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
     try {
         const user = await getCurrentUser()
         if (!user) return NextResponse.json({ success: false, error: '請先登入' }, { status: 401 })
+        const limited = await playerRateLimit(user)
+        if (limited) return limited
         if (user.status !== 'APPROVED') {
             return NextResponse.json({ success: false, error: '帳號未通過審核，無法操作' }, { status: 403 })
         }

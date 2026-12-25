@@ -2,7 +2,7 @@ import 'server-only'
 
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/core/prisma'
-import { getSessionUserId } from '@/lib/core/session'
+import { getSession, sessionVersionMatches } from '@/lib/core/session'
 import { getCurrentShopId } from '@/lib/core/shop'
 import { isAdmin, isStaff } from '@/lib/core/roles'
 import { isAnonymized } from '@/lib/members/member-cleanup'
@@ -21,8 +21,9 @@ export type CurrentUser = {
 
 // 從登入 cookie 取得目前玩家；未登入、cookie 無效、還不是這家店的成員，或已清除個資時回傳 null
 export async function getCurrentUser(): Promise<CurrentUser | null> {
-    const userId = await getSessionUserId()
-    if (!userId) return null
+    const session = await getSession()
+    if (!session) return null
+    const userId = session.userId
     const shopId = await getCurrentShopId()
     const member = await prisma.shopMember.findUnique({
         where: { shopId_userId: { shopId, userId } },
@@ -31,6 +32,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     if (!member) return null
     // 已清除個資的帳號：舊的登入 cookie（最長 30 天）立刻失效，不能再看訂單
     if (isAnonymized(member.user)) return null
+    // 管理員按過「強制重新登入」：登入版本對不上，舊 cookie 失效
+    if (!sessionVersionMatches(session, member.user.sessionVersion)) return null
     return {
         id: member.user.id,
         lineUserId: member.user.lineUserId,
@@ -65,7 +68,7 @@ export async function upsertMemberOnLogin(
             update: member.update ?? {},
             create: { shopId, userId: u.id, ...member.create, ...member.update },
         })
-        return { id: u.id, role: m.role, status: m.status }
+        return { id: u.id, role: m.role, status: m.status, sessionVersion: u.sessionVersion }
     })
 }
 

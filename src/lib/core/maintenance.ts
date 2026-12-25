@@ -4,6 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { MAX_MAINTENANCE_MESSAGE } from '@/lib/core/maintenance-status'
 import { getShopIdForProxy } from '@/lib/core/shop'
 import { isAdmin } from '@/lib/core/roles'
+import { sessionVersionMatches, type SessionValue } from '@/lib/core/session-value'
 import { MAINTENANCE_CACHE_MS } from '@/lib/core/timing'
 
 // 系統維護模式（只在伺服器端使用）
@@ -31,19 +32,22 @@ export async function getMaintenance(): Promise<MaintenanceState> {
 }
 
 // 維護期間可以使用的人：只有這家店已核准的管理員（助手也一起擋下）
-export async function canBypassMaintenance(userId: string | null): Promise<boolean> {
-    if (!userId) return false
-    const cached = adminCache.get(userId)
+export async function canBypassMaintenance(session: SessionValue | null): Promise<boolean> {
+    if (!session) return false
+    const { userId } = session
+    // 快取以「id + 登入版本」為鍵：強制重新登入後，舊 cookie 不會沿用快取的放行結果
+    const cacheKey = `${userId}.${session.version}`
+    const cached = adminCache.get(cacheKey)
     if (cached && Date.now() - cached.at < CACHE_MS) return cached.value
     const shopId = await getShopIdForProxy()
     const member = await prisma.shopMember.findUnique({
         where: { shopId_userId: { shopId, userId } },
-        select: { role: true, status: true },
+        select: { role: true, status: true, user: { select: { sessionVersion: true } } },
     })
-    const value = isAdmin(member)
+    const value = isAdmin(member) && !!member && sessionVersionMatches(session, member.user.sessionVersion)
     // 只在維護期間查詢，人數不多；太多時整個清掉，避免無限成長
     if (adminCache.size > 1000) adminCache.clear()
-    adminCache.set(userId, { value, at: Date.now() })
+    adminCache.set(cacheKey, { value, at: Date.now() })
     return value
 }
 

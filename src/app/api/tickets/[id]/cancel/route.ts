@@ -6,6 +6,7 @@ import { getCurrentUser } from '@/lib/core/current-user'
 import { canPlayerCancelTicket } from '@/lib/box/box-status'
 import { BoxConflict, lockBox } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
+import { playerRateLimit } from '@/lib/core/rate-limit'
 
 // 取消一張號碼牌（改為 CANCELLED，不刪資料，分配時只計算 ACTIVE 的號碼牌）
 // - 玩家：只能取消自己的，限預購期間；加購期間只能取消加購的明細（截單前的預購明細要申請退卡）
@@ -17,6 +18,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         if (!user) {
             return NextResponse.json({ success: false, error: '請先登入' }, { status: 401 })
         }
+        const limited = await playerRateLimit(user)
+        if (limited) return limited
 
         const { id } = await params
         const ticketId = Number(id)

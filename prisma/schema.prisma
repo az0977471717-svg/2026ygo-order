@@ -28,6 +28,8 @@ model User {
   lineUserId      String              @unique @map("line_user_id")
   lineDisplayName String              @map("line_display_name")
   createdAt       DateTime            @default(now()) @map("created_at")
+  // 登入版本：登入 cookie 會帶這個數字，管理員「強制重新登入」時 +1，舊 cookie 立刻失效（舊格式 cookie 視為 0）
+  sessionVersion  Int                 @default(0) @map("session_version")
   memberships     ShopMember[]
   orders          Order[]
   privateTerms    MemberPrivateTerm[]
@@ -203,6 +205,16 @@ model Order {
   // 只用 userId 查（我的訂單、會員資料）：上面的 (saleId, userId) 唯一索引用不到
   @@index([userId])
   @@map("orders")
+}
+
+// 速率限制計次（lib/core/rate-limit）：每個鍵（例如「群友改資料:使用者 id」）每分鐘一筆，只擋明顯異常的連續送出
+// 每日排程清掉一小時前的紀錄
+model RateLimit {
+  key         String   @id
+  windowStart DateTime @map("window_start")
+  count       Int
+
+  @@map("rate_limits")
 }
 
 // 下單送出紀錄（冪等鍵）：前端每次送出帶一個隨機 key，網路斷線重送時沿用同一個

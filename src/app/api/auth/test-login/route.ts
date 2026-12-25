@@ -58,7 +58,7 @@ export async function POST(request: Request) {
         )
 
         const response = NextResponse.json({ success: true, user })
-        response.cookies.set(SESSION_COOKIE, createSessionValue(user.id), sessionCookieOptions)
+        response.cookies.set(SESSION_COOKIE, createSessionValue(user.id, user.sessionVersion), sessionCookieOptions)
         return response
     } catch (error) {
         return NextResponse.json({ success: false, error: serverErrorMessage(error) }, { status: 500 })

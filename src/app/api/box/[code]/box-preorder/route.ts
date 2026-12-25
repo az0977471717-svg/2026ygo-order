@@ -7,6 +7,7 @@ import { BoxConflict } from '@/lib/core/box-lock'
 import { isValidBoxCode } from '@/lib/box/catalog'
 import { setMyQty } from '@/lib/box-preorder/box-preorder'
 import { loadPlayerBoxSale } from '@/lib/box-preorder/player-view'
+import { playerRateLimit } from '@/lib/core/rate-limit'
 
 // 群友的整盒預購（即時資料，不快取）
 // - GET：全團盒數、目前每盒價、下一階；有登入再帶「我的」（喊幾盒、號碼牌、我的每盒價、結帳狀態）
@@ -33,6 +34,8 @@ export async function POST(request: Request, { params }: Params) {
     try {
         const user = await getCurrentUser()
         if (!user) return fail('請先使用 LINE 登入', 401)
+        const limited = await playerRateLimit(user)
+        if (limited) return limited
         if (user.status !== 'APPROVED') return fail('帳號尚未通過店長審核，無法喊盒', 403)
         const code = (await params).code
         if (!isValidBoxCode(code)) return fail('找不到這個整盒預購', 404)

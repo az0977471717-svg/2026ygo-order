@@ -5,6 +5,7 @@ import { getCurrentUser } from '@/lib/core/current-user'
 import { BoxConflict } from '@/lib/core/box-lock'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { checkoutInTx } from '@/lib/order/checkout'
+import { playerRateLimit } from '@/lib/core/rate-limit'
 
 // 玩家結帳：規則與寫入在 lib/order/checkout（店長代結帳共用）
 // body: { expectedTotal: number }  玩家畫面上看到的「這次要付」的金額；與伺服器重新計算的不同時拒絕，避免照舊價格確認
@@ -14,6 +15,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
         if (!user) {
             return NextResponse.json({ success: false, error: '請先登入' }, { status: 401 })
         }
+        const limited = await playerRateLimit(user)
+        if (limited) return limited
         if (user.status !== 'APPROVED') {
             return NextResponse.json({ success: false, error: '帳號未通過審核，無法操作' }, { status: 403 })
         }

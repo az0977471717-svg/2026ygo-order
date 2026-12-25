@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { SESSION_COOKIE, verifySessionValue } from '@/lib/core/session'
+import { SESSION_COOKIE, parseSessionValue } from '@/lib/core/session'
 import { canBypassMaintenance, getMaintenance } from '@/lib/core/maintenance'
 
 // 系統維護模式：管理員在後台開啟後，只有已核准的管理員能使用
@@ -23,10 +23,8 @@ export async function proxy(request: NextRequest) {
     }
     if (!state.on) return NextResponse.next()
 
-    let userId: string | null = null
     try {
-        userId = verifySessionValue(request.cookies.get(SESSION_COOKIE)?.value)
-        if (await canBypassMaintenance(userId)) return NextResponse.next()
+        if (await canBypassMaintenance(parseSessionValue(request.cookies.get(SESSION_COOKIE)?.value))) return NextResponse.next()
     } catch (e) {
         console.error('maintenance bypass check failed', e)
     }

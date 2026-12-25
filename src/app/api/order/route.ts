@@ -9,6 +9,7 @@ import { getCurrentShopId } from '@/lib/core/shop'
 import { getBoxPhase } from '@/lib/box/box-status'
 import { playerBoxTiming } from '@/lib/shop/shop-rules'
 import { ShopPriceChanged, parseSeenPrices, placeShopOrder } from '@/lib/shop/place-shop-order'
+import { playerRateLimit } from '@/lib/core/rate-limit'
 
 // 群友下單：預購（lib/order/place-order）；預購結束後、群內現貨開放中是買現貨（lib/shop/place-shop-order）
 // 買現貨要帶 prices（畫面上看到的價格 { 品項 id: 價格 }），店長剛改價時回 409、code = PRICE_CHANGED
@@ -35,6 +36,8 @@ export async function POST(request: Request) {
         if (!user) {
             return NextResponse.json({ success: false, error: '請先使用 LINE 登入' }, { status: 401 })
         }
+        const limited = await playerRateLimit(user)
+        if (limited) return limited
         if (user.status !== 'APPROVED') {
             return NextResponse.json({ success: false, error: '帳號尚未通過店長審核，無法預購' }, { status: 403 })
         }

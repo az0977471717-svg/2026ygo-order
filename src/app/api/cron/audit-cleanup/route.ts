@@ -5,6 +5,7 @@ import { SYSTEM_ACTOR } from '@/lib/audit/actions'
 import { KEEP_ACTIONS, cleanupCutoff, retentionDays } from '@/lib/audit/retention'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { pingHealthcheck } from '@/lib/core/healthcheck'
+import { cleanupRateLimits } from '@/lib/core/rate-limit'
 
 // 定期清除過期的操作紀錄：Vercel Cron 每天呼叫一次（vercel.json）
 // - 只接受帶正確 CRON_SECRET 的請求（Vercel 會自動帶 Authorization: Bearer <CRON_SECRET>）；沒設定時一律拒絕
@@ -14,6 +15,7 @@ import { pingHealthcheck } from '@/lib/core/healthcheck'
 // 順便清掉用不到的暫存資料（不寫操作紀錄）：
 // - 過期的分卡分組連結（當天 23:59 就失效，之後只是佔位置）
 // - 超過 30 天的下單送出紀錄（order_submissions，只用來防網路斷線重送重複下單，幾分鐘內有用）
+// - 一小時前的速率限制計次（rate_limits，每分鐘重算）
 const SUBMISSION_KEEP_DAYS = 30
 
 function authorized(request: Request) {
@@ -60,6 +62,8 @@ export async function GET(request: Request) {
             where: { createdAt: { lt: new Date(now.getTime() - SUBMISSION_KEEP_DAYS * 24 * 60 * 60 * 1000) } },
         })
 
+        const rateLimits = await cleanupRateLimits()
+
         await pingHealthcheck(process.env.HEALTHCHECK_CRON_URL, 'ok')
 
         return NextResponse.json({
@@ -69,6 +73,7 @@ export async function GET(request: Request) {
             results,
             expiredPickLinks: pickLinks.count,
             oldSubmissions: submissions.count,
+            oldRateLimits: rateLimits,
         })
     } catch (error) {
         const message = serverErrorMessage(error)

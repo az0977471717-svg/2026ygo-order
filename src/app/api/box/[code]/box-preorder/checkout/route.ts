@@ -6,6 +6,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 import { BoxConflict } from '@/lib/core/box-lock'
 import { BOX_PREORDER } from '@/lib/box-preorder/box-preorder-rules'
 import { checkoutBoxOrder } from '@/lib/box-preorder/box-preorder'
+import { playerRateLimit } from '@/lib/core/rate-limit'
 
 // 群友結帳整盒預購：金額 = 配到盒數 × 我的每盒價（公布到貨並定版後才能結帳）
 // body { expectedTotal }：畫面上看到的金額；跟伺服器算的不同回 409 PRICE_CHANGED（例如店長剛改了你的單價）
@@ -13,6 +14,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
     try {
         const user = await getCurrentUser()
         if (!user) return NextResponse.json({ success: false, error: '請先登入' }, { status: 401 })
+        const limited = await playerRateLimit(user)
+        if (limited) return limited
         if (user.status !== 'APPROVED') return NextResponse.json({ success: false, error: '帳號目前無法結帳' }, { status: 403 })
         const body = await request.json().catch(() => ({}))
         const expectedTotal = body?.expectedTotal

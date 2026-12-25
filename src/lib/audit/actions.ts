@@ -107,6 +107,7 @@ export const ACTIONS: Record<string, ActionInfo> = {
     USER_DELETE: { label: '刪除會員', category: 'MEMBERS' },
     USER_ANONYMIZE: { label: '清除個資', category: 'MEMBERS' },
     USER_CLEANUP: { label: '批次清除會員', category: 'MEMBERS' },
+    USER_FORCE_LOGOUT: { label: '強制重新登入', category: 'MEMBERS' },
 
     MAINTENANCE_ON: { label: '開啟維護模式', category: 'SYSTEM' },
     MAINTENANCE_OFF: { label: '關閉維護模式', category: 'SYSTEM' },

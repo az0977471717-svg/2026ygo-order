@@ -4,6 +4,7 @@ import { prisma } from '@/lib/core/prisma'
 import { getCurrentUser } from '@/lib/core/current-user'
 import { serverErrorMessage } from '@/lib/core/api-error'
 import { PLAYER_CONFIRM_NOTE } from '@/lib/order/adjustments'
+import { playerRateLimit } from '@/lib/core/rate-limit'
 
 // 玩家確認已收到退款（只限自己的、退款、未結清）
 // 屬於帳務確認，封存（結團）後也可以操作；停用的會員也可以（幫忙結案，不會拿到卡）
@@ -11,6 +12,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     try {
         const user = await getCurrentUser()
         if (!user) return NextResponse.json({ success: false, error: '請先登入' }, { status: 401 })
+        const limited = await playerRateLimit(user)
+        if (limited) return limited
 
         const id = Number((await params).id)
         if (!Number.isInteger(id)) return NextResponse.json({ success: false, error: '參數錯誤' }, { status: 400 })

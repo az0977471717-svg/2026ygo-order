@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getSessionUserId } from '@/lib/core/session'
+import { getSession } from '@/lib/core/session'
 import { canBypassMaintenance, getMaintenance } from '@/lib/core/maintenance'
 import { serverErrorMessage } from '@/lib/core/api-error'
 
@@ -9,7 +9,7 @@ import { serverErrorMessage } from '@/lib/core/api-error'
 export async function GET() {
     try {
         const state = await getMaintenance()
-        const canBypass = state.on ? await canBypassMaintenance(await getSessionUserId()) : false
+        const canBypass = state.on ? await canBypassMaintenance(await getSession()) : false
         return NextResponse.json(
             { success: true, maintenance: state.on, message: state.message, since: state.since, canBypass },
             { headers: { 'Cache-Control': 'no-store' } }

@@ -167,6 +167,27 @@ export default function MembersPage() {
             '刪除失敗'
         )
 
+    // 強制重新登入：可反悔（重新用 LINE 登入就好），不用紅色；但會把對方登出，仍先確認
+    const forceLogout = async (u: Member) => {
+        const name = u.groupNickname || u.lineDisplayName
+        const ok = await ask(
+            `確定讓「${name}」所有裝置上的登入失效？\n用在手機遺失、借別人登入過或懷疑帳號被盜用。對方的角色、訂單都不受影響，重新用 LINE 登入就能照常使用。`,
+            { title: '強制重新登入', confirmText: '確定登出對方', cancelText: '先不要' }
+        )
+        if (!ok) return
+        setBusy(true)
+        try {
+            const res = await fetch(`/api/admin/users/${u.id}/force-logout`, { method: 'POST' })
+            const data = await res.json()
+            await notify(data.success ? data.message : `強制重新登入失敗: ${data.error}`, data.success ? undefined : { title: '操作失敗' })
+        } catch (e) {
+            console.error(e)
+            await notify('強制重新登入失敗，請確認網路狀態', { title: '操作失敗' })
+        } finally {
+            setBusy(false)
+        }
+    }
+
     const anonymizeMember = (u: Member) =>
         runAction(
             `確定清除「${u.groupNickname || u.lineDisplayName}」的個資？\n\n` +
@@ -473,6 +494,19 @@ export default function MembersPage() {
                                                             {r === 'PLAYER' ? '改回一般會員' : `設為${ROLE_LABELS[r]}`}
                                                         </button>
                                                     ))}
+                                                </div>
+                                            )}
+                                            {admin && !isMe && (
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="text-gray-500">登入：</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => forceLogout(u)}
+                                                        disabled={busy}
+                                                        className="text-slate-700 border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 rounded-lg font-bold disabled:opacity-40"
+                                                    >
+                                                        強制重新登入
+                                                    </button>
                                                 </div>
                                             )}
                                             {canDangerManage && (

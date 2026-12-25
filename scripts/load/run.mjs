@@ -1,11 +1,16 @@
 // 負載測試：模擬「開團瞬間」很多群友同時進站、下單、喊單、結帳，量回應時間並檢查資料正確
-// 用法（不打正式站、也不打 Vercel 的 test 站，避免吃免費額度）：
+// 用法一：本機正式建置（預設；不打 Vercel，不吃免費額度。但本機連新加坡的 Neon 每次來回約 35ms，結果比線上悲觀很多）：
 //   1. npm run build
 //   2. PowerShell：$env:TEST_LOGIN_PASSCODE="任意通行碼"; npx next start -p 3100
 //      （正式模式的測試登入一定要通行碼；不要設 RATE_LIMIT=off，最後一段要驗速率限制）
 //   3. 另一個視窗：$env:TEST_LOGIN_PASSCODE="同一個通行碼"; npm run load -- --players 50
-// 參數：--players N（預設 50，最多 200）、--skip-rate-limit（不驗速率限制）
-// 安全閥沿用 CDP 巡檢：只打 localhost:3100、.env 的資料庫不能是正式站／朋友站
+// 用法二：Vercel 的 test 站（函式與 Neon 同在新加坡，才是真實數字；一次 50 人約 400 次函式呼叫）：
+//   $env:TEST_LOGIN_PASSCODE="test 站的通行碼"; npm run load -- --target test --players 50
+//   - 只接受 test 站，不能打正式站或朋友站；test 站要連 .env 同一個測試庫（不是就停下）
+//   - test 站跑的是最後推到 test 的版本；那版沒有速率限制時加 --skip-rate-limit
+//   - test 站有設 Sentry / Discord 告警的話，壓測失敗的請求會送過去
+// 參數：--players N（預設 50，最多 200）、--skip-rate-limit（不驗速率限制）、--target local|test
+// 安全閥沿用 CDP 巡檢：.env 的資料庫不能是正式站／朋友站
 // .env 若設了 Sentry 或 Discord 告警就拒絕執行（壓測的錯誤會灌爆免費額度與通知）
 // 會留下：測試卡盒 ZLDTxxxx 與測試帳號 壓測xxxx-1～N（用 npm run integration:clean 清掉卡盒）
 // 結果：artifacts/load-report/<卡盒代號>/report.md、report.json（不進 repo）
@@ -14,18 +19,26 @@ import path from 'node:path'
 import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import pg from 'pg'
-import { BASE_URL, checkSafety } from '../cdp/safety.mjs'
+import { BASE_URL as LOCAL_URL, checkSafety } from '../cdp/safety.mjs'
 
 checkSafety()
-const env = { ...parseEnv(readFileSync('.env', 'utf8')), ...(process.env.TEST_LOGIN_PASSCODE ? { TEST_LOGIN_PASSCODE: process.env.TEST_LOGIN_PASSCODE } : {}) }
-for (const k of ['NEXT_PUBLIC_SENTRY_DSN', 'ALERT_WEBHOOK_URL']) {
-    if (env[k]) throw new Error(`.env 設了 ${k}，壓測會把大量錯誤送出去；請先拿掉再跑`)
-}
-
 const args = process.argv.slice(2)
 const argVal = (name, def) => {
     const i = args.indexOf(name)
     return i >= 0 ? args[i + 1] : def
+}
+// 只准本機或 test 站（寫死網址，不接受任意網址，避免打到正式站、朋友站）
+const TARGETS = { local: LOCAL_URL, test: 'https://ygo-preorder-test.vercel.app' }
+const TARGET = argVal('--target', 'local')
+const BASE_URL = TARGETS[TARGET]
+if (!BASE_URL) throw new Error('--target 只能是 local 或 test')
+const env = { ...parseEnv(readFileSync('.env', 'utf8')), ...(process.env.TEST_LOGIN_PASSCODE ? { TEST_LOGIN_PASSCODE: process.env.TEST_LOGIN_PASSCODE } : {}) }
+if (TARGET === 'local') {
+    for (const k of ['NEXT_PUBLIC_SENTRY_DSN', 'ALERT_WEBHOOK_URL']) {
+        if (env[k]) throw new Error(`.env 設了 ${k}，壓測會把大量錯誤送出去；請先拿掉再跑`)
+    }
+} else if (!env.TEST_LOGIN_PASSCODE) {
+    throw new Error('打 test 站要先設 TEST_LOGIN_PASSCODE（test 站的通行碼）')
 }
 const N = Number(argVal('--players', 50))
 if (!Number.isInteger(N) || N < 2 || N > 200) throw new Error('--players 要是 2～200 的整數')
@@ -100,7 +113,9 @@ for (let i = 1; i <= 5; i++) {
     await must('admin', 'POST', `/api/admin/boxes/${CODE}/cards`, { cardNumber: `${CODE}-00${i}`, name: `壓測卡${i}`, rarities: ['R'] })
 }
 const skus = (await q(`SELECT s.id FROM card_skus s JOIN cards c ON c.id = s.card_id JOIN boxes b ON b.id = c.box_id WHERE b.code = $1 ORDER BY s.id`, [CODE])).map((r) => r.id)
-const [{ id: boxId }] = await q(`SELECT id FROM boxes WHERE code = $1`, [CODE])
+const boxRow = await q(`SELECT id FROM boxes WHERE code = $1`, [CODE])
+if (boxRow.length === 0) throw new Error(`${BASE_URL} 建的卡盒 ${CODE} 不在 .env 的資料庫：目標站連的不是同一個測試庫，停止（卡盒留在目標站的資料庫）`)
+const [{ id: boxId }] = boxRow
 await must('admin', 'POST', `/api/admin/boxes/${CODE}/sales`, {
     kind: 'PREORDER',
     openAt: new Date(Date.now() - 60_000).toISOString(),
@@ -221,7 +236,7 @@ const md = [
     '',
     `- 時間：${new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}`,
     `- 群友人數：${N}（同時送出）`,
-    `- 目標：${BASE_URL}（本機正式建置）`,
+    `- 目標：${BASE_URL}（${TARGET === 'local' ? '本機正式建置' : 'Vercel test 站'}）`,
     `- 結果：${results.length - failed.length}/${results.length} 通過`,
     '',
     '## 回應時間（毫秒）',

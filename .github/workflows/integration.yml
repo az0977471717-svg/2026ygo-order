@@ -1,0 +1,110 @@
+name: 整合測試與 CDP 巡檢
+
+# 比較慢（約 20～30 分鐘），不在每次推送跑（私人 repo 每月免費 2,000 分鐘），只在這三種時候：
+# 1. 手動：GitHub → Actions → 本工作流 → Run workflow（上線 main 前建議跑一次；可選要不要跑 CDP）
+# 2. 推到 test 的最新一筆 commit 訊息含 [full-ci]（不含就整個略過，不吃額度）
+# 3. 每週一 04:00（台灣時間）在 main 自動跑一次
+# 資料庫用 GitHub 提供的臨時 PostgreSQL 18，跑完就丟：不吃 Neon 額度、不跟本機測試互相干擾
+# 網站跑正式建置（npm run build → next start），測試登入用臨時通行碼；不需要任何 Secrets
+# 截圖、報告與伺服器日誌會存成下載檔（Artifacts，保留 14 天）
+
+on:
+  workflow_dispatch:
+    inputs:
+      cdp:
+        description: '整合測試跑完後也跑 CDP 巡檢'
+        type: boolean
+        default: true
+  push:
+    branches: [test]
+  schedule:
+    - cron: '0 20 * * 0'
+
+concurrency:
+  group: full-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    name: 整合測試${{ (github.event_name != 'workflow_dispatch' || inputs.cdp) && '＋CDP 巡檢' || '' }}
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[full-ci]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TZ: Asia/Taipei
+      CI: 'true'
+      # 臨時值，只存在這次執行的機器裡
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ygo_ci
+      TEST_LOGIN: 'true'
+      TEST_LOGIN_PASSCODE: ci-only-passcode
+      NEXT_TELEMETRY_DISABLED: '1'
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ygo_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: 安裝相依套件
+        run: npm ci
+
+      - name: 建立 .env（測試腳本從這裡讀資料庫與測試登入設定）
+        run: |
+          {
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "SESSION_SECRET=$(openssl rand -hex 32)"
+            echo "TEST_LOGIN=true"
+          } > .env
+
+      - name: 建立資料表（prisma db push 到臨時資料庫）
+        run: npx prisma db push
+
+      - name: 正式建置
+        run: npm run build
+
+      - name: 啟動網站（next start，port 3100）
+        run: |
+          nohup npx next start -p 3100 > server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null http://localhost:3100/api/maintenance && echo "網站已啟動" && exit 0
+            sleep 2
+          done
+          echo "網站 2 分鐘內沒有啟動" && tail -50 server.log && exit 1
+
+      - name: 整合測試
+        run: npm run integration
+
+      - name: CDP 巡檢
+        if: github.event_name != 'workflow_dispatch' || inputs.cdp
+        run: npm run cdp
+
+      - name: 上傳截圖、報告與伺服器日誌
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-ci-${{ github.run_number }}
+          path: |
+            artifacts/integration
+            artifacts/cdp-report
+            server.log
+          retention-days: 14
+          if-no-files-found: ignore

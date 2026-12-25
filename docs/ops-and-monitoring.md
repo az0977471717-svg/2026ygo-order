@@ -48,6 +48,16 @@
 - **發版防呆提醒**：若該次變更包含 `prisma/schema.prisma`、`scripts/migrate-*` 或 `.env.example`，會在 Actions 執行摘要自動列出上線前提醒。
 - **為什麼不在 CI 跑 `next build`**：卡盒頁預先渲染會查資料庫，避免把資料庫連線放進 CI Secrets；`next build` 由本機推送前手動執行與 Vercel 部署時把關。
 
+### 整合測試與 CDP 巡檢（較慢，不在每次推送跑）
+
+- **檔案**：`.github/workflows/integration.yml`，約 20～30 分鐘；私人 repo 每月免費 2,000 分鐘，所以只在下面三種時候跑：
+  1. **手動**：GitHub → Actions →「整合測試與 CDP 巡檢」→ **Run workflow**（上線 main 前建議跑一次；可勾選要不要跑 CDP）。
+  2. **推到 test 時 commit 訊息含 `[full-ci]`**（不含就整個略過，不吃額度）。
+  3. **每週一 04:00**（台灣時間）在 main 自動跑一次。
+- **環境**：GitHub 提供的臨時 PostgreSQL 18（`prisma db push` 建表，跑完就丟），網站跑正式建置（`npm run build` → `next start`）；不連 Neon、不需要任何 Secrets。
+- **失敗時**：到該次執行頁面下方 **Artifacts** 下載截圖、CDP 報告與伺服器日誌（保留 14 天）。
+- 負載測試（`npm run load`）不放 CI：要打真的 Vercel test 站才準，需要時手動跑。
+
 ---
 
 ## 二、線上錯誤追蹤與 30 天日誌留存（Sentry 免費版，推薦）

@@ -87,8 +87,10 @@ const chrome = [
     path.join(process.env.LOCALAPPDATA ?? '', 'Google/Chrome/Application/chrome.exe'),
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    '/usr/bin/google-chrome', // GitHub Actions（Linux）
 ].find((p) => fs.existsSync(p))
-const browser = await puppeteer.launch({ executablePath: chrome, headless: true, defaultViewport: { width: 420, height: 900 } })
+// GitHub Actions 的 Ubuntu 不允許 Chrome 的沙箱，CI 上關掉（只開本機測試站）
+const browser = await puppeteer.launch({ executablePath: chrome, headless: true, defaultViewport: { width: 420, height: 900 }, args: process.env.CI ? ['--no-sandbox'] : [] })
 async function pageAs(who) {
     const ctx = await browser.createBrowserContext()
     const page = await ctx.newPage()
@@ -664,4 +666,6 @@ SHOP = await runShop({ api, must, q, check, jars, key, stamp })
     console.log(`\n共 ${results.length} 項，失敗 ${fail} 項；截圖在 ${outDir}`)
     await browser.close()
     await db.end()
+    // 有失敗就回非 0，CI 才會亮紅燈
+    process.exitCode = fail ? 1 : 0
 }

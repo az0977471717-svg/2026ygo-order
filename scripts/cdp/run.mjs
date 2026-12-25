@@ -681,7 +681,7 @@ async function main() {
     await checkDevServer()
     const chrome = findChrome()
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cdp-profile-'))
-    const browser = await puppeteer.launch({ executablePath: chrome, userDataDir: profile, headless: !headful, args: ['--no-first-run', '--no-default-browser-check'] })
+    const browser = await puppeteer.launch({ executablePath: chrome, userDataDir: profile, headless: !headful, args: ['--no-first-run', '--no-default-browser-check', ...(process.env.CI ? ['--no-sandbox'] : [])] })
     let box = null
     let playerBoxCode = null
     try {
